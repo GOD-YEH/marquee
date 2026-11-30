@@ -1,0 +1,32 @@
+# Third-party software
+
+Marquee's own source code is MIT-licensed (see `LICENSE`). The installer and
+portable builds also include the following software, under their own licenses.
+
+## mpv (bundled in the installer, not in this repository)
+
+- Video player engine, shipped as `resources/mpv/mpv.exe` and its DLLs.
+- License: GPL-2.0-or-later. The Windows builds used here include GPL-3.0
+  components (FFmpeg and libraries built with GPL options), so the bundled
+  binaries as a whole are distributed under **GPL-3.0**:
+  https://www.gnu.org/licenses/gpl-3.0.html
+- mpv source code: https://github.com/mpv-player/mpv
+- Source and build scripts for the exact Windows build: https://github.com/shinchiro/mpv-winbuild-cmake
+  (the release tag is printed by `npm run fetch-mpv`).
+- Marquee runs mpv as a separate program and talks to it over its JSON IPC
+  interface; it does not link to mpv.
+
+## Libraries in the app
+
+| Component | License | Source |
+|---|---|---|
+| Electron | MIT | https://github.com/electron/electron |
+| React, React DOM | MIT | https://github.com/facebook/react |
+| koffi | MIT | https://github.com/Koromix/koffi |
+| Fluent System Icons (`@fluentui/svg-icons`) | MIT, © Microsoft Corporation | https://github.com/microsoft/fluentui-system-icons |
+
+## Trademarks
+
+Jellyfin is a trademark of its respective owners. Marquee is an independent
+client and is not affiliated with or endorsed by the Jellyfin project, or by the
+makers of any other media player.

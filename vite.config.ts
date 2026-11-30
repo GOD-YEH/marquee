@@ -1,0 +1,31 @@
+import { defineConfig, type Plugin } from 'vite';
+import react from '@vitejs/plugin-react';
+
+// Content-Security-Policy for the packaged app. Scripts only from the app itself;
+// images, video and API calls may go to any server, because the Jellyfin address
+// is whatever the user signs in to. (Build only: the dev server needs inline scripts.)
+const CSP = [
+  "default-src 'self'",
+  "script-src 'self'",
+  "style-src 'self' 'unsafe-inline'",
+  'img-src * data: blob:',
+  'media-src * blob:',
+  'connect-src *',
+  "font-src 'self' data:",
+  "object-src 'none'",
+  "base-uri 'none'",
+  "form-action 'none'",
+].join('; ');
+
+const csp = (): Plugin => ({
+  name: 'marquee-csp',
+  apply: 'build',
+  transformIndexHtml: (html) => html.replace('<head>', `<head>\n    <meta http-equiv="Content-Security-Policy" content="${CSP}" />`),
+});
+
+export default defineConfig({
+  plugins: [react(), csp()],
+  base: './',
+  build: { outDir: 'dist', emptyOutDir: true },
+  server: { port: 5173, strictPort: true },
+});

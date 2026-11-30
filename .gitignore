@@ -1,0 +1,9 @@
+node_modules/
+dist/
+dist-electron/
+release/
+resources/mpv/*
+!resources/mpv/mpv.conf
+!resources/mpv/input.conf
+!resources/mpv/shaders/
+.mock-media/

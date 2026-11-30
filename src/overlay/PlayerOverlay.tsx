@@ -1,0 +1,276 @@
+import { useCallback, useEffect, useRef, useState } from 'react';
+import type { OverlayState } from '../../electron/types';
+import SettingsPanel, { type Tab } from './SettingsPanel';
+import Timeline from './Timeline';
+import { cmd, Slider, useGlassSync } from './bits';
+import { I, Ico } from './icons';
+import './overlay.css';
+
+const HIDE_AFTER = 2800;
+
+export default function PlayerOverlay() {
+  const [s, setS] = useState<OverlayState | null>(null);
+  const [active, setActive] = useState(true);
+  const [panel, setPanel] = useState<Tab | null>(null);
+  const [lastTab, setLastTab] = useState<Tab>('audio');
+  const [osd, setOsd] = useState<{ text: string; key: number } | null>(null);
+  const [scrubbing, setScrubbing] = useState(false);
+  const rootRef = useRef<HTMLDivElement>(null);
+  const hideTimer = useRef<number>();
+  const clickTimer = useRef<number>();
+  const stateRef = useRef(s);
+  stateRef.current = s;
+  const panelRef = useRef(panel);
+  panelRef.current = panel;
+
+  useEffect(() => {
+    window.marquee.overlay.getState().then(setS);
+    return window.marquee.overlay.onState(setS);
+  }, []);
+
+  useGlassSync(rootRef, !!s?.glass);
+
+  const poke = useCallback(() => {
+    setActive(true);
+    window.clearTimeout(hideTimer.current);
+    hideTimer.current = window.setTimeout(() => setActive(false), HIDE_AFTER);
+  }, []);
+  useEffect(() => poke(), [poke]);
+
+  const flash = useCallback((text: string) => setOsd({ text, key: Date.now() }), []);
+  useEffect(() => {
+    if (!osd) return;
+    const t = window.setTimeout(() => setOsd(null), 1200);
+    return () => window.clearTimeout(t);
+  }, [osd]);
+
+  const openPanel = (tab: Tab | null) => {
+    setPanel(tab);
+    if (tab && tab !== 'subtitles') setLastTab(tab);
+  };
+
+  /** One handler for keys pressed in the overlay and keys forwarded from mpv's window. */
+  const handleKey = useCallback(
+    (key: string, shift = false): boolean => {
+      const st = stateRef.current;
+      poke();
+      switch (key) {
+        case ' ':
+        case 'k':
+        case 'MediaPlayPause':
+          cmd({ type: 'toggle-pause' });
+          break;
+        case 'ArrowLeft':
+          cmd({ type: 'seek-rel', by: shift ? -60 : -10 });
+          flash(shift ? 'Back 1 min' : 'Back 10 s');
+          break;
+        case 'ArrowRight':
+          cmd({ type: 'seek-rel', by: shift ? 60 : 10 });
+          flash(shift ? 'Forward 1 min' : 'Forward 10 s');
+          break;
+        case 'ArrowUp':
+          cmd({ type: 'volume-rel', by: 5 });
+          flash(`Volume ${Math.min(130, Math.round((st?.volume ?? 100) + 5))}%`);
+          break;
+        case 'ArrowDown':
+          cmd({ type: 'volume-rel', by: -5 });
+          flash(`Volume ${Math.max(0, Math.round((st?.volume ?? 100) - 5))}%`);
+          break;
+        case 'm':
+          cmd({ type: 'toggle-mute' });
+          flash(st?.muted ? 'Sound on' : 'Muted');
+          break;
+        case 'f':
+          cmd({ type: 'fullscreen' });
+          break;
+        case 'a':
+          cmd({ type: 'cycle', prop: 'audio' });
+          break;
+        case 's':
+          cmd({ type: 'cycle', prop: 'sub' });
+          break;
+        case 'z':
+        case 'x': {
+          const d = Math.round(((st?.props['sub-delay'] ?? 0) + (key === 'z' ? -0.1 : 0.1)) * 10) / 10;
+          cmd({ type: 'set', prop: 'sub-delay', value: d });
+          flash(`Subtitle delay ${d > 0 ? '+' : ''}${d.toFixed(1)} s`);
+          break;
+        }
+        case 'i':
+          cmd({ type: 'stats' });
+          break;
+        case 'Enter':
+          if (st?.prompt?.kind === 'intro') cmd({ type: 'skip-intro' });
+          else if (st?.prompt?.kind === 'next') cmd({ type: 'next' });
+          break;
+        case 'n':
+          cmd({ type: 'next' });
+          break;
+        case 'Escape':
+          if (panelRef.current) setPanel(null);
+          else if (st?.fullscreen) cmd({ type: 'fullscreen' });
+          else cmd({ type: 'stop' });
+          break;
+        case 'Backspace':
+        case 'q':
+          cmd({ type: 'stop' });
+          break;
+        default:
+          return false;
+      }
+      return true;
+    },
+    [poke, flash],
+  );
+
+  useEffect(() => {
+    const onKey = (e: KeyboardEvent) => {
+      if (handleKey(e.key, e.shiftKey)) e.preventDefault();
+    };
+    window.addEventListener('keydown', onKey);
+    const off = window.marquee.overlay.onKey((k) => handleKey(k));
+    return () => {
+      window.removeEventListener('keydown', onKey);
+      off();
+    };
+  }, [handleKey]);
+
+  // Controls stay up while paused, loading, scrubbing or with the settings sheet open.
+  const visible = !!s && (active || s.paused || s.loading || scrubbing || panel !== null);
+
+  // Lift subtitles above the control bar while it's showing (like Infuse), back down when it hides.
+  useEffect(() => {
+    const apply = () => {
+      const bar = rootRef.current?.querySelector('.bar');
+      const pct = visible && bar ? ((window.innerHeight - bar.getBoundingClientRect().top + 12) / window.innerHeight) * 100 : 0;
+      cmd({ type: 'sub-lift', pct: Math.round(pct * 10) / 10 });
+    };
+    apply();
+    window.addEventListener('resize', apply);
+    return () => window.removeEventListener('resize', apply);
+  }, [visible]);
+
+  if (!s) return null;
+  const hasChapters = s.chapters.length > 1;
+  const vol = s.muted ? 0 : Math.min(100, s.volume);
+  const volIcon = vol === 0 ? I.speakerMute : vol < 34 ? I.speaker0 : vol < 67 ? I.speaker1 : I.speaker2;
+  const fill = s.props.panscan > 0;
+
+  return (
+    <div ref={rootRef} className={`ov ${visible ? 'show' : 'idle'} ${s.glass ? 'glass-on' : ''}`} onMouseMove={poke} onMouseDown={poke}>
+      <div
+        className="ov-surface"
+        onClick={() => {
+          if (panel) return setPanel(null);
+          window.clearTimeout(clickTimer.current);
+          clickTimer.current = window.setTimeout(() => cmd({ type: 'toggle-pause' }), 220);
+        }}
+        onDoubleClick={() => {
+          window.clearTimeout(clickTimer.current);
+          cmd({ type: 'fullscreen' });
+        }}
+        onWheel={(e) => {
+          poke();
+          cmd({ type: 'volume-rel', by: e.deltaY < 0 ? 2 : -2 });
+        }}
+      />
+
+      <button className="g ov-close" data-glass onClick={() => cmd({ type: 'stop' })} title="Close (Esc)">
+        <Ico svg={I.dismiss} size={14} />
+        <span>Close</span>
+      </button>
+
+      {s.paused && !s.loading && (
+        <div className="ov-info">
+          <div className="ov-title">{s.title}</div>
+          {s.subtitle && <div className="ov-sub">{s.subtitle}</div>}
+        </div>
+      )}
+
+      {(s.loading || s.buffering) && <div className="ov-spinner" />}
+
+      {s.prompt && (
+        <div className={`ov-prompt ${visible ? 'lift' : ''}`}>
+          {s.prompt.kind === 'intro' ? (
+            <button className="g prompt" data-glass onClick={() => cmd({ type: 'skip-intro' })}>
+              Skip Intro
+            </button>
+          ) : (
+            <button className="g upnext" data-glass onClick={() => cmd({ type: 'next' })}>
+              {s.prompt.image && <img src={s.prompt.image} alt="" />}
+              <div className="upnext-text">
+                <div className="upnext-label">Up Next</div>
+                <div className="upnext-title">{s.prompt.title}</div>
+                <div className="upnext-code">{s.prompt.code}</div>
+              </div>
+            </button>
+          )}
+        </div>
+      )}
+
+      <div className="ov-dock">
+        {panel && <SettingsPanel s={s} tab={panel} setTab={openPanel} onClose={() => setPanel(null)} />}
+        <div className="g bar" data-glass>
+          <div className="bar-row">
+            <div className="bar-side left">
+              <button className="ib" onClick={() => cmd({ type: 'toggle-mute' })} title="Mute (M)">
+                <Ico svg={volIcon} />
+              </button>
+              <Slider className="vol" value={vol} min={0} max={100} onChange={(v) => cmd({ type: 'volume', value: v })} />
+            </div>
+            <div className="bar-center">
+              <button className="ib" onClick={() => cmd({ type: 'chapter', by: -1 })} title={hasChapters ? 'Previous chapter' : 'Restart'}>
+                <Ico svg={I.previous} />
+              </button>
+              <button className="ib" onClick={() => (cmd({ type: 'seek-rel', by: -10 }), flash('Back 10 s'))} title="Back 10 s (←)">
+                <Ico svg={I.back10} size={22} />
+              </button>
+              <button className="ib lg" onClick={() => cmd({ type: 'toggle-pause' })} title="Play/Pause (Space)">
+                <Ico svg={s.paused ? I.play : I.pause} size={28} />
+              </button>
+              <button className="ib" onClick={() => (cmd({ type: 'seek-rel', by: 10 }), flash('Forward 10 s'))} title="Forward 10 s (→)">
+                <Ico svg={I.forward10} size={22} />
+              </button>
+              <button
+                className="ib"
+                disabled={!s.hasNext && !hasChapters}
+                onClick={() => (s.hasNext ? cmd({ type: 'next' }) : cmd({ type: 'chapter', by: 1 }))}
+                title={s.hasNext ? 'Next episode (N)' : 'Next chapter'}
+              >
+                <Ico svg={I.next} />
+              </button>
+            </div>
+            <div className="bar-side right">
+              <button className={`ib ${panel && panel !== 'subtitles' ? 'on' : ''}`} onClick={() => openPanel(panel && panel !== 'subtitles' ? null : lastTab)} title="Audio & video">
+                <Ico svg={I.settings} />
+              </button>
+              <button className={`ib ${panel === 'subtitles' ? 'on' : ''}`} onClick={() => openPanel(panel === 'subtitles' ? null : 'subtitles')} title="Subtitles">
+                <Ico svg={I.subtitles} />
+              </button>
+              <button
+                className={`ib ${fill ? 'on' : ''}`}
+                onClick={() => {
+                  cmd({ type: 'set', prop: 'panscan', value: fill ? 0 : 1 });
+                  flash(fill ? 'Fit to screen' : 'Fill screen');
+                }}
+                title={fill ? 'Fit to screen' : 'Fill screen'}
+              >
+                <Ico svg={fill ? I.scaleFill : I.scaleFit} />
+              </button>
+              <button className="ib" onClick={() => cmd({ type: 'fullscreen' })} title="Fullscreen (F)">
+                <Ico svg={s.fullscreen ? I.exitFullscreen : I.fullscreen} />
+              </button>
+            </div>
+          </div>
+          <Timeline s={s} onScrub={setScrubbing} />
+        </div>
+      </div>
+
+      {osd && (
+        <div key={osd.key} className="g solid ov-osd">
+          {osd.text}
+        </div>
+      )}
+    </div>
+  );
+}

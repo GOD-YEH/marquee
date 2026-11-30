@@ -1,0 +1,318 @@
+import { useEffect, useMemo, useState } from 'react';
+import {
+  episodeLabel,
+  formatRuntime,
+  mediaBadges,
+  progressPct,
+  remaining,
+  TICKS_PER_SECOND,
+  type Item,
+  type MediaSource,
+} from '../api/jellyfin';
+import { useApp, useAsync } from '../ctx';
+import Img from '../components/Img';
+import Row from '../components/Row';
+import { CheckIcon, HeartIcon, PlayIcon, RestartIcon, StarIcon } from '../components/Icons';
+
+export default function Detail({ id, seasonId }: { id: string; seasonId?: string }) {
+  const { jf, refreshKey } = useApp();
+  const [bump, setBump] = useState(0);
+  const item = useAsync(() => jf.item(id), [jf, id, refreshKey, bump]);
+
+  if (item.error) return <div className="page"><div className="error-box">{item.error}</div></div>;
+  if (!item.data) return <div className="page"><div className="spinner center" /></div>;
+  const it = item.data;
+
+  return (
+    <div className="detail">
+      <Backdrop item={it} />
+      <div className="detail-body">
+        <Header item={it} onChanged={() => setBump((b) => b + 1)} />
+        {it.Type === 'Series' && <Seasons series={it} initialSeason={seasonId} />}
+        {it.People && it.People.length > 0 && <Cast item={it} />}
+        <Similar item={it} />
+      </div>
+    </div>
+  );
+}
+
+function Backdrop({ item }: { item: Item }) {
+  const { jf } = useApp();
+  const src = jf.backdrop(item, 1920);
+  return (
+    <div className="detail-bg">
+      {src && <div className="detail-bg-img" style={{ backgroundImage: `url("${src}")` }} />}
+      <div className="detail-bg-shade" />
+    </div>
+  );
+}
+
+function Header({ item: it, onChanged }: { item: Item; onChanged: () => void }) {
+  const { jf, play, go } = useApp();
+  const logo = jf.logo(it);
+  const isPlayable = it.Type === 'Movie' || it.Type === 'Episode' || it.Type === 'Video' || it.Type === 'MusicVideo';
+  const sources = it.MediaSources || [];
+  const [srcId, setSrcId] = useState<string | undefined>(sources[0]?.Id);
+  const source = sources.find((s) => s.Id === srcId) || sources[0];
+  const tracks = useTracks(source);
+  const pct = progressPct(it);
+  const hasResume = (it.UserData?.PlaybackPositionTicks || 0) > 30 * TICKS_PER_SECOND;
+
+  // For series, "Play" plays next up — show which episode that is.
+  const nextUp = useAsync(
+    () => (it.Type === 'Series' ? jf.nextUp(1, it.Id).then((r) => r.Items[0]) : Promise.resolve(undefined)),
+    [jf, it.Id, it.UserData?.Played],
+  );
+
+  const toggleWatched = async () => {
+    await jf.setPlayed(it.Id, !it.UserData?.Played);
+    onChanged();
+  };
+  const toggleFav = async () => {
+    await jf.setFavorite(it.Id, !it.UserData?.IsFavorite);
+    onChanged();
+  };
+
+  const opts = { mediaSourceId: source?.Id, audioIndex: tracks.audio, subtitleIndex: tracks.sub };
+  const badges = mediaBadges(source);
+
+  return (
+    <div className="detail-head">
+      {it.Type === 'Episode' && it.SeriesName && (
+        <button className="crumb" onClick={() => go({ name: 'detail', id: it.SeriesId!, seasonId: it.SeasonId })}>
+          {it.SeriesName}
+        </button>
+      )}
+      {logo && it.Type !== 'Episode' ? <img className="detail-logo" src={logo} alt={it.Name} /> : <h1 className="detail-title">{it.Name}</h1>}
+      <div className="meta-line">
+        {it.Type === 'Episode' && <span>{episodeLabel(it)}</span>}
+        {it.CommunityRating ? (
+          <span className="rating">
+            <StarIcon /> {it.CommunityRating.toFixed(1)}
+          </span>
+        ) : null}
+        {it.CriticRating ? <span className="critic">{it.CriticRating}% critics</span> : null}
+        {it.ProductionYear && <span>{it.Type === 'Series' && it.EndDate ? `${it.ProductionYear}–${new Date(it.EndDate).getFullYear()}` : it.ProductionYear}</span>}
+        {it.OfficialRating && <span className="pill">{it.OfficialRating}</span>}
+        {it.RunTimeTicks && it.Type !== 'Series' ? <span>{formatRuntime(it.RunTimeTicks)}</span> : null}
+        {it.Type === 'Series' && it.ChildCount ? <span>{it.ChildCount} Season{it.ChildCount > 1 ? 's' : ''}</span> : null}
+        {it.Genres?.slice(0, 3).map((g) => <span key={g}>{g}</span>)}
+      </div>
+      {badges.length > 0 && (
+        <div className="badges">
+          {badges.map((b) => (
+            <span key={b} className="qbadge">
+              {b}
+            </span>
+          ))}
+        </div>
+      )}
+      {it.Taglines?.[0] && <p className="tagline">{it.Taglines[0]}</p>}
+      {it.Overview && <p className="overview">{it.Overview}</p>}
+
+      <div className="btns">
+        {isPlayable && hasResume ? (
+          <>
+            <button className="btn primary" onClick={() => play(it, opts)}>
+              <PlayIcon size={18} /> Resume
+              <span className="btn-sub">{remaining(it)}</span>
+            </button>
+            <button className="btn glass" onClick={() => play(it, { ...opts, fromStart: true })}>
+              <RestartIcon size={18} /> Start Over
+            </button>
+          </>
+        ) : (
+          <button className="btn primary" onClick={() => (it.Type === 'Series' ? play(nextUp.data || it) : play(it, opts))}>
+            <PlayIcon size={18} />
+            {it.Type === 'Series' && nextUp.data ? `Play ${episodeLabel(nextUp.data)}` : 'Play'}
+          </button>
+        )}
+        <button className={`btn glass round ${it.UserData?.Played ? 'on' : ''}`} onClick={toggleWatched} title={it.UserData?.Played ? 'Mark unwatched' : 'Mark watched'}>
+          <CheckIcon size={18} />
+        </button>
+        <button className={`btn glass round ${it.UserData?.IsFavorite ? 'on fav' : ''}`} onClick={toggleFav} title="Favorite">
+          <HeartIcon size={18} filled={it.UserData?.IsFavorite} />
+        </button>
+      </div>
+      {isPlayable && pct > 0 && pct < 100 && (
+        <div className="progress wide">
+          <div style={{ width: `${pct}%` }} />
+        </div>
+      )}
+
+      {isPlayable && source && (
+        <div className="pickers">
+          {sources.length > 1 && (
+            <label>
+              <span>Version</span>
+              <select value={source.Id} onChange={(e) => setSrcId(e.target.value)}>
+                {sources.map((s) => (
+                  <option key={s.Id} value={s.Id}>
+                    {s.Name || s.Container}
+                  </option>
+                ))}
+              </select>
+            </label>
+          )}
+          {tracks.audioList.length > 0 && (
+            <label>
+              <span>Audio</span>
+              <select value={tracks.audio ?? ''} onChange={(e) => tracks.setAudio(Number(e.target.value))}>
+                {tracks.audioList.map((a) => (
+                  <option key={a.Index} value={a.Index}>
+                    {a.DisplayTitle || a.Language || `Track ${a.Index}`}
+                  </option>
+                ))}
+              </select>
+            </label>
+          )}
+          <label>
+            <span>Subtitles</span>
+            <select value={tracks.sub ?? -1} onChange={(e) => tracks.setSub(Number(e.target.value))}>
+              <option value={-1}>Off</option>
+              {tracks.subList.map((s) => (
+                <option key={s.Index} value={s.Index}>
+                  {s.DisplayTitle || s.Language || `Track ${s.Index}`}
+                  {s.IsExternal && !/external/i.test(s.DisplayTitle || '') ? ' (external)' : ''}
+                </option>
+              ))}
+            </select>
+          </label>
+          {source.Size ? <span className="muted file-info">{fileInfo(source)}</span> : null}
+        </div>
+      )}
+    </div>
+  );
+}
+
+function fileInfo(s: MediaSource) {
+  const gb = s.Size ? `${(s.Size / 1e9).toFixed(s.Size > 1e10 ? 0 : 1)} GB` : '';
+  const mbps = s.Bitrate ? `${(s.Bitrate / 1e6).toFixed(1)} Mbps` : '';
+  return [s.Container?.toUpperCase(), gb, mbps].filter(Boolean).join(' · ');
+}
+
+function useTracks(source?: MediaSource) {
+  const audioList = useMemo(() => (source?.MediaStreams || []).filter((s) => s.Type === 'Audio'), [source]);
+  const subList = useMemo(() => (source?.MediaStreams || []).filter((s) => s.Type === 'Subtitle'), [source]);
+  const [audio, setAudio] = useState<number | undefined>(source?.DefaultAudioStreamIndex);
+  const [sub, setSub] = useState<number>(source?.DefaultSubtitleStreamIndex ?? -1);
+  useEffect(() => {
+    setAudio(source?.DefaultAudioStreamIndex ?? audioList[0]?.Index);
+    setSub(source?.DefaultSubtitleStreamIndex ?? -1);
+  }, [source, audioList]);
+  return { audioList, subList, audio, sub, setAudio, setSub };
+}
+
+function Seasons({ series, initialSeason }: { series: Item; initialSeason?: string }) {
+  const { jf, refreshKey } = useApp();
+  const seasons = useAsync(() => jf.seasons(series.Id).then((r) => r.Items), [jf, series.Id, refreshKey]);
+  const [sel, setSel] = useState<string | undefined>(initialSeason);
+  const list = seasons.data || [];
+
+  useEffect(() => {
+    if (sel || !list.length) return;
+    // Default to the first season with unwatched episodes (skip Specials).
+    const regular = list.filter((s) => s.IndexNumber !== 0);
+    const pick = regular.find((s) => !s.UserData?.Played) || regular[0] || list[0];
+    setSel(pick.Id);
+  }, [list, sel]);
+
+  const eps = useAsync(
+    () => (sel ? jf.episodes(series.Id, sel).then((r) => r.Items) : Promise.resolve([] as Item[])),
+    [jf, series.Id, sel, refreshKey],
+  );
+
+  if (!list.length) return null;
+  return (
+    <section className="seasons">
+      <div className="season-tabs">
+        {list.map((s) => (
+          <button key={s.Id} className={s.Id === sel ? 'active' : ''} onClick={() => setSel(s.Id)}>
+            {s.Name}
+            {s.UserData?.Played && <CheckIcon size={12} />}
+          </button>
+        ))}
+      </div>
+      <div className="episodes">
+        {eps.loading && !eps.data && <div className="spinner center" />}
+        {eps.data?.map((ep) => <EpisodeRow key={ep.Id} ep={ep} />)}
+      </div>
+    </section>
+  );
+}
+
+function EpisodeRow({ ep }: { ep: Item }) {
+  const { jf, play, go } = useApp();
+  const pct = progressPct(ep);
+  return (
+    <div className="episode" onClick={() => go({ name: 'detail', id: ep.Id })}>
+      <div className="episode-art">
+        <Img src={jf.image(ep.Id, 'Primary', ep.ImageTags?.Primary, { maxWidth: 480 })} alt={ep.Name} fallback={episodeLabel(ep)} />
+        {ep.UserData?.Played && (
+          <span className="badge-check">
+            <CheckIcon size={14} />
+          </span>
+        )}
+        {pct > 0 && pct < 100 && (
+          <div className="progress">
+            <div style={{ width: `${pct}%` }} />
+          </div>
+        )}
+        <div className="card-hover">
+          <button
+            className="card-play"
+            onClick={(e) => {
+              e.stopPropagation();
+              play(ep);
+            }}
+          >
+            <PlayIcon size={22} />
+          </button>
+        </div>
+      </div>
+      <div className="episode-info">
+        <div className="episode-title">
+          <span className="ep-num">{ep.IndexNumber ?? ''}</span>
+          {ep.Name}
+        </div>
+        <div className="muted small">
+          {[formatRuntime(ep.RunTimeTicks), ep.PremiereDate ? new Date(ep.PremiereDate).toLocaleDateString() : '', pct > 0 && pct < 100 ? remaining(ep) : '']
+            .filter(Boolean)
+            .join(' · ')}
+        </div>
+        {ep.Overview && <p className="episode-overview">{ep.Overview}</p>}
+      </div>
+    </div>
+  );
+}
+
+function Cast({ item }: { item: Item }) {
+  const { jf, go } = useApp();
+  const people = (item.People || []).filter((p) => p.Type === 'Actor' || p.Type === 'Director').slice(0, 24);
+  if (!people.length) return null;
+  return (
+    <section className="row">
+      <div className="row-head">
+        <h2>Cast &amp; Crew</h2>
+      </div>
+      <div className="row-scroll people">
+        {people.map((p) => (
+          <button key={p.Id + (p.Role || '')} className="person" onClick={() => go({ name: 'person', id: p.Id, title: p.Name })}>
+            <Img src={jf.personImage(p)} alt={p.Name} fallback={p.Name.split(' ').map((w) => w[0]).join('').slice(0, 2)} />
+            <div className="person-name">{p.Name}</div>
+            <div className="person-role">{p.Type === 'Director' ? 'Director' : p.Role}</div>
+          </button>
+        ))}
+      </div>
+    </section>
+  );
+}
+
+function Similar({ item }: { item: Item }) {
+  const { jf } = useApp();
+  const sim = useAsync(
+    () => (item.Type === 'Movie' || item.Type === 'Series' ? jf.similar(item.Id).then((r) => r.Items) : Promise.resolve([] as Item[])),
+    [jf, item.Id],
+  );
+  return <Row title="More Like This" items={sim.data || []} />;
+}

@@ -1,0 +1,740 @@
+// A playback session: resolves the Jellyfin stream, drives mpv (embedded in the
+// player window), reports progress back to the server, feeds the glass overlay,
+// and handles skip-intro / next-episode.
+import { Mpv } from './mpv';
+import type { PlayerWindows } from './playerWindow';
+import { PLAYER_DEFAULTS, REMEMBERED_PROPS } from './types';
+import type { GlassLayout, OverlayCommand, OverlayState, PlayRequest, PlayerEvent, PlayerProp, PlayerProps, Session, TrackInfo } from './types';
+
+const TICKS = 10_000_000;
+const APP_VERSION = '0.1.0';
+
+interface Current {
+  req: PlayRequest;
+  item: any;
+  source: any;
+  playSessionId?: string;
+  audioIndex?: number;
+  subtitleIndex?: number;
+  intro?: { start: number; end: number };
+  outroStart?: number;
+  next?: any;
+  started: boolean;
+}
+
+export class Playback {
+  private mpv?: Mpv;
+  private cur?: Current;
+  private progressTimer?: NodeJS.Timeout;
+  private seekTimer?: NodeJS.Timeout;
+  private stateTimer?: NodeJS.Timeout;
+  private switching = false;
+  private state: OverlayState = blankState();
+  /** Where the picture sits inside mpv's window (letterbox margins), from osd-dimensions. */
+  private osd = { w: 0, h: 0, ml: 0, mt: 0 };
+  private glassLayout?: GlassLayout;
+  private glassBusy = false;
+  private glassDirty = false;
+  private lastGlassOpts = '';
+  /** The user's subtitle position, and how far it's currently lifted for the controls. */
+  private subPosBase = 100;
+  private subLift = 0;
+
+  constructor(
+    private opts: {
+      mpvExe: () => string;
+      configDir: () => string | undefined;
+      deviceId: () => string;
+      fullscreen: () => boolean;
+      prefs: () => Partial<PlayerProps>;
+      savePref: (prop: PlayerProp, value: unknown) => void;
+      windows: PlayerWindows;
+      emit: (e: PlayerEvent) => void;
+    },
+  ) {}
+
+  // ---------- Jellyfin HTTP ----------
+
+  private authHeader(s: Session) {
+    return (
+      `MediaBrowser Client="Marquee", Device="Windows", DeviceId="${this.opts.deviceId()}", ` +
+      `Version="${APP_VERSION}", Token="${s.token}"`
+    );
+  }
+
+  private async api(s: Session, path: string, init: RequestInit = {}): Promise<any> {
+    const res = await fetch(s.server + path, {
+      ...init,
+      headers: {
+        Authorization: this.authHeader(s),
+        'Content-Type': 'application/json',
+        ...(init.headers || {}),
+      },
+    });
+    if (!res.ok) throw new Error(`${init.method || 'GET'} ${path} → HTTP ${res.status}`);
+    const text = await res.text();
+    return text ? JSON.parse(text) : null;
+  }
+
+  private async getItem(s: Session, id: string) {
+    try {
+      return await this.api(s, `/Items/${id}?userId=${s.userId}`);
+    } catch {
+      return await this.api(s, `/Users/${s.userId}/Items/${id}`);
+    }
+  }
+
+  private report(path: string, body: Record<string, unknown>) {
+    if (!this.cur) return Promise.resolve();
+    return this.api(this.cur.req.session, path, { method: 'POST', body: JSON.stringify(body) }).catch(
+      () => undefined,
+    );
+  }
+
+  private progressBody(extra: Record<string, unknown> = {}) {
+    const c = this.cur!;
+    return {
+      ItemId: c.item.Id,
+      MediaSourceId: c.source.Id,
+      PlaySessionId: c.playSessionId,
+      PositionTicks: Math.round(this.state.position * TICKS),
+      IsPaused: this.state.paused,
+      CanSeek: true,
+      PlayMethod: 'DirectPlay',
+      AudioStreamIndex: c.audioIndex,
+      SubtitleStreamIndex: c.subtitleIndex ?? -1,
+      ...extra,
+    };
+  }
+
+  // ---------- Overlay state ----------
+
+  getState(): OverlayState {
+    return { ...this.state };
+  }
+
+  /** Push state to the overlay. Position updates are throttled; everything else is immediate. */
+  private pushState(patch: Partial<OverlayState>, immediate = true) {
+    Object.assign(this.state, patch);
+    if (immediate) {
+      clearTimeout(this.stateTimer);
+      this.stateTimer = undefined;
+      this.opts.windows.send('overlay:state', this.state);
+    } else if (!this.stateTimer) {
+      this.stateTimer = setTimeout(() => {
+        this.stateTimer = undefined;
+        this.opts.windows.send('overlay:state', this.state);
+      }, 150);
+    }
+  }
+
+  // ---------- mpv lifecycle ----------
+
+  private async ensureMpv(): Promise<Mpv> {
+    if (this.mpv?.alive) return this.mpv;
+    // mpv gets its own native window; the controls overlay is pinned above it.
+    const args = [
+      '--keep-open=no',
+      '--no-terminal',
+      '--osc=no',
+      '--osd-level=0',
+      '--autofit=75%x75%',
+      '--title=${?media-title:${media-title}}${!media-title:Marquee}',
+      this.opts.fullscreen() ? '--fs' : '--no-fs',
+    ];
+    for (const [k, v] of Object.entries(this.opts.prefs())) if (k in PLAYER_DEFAULTS && v != null) args.push(`--${k}=${v === true ? 'yes' : v === false ? 'no' : v}`);
+    if (process.env.MARQUEE_MPV_LOG) args.push(`--log-file=${process.env.MARQUEE_MPV_LOG}`);
+    const cfg = this.opts.configDir();
+    // Our config dir also holds the frosted-glass shader (blur behind the controls).
+    if (cfg) args.unshift(`--config-dir=${cfg}`, '--config=yes', '--glsl-shaders=~~/shaders/marquee-glass.glsl');
+    const mpv = new Mpv(this.opts.mpvExe(), args);
+    this.subPosBase = Number(this.opts.prefs()['sub-pos'] ?? PLAYER_DEFAULTS['sub-pos']);
+    this.subLift = 0;
+    await mpv.start();
+    try {
+      await this.opts.windows.attach(mpv.pid!);
+    } catch (e) {
+      mpv.kill();
+      throw e;
+    }
+    this.mpv = mpv;
+
+    mpv.on('prop', (name: string, v: any) => this.onProp(name, v));
+    mpv.on('event', (msg: any) => this.onEvent(msg));
+    mpv.on('exit', () => this.onExit());
+
+    for (const p of ['time-pos', 'duration', 'pause', 'paused-for-cache', 'seeking', 'volume', 'mute', 'track-list', 'chapter-list', 'demuxer-cache-time', 'fullscreen', 'focused', 'osd-dimensions', ...Object.keys(PLAYER_DEFAULTS)])
+      await mpv.observe(p);
+
+    // Glass needs the libplacebo renderer and our shader; turn it off if mpv reports a shader error.
+    const vo = await mpv.get<string>('current-vo').catch(() => '');
+    const shaders = await mpv.get<string[]>('glsl-shaders').catch(() => [] as string[]);
+    this.state.glass = !!cfg && String(vo).startsWith('gpu-next') && shaders.some((x) => x.includes('marquee-glass'));
+    await mpv.command('request_log_messages', 'error').catch(() => undefined);
+    return mpv;
+  }
+
+  private onProp(name: string, v: any) {
+    if (name in PLAYER_DEFAULTS) {
+      if (name === 'sub-pos') v = this.subPosBase;
+      if (v != null) this.pushState({ props: { ...this.state.props, [name]: v } });
+      return;
+    }
+    switch (name) {
+      case 'time-pos':
+        if (typeof v === 'number') {
+          this.state.position = v;
+          this.updatePrompt();
+          this.pushState({}, false);
+        }
+        break;
+      case 'duration':
+        if (typeof v === 'number') this.pushState({ duration: v });
+        break;
+      case 'pause':
+        this.pushState({ paused: !!v });
+        if (this.cur?.started) this.report('/Sessions/Playing/Progress', this.progressBody({ EventName: v ? 'Pause' : 'Unpause' }));
+        break;
+      case 'paused-for-cache':
+      case 'seeking':
+        this.pushState({ buffering: !!v });
+        break;
+      case 'volume':
+        if (typeof v === 'number') this.pushState({ volume: v });
+        break;
+      case 'mute':
+        this.pushState({ muted: !!v });
+        break;
+      case 'fullscreen':
+        this.pushState({ fullscreen: !!v });
+        break;
+      case 'osd-dimensions':
+        if (v && typeof v.w === 'number') {
+          this.osd = { w: v.w, h: v.h, ml: v.ml || 0, mt: v.mt || 0 };
+          this.applyGlass();
+        }
+        break;
+      case 'focused':
+        // mpv's window was activated (title bar click, alt-tab): hand keys back to the controls.
+        if (v) setTimeout(() => this.opts.windows.focus(), 50);
+        break;
+      case 'demuxer-cache-time':
+        if (typeof v === 'number') this.pushState({ bufferedTo: v }, false);
+        break;
+      case 'chapter-list':
+        this.pushState({ chapters: Array.isArray(v) ? v.map((c: any) => c.time).filter((t: any) => typeof t === 'number') : [] });
+        break;
+      case 'track-list':
+        this.pushState({ tracks: Array.isArray(v) ? v.map(toTrack).filter((t: TrackInfo) => t.type !== 'video') : [] });
+        this.syncSelection();
+        break;
+    }
+  }
+
+  private onEvent(msg: any) {
+    if (msg.event === 'log-message') {
+      const text = `${msg.prefix || ''} ${msg.text || ''}`;
+      if (this.state.glass && /marquee glass|user shader|MQBLURX/i.test(text)) this.pushState({ glass: false });
+      return;
+    }
+    if (msg.event === 'client-message') {
+      const [name] = msg.args || [];
+      if (name === 'marquee-skip') this.skipIntro();
+      if (name === 'marquee-next') this.playNext();
+      // Keys pressed while mpv's own window has focus are forwarded to the controls.
+      if (name === 'marquee-key' && msg.args[1]) this.opts.windows.send('overlay:key', String(msg.args[1]));
+    } else if (msg.event === 'seek') {
+      clearTimeout(this.seekTimer);
+      this.seekTimer = setTimeout(() => {
+        if (this.cur?.started) this.report('/Sessions/Playing/Progress', this.progressBody({ EventName: 'TimeUpdate' }));
+      }, 800);
+    } else if (msg.event === 'end-file') {
+      if (this.switching) return;
+      if (msg.reason === 'eof') this.onEof();
+      else if (msg.reason === 'error') {
+        this.opts.emit({ type: 'error', message: `mpv could not play this file (${msg.file_error || 'unknown error'})` });
+        this.stop();
+      }
+    }
+  }
+
+  private async onEof() {
+    await this.reportStopped();
+    if (this.cur?.next) await this.playNext();
+    else this.stop();
+  }
+
+  private async onExit() {
+    this.mpv = undefined;
+    this.lastGlassOpts = '';
+    this.glassLayout = undefined;
+    clearInterval(this.progressTimer);
+    await this.reportStopped();
+    this.cur = undefined;
+    this.opts.windows.close();
+    this.opts.emit({ type: 'ended' });
+  }
+
+  private async reportStopped() {
+    if (!this.cur?.started) return;
+    this.cur.started = false;
+    clearInterval(this.progressTimer);
+    await this.report('/Sessions/Playing/Stopped', this.progressBody());
+  }
+
+  stop() {
+    if (this.mpv?.alive) this.mpv.command('quit').catch(() => this.mpv?.kill());
+    else this.opts.windows.close();
+  }
+
+  // ---------- Subtitle lift ----------
+
+  /** Effective sub-pos = the user's position minus the lift for the visible controls. */
+  private applySubPos() {
+    const pos = Math.max(0, Math.min(150, Math.round((this.subPosBase - this.subLift) * 10) / 10));
+    this.mpv?.set('sub-pos', pos).catch(() => undefined);
+    this.pushState({ props: { ...this.state.props, 'sub-pos': this.subPosBase } });
+  }
+
+  // ---------- Frosted glass ----------
+
+  /** The overlay reports where its glass controls are; mpv blurs the video behind them. */
+  setGlass(layout: GlassLayout) {
+    this.glassLayout = layout;
+    this.applyGlass();
+  }
+
+  private applyGlass() {
+    const mpv = this.mpv;
+    if (!mpv?.alive || !this.state.glass || !this.glassLayout) return;
+    if (this.glassBusy) {
+      this.glassDirty = true;
+      return;
+    }
+    const { dpr, rects } = this.glassLayout;
+    // Overlay CSS px -> window physical px -> picture (OUTPUT image) px.
+    const parts: string[] = [];
+    for (let i = 0; i < 4; i++) {
+      const r = rects[i];
+      const on = r && r.a > 0.001 && r.w > 0 && r.h > 0;
+      const f = (n: number) => (Math.round(n * 10) / 10).toString();
+      parts.push(
+        `mq${i}x=${on ? f(r.x * dpr - this.osd.ml) : 0}`,
+        `mq${i}y=${on ? f(r.y * dpr - this.osd.mt) : 0}`,
+        `mq${i}w=${on ? f(r.w * dpr) : 0}`,
+        `mq${i}h=${on ? f(r.h * dpr) : 0}`,
+        `mq${i}r=${on ? f(r.r * dpr) : 0}`,
+        `mq${i}a=${on ? (Math.round(r.a * 100) / 100).toString() : 0}`,
+      );
+    }
+    parts.push(`mq_sigma=${(Math.round(14 * dpr * 10) / 10).toString()}`);
+    const opts = parts.join(',');
+    if (opts === this.lastGlassOpts) return;
+    this.lastGlassOpts = opts;
+    this.glassBusy = true;
+    mpv
+      .set('glsl-shader-opts', opts)
+      .catch(() => undefined)
+      .finally(() => {
+        this.glassBusy = false;
+        if (this.glassDirty) {
+          this.glassDirty = false;
+          this.applyGlass();
+        }
+      });
+  }
+
+  // ---------- Overlay commands ----------
+
+  command(c: OverlayCommand) {
+    const mpv = this.mpv;
+    if (c.type === 'stop') return this.stop();
+    if (!mpv?.alive) return;
+    const ignore = () => undefined;
+    switch (c.type) {
+      case 'toggle-pause':
+        mpv.command('cycle', 'pause').catch(ignore);
+        break;
+      case 'fullscreen':
+        mpv.command('cycle', 'fullscreen').catch(ignore);
+        break;
+      case 'chapter':
+        if (this.state.chapters.length) mpv.command('add', 'chapter', c.by).catch(ignore);
+        else if (c.by < 0) mpv.command('seek', 0, 'absolute').catch(ignore);
+        break;
+      case 'seek':
+        mpv.command('seek', Math.max(0, c.to), 'absolute+exact').catch(ignore);
+        this.pushState({ position: c.to });
+        break;
+      case 'seek-rel':
+        mpv.command('seek', c.by, 'relative+exact').catch(ignore);
+        break;
+      case 'volume':
+        mpv.set('volume', Math.max(0, Math.min(130, c.value))).catch(ignore);
+        if (this.state.muted) mpv.set('mute', false).catch(ignore);
+        break;
+      case 'volume-rel':
+        mpv.command('add', 'volume', c.by).catch(ignore);
+        break;
+      case 'toggle-mute':
+        mpv.command('cycle', 'mute').catch(ignore);
+        break;
+      case 'aid':
+        mpv.set('aid', c.id).catch(ignore);
+        break;
+      case 'sid':
+        mpv.set('sid', c.id).catch(ignore);
+        break;
+      case 'cycle':
+        mpv.command('cycle', c.prop).catch(ignore);
+        break;
+      case 'skip-intro':
+        this.skipIntro();
+        break;
+      case 'next':
+        this.playNext();
+        break;
+      case 'stats':
+        mpv.command('script-binding', 'stats/display-stats-toggle').catch(ignore);
+        break;
+      case 'sub-lift':
+        this.subLift = Math.max(0, Math.min(60, c.pct));
+        this.applySubPos();
+        break;
+      case 'set':
+        if (!(c.prop in PLAYER_DEFAULTS)) return;
+        if (c.prop === 'sub-pos') {
+          this.subPosBase = Number(c.value);
+          this.applySubPos();
+          this.opts.savePref(c.prop, c.value);
+          break;
+        }
+        mpv.set(c.prop, c.value).catch(ignore);
+        if (REMEMBERED_PROPS.includes(c.prop)) this.opts.savePref(c.prop, c.value);
+        break;
+      case 'reset':
+        for (const p of c.props) {
+          if (!(p in PLAYER_DEFAULTS)) continue;
+          if (p === 'sub-pos') {
+            this.subPosBase = PLAYER_DEFAULTS['sub-pos'];
+            this.applySubPos();
+            this.opts.savePref(p, undefined);
+            continue;
+          }
+          mpv.set(p, PLAYER_DEFAULTS[p]).catch(ignore);
+          if (REMEMBERED_PROPS.includes(p)) this.opts.savePref(p, undefined);
+        }
+        break;
+    }
+  }
+
+  /**
+   * Map mpv's selected audio/subtitle tracks back to Jellyfin stream indexes, so
+   * progress reports (and the server's remembered choice) match what's playing.
+   * Runs on every track-list change: menu picks, the A/S keys and defaults alike.
+   */
+  private syncSelection(report = true) {
+    const c = this.cur;
+    if (!c?.started) return;
+    const jf: any[] = c.source.MediaStreams || [];
+    const pick = (type: 'audio' | 'sub', kind: 'Audio' | 'Subtitle'): number | undefined => {
+      if (!this.state.tracks.some((t) => t.type === type)) return undefined;
+      const sel = this.state.tracks.find((t) => t.type === type && t.selected);
+      if (!sel) return kind === 'Subtitle' ? -1 : undefined;
+      if (sel.external) {
+        const m = /\/Subtitles\/(\d+)\//.exec(sel.src || '');
+        return m ? Number(m[1]) : undefined;
+      }
+      const pos = this.state.tracks.filter((t) => t.type === type && !t.external).indexOf(sel);
+      return jf.filter((x) => x.Type === kind && !x.IsExternal)[pos]?.Index;
+    };
+    const audio = pick('audio', 'Audio');
+    const sub = pick('sub', 'Subtitle');
+    const audioChanged = audio !== undefined && audio !== c.audioIndex;
+    const subChanged = sub !== undefined && sub !== c.subtitleIndex;
+    if (audio !== undefined) c.audioIndex = audio;
+    if (sub !== undefined) c.subtitleIndex = sub;
+    if (report && (audioChanged || subChanged))
+      this.report('/Sessions/Playing/Progress', this.progressBody({ EventName: subChanged ? 'SubtitleTrackChange' : 'AudioTrackChange' }));
+  }
+
+  // ---------- Playing ----------
+
+  async play(req: PlayRequest): Promise<void> {
+    const s = req.session;
+    if (this.cur?.started) await this.reportStopped();
+
+    const item = await this.getItem(s, req.itemId);
+    const info = await this.api(s, `/Items/${req.itemId}/PlaybackInfo?userId=${s.userId}`, {
+      method: 'POST',
+      body: JSON.stringify({
+        UserId: s.userId,
+        MediaSourceId: req.mediaSourceId,
+        StartTimeTicks: req.startTicks ?? 0,
+        IsPlayback: true,
+        AutoOpenLiveStream: true,
+        EnableDirectPlay: true,
+        EnableDirectStream: true,
+        EnableTranscoding: false,
+        AllowVideoStreamCopy: true,
+        AllowAudioStreamCopy: true,
+        DeviceProfile: {
+          Name: 'Marquee (mpv)',
+          MaxStreamingBitrate: 1_000_000_000,
+          MaxStaticBitrate: 1_000_000_000,
+          DirectPlayProfiles: [{ Type: 'Video' }, { Type: 'Audio' }],
+          TranscodingProfiles: [],
+          SubtitleProfiles: ['srt', 'subrip', 'ass', 'ssa', 'vtt', 'webvtt', 'pgs', 'pgssub', 'dvdsub', 'dvbsub', 'sub', 'smi'].map(
+            (Format) => ({ Format, Method: 'Embed' }),
+          ),
+        },
+      }),
+    });
+    const sources: any[] = info?.MediaSources || item.MediaSources || [];
+    const source = sources.find((m) => m.Id === req.mediaSourceId) || sources[0];
+    if (!source) throw new Error('This item has no playable media.');
+
+    this.cur = {
+      req,
+      item,
+      source,
+      playSessionId: info?.PlaySessionId,
+      audioIndex: req.audioIndex ?? source.DefaultAudioStreamIndex,
+      subtitleIndex: req.subtitleIndex ?? source.DefaultSubtitleStreamIndex ?? -1,
+      started: false,
+    };
+
+    const { title, subtitle } = titles(item);
+    this.state = {
+      ...blankState(),
+      volume: this.state.volume || 100,
+      muted: this.state.muted,
+      props: this.state.props,
+      loading: true,
+      title,
+      subtitle,
+      position: (req.startTicks ?? 0) / TICKS,
+      duration: (item.RunTimeTicks ?? 0) / TICKS,
+    };
+
+    // Segments + next episode load in the background; they're not needed to start.
+    this.loadExtras(this.cur);
+
+    const url =
+      source.IsRemote && /^https?:/i.test(source.Path || '')
+        ? source.Path
+        : `${s.server}/Videos/${item.Id}/stream?static=true&mediaSourceId=${encodeURIComponent(source.Id)}` +
+          `&deviceId=${encodeURIComponent(this.opts.deviceId())}` +
+          (info?.PlaySessionId ? `&playSessionId=${info.PlaySessionId}` : '');
+
+    const mpv = await this.ensureMpv();
+    this.pushState({});
+    // The token goes in a header so it never appears in the URL. The value has no
+    // commas, so it's safe for mpv's comma-separated list option.
+    await mpv.set('http-header-fields', `X-Emby-Token: ${s.token}`);
+
+    const options: Record<string, string> = { 'force-media-title': subtitle ? `${title} · ${subtitle}` : title };
+    if (req.startTicks && req.startTicks > 0) options.start = String(req.startTicks / TICKS);
+
+    this.switching = true;
+    const loaded = mpv.waitFor((m) => m.event === 'file-loaded' || (m.event === 'end-file' && m.reason === 'error'), 120_000);
+    try {
+      await mpv.send({ name: 'loadfile', url, flags: 'replace', options });
+      const ev = await loaded;
+      if (ev.event !== 'file-loaded') throw new Error(`mpv could not open the stream (${ev.file_error || 'error'})`);
+    } finally {
+      this.switching = false;
+    }
+
+    await this.applyTracks(mpv, this.cur);
+    await mpv.set('pause', false).catch(() => undefined);
+
+    this.cur.started = true;
+    const fresh = ((await mpv.get<any[]>('track-list').catch(() => [])) || []) as any[];
+    this.state.tracks = fresh.map(toTrack).filter((t: TrackInfo) => t.type !== 'video');
+    this.syncSelection(false);
+    this.pushState({ loading: false });
+    await this.report('/Sessions/Playing', this.progressBody());
+    clearInterval(this.progressTimer);
+    this.progressTimer = setInterval(() => {
+      if (this.cur?.started) this.report('/Sessions/Playing/Progress', this.progressBody({ EventName: 'TimeUpdate' }));
+    }, 10_000);
+    this.opts.emit({ type: 'started', itemId: item.Id, title });
+  }
+
+  /** Dev-only: play a URL without Jellyfin, to preview the player UI (MARQUEE_TEST_URL). */
+  async playTest(url: string, title: string) {
+    this.state = { ...blankState(), loading: true, title, subtitle: 'Player preview' };
+    const mpv = await this.ensureMpv();
+    this.pushState({});
+    const loaded = mpv.waitFor((m) => m.event === 'file-loaded', 30_000);
+    await mpv.send({ name: 'loadfile', url, flags: 'replace', options: { 'force-media-title': title } });
+    await loaded;
+    this.pushState({ loading: false });
+  }
+
+  /** Add external subtitles and map Jellyfin stream indexes to mpv track ids. */
+  private async applyTracks(mpv: Mpv, c: Current) {
+    const s = c.req.session;
+    const streams: any[] = c.source.MediaStreams || [];
+    const externalSubs = streams.filter((x) => x.Type === 'Subtitle' && x.IsExternal);
+    for (const sub of externalSubs) {
+      const ext = subtitleExt(sub.Codec);
+      const subUrl = `${s.server}/Videos/${c.item.Id}/${c.source.Id}/Subtitles/${sub.Index}/0/Stream.${ext}`;
+      await mpv
+        .command('sub-add', subUrl, 'auto', sub.Title || '', sub.Language || '')
+        .catch(() => undefined);
+    }
+
+    const tracks = ((await mpv.get<any[]>('track-list').catch(() => [])) || []) as any[];
+
+    if (c.audioIndex != null) {
+      const jfAudio = streams.filter((x) => x.Type === 'Audio' && !x.IsExternal);
+      const pos = jfAudio.findIndex((x) => x.Index === c.audioIndex);
+      const mpvAudio = tracks.filter((t) => t.type === 'audio' && !t.external);
+      if (pos >= 0 && mpvAudio[pos]) await mpv.set('aid', mpvAudio[pos].id).catch(() => undefined);
+    }
+
+    if (c.subtitleIndex == null || c.subtitleIndex < 0) {
+      await mpv.set('sid', 'no').catch(() => undefined);
+    } else {
+      const chosen = streams.find((x) => x.Type === 'Subtitle' && x.Index === c.subtitleIndex);
+      let target: any;
+      if (chosen?.IsExternal) {
+        target = tracks.find(
+          (t) => t.type === 'sub' && t.external && String(t['external-filename'] || '').includes(`/Subtitles/${chosen.Index}/`),
+        );
+      } else if (chosen) {
+        const jfSubs = streams.filter((x) => x.Type === 'Subtitle' && !x.IsExternal);
+        const pos = jfSubs.findIndex((x) => x.Index === chosen.Index);
+        target = tracks.filter((t) => t.type === 'sub' && !t.external)[pos];
+      }
+      if (target) await mpv.set('sid', target.id).catch(() => undefined);
+    }
+  }
+
+  private async loadExtras(c: Current) {
+    const s = c.req.session;
+    try {
+      const seg = await this.api(s, `/MediaSegments/${c.item.Id}`);
+      for (const x of seg?.Items || []) {
+        if (x.Type === 'Intro' && !c.intro) c.intro = { start: x.StartTicks / TICKS, end: x.EndTicks / TICKS };
+        if (x.Type === 'Outro' && c.outroStart == null) c.outroStart = x.StartTicks / TICKS;
+      }
+    } catch {
+      /* server older than 10.10 or no segments */
+    }
+    if (c.item.Type === 'Episode' && c.item.SeriesId) {
+      try {
+        const eps = await this.api(
+          s,
+          `/Shows/${c.item.SeriesId}/Episodes?userId=${s.userId}&startItemId=${c.item.Id}&limit=2&fields=MediaSources`,
+        );
+        const next = (eps?.Items || [])[1];
+        if (next && next.Id !== c.item.Id) {
+          c.next = next;
+          if (this.cur === c) this.pushState({ hasNext: true });
+        }
+      } catch {
+        /* ignore */
+      }
+    }
+  }
+
+  // ---------- Skip intro / next episode ----------
+
+  private updatePrompt() {
+    const c = this.cur;
+    let prompt: OverlayState['prompt'];
+    if (c?.started) {
+      const t = this.state.position;
+      const d = this.state.duration;
+      if (c.intro && t >= c.intro.start && t < c.intro.end - 1) prompt = { kind: 'intro' };
+      else if (c.next && (c.outroStart != null ? t >= c.outroStart : d > 120 && t >= d - 30)) {
+        const n = c.next;
+        prompt = {
+          kind: 'next',
+          title: n.Name || '',
+          code: n.ParentIndexNumber != null && n.IndexNumber != null ? `S${n.ParentIndexNumber} · E${n.IndexNumber}` : '',
+          image: n.ImageTags?.Primary
+            ? `${c.req.session.server}/Items/${n.Id}/Images/Primary?maxWidth=480&tag=${n.ImageTags.Primary}`
+            : undefined,
+        };
+      }
+    }
+    if (JSON.stringify(prompt) !== JSON.stringify(this.state.prompt)) this.pushState({ prompt });
+  }
+
+  private skipIntro() {
+    const c = this.cur;
+    if (!c?.intro || !this.mpv) return;
+    if (this.state.position >= c.intro.start && this.state.position < c.intro.end) {
+      this.mpv.command('seek', c.intro.end, 'absolute').catch(() => undefined);
+      this.pushState({ prompt: undefined });
+    }
+  }
+
+  private async playNext() {
+    const c = this.cur;
+    if (!c?.next) return;
+    const next = c.next;
+    try {
+      await this.reportStopped();
+      await this.play({
+        session: c.req.session,
+        itemId: next.Id,
+        startTicks: next.UserData?.PlaybackPositionTicks || undefined,
+      });
+    } catch (e: any) {
+      this.opts.emit({ type: 'error', message: e?.message || String(e) });
+      this.stop();
+    }
+  }
+}
+
+function blankState(): OverlayState {
+  return {
+    loading: true,
+    title: '',
+    position: 0,
+    duration: 0,
+    paused: false,
+    buffering: false,
+    volume: 100,
+    muted: false,
+    fullscreen: false,
+    tracks: [],
+    chapters: [],
+    props: { ...PLAYER_DEFAULTS },
+  };
+}
+
+function toTrack(t: any): TrackInfo {
+  return {
+    id: t.id,
+    type: t.type,
+    title: t.title,
+    lang: t.lang,
+    codec: t.codec,
+    channels: t['demux-channel-count'],
+    external: !!t.external,
+    selected: !!t.selected,
+    forced: !!t.forced,
+    src: t['external-filename'] || undefined,
+  };
+}
+
+function subtitleExt(codec?: string) {
+  const c = (codec || 'srt').toLowerCase();
+  if (c === 'subrip') return 'srt';
+  if (c === 'webvtt') return 'vtt';
+  return c;
+}
+
+function titles(item: any): { title: string; subtitle?: string } {
+  if (item.Type === 'Episode') {
+    const code = item.ParentIndexNumber != null && item.IndexNumber != null ? `S${item.ParentIndexNumber} · E${item.IndexNumber}` : '';
+    return { title: item.SeriesName || item.Name, subtitle: [code, item.Name].filter(Boolean).join('  ') };
+  }
+  return { title: item.Name, subtitle: item.ProductionYear ? String(item.ProductionYear) : undefined };
+}

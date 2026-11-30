@@ -1,0 +1,151 @@
+// Types shared between the Electron main process and the renderer.
+
+export interface Session {
+  server: string;
+  token: string;
+  userId: string;
+  userName: string;
+  serverName?: string;
+}
+
+export interface PlayRequest {
+  session: Session;
+  itemId: string;
+  mediaSourceId?: string;
+  /** Jellyfin MediaStream.Index of the audio track, or undefined for default. */
+  audioIndex?: number;
+  /** Jellyfin MediaStream.Index of the subtitle track; -1 = off; undefined = default. */
+  subtitleIndex?: number;
+  /** Start position in ticks (1 tick = 100 ns). Omit to start from the beginning. */
+  startTicks?: number;
+}
+
+export interface Settings {
+  deviceId: string;
+  mpvPath?: string;
+  fullscreen: boolean;
+  /** Remembered player adjustments (subtitle style etc.), applied when mpv starts. */
+  playerPrefs?: Partial<PlayerProps>;
+}
+
+/** mpv properties the player's settings panel can change, with their defaults. */
+export const PLAYER_DEFAULTS = {
+  'sub-scale': 1,
+  'sub-pos': 100,
+  'sub-delay': 0,
+  'sub-color': '#FFFFFFFF',
+  'sub-border-style': 'outline-and-shadow',
+  'sub-bold': false,
+  'sub-italic': false,
+  'sub-font': 'Segoe UI Semibold',
+  'sub-border-size': 2.5,
+  'sub-shadow-offset': 1,
+  /** 'scale' keeps styled (ASS) subs as authored but scales them; 'force' applies our style to them too. */
+  'sub-ass-override': 'scale',
+  'audio-delay': 0,
+  speed: 1,
+  brightness: 0,
+  contrast: 0,
+  saturation: 0,
+  gamma: 0,
+  'video-aspect-override': '-1',
+  'video-zoom': 0,
+  deband: false,
+  deinterlace: false,
+  /** 1 = zoom to fill the screen (crops), 0 = fit. */
+  panscan: 0,
+};
+export type PlayerProps = { -readonly [K in keyof typeof PLAYER_DEFAULTS]: (typeof PLAYER_DEFAULTS)[K] extends boolean ? boolean : (typeof PLAYER_DEFAULTS)[K] extends number ? number : string };
+export type PlayerProp = keyof PlayerProps;
+/** Adjustments that are remembered between sessions. Sync tweaks (delays) and per-video picture fixes are not. */
+export const REMEMBERED_PROPS: PlayerProp[] = [
+  'sub-scale',
+  'sub-pos',
+  'sub-color',
+  'sub-border-style',
+  'sub-bold',
+  'sub-italic',
+  'sub-font',
+  'sub-border-size',
+  'sub-shadow-offset',
+  'sub-ass-override',
+  'deband',
+];
+
+export type PlayerEvent =
+  | { type: 'started'; itemId: string; title: string }
+  | { type: 'ended' }
+  | { type: 'error'; message: string };
+
+export interface TrackInfo {
+  id: number;
+  type: 'audio' | 'sub' | 'video';
+  title?: string;
+  lang?: string;
+  codec?: string;
+  channels?: number;
+  external?: boolean;
+  selected?: boolean;
+  forced?: boolean;
+  /** For external tracks: the URL/file mpv loaded it from. */
+  src?: string;
+}
+
+export interface OverlayState {
+  loading: boolean;
+  title: string;
+  subtitle?: string;
+  position: number;
+  duration: number;
+  /** Seconds of media buffered ahead (end time), for the scrubber's buffer bar. */
+  bufferedTo?: number;
+  paused: boolean;
+  buffering: boolean;
+  volume: number;
+  muted: boolean;
+  fullscreen: boolean;
+  tracks: TrackInfo[];
+  chapters: number[];
+  /** True when mpv can blur the video behind the controls (real frosted glass). */
+  glass?: boolean;
+  /** True when there's a next episode to play. */
+  hasNext?: boolean;
+  props: PlayerProps;
+  prompt?: { kind: 'intro' } | { kind: 'next'; title: string; code: string; image?: string };
+}
+
+/** A control's rounded rectangle in overlay CSS pixels, with its current opacity. */
+export interface GlassRect {
+  x: number;
+  y: number;
+  w: number;
+  h: number;
+  r: number;
+  a: number;
+}
+
+export interface GlassLayout {
+  dpr: number;
+  rects: GlassRect[];
+}
+
+export type OverlayCommand =
+  | { type: 'toggle-pause' }
+  | { type: 'seek'; to: number }
+  | { type: 'seek-rel'; by: number }
+  | { type: 'chapter'; by: 1 | -1 }
+  /** Raise subtitles by this % of the window height (so they clear the visible controls). */
+  | { type: 'sub-lift'; pct: number }
+  | { type: 'volume'; value: number }
+  | { type: 'volume-rel'; by: number }
+  | { type: 'toggle-mute' }
+  | { type: 'aid'; id: number | 'no' }
+  | { type: 'sid'; id: number | 'no' }
+  | { type: 'cycle'; prop: 'audio' | 'sub' }
+  | { type: 'fullscreen' }
+  | { type: 'skip-intro' }
+  | { type: 'next' }
+  | { type: 'set'; prop: PlayerProp; value: number | string | boolean }
+  | { type: 'reset'; props: PlayerProp[] }
+  | { type: 'stats' }
+  | { type: 'stop' };

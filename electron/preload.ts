@@ -1,0 +1,46 @@
+import { contextBridge, ipcRenderer } from 'electron';
+import type { GlassLayout, OverlayCommand, OverlayState, PlayRequest, PlayerEvent, Session, Settings } from './types';
+
+const api = {
+  session: {
+    get: (): Promise<Session | null> => ipcRenderer.invoke('session:get'),
+    set: (s: Session | null): Promise<void> => ipcRenderer.invoke('session:set', s),
+  },
+  settings: {
+    get: (): Promise<Settings & { mpvFound: string | null }> => ipcRenderer.invoke('settings:get'),
+    set: (patch: Partial<Settings>): Promise<Settings> => ipcRenderer.invoke('settings:set', patch),
+  },
+  player: {
+    play: (req: PlayRequest): Promise<{ ok: boolean; error?: string }> => ipcRenderer.invoke('player:play', req),
+    stop: (): Promise<void> => ipcRenderer.invoke('player:stop'),
+    onEvent: (cb: (e: PlayerEvent) => void) => {
+      const fn = (_: unknown, e: PlayerEvent) => cb(e);
+      ipcRenderer.on('player:event', fn);
+      return () => {
+        ipcRenderer.off('player:event', fn);
+      };
+    },
+  },
+  overlay: {
+    getState: (): Promise<OverlayState> => ipcRenderer.invoke('overlay:get-state'),
+    cmd: (c: OverlayCommand) => ipcRenderer.send('overlay:cmd', c),
+    glass: (layout: GlassLayout) => ipcRenderer.send('overlay:glass', layout),
+    onKey: (cb: (key: string) => void) => {
+      const fn = (_: unknown, k: string) => cb(k);
+      ipcRenderer.on('overlay:key', fn);
+      return () => {
+        ipcRenderer.off('overlay:key', fn);
+      };
+    },
+    onState: (cb: (s: OverlayState) => void) => {
+      const fn = (_: unknown, s: OverlayState) => cb(s);
+      ipcRenderer.on('overlay:state', fn);
+      return () => {
+        ipcRenderer.off('overlay:state', fn);
+      };
+    },
+  },
+};
+
+export type MarqueeApi = typeof api;
+contextBridge.exposeInMainWorld('marquee', api);

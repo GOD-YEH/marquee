@@ -1,0 +1,368 @@
+// Minimal typed Jellyfin REST client used by the renderer.
+import type { Session } from '../../electron/types';
+
+export type { Session };
+
+export interface UserData {
+  PlaybackPositionTicks?: number;
+  PlayedPercentage?: number;
+  Played?: boolean;
+  IsFavorite?: boolean;
+  UnplayedItemCount?: number;
+}
+
+export interface MediaStream {
+  Index: number;
+  Type: 'Video' | 'Audio' | 'Subtitle' | string;
+  Codec?: string;
+  Language?: string;
+  DisplayTitle?: string;
+  Title?: string;
+  IsExternal?: boolean;
+  IsDefault?: boolean;
+  Width?: number;
+  Height?: number;
+  VideoRange?: string;
+  VideoRangeType?: string;
+  Channels?: number;
+  ChannelLayout?: string;
+  Profile?: string;
+}
+
+export interface MediaSource {
+  Id: string;
+  Name?: string;
+  Container?: string;
+  Size?: number;
+  Bitrate?: number;
+  MediaStreams?: MediaStream[];
+  DefaultAudioStreamIndex?: number;
+  DefaultSubtitleStreamIndex?: number;
+}
+
+export interface Person {
+  Id: string;
+  Name: string;
+  Role?: string;
+  Type?: string;
+  PrimaryImageTag?: string;
+}
+
+export interface Item {
+  Id: string;
+  Name: string;
+  Type: string;
+  CollectionType?: string;
+  Overview?: string;
+  Taglines?: string[];
+  ProductionYear?: number;
+  PremiereDate?: string;
+  OfficialRating?: string;
+  CommunityRating?: number;
+  CriticRating?: number;
+  RunTimeTicks?: number;
+  Genres?: string[];
+  Studios?: { Name: string }[];
+  People?: Person[];
+  ImageTags?: Record<string, string>;
+  BackdropImageTags?: string[];
+  ParentBackdropItemId?: string;
+  ParentBackdropImageTags?: string[];
+  ParentThumbItemId?: string;
+  ParentThumbImageTag?: string;
+  ParentLogoItemId?: string;
+  ParentLogoImageTag?: string;
+  SeriesId?: string;
+  SeriesName?: string;
+  SeriesPrimaryImageTag?: string;
+  SeasonId?: string;
+  SeasonName?: string;
+  IndexNumber?: number;
+  ParentIndexNumber?: number;
+  ChildCount?: number;
+  UserData?: UserData;
+  MediaSources?: MediaSource[];
+  PrimaryImageAspectRatio?: number;
+  Status?: string;
+  EndDate?: string;
+}
+
+export interface ItemsResult {
+  Items: Item[];
+  TotalRecordCount: number;
+}
+
+const APP_VERSION = '0.1.0';
+export const TICKS_PER_SECOND = 10_000_000;
+
+export const ITEM_FIELDS = [
+  'Overview',
+  'PrimaryImageAspectRatio',
+  'Genres',
+  'Taglines',
+  'Studios',
+  'ChildCount',
+  'MediaSources',
+  'MediaStreams',
+  'People',
+  'ParentId',
+].join(',');
+
+const LIST_FIELDS = 'Overview,PrimaryImageAspectRatio,ChildCount,Genres';
+
+export function normalizeServer(input: string) {
+  let s = input.trim().replace(/\/+$/, '');
+  if (!/^https?:\/\//i.test(s)) s = `http://${s}`;
+  return s;
+}
+
+let deviceIdCache = '';
+export function setDeviceId(id: string) {
+  deviceIdCache = id;
+}
+
+function authHeader(token?: string) {
+  let h = `MediaBrowser Client="Marquee", Device="Windows", DeviceId="${deviceIdCache}", Version="${APP_VERSION}"`;
+  if (token) h += `, Token="${token}"`;
+  return h;
+}
+
+async function request<T>(server: string, path: string, token?: string, init: RequestInit = {}): Promise<T> {
+  const res = await fetch(server + path, {
+    ...init,
+    headers: { Authorization: authHeader(token), 'Content-Type': 'application/json', ...(init.headers || {}) },
+  });
+  if (!res.ok) {
+    const err = new Error(res.status === 401 ? 'Invalid username or password' : `Server returned HTTP ${res.status}`);
+    (err as any).status = res.status;
+    throw err;
+  }
+  const text = await res.text();
+  return (text ? JSON.parse(text) : null) as T;
+}
+
+export async function publicInfo(server: string) {
+  return request<{ ServerName: string; Version: string; Id: string }>(server, '/System/Info/Public');
+}
+
+export async function login(server: string, username: string, password: string): Promise<Session> {
+  const r = await request<{ AccessToken: string; User: { Id: string; Name: string } }>(
+    server,
+    '/Users/AuthenticateByName',
+    undefined,
+    { method: 'POST', body: JSON.stringify({ Username: username, Pw: password }) },
+  );
+  return { server, token: r.AccessToken, userId: r.User.Id, userName: r.User.Name };
+}
+
+function qs(params: Record<string, string | number | boolean | undefined>) {
+  const p = new URLSearchParams();
+  for (const [k, v] of Object.entries(params)) if (v !== undefined && v !== '') p.set(k, String(v));
+  const s = p.toString();
+  return s ? `?${s}` : '';
+}
+
+export class Jellyfin {
+  constructor(public s: Session) {}
+
+  get<T>(path: string, params: Record<string, string | number | boolean | undefined> = {}) {
+    return request<T>(this.s.server, path + qs(params), this.s.token);
+  }
+
+  post<T>(path: string, body?: unknown) {
+    return request<T>(this.s.server, path, this.s.token, { method: 'POST', body: body ? JSON.stringify(body) : undefined });
+  }
+
+  del<T>(path: string) {
+    return request<T>(this.s.server, path, this.s.token, { method: 'DELETE' });
+  }
+
+  logout() {
+    return this.post('/Sessions/Logout').catch(() => undefined);
+  }
+
+  views() {
+    return this.get<ItemsResult>('/UserViews', { userId: this.s.userId });
+  }
+
+  resume(limit = 16) {
+    return this.get<ItemsResult>('/UserItems/Resume', {
+      userId: this.s.userId,
+      limit,
+      fields: LIST_FIELDS,
+      mediaTypes: 'Video',
+      enableImageTypes: 'Primary,Backdrop,Thumb,Logo',
+    });
+  }
+
+  nextUp(limit = 16, seriesId?: string) {
+    return this.get<ItemsResult>('/Shows/NextUp', {
+      userId: this.s.userId,
+      limit,
+      seriesId,
+      fields: LIST_FIELDS,
+      enableResumable: false,
+      disableFirstEpisode: false,
+    });
+  }
+
+  latest(parentId: string, limit = 20) {
+    return this.get<Item[]>('/Items/Latest', {
+      userId: this.s.userId,
+      parentId,
+      limit,
+      fields: LIST_FIELDS,
+      groupItems: true,
+    });
+  }
+
+  items(params: Record<string, string | number | boolean | undefined>) {
+    return this.get<ItemsResult>('/Items', { userId: this.s.userId, fields: LIST_FIELDS, ...params });
+  }
+
+  item(id: string) {
+    return this.get<Item>(`/Items/${id}`, { userId: this.s.userId, fields: ITEM_FIELDS });
+  }
+
+  seasons(seriesId: string) {
+    return this.get<ItemsResult>(`/Shows/${seriesId}/Seasons`, { userId: this.s.userId, fields: LIST_FIELDS });
+  }
+
+  episodes(seriesId: string, seasonId: string) {
+    return this.get<ItemsResult>(`/Shows/${seriesId}/Episodes`, {
+      userId: this.s.userId,
+      seasonId,
+      fields: `${LIST_FIELDS},MediaSources`,
+    });
+  }
+
+  similar(id: string, limit = 12) {
+    return this.get<ItemsResult>(`/Items/${id}/Similar`, { userId: this.s.userId, limit, fields: LIST_FIELDS });
+  }
+
+  search(term: string, limit = 40) {
+    return this.items({
+      searchTerm: term,
+      recursive: true,
+      limit,
+      includeItemTypes: 'Movie,Series,Episode,BoxSet',
+    });
+  }
+
+  searchPeople(term: string, limit = 12) {
+    return this.get<ItemsResult>('/Persons', { searchTerm: term, limit, userId: this.s.userId });
+  }
+
+  setPlayed(id: string, played: boolean) {
+    const p = `/UserPlayedItems/${id}?userId=${this.s.userId}`;
+    return played ? this.post(p) : this.del(p);
+  }
+
+  setFavorite(id: string, fav: boolean) {
+    const p = `/UserFavoriteItems/${id}?userId=${this.s.userId}`;
+    return fav ? this.post(p) : this.del(p);
+  }
+
+  /** Builds an image URL. Returns undefined if the item doesn't have that image. */
+  image(
+    id: string | undefined,
+    type: 'Primary' | 'Backdrop' | 'Thumb' | 'Logo',
+    tag: string | undefined,
+    opts: { maxWidth?: number; maxHeight?: number; quality?: number } = {},
+  ) {
+    if (!id || !tag) return undefined;
+    return `${this.s.server}/Items/${id}/Images/${type}${qs({ tag, quality: opts.quality ?? 90, ...opts })}`;
+  }
+
+  // ---- Artwork helpers that fall back to parent (series) images ----
+
+  poster(it: Item, w = 400) {
+    if (it.ImageTags?.Primary && it.Type !== 'Episode') return this.image(it.Id, 'Primary', it.ImageTags.Primary, { maxWidth: w });
+    if (it.SeriesId && it.SeriesPrimaryImageTag) return this.image(it.SeriesId, 'Primary', it.SeriesPrimaryImageTag, { maxWidth: w });
+    return this.image(it.Id, 'Primary', it.ImageTags?.Primary, { maxWidth: w });
+  }
+
+  backdrop(it: Item, w = 1920) {
+    if (it.BackdropImageTags?.length) return this.image(it.Id, 'Backdrop', it.BackdropImageTags[0], { maxWidth: w });
+    if (it.ParentBackdropItemId && it.ParentBackdropImageTags?.length)
+      return this.image(it.ParentBackdropItemId, 'Backdrop', it.ParentBackdropImageTags[0], { maxWidth: w });
+    return undefined;
+  }
+
+  /** Landscape art for "Continue Watching" style cards. */
+  landscape(it: Item, w = 640) {
+    if (it.Type === 'Episode' && it.ImageTags?.Primary) return this.image(it.Id, 'Primary', it.ImageTags.Primary, { maxWidth: w });
+    if (it.ImageTags?.Thumb) return this.image(it.Id, 'Thumb', it.ImageTags.Thumb, { maxWidth: w });
+    if (it.ParentThumbItemId && it.ParentThumbImageTag) return this.image(it.ParentThumbItemId, 'Thumb', it.ParentThumbImageTag, { maxWidth: w });
+    return this.backdrop(it, w) || this.poster(it, w);
+  }
+
+  logo(it: Item, w = 800) {
+    if (it.ImageTags?.Logo) return this.image(it.Id, 'Logo', it.ImageTags.Logo, { maxWidth: w });
+    if (it.ParentLogoItemId && it.ParentLogoImageTag) return this.image(it.ParentLogoItemId, 'Logo', it.ParentLogoImageTag, { maxWidth: w });
+    return undefined;
+  }
+
+  personImage(p: Person, w = 240) {
+    return this.image(p.Id, 'Primary', p.PrimaryImageTag, { maxWidth: w });
+  }
+}
+
+// ---- Formatting helpers ----
+
+export function formatRuntime(ticks?: number) {
+  if (!ticks) return '';
+  const mins = Math.round(ticks / TICKS_PER_SECOND / 60);
+  const h = Math.floor(mins / 60);
+  const m = mins % 60;
+  return h ? `${h}h ${m}m` : `${m}m`;
+}
+
+export function remaining(it: Item) {
+  const pos = it.UserData?.PlaybackPositionTicks || 0;
+  if (!it.RunTimeTicks || !pos) return '';
+  const left = Math.max(0, it.RunTimeTicks - pos);
+  return `${formatRuntime(left)} left`;
+}
+
+export function episodeLabel(it: Item) {
+  if (it.Type !== 'Episode') return '';
+  const s = it.ParentIndexNumber != null ? `S${it.ParentIndexNumber}` : '';
+  const e = it.IndexNumber != null ? `E${it.IndexNumber}` : '';
+  return `${s}${s && e ? ' · ' : ''}${e}`;
+}
+
+export function progressPct(it: Item) {
+  const ud = it.UserData;
+  if (!ud) return 0;
+  if (ud.PlayedPercentage) return ud.PlayedPercentage;
+  if (ud.PlaybackPositionTicks && it.RunTimeTicks) return (ud.PlaybackPositionTicks / it.RunTimeTicks) * 100;
+  return 0;
+}
+
+/** Quality badges (4K, HDR, Dolby Vision, Atmos, 5.1 ...) for a media source. */
+export function mediaBadges(src?: MediaSource): string[] {
+  if (!src?.MediaStreams) return [];
+  const out: string[] = [];
+  const v = src.MediaStreams.find((s) => s.Type === 'Video');
+  if (v?.Width) {
+    if (v.Width >= 3800) out.push('4K');
+    else if (v.Width >= 1900) out.push('1080p');
+    else if (v.Width >= 1260) out.push('720p');
+    else out.push('SD');
+  }
+  const range = `${v?.VideoRangeType || v?.VideoRange || ''}`.toUpperCase();
+  if (range.includes('DOVI')) out.push('Dolby Vision');
+  else if (range.includes('HDR10PLUS')) out.push('HDR10+');
+  else if (range.includes('HDR') || range.includes('HLG') || range.includes('PQ')) out.push('HDR');
+  if (v?.Codec) out.push(v.Codec.toUpperCase().replace('H264', 'H.264').replace('HEVC', 'HEVC'));
+  const a = src.MediaStreams.find((s) => s.Type === 'Audio' && (s.IsDefault ?? true)) || src.MediaStreams.find((s) => s.Type === 'Audio');
+  if (a) {
+    const t = `${a.DisplayTitle || ''} ${a.Profile || ''}`.toLowerCase();
+    if (t.includes('atmos')) out.push('Atmos');
+    else if (a.Codec) out.push(a.Codec.toUpperCase().replace('EAC3', 'DD+').replace('AC3', 'DD').replace('TRUEHD', 'TrueHD'));
+    if (a.Channels) out.push(a.Channels >= 8 ? '7.1' : a.Channels >= 6 ? '5.1' : a.Channels === 2 ? 'Stereo' : `${a.Channels}ch`);
+  }
+  if (src.MediaStreams.some((s) => s.Type === 'Subtitle')) out.push('CC');
+  return [...new Set(out)];
+}

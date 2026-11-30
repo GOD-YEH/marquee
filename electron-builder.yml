@@ -1,0 +1,32 @@
+appId: app.marquee.player
+productName: Marquee
+directories:
+  output: release
+files:
+  - dist/**
+  - dist-electron/**
+  - package.json
+  # koffi ships binaries for every OS; keep only Windows x64.
+  - "!node_modules/koffi/build/koffi/!(win32_x64)/**"
+  - "!node_modules/koffi/{src,doc,vendor}/**"
+asarUnpack:
+  - node_modules/koffi/**
+extraResources:
+  - from: resources/mpv
+    to: mpv
+    filter: ["**/*"]
+  # License texts ship next to the app.
+  - from: LICENSE
+    to: LICENSE.txt
+  - from: THIRD_PARTY_NOTICES.md
+    to: THIRD_PARTY_NOTICES.md
+win:
+  target:
+    - nsis
+    - portable
+nsis:
+  oneClick: false
+  allowToChangeInstallationDirectory: true
+  artifactName: Marquee-Setup-${version}.exe
+portable:
+  artifactName: Marquee-Portable-${version}.exe

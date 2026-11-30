@@ -1,0 +1,324 @@
+// Player settings sheet: subtitles, audio and video adjustments. Built from the
+// same few parts as the control bar (Slider, segmented control, switch, icon
+// buttons) so everything shares one look.
+import { useEffect, useMemo, useState, type ReactNode } from 'react';
+import type { OverlayState, PlayerProp, TrackInfo } from '../../electron/types';
+import { cmd, Slider, trackLabel } from './bits';
+import { installedSubFonts, SUB_FONTS, type SubFont } from './fonts';
+import { I, Ico } from './icons';
+
+export type Tab = 'subtitles' | 'audio' | 'video';
+
+const set = (prop: PlayerProp, value: number | string | boolean) => cmd({ type: 'set', prop, value });
+const reset = (...props: PlayerProp[]) => cmd({ type: 'reset', props });
+
+export default function SettingsPanel({ s, tab, setTab, onClose }: { s: OverlayState; tab: Tab; setTab: (t: Tab) => void; onClose: () => void }) {
+  // Drill-in page inside the sheet (like a settings app): currently only the font list.
+  const [page, setPage] = useState<'main' | 'font'>('main');
+  useEffect(() => setPage('main'), [tab]);
+
+  return (
+    <div className="g sheet" data-glass onClick={(e) => e.stopPropagation()}>
+      <div className="sheet-head">
+        {page === 'font' ? (
+          <>
+            <button className="ib sm" onClick={() => setPage('main')} title="Back">
+              <Ico svg={I.chevronLeft} size={18} />
+            </button>
+            <div className="sheet-title">Font</div>
+          </>
+        ) : (
+          <Seg
+            value={tab}
+            options={[
+              ['subtitles', 'Subtitles'],
+              ['audio', 'Audio'],
+              ['video', 'Video'],
+            ]}
+            onChange={(t) => setTab(t as Tab)}
+            stretch
+          />
+        )}
+        <button className="ib sm" onClick={onClose} title="Close">
+          <Ico svg={I.dismiss} size={16} />
+        </button>
+      </div>
+      <div className="sheet-body">
+        {page === 'font' && <FontPicker current={String(s.props['sub-font'])} onPick={(f) => set('sub-font', f.family)} />}
+        {page === 'main' && tab === 'subtitles' && <Subtitles s={s} onFont={() => setPage('font')} />}
+        {page === 'main' && tab === 'audio' && <Audio s={s} />}
+        {page === 'main' && tab === 'video' && <Video s={s} />}
+      </div>
+    </div>
+  );
+}
+
+// ---------------- Tabs ----------------
+
+function Subtitles({ s, onFont }: { s: OverlayState; onFont: () => void }) {
+  const p = s.props;
+  const color = String(p['sub-color']).replace('#', '').slice(-6).toUpperCase();
+  const font = SUB_FONTS.find((x) => x.family === p['sub-font']);
+  return (
+    <>
+      <Section title="Track">
+        <TrackList tracks={s.tracks.filter((t) => t.type === 'sub')} offOption onPick={(id) => cmd({ type: 'sid', id })} />
+      </Section>
+      <Section title="Text" onReset={() => reset('sub-font', 'sub-scale', 'sub-bold', 'sub-italic')}>
+        <button className="row row-btn" onClick={onFont}>
+          <div className="row-label">
+            <span>Font</span>
+          </div>
+          <span className="row-value" style={font?.css}>
+            {String(p['sub-font']) || 'Default'}
+          </span>
+          <Ico svg={I.chevronRight} size={16} />
+        </button>
+        <SliderRow label="Size" min={0.5} max={2} step={0.05} value={p['sub-scale']} text={(v) => `${Math.round(v * 100)}%`} onChange={(v) => set('sub-scale', v)} onReset={() => reset('sub-scale')} />
+        <Row label="Bold">
+          <Switch on={!!p['sub-bold']} onChange={(v) => set('sub-bold', v)} />
+        </Row>
+        <Row label="Italic">
+          <Switch on={!!p['sub-italic']} onChange={(v) => set('sub-italic', v)} />
+        </Row>
+      </Section>
+      <Section title="Style" onReset={() => reset('sub-color', 'sub-border-style', 'sub-border-size', 'sub-shadow-offset', 'sub-pos')}>
+        <Row label="Color">
+          <div className="swatches">
+            {['FFFFFF', 'FFE14D', 'A8E6FF', 'BDBDBD'].map((c) => (
+              <button key={c} className={`swatch ${color === c ? 'on' : ''}`} style={{ background: `#${c}` }} onClick={() => set('sub-color', `#${c}`)} aria-label={`#${c}`} />
+            ))}
+          </div>
+        </Row>
+        <Row label="Background">
+          <Seg
+            value={String(p['sub-border-style'])}
+            options={[
+              ['outline-and-shadow', 'None'],
+              ['background-box', 'Box'],
+              ['opaque-box', 'Shade'],
+            ]}
+            onChange={(v) => set('sub-border-style', v)}
+          />
+        </Row>
+        <SliderRow label="Outline" min={0} max={5} step={0.5} value={p['sub-border-size']} text={(v) => (v === 0 ? 'Off' : v.toFixed(1))} onChange={(v) => set('sub-border-size', v)} onReset={() => reset('sub-border-size')} />
+        <SliderRow label="Shadow" min={0} max={4} step={0.5} value={p['sub-shadow-offset']} text={(v) => (v === 0 ? 'Off' : v.toFixed(1))} onChange={(v) => set('sub-shadow-offset', v)} onReset={() => reset('sub-shadow-offset')} />
+        <SliderRow label="Position" min={50} max={100} step={1} value={p['sub-pos']} text={(v) => (v >= 100 ? 'Bottom' : `${Math.round(100 - v)}% up`)} onChange={(v) => set('sub-pos', v)} onReset={() => reset('sub-pos')} />
+      </Section>
+      <Section title="Styled subtitles">
+        <Row label="Use my style" hint="Apply these settings to anime (ASS) subtitles too" wide>
+          <Switch on={p['sub-ass-override'] === 'force'} onChange={(v) => set('sub-ass-override', v ? 'force' : 'scale')} />
+        </Row>
+      </Section>
+      <Section title="Timing" onReset={() => reset('sub-delay')}>
+        <Stepper label="Delay" value={p['sub-delay']} step={0.1} text={(v) => `${v > 0 ? '+' : ''}${v.toFixed(1)} s`} onChange={(v) => set('sub-delay', v)} />
+      </Section>
+    </>
+  );
+}
+
+/** Installed subtitle fonts, each previewed in its own typeface, grouped by script. */
+function FontPicker({ current, onPick }: { current: string; onPick: (f: SubFont) => void }) {
+  const fonts = useMemo(() => installedSubFonts(), []);
+  const groups = (['Standard', 'Chinese', 'Japanese', 'Korean'] as const).map((g) => [g, fonts.filter((x) => x.group === g)] as const);
+  return (
+    <>
+      {groups.map(([g, list]) =>
+        list.length ? (
+          <Section key={g} title={g}>
+            <div className="opts tall">
+              {list.map((sf) => (
+                <button key={sf.family} className={`opt ${current === sf.family ? 'on' : ''}`} onClick={() => onPick(sf)}>
+                  <span className="opt-check">{current === sf.family && <Ico svg={I.checkmark} size={16} />}</span>
+                  <span className="opt-main font-name" style={sf.css}>
+                    {sf.family}
+                  </span>
+                  <span className="opt-sample" style={sf.css}>
+                    {sf.sample}
+                  </span>
+                </button>
+              ))}
+            </div>
+          </Section>
+        ) : null,
+      )}
+      <div className="note">Plain subtitles (SRT) use this font. Anime (ASS) subtitles keep their own fonts unless “Use my style” is on.</div>
+    </>
+  );
+}
+
+function Audio({ s }: { s: OverlayState }) {
+  const p = s.props;
+  return (
+    <>
+      <Section title="Track">
+        <TrackList tracks={s.tracks.filter((t) => t.type === 'audio')} onPick={(id) => cmd({ type: 'aid', id })} />
+      </Section>
+      <Section title="Sound">
+        <SliderRow label="Volume" min={0} max={130} step={1} value={s.muted ? 0 : s.volume} text={(v) => `${Math.round(v)}%`} onChange={(v) => cmd({ type: 'volume', value: v })} onReset={() => cmd({ type: 'volume', value: 100 })} />
+      </Section>
+      <Section title="Timing" onReset={() => reset('audio-delay')}>
+        <Stepper label="Delay" value={p['audio-delay']} step={0.05} text={(v) => `${v > 0 ? '+' : ''}${Math.round(v * 1000)} ms`} onChange={(v) => set('audio-delay', v)} />
+      </Section>
+      <Section title="Speed" onReset={() => reset('speed')}>
+        <Seg value={String(p.speed)} options={[0.5, 0.75, 1, 1.25, 1.5, 2].map((v) => [String(v), `${v}×`])} onChange={(v) => set('speed', Number(v))} stretch />
+      </Section>
+    </>
+  );
+}
+
+const ASPECTS: [string, string, number][] = [
+  ['-1', 'Auto', -1],
+  ['16:9', '16:9', 16 / 9],
+  ['4:3', '4:3', 4 / 3],
+  ['2.35:1', '2.35', 2.35],
+];
+
+function Video({ s }: { s: OverlayState }) {
+  const p = s.props;
+  const n = Number(p['video-aspect-override']);
+  const aspect = ASPECTS.find(([, , a]) => (a < 0 ? !(n > 0) : Math.abs(a - n) < 0.01))?.[0] ?? '-1';
+  const deint = String(p.deinterlace) === 'yes' || (p.deinterlace as unknown) === true;
+  const signed = (v: number) => (Math.round(v) === 0 ? '0' : `${v > 0 ? '+' : ''}${Math.round(v)}`);
+  return (
+    <>
+      <Section title="Picture" onReset={() => reset('brightness', 'contrast', 'saturation', 'gamma')}>
+        <SliderRow label="Brightness" min={-50} max={50} step={1} origin={0} value={p.brightness} text={signed} onChange={(v) => set('brightness', v)} onReset={() => reset('brightness')} />
+        <SliderRow label="Contrast" min={-50} max={50} step={1} origin={0} value={p.contrast} text={signed} onChange={(v) => set('contrast', v)} onReset={() => reset('contrast')} />
+        <SliderRow label="Saturation" min={-100} max={100} step={1} origin={0} value={p.saturation} text={signed} onChange={(v) => set('saturation', v)} onReset={() => reset('saturation')} />
+        <SliderRow label="Gamma" min={-50} max={50} step={1} origin={0} value={p.gamma} text={signed} onChange={(v) => set('gamma', v)} onReset={() => reset('gamma')} />
+      </Section>
+      <Section title="Frame" onReset={() => reset('video-aspect-override', 'video-zoom', 'panscan')}>
+        <Row label="Aspect">
+          <Seg value={aspect} options={ASPECTS.map(([v, l]) => [v, l])} onChange={(v) => set('video-aspect-override', v)} />
+        </Row>
+        <SliderRow label="Zoom" min={-0.5} max={1} step={0.05} origin={0} value={p['video-zoom']} text={(v) => `${Math.round(Math.pow(2, v) * 100)}%`} onChange={(v) => set('video-zoom', v)} onReset={() => reset('video-zoom')} />
+      </Section>
+      <Section title="Processing">
+        <Row label="Deband" hint="Smooths colour banding">
+          <Switch on={!!p.deband} onChange={(v) => set('deband', v)} />
+        </Row>
+        <Row label="Deinterlace" hint="For TV and DVD sources">
+          <Switch on={deint} onChange={(v) => set('deinterlace', v ? 'yes' : 'no')} />
+        </Row>
+        <Row label="Statistics">
+          <button className="chip" onClick={() => cmd({ type: 'stats' })}>
+            Show
+          </button>
+        </Row>
+      </Section>
+    </>
+  );
+}
+
+// ---------------- Building blocks ----------------
+
+function Section({ title, onReset, children }: { title: string; onReset?: () => void; children: ReactNode }) {
+  return (
+    <section className="sec">
+      <div className="sec-head">
+        <span>{title}</span>
+        {onReset && (
+          <button className="link" onClick={onReset}>
+            Reset
+          </button>
+        )}
+      </div>
+      {children}
+    </section>
+  );
+}
+
+function Row({ label, hint, wide, children }: { label: string; hint?: string; wide?: boolean; children: ReactNode }) {
+  return (
+    <div className="row">
+      <div className={`row-label ${wide ? 'wide' : ''}`}>
+        <span>{label}</span>
+        {hint && <small>{hint}</small>}
+      </div>
+      <div className="row-ctl">{children}</div>
+    </div>
+  );
+}
+
+function SliderRow(props: {
+  label: string;
+  min: number;
+  max: number;
+  step: number;
+  value: number;
+  origin?: number;
+  text: (v: number) => string;
+  onChange: (v: number) => void;
+  onReset?: () => void;
+}) {
+  const v = Number(props.value) || 0;
+  return (
+    <div className="row">
+      <div className="row-label">
+        <span>{props.label}</span>
+      </div>
+      <Slider className="row-slider" value={v} min={props.min} max={props.max} step={props.step} origin={props.origin} onChange={props.onChange} onReset={props.onReset} />
+      <div className="row-val">{props.text(v)}</div>
+    </div>
+  );
+}
+
+function Stepper({ label, value, step, text, onChange }: { label: string; value: number; step: number; text: (v: number) => string; onChange: (v: number) => void }) {
+  const v = Number(value) || 0;
+  const go = (d: number) => onChange(Math.round((v + d) * 1000) / 1000);
+  return (
+    <Row label={label}>
+      <div className="stepper">
+        <button className="ib sm" onClick={() => go(-step)} aria-label="Less">
+          −
+        </button>
+        <span>{text(v)}</span>
+        <button className="ib sm" onClick={() => go(step)} aria-label="More">
+          +
+        </button>
+      </div>
+    </Row>
+  );
+}
+
+function Seg({ value, options, onChange, stretch }: { value: string; options: [string, string][]; onChange: (v: string) => void; stretch?: boolean }) {
+  return (
+    <div className={`seg ${stretch ? 'stretch' : ''}`}>
+      {options.map(([v, l]) => (
+        <button key={v} className={value === v ? 'on' : ''} onClick={() => onChange(v)}>
+          {l}
+        </button>
+      ))}
+    </div>
+  );
+}
+
+function Switch({ on, onChange }: { on: boolean; onChange: (v: boolean) => void }) {
+  return <button className={`switch ${on ? 'on' : ''}`} onClick={() => onChange(!on)} role="switch" aria-checked={on} />;
+}
+
+function TrackList({ tracks, onPick, offOption }: { tracks: TrackInfo[]; onPick: (id: number | 'no') => void; offOption?: boolean }) {
+  const none = !tracks.some((t) => t.selected);
+  if (!tracks.length && !offOption) return <div className="note">No tracks</div>;
+  return (
+    <div className="opts">
+      {offOption && (
+        <button className={`opt ${none ? 'on' : ''}`} onClick={() => onPick('no')}>
+          <span className="opt-check">{none && <Ico svg={I.checkmark} size={16} />}</span>
+          <span className="opt-main">Off</span>
+        </button>
+      )}
+      {tracks.map((t) => {
+        const l = trackLabel(t);
+        return (
+          <button key={t.id} className={`opt ${t.selected ? 'on' : ''}`} onClick={() => onPick(t.id)}>
+            <span className="opt-check">{t.selected && <Ico svg={I.checkmark} size={16} />}</span>
+            <span className="opt-main">{l.main}</span>
+            {l.extra && <span className="opt-sub">{l.extra}</span>}
+          </button>
+        );
+      })}
+    </div>
+  );
+}

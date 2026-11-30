@@ -1,0 +1,776 @@
+/* ==========================================================================
+   Player overlay — one material, one radius scale, one icon-button style,
+   one type scale. Drawn in a transparent window pinned above mpv's window;
+   mpv blurs the video behind every [data-glass] element (see
+   resources/mpv/shaders/marquee-glass.glsl), so .g reads as real frosted glass.
+   ========================================================================== */
+
+html.overlay-mode,
+html.overlay-mode body {
+  margin: 0;
+  background: transparent !important;
+  overflow: hidden;
+  user-select: none;
+  -webkit-font-smoothing: antialiased;
+}
+
+.ov {
+  /* --- tokens --- */
+  --font: 'Segoe UI Variable Text', 'Segoe UI', system-ui, sans-serif;
+  --font-display: 'Segoe UI Variable Display', 'Segoe UI', system-ui, sans-serif;
+  --text-1: #ffffff;
+  --text-2: rgba(255, 255, 255, 0.72);
+  --text-3: rgba(255, 255, 255, 0.48);
+  --hover: rgba(255, 255, 255, 0.12);
+  --press: rgba(255, 255, 255, 0.2);
+  --track: rgba(255, 255, 255, 0.26);
+  --hair: rgba(255, 255, 255, 0.16);
+  --tint: rgba(28, 28, 32, 0.86); /* no blur available: near-solid */
+  --r-bar: 24px;
+  --r-sheet: 22px;
+  --ease: cubic-bezier(0.2, 0.7, 0.2, 1);
+  --fade: 0.32s;
+
+  position: fixed;
+  inset: 0;
+  color: var(--text-1);
+  font: 13px/1.35 var(--font);
+}
+.ov.glass-on {
+  --tint: rgba(30, 30, 34, 0.34); /* real blur underneath: let it through */
+}
+.ov.idle {
+  cursor: none;
+}
+/* Zero-specificity reset so component classes below always win. */
+:where(.ov) button {
+  font: inherit;
+  color: inherit;
+  background: none;
+  border: 0;
+  padding: 0;
+  margin: 0;
+  cursor: pointer;
+}
+.ov-surface {
+  position: absolute;
+  inset: 0;
+}
+
+/* Show/hide: opacity only (no movement), so the blur behind stays aligned. */
+.ov-close,
+.ov-info,
+.ov-dock {
+  transition: opacity var(--fade) var(--ease);
+}
+.ov.idle .ov-close,
+.ov.idle .ov-info,
+.ov.idle .ov-dock {
+  opacity: 0;
+  pointer-events: none;
+}
+
+/* ---------- Material ---------- */
+.g {
+  position: relative;
+  isolation: isolate;
+  background: linear-gradient(180deg, rgba(255, 255, 255, 0.1), rgba(255, 255, 255, 0.025) 55%, rgba(255, 255, 255, 0)), var(--tint);
+  box-shadow:
+    inset 0 0 0 0.5px var(--hair),
+    inset 0 1px 0 rgba(255, 255, 255, 0.1),
+    0 12px 36px rgba(0, 0, 0, 0.26);
+}
+/* Fine grain so the surface reads as frosted, not plastic. */
+.g::before {
+  content: '';
+  position: absolute;
+  inset: 0;
+  border-radius: inherit;
+  background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='160' height='160'%3E%3Cfilter id='n'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='0.9' numOctaves='3' stitchTiles='stitch'/%3E%3CfeColorMatrix values='0 0 0 0 1 0 0 0 0 1 0 0 0 0 1 0 0 0 0.6 0'/%3E%3C/filter%3E%3Crect width='100%25' height='100%25' filter='url(%23n)'/%3E%3C/svg%3E");
+  opacity: 0.045;
+  pointer-events: none;
+  z-index: -1;
+}
+/* Small transient bits (OSD, tooltip) aren't blurred: keep them near-solid. */
+.g.solid {
+  background: rgba(28, 28, 32, 0.88);
+}
+
+/* ---------- Icons & icon buttons ---------- */
+.ico {
+  display: inline-block;
+  flex: 0 0 auto;
+  line-height: 0;
+}
+.ico svg {
+  width: 100%;
+  height: 100%;
+  fill: currentColor;
+  display: block;
+}
+.ib {
+  width: 36px;
+  height: 36px;
+  border-radius: 50%;
+  display: inline-grid;
+  place-items: center;
+  flex: 0 0 auto;
+  color: var(--text-1);
+  transition: background 0.15s, transform 0.12s, opacity 0.15s;
+}
+.ib:hover {
+  background: var(--hover);
+}
+.ib:active {
+  background: var(--press);
+  transform: scale(0.92);
+}
+.ib.on {
+  background: var(--press);
+}
+.ib.lg {
+  width: 48px;
+  height: 48px;
+}
+.ib.sm {
+  width: 28px;
+  height: 28px;
+  font-size: 16px;
+}
+.ib:disabled {
+  opacity: 0.32;
+  pointer-events: none;
+}
+
+/* ---------- Close + title ---------- */
+.ov-close {
+  position: absolute;
+  top: 18px;
+  left: 18px;
+  height: 32px;
+  padding: 0 14px 0 11px;
+  border-radius: 16px;
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  font-weight: 600;
+  font-size: 12.5px;
+}
+.ov-close:hover {
+  background-color: rgba(255, 255, 255, 0.06);
+}
+.ov-info {
+  position: absolute;
+  top: 64px;
+  left: 22px;
+  max-width: 55%;
+  pointer-events: none;
+  text-shadow: 0 1px 12px rgba(0, 0, 0, 0.6);
+}
+.ov-title {
+  font: 600 20px/1.2 var(--font-display);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.ov-sub {
+  margin-top: 3px;
+  color: var(--text-2);
+}
+
+.ov-spinner {
+  position: absolute;
+  left: 50%;
+  top: 50%;
+  width: 34px;
+  height: 34px;
+  margin: -17px 0 0 -17px;
+  border-radius: 50%;
+  border: 2.5px solid rgba(255, 255, 255, 0.22);
+  border-top-color: #fff;
+  animation: ov-spin 0.8s linear infinite;
+  pointer-events: none;
+}
+@keyframes ov-spin {
+  to {
+    transform: rotate(360deg);
+  }
+}
+
+/* ---------- Control bar ---------- */
+.ov-dock {
+  position: absolute;
+  left: 50%;
+  bottom: clamp(44px, 8vh, 96px);
+  width: clamp(480px, 38vw, 600px);
+  max-width: calc(100% - 32px);
+  transform: translateX(-50%);
+}
+.bar {
+  border-radius: var(--r-bar);
+  padding: 8px 20px 14px;
+}
+.bar-row {
+  display: grid;
+  grid-template-columns: 1fr auto 1fr;
+  align-items: center;
+  height: 50px;
+}
+.bar-side {
+  display: flex;
+  align-items: center;
+  gap: 2px;
+}
+.bar-side.right {
+  justify-content: flex-end;
+}
+/* Pull the outermost buttons out by their padding so icon edges line up with the time labels. */
+.bar-side.left > .ib:first-child {
+  margin-left: -8px;
+}
+.bar-side.right > .ib:last-child {
+  margin-right: -8px;
+}
+.bar-center {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+/* ---------- Slider (volume + every setting) ---------- */
+.sl {
+  position: relative;
+  height: 20px;
+  display: flex;
+  align-items: center;
+  cursor: pointer;
+  touch-action: none;
+}
+.sl-track {
+  position: relative;
+  width: 100%;
+  height: 4px;
+  border-radius: 2px;
+  background: var(--track);
+}
+.sl-fill {
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  border-radius: 2px;
+  background: #fff;
+}
+.sl-knob {
+  position: absolute;
+  top: 50%;
+  width: 12px;
+  height: 12px;
+  margin: -6px 0 0 -6px;
+  border-radius: 50%;
+  background: #fff;
+  box-shadow: 0 1px 3px rgba(0, 0, 0, 0.35), 0 0 0 0.5px rgba(0, 0, 0, 0.08);
+  transition: transform 0.12s var(--ease);
+  pointer-events: none;
+}
+.sl:hover .sl-knob,
+.sl.dragging .sl-knob {
+  transform: scale(1.2);
+}
+.sl.vol {
+  width: 84px;
+  margin-left: 4px;
+}
+
+/* ---------- Timeline ---------- */
+.tl {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  margin-top: 2px;
+}
+.tl-time {
+  min-width: 42px;
+  font-size: 11.5px;
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
+  color: var(--text-2);
+}
+.tl-time.right {
+  text-align: right;
+}
+.tl-hit {
+  position: relative;
+  flex: 1;
+  height: 20px;
+  display: flex;
+  align-items: center;
+  cursor: pointer;
+  touch-action: none;
+}
+.tl-track {
+  position: relative;
+  width: 100%;
+  height: 4px;
+  border-radius: 2px;
+  background: var(--track);
+  overflow: hidden;
+  transition: height 0.15s var(--ease);
+}
+.tl-hit:hover .tl-track,
+.tl-hit.dragging .tl-track {
+  height: 6px;
+}
+.tl-buf,
+.tl-fill {
+  position: absolute;
+  inset: 0;
+  transform-origin: 0 50%;
+  will-change: transform;
+}
+.tl-buf {
+  background: rgba(255, 255, 255, 0.18);
+}
+.tl-fill {
+  background: #fff;
+  transform: scaleX(0);
+}
+.tl-chap {
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  width: 2px;
+  margin-left: -1px;
+  background: rgba(0, 0, 0, 0.45);
+}
+.tl-knob {
+  position: absolute;
+  top: 50%;
+  left: 0;
+  width: 12px;
+  height: 12px;
+  margin: -6px 0 0 -6px;
+  border-radius: 50%;
+  background: #fff;
+  box-shadow: 0 1px 3px rgba(0, 0, 0, 0.35), 0 0 0 0.5px rgba(0, 0, 0, 0.08);
+  pointer-events: none;
+  transition: transform 0.12s var(--ease);
+  will-change: left;
+}
+.tl-hit:hover .tl-knob,
+.tl-hit.dragging .tl-knob {
+  transform: scale(1.2);
+}
+.tl-tip {
+  position: absolute;
+  bottom: 24px;
+  transform: translateX(-50%);
+  padding: 4px 10px;
+  border-radius: 10px;
+  font-size: 11.5px;
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+  pointer-events: none;
+}
+
+/* ---------- Settings sheet ---------- */
+.sheet {
+  position: absolute;
+  right: 0;
+  bottom: calc(100% + 12px);
+  width: 344px;
+  max-height: min(66vh, 600px);
+  border-radius: var(--r-sheet);
+  display: flex;
+  flex-direction: column;
+  animation: ov-in 0.2s var(--ease);
+}
+@keyframes ov-in {
+  from {
+    opacity: 0;
+  }
+}
+.sheet-head {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 12px 12px 8px 14px;
+}
+.sheet-body {
+  overflow-y: auto;
+  padding: 0 16px 10px;
+}
+.sheet-body::-webkit-scrollbar {
+  width: 0;
+}
+.sec {
+  padding: 10px 0 6px;
+}
+.sec + .sec {
+  border-top: 0.5px solid rgba(255, 255, 255, 0.1);
+}
+.sec-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  height: 22px;
+  margin-bottom: 4px;
+  font-size: 11px;
+  font-weight: 600;
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+  color: var(--text-3);
+}
+.link {
+  margin-right: -8px; /* text lines up with the values column */
+  font-size: 11.5px;
+  font-weight: 600;
+  letter-spacing: 0;
+  text-transform: none;
+  color: var(--text-2);
+  padding: 2px 8px;
+  border-radius: 8px;
+}
+.link:hover {
+  color: #fff;
+  background: var(--hover);
+}
+.row {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  min-height: 38px;
+}
+.row-label {
+  width: 86px;
+  flex: 0 0 auto;
+  display: flex;
+  flex-direction: column;
+  line-height: 1.25;
+}
+.row-label small {
+  font-size: 11px;
+  color: var(--text-3);
+  white-space: nowrap;
+}
+.row-ctl {
+  margin-left: auto;
+  display: flex;
+  align-items: center;
+}
+.row-slider {
+  flex: 1;
+}
+.row-val {
+  width: 50px;
+  text-align: right;
+  font-size: 12px;
+  font-variant-numeric: tabular-nums;
+  color: var(--text-2);
+}
+
+/* Segmented control */
+.seg {
+  display: inline-flex;
+  padding: 2px;
+  gap: 2px;
+  border-radius: 10px;
+  background: rgba(255, 255, 255, 0.08);
+}
+.seg.stretch {
+  display: flex;
+  flex: 1;
+}
+.seg.stretch button {
+  flex: 1;
+}
+.seg button {
+  height: 26px;
+  padding: 0 10px;
+  border-radius: 8px;
+  font-size: 12.5px;
+  font-weight: 500;
+  color: var(--text-2);
+  transition: background 0.15s, color 0.15s;
+}
+.seg button:hover {
+  color: #fff;
+}
+.seg button.on {
+  background: rgba(255, 255, 255, 0.2);
+  color: #fff;
+  font-weight: 600;
+  box-shadow: 0 1px 2px rgba(0, 0, 0, 0.2);
+}
+
+/* Switch */
+.switch {
+  position: relative;
+  width: 38px;
+  height: 22px;
+  border-radius: 11px;
+  background: rgba(255, 255, 255, 0.22);
+  transition: background 0.2s;
+}
+.switch::after {
+  content: '';
+  position: absolute;
+  top: 2px;
+  left: 2px;
+  width: 18px;
+  height: 18px;
+  border-radius: 50%;
+  background: #fff;
+  box-shadow: 0 1px 3px rgba(0, 0, 0, 0.3);
+  transition: transform 0.2s var(--ease);
+}
+.switch.on {
+  background: #fff;
+}
+.switch.on::after {
+  background: #1c1c20;
+  transform: translateX(16px);
+}
+
+/* Stepper */
+.stepper {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+}
+.stepper span {
+  min-width: 70px;
+  text-align: center;
+  font-size: 12.5px;
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
+}
+
+/* Colour swatches */
+.swatches {
+  display: flex;
+  gap: 10px;
+}
+.swatch {
+  width: 20px;
+  height: 20px;
+  border-radius: 50%;
+  box-shadow: inset 0 0 0 0.5px rgba(0, 0, 0, 0.25);
+  transition: transform 0.15s;
+}
+.swatch:hover {
+  transform: scale(1.12);
+}
+.swatch.on {
+  box-shadow: 0 0 0 2px rgba(20, 20, 24, 0.9), 0 0 0 3.5px #fff;
+}
+
+.chip {
+  height: 26px;
+  padding: 0 12px;
+  border-radius: 13px;
+  background: rgba(255, 255, 255, 0.1);
+  font-size: 12.5px;
+  font-weight: 600;
+}
+.chip:hover {
+  background: rgba(255, 255, 255, 0.18);
+}
+
+/* Track options */
+.opts {
+  display: flex;
+  flex-direction: column;
+  max-height: 196px;
+  overflow-y: auto;
+  margin: 0 -8px;
+}
+.opts::-webkit-scrollbar {
+  width: 0;
+}
+.opt {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  width: 100%;
+  min-height: 34px;
+  padding: 0 8px;
+  border-radius: 10px;
+  text-align: left;
+  color: var(--text-2);
+}
+.opt:hover {
+  background: var(--hover);
+}
+.opt.on {
+  color: #fff;
+}
+.opt-check {
+  width: 16px;
+  display: grid;
+  place-items: center;
+}
+.opt-main {
+  font-weight: 600;
+  white-space: nowrap;
+}
+.opt-sub {
+  font-size: 12px;
+  color: var(--text-3);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.note {
+  padding: 4px 0 8px;
+  color: var(--text-3);
+}
+
+/* ---------- Skip intro / Up next ---------- */
+.ov-prompt {
+  position: absolute;
+  right: 28px;
+  bottom: 28px;
+  transition: bottom 0.3s var(--ease);
+  animation: ov-in 0.25s var(--ease);
+}
+.ov-prompt.lift {
+  bottom: calc(clamp(44px, 8vh, 96px) + 110px);
+}
+.prompt {
+  height: 40px;
+  padding: 0 20px;
+  border-radius: 20px;
+  font-weight: 600;
+  font-size: 13.5px;
+}
+.upnext {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  width: 340px;
+  padding: 8px 16px 8px 8px;
+  border-radius: 20px;
+  text-align: left;
+}
+.upnext img {
+  width: 120px;
+  aspect-ratio: 16 / 9;
+  object-fit: cover;
+  border-radius: 13px;
+}
+.upnext-text {
+  min-width: 0;
+}
+.upnext-label {
+  font-size: 11px;
+  font-weight: 600;
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+  color: var(--text-3);
+}
+.upnext-title {
+  margin: 2px 0 1px;
+  font-weight: 600;
+  font-size: 14px;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.upnext-code {
+  font-size: 12px;
+  color: var(--text-2);
+}
+.prompt:hover,
+.upnext:hover {
+  filter: brightness(1.15);
+}
+
+/* ---------- OSD ---------- */
+.ov-osd {
+  position: absolute;
+  top: 22px;
+  left: 50%;
+  transform: translateX(-50%);
+  height: 32px;
+  padding: 0 16px;
+  border-radius: 16px;
+  display: flex;
+  align-items: center;
+  font-weight: 600;
+  font-size: 12.5px;
+  pointer-events: none;
+  animation: ov-osd 1.2s var(--ease) forwards;
+}
+@keyframes ov-osd {
+  0% {
+    opacity: 0;
+  }
+  12% {
+    opacity: 1;
+  }
+  80% {
+    opacity: 1;
+  }
+  100% {
+    opacity: 0;
+  }
+}
+
+/* ---------- Settings sheet: drill-in rows and font list ---------- */
+.sheet-title {
+  flex: 1;
+  font-weight: 600;
+  font-size: 14px;
+}
+.row-btn {
+  width: calc(100% + 16px);
+  margin: 0 -8px;
+  padding: 0 8px;
+  border-radius: 10px;
+  text-align: left;
+  transition: background 0.15s;
+}
+.row-btn:hover {
+  background: var(--hover);
+}
+.row-value {
+  margin-left: auto;
+  color: var(--text-2);
+  font-size: 13px;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.row-btn .ico {
+  color: var(--text-3);
+  margin-right: -2px;
+}
+.row-label.wide {
+  width: auto;
+  flex: 1;
+  padding-right: 12px;
+}
+.row-label.wide small {
+  white-space: normal;
+}
+.opts.tall {
+  max-height: none;
+}
+.opt .font-name {
+  font-size: 14px;
+  font-weight: 400;
+}
+.opt.on .font-name {
+  font-weight: inherit;
+}
+.opt-sample {
+  margin-left: auto;
+  font-size: 14px;
+  color: var(--text-3);
+  white-space: nowrap;
+}
+.note {
+  font-size: 11.5px;
+  line-height: 1.45;
+}
