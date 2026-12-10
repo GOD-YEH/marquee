@@ -1,5 +1,9 @@
+import fs from 'node:fs';
 import { defineConfig, type Plugin } from 'vite';
 import react from '@vitejs/plugin-react';
+
+// The app version shown in Settings and sent to the Jellyfin server.
+const { version } = JSON.parse(fs.readFileSync('package.json', 'utf8'));
 
 // Content-Security-Policy for the packaged app. Scripts only from the app itself;
 // images, video and API calls may go to any server, because the Jellyfin address
@@ -25,6 +29,7 @@ const csp = (): Plugin => ({
 
 export default defineConfig({
   plugins: [react(), csp()],
+  define: { __APP_VERSION__: JSON.stringify(version) },
   base: './',
   build: { outDir: 'dist', emptyOutDir: true },
   server: { port: 5173, strictPort: true },

@@ -7,7 +7,6 @@ import { PLAYER_DEFAULTS, REMEMBERED_PROPS } from './types';
 import type { GlassLayout, OverlayCommand, OverlayState, PlayRequest, PlayerEvent, PlayerProp, PlayerProps, Session, TrackInfo } from './types';
 
 const TICKS = 10_000_000;
-const APP_VERSION = '0.1.0';
 
 interface Current {
   req: PlayRequest;
@@ -42,6 +41,7 @@ export class Playback {
 
   constructor(
     private opts: {
+      version: string;
       mpvExe: () => string;
       configDir: () => string | undefined;
       deviceId: () => string;
@@ -58,7 +58,7 @@ export class Playback {
   private authHeader(s: Session) {
     return (
       `MediaBrowser Client="Marquee", Device="Windows", DeviceId="${this.opts.deviceId()}", ` +
-      `Version="${APP_VERSION}", Token="${s.token}"`
+      `Version="${this.opts.version}", Token="${s.token}"`
     );
   }
 

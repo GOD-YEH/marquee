@@ -92,7 +92,7 @@ export interface ItemsResult {
   TotalRecordCount: number;
 }
 
-const APP_VERSION = '0.1.0';
+export const APP_VERSION = __APP_VERSION__;
 export const TICKS_PER_SECOND = 10_000_000;
 
 export const ITEM_FIELDS = [

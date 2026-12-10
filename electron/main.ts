@@ -101,6 +101,7 @@ function loadRenderer(w: BrowserWindow, hash = '') {
 const playerWindows = new PlayerWindows(path.join(__dirname, 'preload.js'), loadRenderer);
 
 const playback = new Playback({
+  version: app.getVersion(),
   mpvExe: resolveMpv,
   configDir: () => {
     const dir = bundledMpvDir();
