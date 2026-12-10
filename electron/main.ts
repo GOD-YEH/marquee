@@ -9,6 +9,10 @@ import type { GlassLayout, OverlayCommand, PlayRequest, PlayerEvent, Session, Se
 // Dev/testing: use a separate profile (settings, saved sign-in) when set, so tests never touch the real one.
 if (process.env.MARQUEE_USER_DATA) app.setPath('userData', process.env.MARQUEE_USER_DATA);
 
+// One Marquee per profile: launching it again brings the open window forward instead.
+const isFirstInstance = app.requestSingleInstanceLock();
+if (!isFirstInstance) app.quit();
+
 let win: BrowserWindow | null = null;
 
 // ---------- Persistent storage ----------
@@ -81,14 +85,17 @@ function resolveMpv(): string {
 
 // ---------- Playback ----------
 
+function showMainWindow() {
+  if (!win) return;
+  if (win.isMinimized()) win.restore();
+  win.show();
+  win.focus();
+}
+
 const emit = (e: PlayerEvent) => {
   if (!win) return;
   win.webContents.send('player:event', e);
-  if (e.type === 'ended' || e.type === 'error') {
-    if (win.isMinimized()) win.restore();
-    win.show();
-    win.focus();
-  }
+  if (e.type === 'ended' || e.type === 'error') showMainWindow();
 };
 
 /** Loads the renderer (dev server or built files) into a window, at a given #hash route. */
@@ -188,10 +195,13 @@ ipcMain.handle('overlay:get-state', () => playback.getState());
 ipcMain.on('overlay:cmd', (_e, c: OverlayCommand) => playback.command(c));
 ipcMain.on('overlay:glass', (_e, layout: GlassLayout) => playback.setGlass(layout));
 
-app.whenReady().then(() => {
-  createWindow();
-  // Dev-only: preview the player UI with any URL/file mpv can open, no Jellyfin needed.
-  const testUrl = process.env.MARQUEE_TEST_URL;
-  if (testUrl) playback.playTest(testUrl, 'Big Test Pattern').catch((e) => console.error(e));
-});
+app.on('second-instance', showMainWindow);
+
+if (isFirstInstance)
+  app.whenReady().then(() => {
+    createWindow();
+    // Dev-only: preview the player UI with any URL/file mpv can open, no Jellyfin needed.
+    const testUrl = process.env.MARQUEE_TEST_URL;
+    if (testUrl) playback.playTest(testUrl, 'Big Test Pattern').catch((e) => console.error(e));
+  });
 app.on('window-all-closed', () => app.quit());
