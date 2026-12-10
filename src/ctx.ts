@@ -16,6 +16,8 @@ export interface PlayOptions {
   subtitleIndex?: number;
   /** true = start from the beginning even if there is a resume point */
   fromStart?: boolean;
+  /** Which track pickers the user changed; those choices are kept for the rest of the show. */
+  remember?: { audio?: boolean; sub?: boolean };
 }
 
 export interface AppCtx {

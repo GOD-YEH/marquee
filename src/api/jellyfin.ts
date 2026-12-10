@@ -20,6 +20,7 @@ export interface MediaStream {
   Title?: string;
   IsExternal?: boolean;
   IsDefault?: boolean;
+  IsForced?: boolean;
   Width?: number;
   Height?: number;
   VideoRange?: string;

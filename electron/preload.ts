@@ -1,10 +1,15 @@
 import { contextBridge, ipcRenderer } from 'electron';
 import type { GlassLayout, OverlayCommand, OverlayState, PlayRequest, PlayerEvent, Session, Settings } from './types';
+import type { TrackMemory } from './tracks';
 
 const api = {
   session: {
     get: (): Promise<Session | null> => ipcRenderer.invoke('session:get'),
     set: (s: Session | null): Promise<void> => ipcRenderer.invoke('session:set', s),
+  },
+  tracks: {
+    /** The audio/subtitle choice remembered for a show, if any. */
+    get: (seriesId: string): Promise<TrackMemory | null> => ipcRenderer.invoke('tracks:get', seriesId),
   },
   settings: {
     get: (): Promise<Settings & { mpvFound: string | null }> => ipcRenderer.invoke('settings:get'),

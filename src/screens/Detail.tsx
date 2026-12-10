@@ -10,6 +10,7 @@ import {
   type MediaSource,
 } from '../api/jellyfin';
 import { useApp, useAsync } from '../ctx';
+import { pickAudio, pickSub, type TrackMemory } from '../../electron/tracks';
 import Img from '../components/Img';
 import Row from '../components/Row';
 import { CheckIcon, HeartIcon, PlayIcon, RestartIcon, StarIcon } from '../components/Icons';
@@ -54,7 +55,12 @@ function Header({ item: it, onChanged }: { item: Item; onChanged: () => void }) 
   const sources = it.MediaSources || [];
   const [srcId, setSrcId] = useState<string | undefined>(sources[0]?.Id);
   const source = sources.find((s) => s.Id === srcId) || sources[0];
-  const tracks = useTracks(source);
+  // Episodes start with the tracks chosen earlier in the same show.
+  const memory = useAsync(
+    () => (it.Type === 'Episode' && it.SeriesId ? window.marquee.tracks.get(it.SeriesId) : Promise.resolve(null)),
+    [it.Id, it.SeriesId],
+  );
+  const tracks = useTracks(source, memory.data);
   const pct = progressPct(it);
   const hasResume = (it.UserData?.PlaybackPositionTicks || 0) > 30 * TICKS_PER_SECOND;
 
@@ -73,7 +79,7 @@ function Header({ item: it, onChanged }: { item: Item; onChanged: () => void }) 
     onChanged();
   };
 
-  const opts = { mediaSourceId: source?.Id, audioIndex: tracks.audio, subtitleIndex: tracks.sub };
+  const opts = { mediaSourceId: source?.Id, audioIndex: tracks.audio, subtitleIndex: tracks.sub, remember: tracks.touched };
   const badges = mediaBadges(source);
 
   return (
@@ -191,16 +197,34 @@ function fileInfo(s: MediaSource) {
   return [s.Container?.toUpperCase(), gb, mbps].filter(Boolean).join(' · ');
 }
 
-function useTracks(source?: MediaSource) {
+function useTracks(source?: MediaSource, memory?: TrackMemory | null) {
   const audioList = useMemo(() => (source?.MediaStreams || []).filter((s) => s.Type === 'Audio'), [source]);
   const subList = useMemo(() => (source?.MediaStreams || []).filter((s) => s.Type === 'Subtitle'), [source]);
   const [audio, setAudio] = useState<number | undefined>(source?.DefaultAudioStreamIndex);
   const [sub, setSub] = useState<number>(source?.DefaultSubtitleStreamIndex ?? -1);
+  // Pickers the user changed here. Only those are saved as the show's choice.
+  const [touched, setTouched] = useState({ audio: false, sub: false });
   useEffect(() => {
-    setAudio(source?.DefaultAudioStreamIndex ?? audioList[0]?.Index);
-    setSub(source?.DefaultSubtitleStreamIndex ?? -1);
-  }, [source, audioList]);
-  return { audioList, subList, audio, sub, setAudio, setSub };
+    const streams = source?.MediaStreams || [];
+    setAudio(pickAudio(streams, memory?.audio) ?? source?.DefaultAudioStreamIndex ?? audioList[0]?.Index);
+    setSub(pickSub(streams, memory?.sub) ?? source?.DefaultSubtitleStreamIndex ?? -1);
+    setTouched({ audio: false, sub: false });
+  }, [source, audioList, memory]);
+  return {
+    audioList,
+    subList,
+    audio,
+    sub,
+    touched,
+    setAudio: (v: number) => {
+      setAudio(v);
+      setTouched((t) => ({ ...t, audio: true }));
+    },
+    setSub: (v: number) => {
+      setSub(v);
+      setTouched((t) => ({ ...t, sub: true }));
+    },
+  };
 }
 
 function Seasons({ series, initialSeason }: { series: Item; initialSeason?: string }) {

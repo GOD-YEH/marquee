@@ -4,6 +4,7 @@
 import { Mpv } from './mpv';
 import type { PlayerWindows } from './playerWindow';
 import { PLAYER_DEFAULTS, REMEMBERED_PROPS } from './types';
+import { audioChoice, pickAudio, pickSub, subChoice, type AudioChoice, type SubChoice, type TrackMemory } from './tracks';
 import type { GlassLayout, OverlayCommand, OverlayState, PlayRequest, PlayerEvent, PlayerProp, PlayerProps, Session, TrackInfo } from './types';
 
 const TICKS = 10_000_000;
@@ -48,6 +49,8 @@ export class Playback {
       fullscreen: () => boolean;
       prefs: () => Partial<PlayerProps>;
       savePref: (prop: PlayerProp, value: unknown) => void;
+      trackMemory: (seriesId: string) => TrackMemory | undefined;
+      rememberTracks: (seriesId: string, patch: { audio?: AudioChoice; sub?: SubChoice }) => void;
       windows: PlayerWindows;
       emit: (e: PlayerEvent) => void;
     },
@@ -454,8 +457,22 @@ export class Playback {
     const subChanged = sub !== undefined && sub !== c.subtitleIndex;
     if (audio !== undefined) c.audioIndex = audio;
     if (sub !== undefined) c.subtitleIndex = sub;
-    if (report && (audioChanged || subChanged))
+    if (report && (audioChanged || subChanged)) {
       this.report('/Sessions/Playing/Progress', this.progressBody({ EventName: subChanged ? 'SubtitleTrackChange' : 'AudioTrackChange' }));
+      // A change during playback is the user's choice: use it for the rest of the show.
+      this.rememberTracks(c, { audio: audioChanged, sub: subChanged });
+    }
+  }
+
+  /** Saves the current audio and/or subtitle track of an episode as the choice for its show. */
+  private rememberTracks(c: Current, which: { audio?: boolean; sub?: boolean }) {
+    if (c.item.Type !== 'Episode' || !c.item.SeriesId) return;
+    const streams = c.source.MediaStreams || [];
+    const patch = {
+      audio: which.audio ? audioChoice(streams, c.audioIndex) : undefined,
+      sub: which.sub ? subChoice(streams, c.subtitleIndex) : undefined,
+    };
+    if (patch.audio || patch.sub) this.opts.rememberTracks(c.item.SeriesId, patch);
   }
 
   // ---------- Playing ----------
@@ -494,13 +511,16 @@ export class Playback {
     const source = sources.find((m) => m.Id === req.mediaSourceId) || sources[0];
     if (!source) throw new Error('This item has no playable media.');
 
+    // Tracks: what this request picked, else what was chosen earlier in the same show, else the server's default.
+    const streams: any[] = source.MediaStreams || [];
+    const memory = item.Type === 'Episode' && item.SeriesId ? this.opts.trackMemory(item.SeriesId) : undefined;
     this.cur = {
       req,
       item,
       source,
       playSessionId: info?.PlaySessionId,
-      audioIndex: req.audioIndex ?? source.DefaultAudioStreamIndex,
-      subtitleIndex: req.subtitleIndex ?? source.DefaultSubtitleStreamIndex ?? -1,
+      audioIndex: req.audioIndex ?? pickAudio(streams, memory?.audio) ?? source.DefaultAudioStreamIndex,
+      subtitleIndex: req.subtitleIndex ?? pickSub(streams, memory?.sub) ?? source.DefaultSubtitleStreamIndex ?? -1,
       started: false,
     };
 
@@ -553,6 +573,7 @@ export class Playback {
     const fresh = ((await mpv.get<any[]>('track-list').catch(() => [])) || []) as any[];
     this.state.tracks = fresh.map(toTrack).filter((t: TrackInfo) => t.type !== 'video');
     this.syncSelection(false);
+    if (req.remember) this.rememberTracks(this.cur, req.remember);
     this.pushState({ loading: false });
     await this.report('/Sessions/Playing', this.progressBody());
     clearInterval(this.progressTimer);

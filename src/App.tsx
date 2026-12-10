@@ -136,6 +136,7 @@ export default function App() {
           mediaSourceId: target === item ? opts.mediaSourceId : undefined,
           audioIndex: target === item ? opts.audioIndex : undefined,
           subtitleIndex: target === item ? opts.subtitleIndex : undefined,
+          remember: target === item ? opts.remember : undefined,
           startTicks: !opts.fromStart && pos > 30 * TICKS_PER_SECOND ? pos : undefined,
         });
         if (r.ok) setToast(null);

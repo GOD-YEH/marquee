@@ -1,4 +1,5 @@
 // Types shared between the Electron main process and the renderer.
+import type { TrackMemory } from './tracks';
 
 export interface Session {
   server: string;
@@ -18,6 +19,8 @@ export interface PlayRequest {
   subtitleIndex?: number;
   /** Start position in ticks (1 tick = 100 ns). Omit to start from the beginning. */
   startTicks?: number;
+  /** Which of audioIndex/subtitleIndex the user picked by hand; those are remembered for the rest of the show. */
+  remember?: { audio?: boolean; sub?: boolean };
 }
 
 export interface Settings {
@@ -26,6 +29,8 @@ export interface Settings {
   fullscreen: boolean;
   /** Remembered player adjustments (subtitle style etc.), applied when mpv starts. */
   playerPrefs?: Partial<PlayerProps>;
+  /** Audio and subtitle choices per show (series id), so its other episodes play the same way. */
+  trackMemory?: Record<string, TrackMemory>;
 }
 
 /** mpv properties the player's settings panel can change, with their defaults. */

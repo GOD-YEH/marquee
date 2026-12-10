@@ -5,6 +5,7 @@ import crypto from 'node:crypto';
 import { Playback } from './playback';
 import { PlayerWindows } from './playerWindow';
 import type { GlassLayout, OverlayCommand, PlayRequest, PlayerEvent, Session, Settings } from './types';
+import type { AudioChoice, SubChoice, TrackMemory } from './tracks';
 
 // Dev/testing: use a separate profile (settings, saved sign-in) when set, so tests never touch the real one.
 if (process.env.MARQUEE_USER_DATA) app.setPath('userData', process.env.MARQUEE_USER_DATA);
@@ -28,7 +29,13 @@ function loadSettings(): Settings {
   } catch {
     /* first run */
   }
-  const full: Settings = { deviceId: s.deviceId || crypto.randomUUID(), fullscreen: s.fullscreen ?? true, mpvPath: s.mpvPath, playerPrefs: s.playerPrefs };
+  const full: Settings = {
+    deviceId: s.deviceId || crypto.randomUUID(),
+    fullscreen: s.fullscreen ?? true,
+    mpvPath: s.mpvPath,
+    playerPrefs: s.playerPrefs,
+    trackMemory: s.trackMemory,
+  };
   if (!s.deviceId) saveSettings(full);
   return full;
 }
@@ -36,6 +43,22 @@ function loadSettings(): Settings {
 function saveSettings(s: Settings) {
   fs.mkdirSync(dataDir(), { recursive: true });
   fs.writeFileSync(settingsFile(), JSON.stringify(s, null, 2));
+}
+
+const MAX_REMEMBERED_SHOWS = 300;
+
+/** Saves a show's audio and/or subtitle choice. Parts left undefined keep what was saved before. */
+function rememberTracks(seriesId: string, patch: { audio?: AudioChoice; sub?: SubChoice }) {
+  const s = loadSettings();
+  const all = { ...(s.trackMemory || {}) };
+  const next: TrackMemory = { ...all[seriesId], at: Date.now() };
+  if (patch.audio) next.audio = patch.audio;
+  if (patch.sub) next.sub = patch.sub;
+  all[seriesId] = next;
+  const ids = Object.keys(all);
+  if (ids.length > MAX_REMEMBERED_SHOWS)
+    for (const id of ids.sort((a, b) => all[a].at - all[b].at).slice(0, ids.length - MAX_REMEMBERED_SHOWS)) delete all[id];
+  saveSettings({ ...s, trackMemory: all });
 }
 
 function loadSession(): Session | null {
@@ -124,6 +147,8 @@ const playback = new Playback({
     else prefs[prop] = value;
     saveSettings({ ...s, playerPrefs: prefs });
   },
+  trackMemory: (seriesId) => loadSettings().trackMemory?.[seriesId],
+  rememberTracks,
   windows: playerWindows,
   emit,
 });
@@ -165,6 +190,7 @@ function createWindow() {
 
 ipcMain.handle('session:get', () => loadSession());
 ipcMain.handle('session:set', (_e, s: Session | null) => saveSession(s));
+ipcMain.handle('tracks:get', (_e, seriesId: string) => loadSettings().trackMemory?.[seriesId] ?? null);
 ipcMain.handle('settings:get', () => {
   const s = loadSettings();
   let mpvFound: string | null = null;
