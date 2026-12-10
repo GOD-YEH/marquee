@@ -1,6 +1,6 @@
 import { useEffect, useState } from 'react';
 import { useApp } from '../ctx';
-import { BackIcon, GearIcon, SearchIcon } from './Icons';
+import { BackIcon, GearIcon, HeartIcon, SearchIcon } from './Icons';
 
 const SUPPORTED = new Set(['movies', 'tvshows', 'boxsets', 'homevideos', 'musicvideos', 'mixed', undefined]);
 
@@ -43,6 +43,9 @@ export default function Nav({ canGoBack }: { canGoBack: boolean }) {
         ))}
       </nav>
       <div className="nav-right">
+        <button className={`icon-btn ${route.name === 'favorites' ? 'active' : ''}`} onClick={() => go({ name: 'favorites' })} title="Favorites">
+          <HeartIcon />
+        </button>
         <button className={`icon-btn ${route.name === 'search' ? 'active' : ''}`} onClick={() => go({ name: 'search' })} title="Search (Ctrl+F)">
           <SearchIcon />
         </button>

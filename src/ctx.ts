@@ -7,6 +7,7 @@ export type Route =
   | { name: 'detail'; id: string; seasonId?: string }
   | { name: 'person'; id: string; title: string }
   | { name: 'search' }
+  | { name: 'favorites' }
   | { name: 'settings' };
 
 export interface PlayOptions {

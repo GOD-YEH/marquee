@@ -268,6 +268,24 @@ export class Jellyfin {
     });
   }
 
+  /** Everything the user has hearted (people come from favoritePeople). */
+  favorites() {
+    return this.items({
+      recursive: true,
+      isFavorite: true,
+      includeItemTypes: 'Movie,Series,Episode,BoxSet,Video,MusicVideo',
+      sortBy: 'SortName',
+      sortOrder: 'Ascending',
+      limit: 500,
+    }).then((r) => r.Items);
+  }
+
+  favoritePeople() {
+    return this.get<ItemsResult>('/Persons', { userId: this.s.userId, isFavorite: true, limit: 100 }).then((r) =>
+      r.Items.map((p) => ({ ...p, Type: 'Person' })),
+    );
+  }
+
   searchPeople(term: string, limit = 12) {
     return this.get<ItemsResult>('/Persons', { searchTerm: term, limit, userId: this.s.userId });
   }

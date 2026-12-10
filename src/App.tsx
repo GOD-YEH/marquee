@@ -7,6 +7,7 @@ import Home from './screens/Home';
 import Library from './screens/Library';
 import Detail from './screens/Detail';
 import Search from './screens/Search';
+import Favorites from './screens/Favorites';
 import Person from './screens/Person';
 import Settings from './screens/Settings';
 import './styles.css';
@@ -178,6 +179,7 @@ export default function App() {
         {route.name === 'detail' && <Detail id={route.id} seasonId={route.seasonId} />}
         {route.name === 'person' && <Person id={route.id} title={route.title} />}
         {route.name === 'search' && <Search />}
+        {route.name === 'favorites' && <Favorites />}
         {route.name === 'settings' && <Settings />}
       </main>
       {toast && <div className={`toast ${toast.kind}`}>{toast.msg}</div>}

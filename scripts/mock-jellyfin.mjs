@@ -250,7 +250,8 @@ Object.assign(ud('m-3'), { PlaybackPositionTicks: 70 * TICKS, LastPlayedDate: is
 Object.assign(ud('m-6'), { Played: true, PlayCount: 1 });
 Object.assign(ud('s-1-s1-e1'), { Played: true, PlayCount: 1, LastPlayedDate: iso(now - 2 * day) });
 Object.assign(ud('s-1-s1-e2'), { Played: true, PlayCount: 1, LastPlayedDate: iso(now - day) });
-ud('m-2').IsFavorite = true;
+// Favorites: a movie, a show, an episode and a person.
+for (const id of ['m-2', 's-2', 's-1-s1-e3', 'p-ava']) ud(id).IsFavorite = true;
 
 const episodesOf = (seriesId) => [...items.values()].filter((x) => x.Type === 'Episode' && x.SeriesId === seriesId);
 
@@ -357,6 +358,7 @@ function queryItems(q) {
   const genres = q.get('genres');
   if (genres) list = list.filter((x) => (x.Genres || []).includes(genres));
   if (q.get('isPlayed') === 'false') list = list.filter((x) => !withUserData(x).UserData?.Played);
+  if (q.get('isFavorite') === 'true' || (q.get('filters') || '').split(',').includes('IsFavorite')) list = list.filter((x) => ud(x.Id).IsFavorite);
   if (q.get('imageTypes') === 'Backdrop') list = list.filter((x) => x.BackdropImageTags?.length);
   return sortItems(list, q.get('sortBy') || 'SortName', q.get('sortOrder') || 'Ascending');
 }
@@ -420,7 +422,8 @@ const server = http.createServer(async (req, res) => {
   }
   if (p === '/Persons') {
     const term = (q.get('searchTerm') || '').toLowerCase();
-    const list = people.filter((x) => x.Name.toLowerCase().includes(term));
+    let list = people.filter((x) => x.Name.toLowerCase().includes(term));
+    if (q.get('isFavorite') === 'true') list = list.filter((x) => ud(x.Id).IsFavorite);
     return send(res, 200, { Items: list.map(withUserData), TotalRecordCount: list.length });
   }
   if (parts[0] === 'Shows' && parts[2] === 'Seasons') {
