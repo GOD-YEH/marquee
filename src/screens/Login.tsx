@@ -1,11 +1,14 @@
 import { useState } from 'react';
 import { login, normalizeServer, publicInfo, type Session } from '../api/jellyfin';
 
-export default function Login({ onLogin }: { onLogin: (s: Session) => Promise<void> }) {
-  const [step, setStep] = useState<'server' | 'user'>('server');
-  const [server, setServer] = useState('');
-  const [serverName, setServerName] = useState('');
-  const [user, setUser] = useState('');
+/** Who was signed in when the server ended the session, so they can sign straight back in. */
+export type Relogin = { server: string; serverName?: string; userName: string };
+
+export default function Login({ onLogin, relogin }: { onLogin: (s: Session) => Promise<void>; relogin?: Relogin | null }) {
+  const [step, setStep] = useState<'server' | 'user'>(relogin ? 'user' : 'server');
+  const [server, setServer] = useState(relogin?.server ?? '');
+  const [serverName, setServerName] = useState(relogin?.serverName ?? '');
+  const [user, setUser] = useState(relogin?.userName ?? '');
   const [pw, setPw] = useState('');
   const [busy, setBusy] = useState(false);
   const [err, setErr] = useState('');
@@ -67,11 +70,10 @@ export default function Login({ onLogin }: { onLogin: (s: Session) => Promise<vo
         ) : (
           <form onSubmit={signIn}>
             <h1>Sign in</h1>
-            <p className="muted">
-              {serverName} · {server}
-            </p>
-            <input autoFocus placeholder="Username" value={user} onChange={(e) => setUser(e.target.value)} />
-            <input type="password" placeholder="Password" value={pw} onChange={(e) => setPw(e.target.value)} />
+            <p className="muted">{[serverName, server].filter(Boolean).join(' · ')}</p>
+            {relogin && <div className="notice">You were signed out by the server. Sign in again to continue.</div>}
+            <input autoFocus={!user} placeholder="Username" value={user} onChange={(e) => setUser(e.target.value)} />
+            <input autoFocus={!!user} type="password" placeholder="Password" value={pw} onChange={(e) => setPw(e.target.value)} />
             {err && <div className="form-error">{err}</div>}
             <button className="btn primary wide" disabled={busy || !user}>
               {busy ? 'Signing in…' : 'Sign In'}

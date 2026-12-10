@@ -18,7 +18,7 @@ const TICKS = 10_000_000;
 const DURATION = 180; // seconds of the sample video
 const USER = { Id: 'u-tester', Name: 'tester' };
 const PASSWORD = 'test';
-const TOKEN = 'mock-token-0123456789';
+const TOKEN = process.env.MOCK_TOKEN || 'mock-token-0123456789'; // start with another MOCK_TOKEN to test an expired sign-in
 
 // ---------------------------------------------------------------- media
 fs.mkdirSync(ROOT, { recursive: true });

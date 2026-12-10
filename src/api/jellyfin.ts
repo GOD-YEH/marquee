@@ -133,7 +133,9 @@ async function request<T>(server: string, path: string, token?: string, init: Re
     headers: { Authorization: authHeader(token), 'Content-Type': 'application/json', ...(init.headers || {}) },
   });
   if (!res.ok) {
-    const err = new Error(res.status === 401 ? 'Invalid username or password' : `Server returned HTTP ${res.status}`);
+    const err = new Error(
+      res.status === 401 && token ? 'You were signed out by the server.' : `Server returned HTTP ${res.status}`,
+    );
     (err as any).status = res.status;
     throw err;
   }
@@ -145,14 +147,19 @@ export async function publicInfo(server: string) {
   return request<{ ServerName: string; Version: string; Id: string }>(server, '/System/Info/Public');
 }
 
+type AuthResult = { AccessToken: string; User: { Id: string; Name: string } };
+
 export async function login(server: string, username: string, password: string): Promise<Session> {
-  const r = await request<{ AccessToken: string; User: { Id: string; Name: string } }>(
-    server,
-    '/Users/AuthenticateByName',
-    undefined,
-    { method: 'POST', body: JSON.stringify({ Username: username, Pw: password }) },
-  );
-  return { server, token: r.AccessToken, userId: r.User.Id, userName: r.User.Name };
+  try {
+    const r = await request<AuthResult>(server, '/Users/AuthenticateByName', undefined, {
+      method: 'POST',
+      body: JSON.stringify({ Username: username, Pw: password }),
+    });
+    return { server, token: r.AccessToken, userId: r.User.Id, userName: r.User.Name };
+  } catch (e: any) {
+    if (e?.status === 401) throw Object.assign(new Error('Invalid username or password'), { status: 401 });
+    throw e;
+  }
 }
 
 function qs(params: Record<string, string | number | boolean | undefined>) {
@@ -163,22 +170,34 @@ function qs(params: Record<string, string | number | boolean | undefined>) {
 }
 
 export class Jellyfin {
-  constructor(public s: Session) {}
+  /** `onUnauthorized` runs when the server rejects the token (sign-in expired or revoked). */
+  constructor(
+    public s: Session,
+    private onUnauthorized?: () => void,
+  ) {}
+
+  private call<T>(path: string, init?: RequestInit) {
+    return request<T>(this.s.server, path, this.s.token, init).catch((e) => {
+      if (e?.status === 401) this.onUnauthorized?.();
+      throw e;
+    });
+  }
 
   get<T>(path: string, params: Record<string, string | number | boolean | undefined> = {}) {
-    return request<T>(this.s.server, path + qs(params), this.s.token);
+    return this.call<T>(path + qs(params));
   }
 
   post<T>(path: string, body?: unknown) {
-    return request<T>(this.s.server, path, this.s.token, { method: 'POST', body: body ? JSON.stringify(body) : undefined });
+    return this.call<T>(path, { method: 'POST', body: body ? JSON.stringify(body) : undefined });
   }
 
   del<T>(path: string) {
-    return request<T>(this.s.server, path, this.s.token, { method: 'DELETE' });
+    return this.call<T>(path, { method: 'DELETE' });
   }
 
   logout() {
-    return this.post('/Sessions/Logout').catch(() => undefined);
+    // Not this.post: signing out with a token that's already invalid isn't an "expired" event.
+    return request(this.s.server, '/Sessions/Logout', this.s.token, { method: 'POST' }).catch(() => undefined);
   }
 
   views() {

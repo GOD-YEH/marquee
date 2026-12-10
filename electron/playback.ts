@@ -71,7 +71,7 @@ export class Playback {
         ...(init.headers || {}),
       },
     });
-    if (!res.ok) throw new Error(`${init.method || 'GET'} ${path} → HTTP ${res.status}`);
+    if (!res.ok) throw Object.assign(new Error(`${init.method || 'GET'} ${path} → HTTP ${res.status}`), { status: res.status });
     const text = await res.text();
     return text ? JSON.parse(text) : null;
   }

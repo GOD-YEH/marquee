@@ -187,7 +187,7 @@ ipcMain.handle('player:play', async (_e, req: PlayRequest) => {
     return { ok: true };
   } catch (err: any) {
     playback.stop();
-    return { ok: false, error: err?.message || String(err) };
+    return { ok: false, error: err?.message || String(err), status: typeof err?.status === 'number' ? err.status : undefined };
   }
 });
 ipcMain.handle('player:stop', () => playback.stop());

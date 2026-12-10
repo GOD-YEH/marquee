@@ -1,8 +1,8 @@
-import { useCallback, useEffect, useMemo, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { Jellyfin, setDeviceId, TICKS_PER_SECOND, type Item, type Session } from './api/jellyfin';
 import { Ctx, type PlayOptions, type Route } from './ctx';
 import Nav from './components/Nav';
-import Login from './screens/Login';
+import Login, { type Relogin } from './screens/Login';
 import Home from './screens/Home';
 import Library from './screens/Library';
 import Detail from './screens/Detail';
@@ -18,8 +18,26 @@ export default function App() {
   const [refreshKey, setRefreshKey] = useState(0);
   const [views, setViews] = useState<Item[]>([]);
   const [toast, setToast] = useState<{ msg: string; kind: 'info' | 'error' } | null>(null);
+  /** Set when the server signed us out, so the sign-in screen can keep the server and username. */
+  const [relogin, setRelogin] = useState<Relogin | null>(null);
+  const sessionRef = useRef<Session | null>(null);
+  sessionRef.current = session;
 
-  const jf = useMemo(() => (session ? new Jellyfin(session) : null), [session]);
+  // The server rejected the saved token (expired, revoked, password changed):
+  // go back to sign-in instead of leaving every screen showing errors.
+  const expire = useCallback(() => {
+    const cur = sessionRef.current;
+    if (!cur) return; // several requests can fail at once; handle the first
+    sessionRef.current = null;
+    window.marquee.session.set(null);
+    window.marquee.player.stop();
+    setRelogin({ server: cur.server, serverName: cur.serverName, userName: cur.userName });
+    setSession(null);
+    setStack([{ name: 'home' }]);
+    setToast(null);
+  }, []);
+
+  const jf = useMemo(() => (session ? new Jellyfin(session, expire) : null), [session, expire]);
   const route = stack[stack.length - 1];
 
   useEffect(() => {
@@ -33,8 +51,10 @@ export default function App() {
           await new Jellyfin(s).get('/Users/Me');
           setSession(s);
         } catch (e: any) {
-          if (e?.status === 401) await window.marquee.session.set(null);
-          else setSession(s); // server offline: keep the session, screens will show errors
+          if (e?.status === 401) {
+            await window.marquee.session.set(null);
+            setRelogin({ server: s.server, serverName: s.serverName, userName: s.userName });
+          } else setSession(s); // server offline: keep the session, screens will show errors
         }
       }
       setBooting(false);
@@ -117,18 +137,20 @@ export default function App() {
           subtitleIndex: target === item ? opts.subtitleIndex : undefined,
           startTicks: !opts.fromStart && pos > 30 * TICKS_PER_SECOND ? pos : undefined,
         });
-        if (!r.ok) setToast({ msg: r.error || 'Playback failed', kind: 'error' });
-        else setToast(null);
+        if (r.ok) setToast(null);
+        else if (r.status === 401) expire();
+        else setToast({ msg: r.error || 'Playback failed', kind: 'error' });
       } catch (e: any) {
-        setToast({ msg: e?.message || String(e), kind: 'error' });
+        if (e?.status !== 401) setToast({ msg: e?.message || String(e), kind: 'error' });
       }
     },
-    [jf, session],
+    [jf, session, expire],
   );
 
   const signOut = useCallback(async () => {
     await jf?.logout();
     await window.marquee.session.set(null);
+    setRelogin(null);
     setSession(null);
     setStack([{ name: 'home' }]);
   }, [jf]);
@@ -138,8 +160,10 @@ export default function App() {
   if (!session || !jf)
     return (
       <Login
+        relogin={relogin}
         onLogin={async (s) => {
           await window.marquee.session.set(s);
+          setRelogin(null);
           setSession(s);
         }}
       />

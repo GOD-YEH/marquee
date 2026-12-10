@@ -419,6 +419,14 @@ select option {
   color: #ff8b8b;
   font-size: 13px;
 }
+.notice {
+  padding: 10px 14px;
+  border-radius: 10px;
+  background: rgba(246, 184, 75, 0.12);
+  border: 1px solid rgba(246, 184, 75, 0.35);
+  font-size: 13px;
+  line-height: 1.45;
+}
 
 /* ---------- Hero ---------- */
 .hero {

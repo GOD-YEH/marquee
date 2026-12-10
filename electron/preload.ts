@@ -11,7 +11,8 @@ const api = {
     set: (patch: Partial<Settings>): Promise<Settings> => ipcRenderer.invoke('settings:set', patch),
   },
   player: {
-    play: (req: PlayRequest): Promise<{ ok: boolean; error?: string }> => ipcRenderer.invoke('player:play', req),
+    /** `status` is the server's HTTP status when a request failed (401 = signed out). */
+    play: (req: PlayRequest): Promise<{ ok: boolean; error?: string; status?: number }> => ipcRenderer.invoke('player:play', req),
     stop: (): Promise<void> => ipcRenderer.invoke('player:stop'),
     onEvent: (cb: (e: PlayerEvent) => void) => {
       const fn = (_: unknown, e: PlayerEvent) => cb(e);
