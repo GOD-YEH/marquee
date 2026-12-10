@@ -6,7 +6,7 @@ import { Playback, THUMBS_SCHEME } from './playback';
 import { PlayerWindows } from './playerWindow';
 import { Updater } from './updater';
 import type { GlassLayout, OverlayCommand, PlayRequest, PlayerEvent, Session, Settings } from './types';
-import type { AudioChoice, SubChoice, TrackMemory } from './tracks';
+import { withChoice, type AudioChoice, type SubChoice } from './tracks';
 
 // Dev/testing: use a separate profile (settings, saved sign-in) when set, so tests never touch the real one.
 if (process.env.MARQUEE_USER_DATA) app.setPath('userData', process.env.MARQUEE_USER_DATA);
@@ -49,20 +49,10 @@ function saveSettings(s: Settings) {
   fs.writeFileSync(settingsFile(), JSON.stringify(s, null, 2));
 }
 
-const MAX_REMEMBERED_SHOWS = 300;
-
-/** Saves a show's audio and/or subtitle choice. Parts left undefined keep what was saved before. */
+/** Saves a show's audio and/or subtitle choice. */
 function rememberTracks(seriesId: string, patch: { audio?: AudioChoice; sub?: SubChoice }) {
   const s = loadSettings();
-  const all = { ...(s.trackMemory || {}) };
-  const next: TrackMemory = { ...all[seriesId], at: Date.now() };
-  if (patch.audio) next.audio = patch.audio;
-  if (patch.sub) next.sub = patch.sub;
-  all[seriesId] = next;
-  const ids = Object.keys(all);
-  if (ids.length > MAX_REMEMBERED_SHOWS)
-    for (const id of ids.sort((a, b) => all[a].at - all[b].at).slice(0, ids.length - MAX_REMEMBERED_SHOWS)) delete all[id];
-  saveSettings({ ...s, trackMemory: all });
+  saveSettings({ ...s, trackMemory: withChoice(s.trackMemory, seriesId, patch) });
 }
 
 function loadSession(): Session | null {

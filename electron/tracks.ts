@@ -45,6 +45,30 @@ export function langKey(code?: string) {
   return SAME[c] || c;
 }
 
+/** How many shows' choices are kept; the least recently changed go first. */
+export const MAX_SHOWS = 300;
+
+/**
+ * The saved choices with a show's new audio and/or subtitle choice added. Parts
+ * left undefined keep what was saved for the show before.
+ */
+export function withChoice(
+  all: Record<string, TrackMemory> | undefined,
+  seriesId: string,
+  patch: { audio?: AudioChoice; sub?: SubChoice },
+  now = Date.now(),
+  max = MAX_SHOWS,
+) {
+  const next = { ...all };
+  const mem: TrackMemory = { ...next[seriesId], at: now };
+  if (patch.audio) mem.audio = patch.audio;
+  if (patch.sub) mem.sub = patch.sub;
+  next[seriesId] = mem;
+  const ids = Object.keys(next);
+  if (ids.length > max) for (const id of ids.sort((a, b) => next[a].at - next[b].at).slice(0, ids.length - max)) delete next[id];
+  return next;
+}
+
 /** Jellyfin index of the audio track that matches `want`, or undefined to keep the server's default. */
 export function pickAudio(streams: StreamInfo[], want?: AudioChoice): number | undefined {
   if (!want) return undefined;

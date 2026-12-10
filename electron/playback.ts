@@ -534,6 +534,7 @@ export class Playback {
       subtitleIndex: req.subtitleIndex ?? pickSub(streams, memory?.sub) ?? source.DefaultSubtitleStreamIndex ?? -1,
       started: false,
     };
+    const cur = this.cur;
 
     const tp = trickplayFor(item, source.Id);
     this.thumbs = tp && {
@@ -594,7 +595,8 @@ export class Playback {
     const fresh = ((await mpv.get<any[]>('track-list').catch(() => [])) || []) as any[];
     this.state.tracks = fresh.map(toTrack).filter((t: TrackInfo) => t.type !== 'video');
     this.syncSelection(false);
-    if (req.remember) this.rememberTracks(this.cur, req.remember);
+    // Tracks picked by hand on the detail page become the show's choice (unless another video has started since).
+    if (req.remember && this.cur === cur) this.rememberTracks(cur, req.remember);
     this.pushState({ loading: false });
     await this.report('/Sessions/Playing', this.progressBody());
     clearInterval(this.progressTimer);
