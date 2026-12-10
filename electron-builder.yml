@@ -21,6 +21,7 @@ extraResources:
   - from: THIRD_PARTY_NOTICES.md
     to: THIRD_PARTY_NOTICES.md
 win:
+  icon: build/icon.png
   target:
     - nsis
     - portable
