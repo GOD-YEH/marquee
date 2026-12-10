@@ -31,3 +31,9 @@ nsis:
   artifactName: Marquee-Setup-${version}.exe
 portable:
   artifactName: Marquee-Portable-${version}.exe
+# Where the installed version looks for updates (electron-updater reads latest.yml
+# from the newest release). The release workflow uploads the files itself.
+publish:
+  provider: github
+  owner: GOD-YEH
+  repo: marquee

@@ -1,5 +1,7 @@
 import { useEffect, useState } from 'react';
 import { useApp } from '../ctx';
+import { APP_VERSION } from '../api/jellyfin';
+import { updateText, useUpdateState } from '../components/UpdateBanner';
 
 type S = Awaited<ReturnType<typeof window.marquee.settings.get>>;
 
@@ -8,6 +10,7 @@ export default function Settings() {
   const [s, setS] = useState<S | null>(null);
   const [mpvPath, setMpvPath] = useState('');
   const [saved, setSaved] = useState(false);
+  const update = useUpdateState();
 
   const load = () =>
     window.marquee.settings.get().then((x) => {
@@ -67,6 +70,38 @@ export default function Settings() {
           <span>Start playback in fullscreen</span>
         </label>
         {saved && <div className="muted">Saved.</div>}
+      </section>
+
+      <section className="panel">
+        <h2>About</h2>
+        <div className="kv">
+          <span>Version</span>
+          <span>Marquee {APP_VERSION}</span>
+        </div>
+        <div className="kv">
+          <span>Updates</span>
+          <span className={update.status === 'error' ? 'warn' : ''}>{updateText(update)}</span>
+        </div>
+        <div className="btns">
+          {update.status === 'ready' || update.status === 'available' ? (
+            <button className="btn primary" onClick={() => window.marquee.update.install()}>
+              {update.status === 'ready' ? 'Restart to Update' : `Download ${update.version}`}
+            </button>
+          ) : (
+            update.status !== 'off' && (
+              <button
+                className="btn glass"
+                disabled={update.status === 'checking' || update.status === 'downloading'}
+                onClick={() => window.marquee.update.check()}
+              >
+                Check for Updates
+              </button>
+            )
+          )}
+          <a className="btn link" href="https://github.com/GOD-YEH/marquee/releases" target="_blank" rel="noreferrer">
+            Release notes
+          </a>
+        </div>
       </section>
 
       <section className="panel">

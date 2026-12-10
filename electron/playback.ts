@@ -296,6 +296,11 @@ export class Playback {
     else this.opts.windows.close();
   }
 
+  /** Ends mpv at once (Marquee is quitting or about to be updated). */
+  kill() {
+    this.mpv?.kill();
+  }
+
   // ---------- Subtitle lift ----------
 
   /** Effective sub-pos = the user's position minus the lift for the visible controls. */

@@ -9,7 +9,7 @@ export async function buildElectron({ dev = false } = {}) {
     platform: 'node',
     format: 'cjs',
     target: 'node20',
-    external: ['electron', 'koffi'],
+    external: ['electron', 'koffi', 'electron-updater'],
     sourcemap: dev ? 'inline' : false,
     minify: !dev,
     logLevel: 'info',

@@ -4,6 +4,7 @@ import path from 'node:path';
 import crypto from 'node:crypto';
 import { Playback, THUMBS_SCHEME } from './playback';
 import { PlayerWindows } from './playerWindow';
+import { Updater } from './updater';
 import type { GlassLayout, OverlayCommand, PlayRequest, PlayerEvent, Session, Settings } from './types';
 import type { AudioChoice, SubChoice, TrackMemory } from './tracks';
 
@@ -220,6 +221,16 @@ ipcMain.handle('player:play', async (_e, req: PlayRequest) => {
   }
 });
 ipcMain.handle('player:stop', () => playback.stop());
+const updater = new Updater({
+  emit: (s) => {
+    if (win && !win.isDestroyed()) win.webContents.send('update:state', s);
+  },
+  beforeInstall: () => playback.kill(),
+});
+ipcMain.handle('update:get', () => updater.get());
+ipcMain.handle('update:check', () => updater.check());
+ipcMain.on('update:install', () => updater.install());
+
 ipcMain.handle('overlay:get-state', () => playback.getState());
 ipcMain.on('overlay:cmd', (_e, c: OverlayCommand) => playback.command(c));
 ipcMain.on('overlay:glass', (_e, layout: GlassLayout) => playback.setGlass(layout));
@@ -230,8 +241,11 @@ if (isFirstInstance)
   app.whenReady().then(() => {
     protocol.handle(THUMBS_SCHEME, (req) => playback.thumbnailSheet(req.url));
     createWindow();
+    updater.start();
     // Dev-only: preview the player UI with any URL/file mpv can open, no Jellyfin needed.
     const testUrl = process.env.MARQUEE_TEST_URL;
     if (testUrl) playback.playTest(testUrl, 'Big Test Pattern').catch((e) => console.error(e));
   });
 app.on('window-all-closed', () => app.quit());
+// mpv is a separate program: never leave it running after Marquee has gone.
+app.on('will-quit', () => playback.kill());

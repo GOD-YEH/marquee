@@ -121,6 +121,19 @@ export interface OverlayState {
   trickplay?: TrickplayView;
 }
 
+/** Where updating Marquee stands (see electron/updater.ts). */
+export type UpdateState =
+  | { status: 'off' } // development builds: no updates
+  | { status: 'idle' } // not checked yet
+  | { status: 'checking' }
+  | { status: 'latest'; checkedAt: number }
+  | { status: 'downloading'; version: string; percent: number }
+  /** Downloaded: installs when Marquee quits, or now with "Restart to update". */
+  | { status: 'ready'; version: string }
+  /** Portable version: a newer version to download from `url`. */
+  | { status: 'available'; version: string; url: string }
+  | { status: 'error'; message: string };
+
 /** Jellyfin trickplay: thumbnails taken every `interval` ms, packed into sheets of cols × rows. */
 export interface TrickplayView {
   /** Address of one sheet; `{sheet}` is replaced by the sheet number. */

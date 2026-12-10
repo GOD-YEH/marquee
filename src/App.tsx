@@ -2,6 +2,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { Jellyfin, setDeviceId, TICKS_PER_SECOND, type Item, type Session } from './api/jellyfin';
 import { Ctx, type PlayOptions, type Route } from './ctx';
 import Nav from './components/Nav';
+import UpdateBanner from './components/UpdateBanner';
 import Login, { type Relogin } from './screens/Login';
 import Home from './screens/Home';
 import Library from './screens/Library';
@@ -184,6 +185,7 @@ export default function App() {
         {route.name === 'settings' && <Settings />}
       </main>
       {toast && <div className={`toast ${toast.kind}`}>{toast.msg}</div>}
+      <UpdateBanner />
     </Ctx.Provider>
   );
 }

@@ -1,11 +1,25 @@
 import { contextBridge, ipcRenderer } from 'electron';
 import type { GlassLayout, OverlayCommand, OverlayState, PlayRequest, PlayerEvent, Session, Settings } from './types';
 import type { TrackMemory } from './tracks';
+import type { UpdateState } from './types';
 
 const api = {
   session: {
     get: (): Promise<Session | null> => ipcRenderer.invoke('session:get'),
     set: (s: Session | null): Promise<void> => ipcRenderer.invoke('session:set', s),
+  },
+  update: {
+    get: (): Promise<UpdateState> => ipcRenderer.invoke('update:get'),
+    check: (): Promise<void> => ipcRenderer.invoke('update:check'),
+    /** Restart into a downloaded update, or open the download page (portable). */
+    install: () => ipcRenderer.send('update:install'),
+    onState: (cb: (s: UpdateState) => void) => {
+      const fn = (_: unknown, s: UpdateState) => cb(s);
+      ipcRenderer.on('update:state', fn);
+      return () => {
+        ipcRenderer.off('update:state', fn);
+      };
+    },
   },
   tracks: {
     /** The audio/subtitle choice remembered for a show, if any. */
