@@ -62,8 +62,13 @@ Uses Jellyfin 10.10+ media segments, and the next episode plays automatically.
 | 📺 **Series** | Season tabs and an episode list with progress and watched marks |
 | 🎛️ **Before playing** | Pick the version, audio track and subtitles; Resume or Start Over |
 | 🔍 **Search** | Movies, shows, episodes, collections and people |
+| ❤️ **Favorites** | Your favourite movies, shows, episodes, collections and people on one page |
 | ▶️ **Playback** | Direct play (token sent in a header), resume points and watched status synced back to Jellyfin |
+| 🖼️ **Scrubbing previews** | A thumbnail of each moment above the timeline while you scrub (when the server has made trickplay images) |
+| 🎧 **Remembered tracks** | Choose Japanese audio or other subtitles once, and the rest of the show plays the same way |
 | 💬 **Subtitles** | Any installed font (CJK included, each previewed in its own typeface), size, colour, outline, shadow, position, delay; *Use my style* even overrides ASS |
+| 🔑 **Sign in** | Password or Quick Connect (approve a 6-digit code in another Jellyfin app) |
+| 🔄 **Updates** | The installed version updates itself from GitHub releases; the portable one tells you when a new version is out |
 
 ## 🚀 Getting started
 
@@ -116,7 +121,7 @@ mpv plays in its own window. The controls are drawn in a transparent window pinn
 |---|---|
 | `npm run dev` | Run with hot reload |
 | `npm run typecheck` | Type-check the project |
-| `npm run mock` | Start a fake Jellyfin on `http://127.0.0.1:8097` (user `tester`, password `test`) with sample movies and shows, a generated video, SRT/ASS subtitles, intro/outro markers and progress tracking |
+| `npm run mock` | Start a fake Jellyfin on `http://127.0.0.1:8097` (user `tester`, password `test`) with sample movies and shows, a generated video, SRT/ASS subtitles, intro/outro markers, trickplay thumbnails, Quick Connect and progress tracking |
 | `npm run dist` | Build the installer and portable exe |
 
 - Set `MARQUEE_USER_DATA` to a folder to test with a separate profile.
@@ -129,8 +134,10 @@ mpv plays in its own window. The controls are drawn in a transparent window pinn
 electron/
 ├── main.ts           window, settings, encrypted session storage (safeStorage)
 ├── mpv.ts            mpv process + JSON IPC over a named pipe
-├── playback.ts       stream resolution, track mapping, progress, skip intro, next episode, glass rects
+├── playback.ts       stream resolution, track mapping, progress, skip intro, next episode, glass rects, thumbnails
 ├── playerWindow.ts   pins the controls window above mpv's window
+├── tracks.ts         remembers audio/subtitle choices per show
+├── updater.ts        updates from GitHub releases
 └── win32.ts          Win32 calls via koffi
 src/
 ├── api/jellyfin.ts   REST client and artwork helpers
