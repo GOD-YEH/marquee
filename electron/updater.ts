@@ -39,7 +39,7 @@ export class Updater {
     const busy = ['checking', 'downloading', 'ready'].includes(this.state.status);
     if (this.mode === 'off' || busy) return;
     if (this.mode === 'portable') return this.checkPortable();
-    const u = await this.loadInstaller();
+    const u = this.loadInstaller();
     // Failures also arrive as an 'error' event, which sets the state.
     await u.checkForUpdates().catch(() => undefined);
   }
@@ -61,9 +61,10 @@ export class Updater {
     this.opts.emit(s);
   }
 
-  private async loadInstaller() {
+  private loadInstaller() {
     if (this.installer) return this.installer;
-    const { autoUpdater: u } = await import('electron-updater');
+    // require, not import(): autoUpdater is a getter, and import() of this CommonJS package doesn't expose it.
+    const { autoUpdater: u } = require('electron-updater') as typeof import('electron-updater');
     u.logger = null;
     u.autoDownload = true;
     u.autoInstallOnAppQuit = true;
