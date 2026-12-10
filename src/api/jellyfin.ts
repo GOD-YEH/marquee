@@ -163,6 +163,41 @@ export async function login(server: string, username: string, password: string):
   }
 }
 
+// ---- Quick Connect: sign in by approving a 6-digit code in another Jellyfin app.
+
+export async function quickConnectEnabled(server: string) {
+  try {
+    return (await request<boolean>(server, '/QuickConnect/Enabled')) === true;
+  } catch {
+    return false;
+  }
+}
+
+export async function quickConnectStart(server: string) {
+  type Started = { Secret: string; Code: string };
+  try {
+    return await request<Started>(server, '/QuickConnect/Initiate', undefined, { method: 'POST' });
+  } catch (e: any) {
+    // Servers before 10.9 used GET here.
+    if (e?.status === 405) return request<Started>(server, '/QuickConnect/Initiate');
+    throw e;
+  }
+}
+
+/** True once the code has been approved. Fails with status 404 when the code has expired. */
+export async function quickConnectApproved(server: string, secret: string) {
+  const r = await request<{ Authenticated: boolean }>(server, `/QuickConnect/Connect${qs({ secret })}`);
+  return r?.Authenticated === true;
+}
+
+export async function quickConnectLogin(server: string, secret: string): Promise<Session> {
+  const r = await request<AuthResult>(server, '/Users/AuthenticateWithQuickConnect', undefined, {
+    method: 'POST',
+    body: JSON.stringify({ Secret: secret }),
+  });
+  return { server, token: r.AccessToken, userId: r.User.Id, userName: r.User.Name };
+}
+
 function qs(params: Record<string, string | number | boolean | undefined>) {
   const p = new URLSearchParams();
   for (const [k, v] of Object.entries(params)) if (v !== undefined && v !== '') p.set(k, String(v));

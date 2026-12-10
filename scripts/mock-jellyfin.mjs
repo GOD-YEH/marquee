@@ -6,10 +6,14 @@
 //
 //   npm run mock          -> http://127.0.0.1:8097   (sign in as tester / test)
 //
+// Quick Connect: the console prints each code with the command that approves
+// it, standing in for another signed-in Jellyfin app.
+//
 // Requests to /Sessions/* are logged to .mock-media/requests.log.
 import http from 'node:http';
 import fs from 'node:fs';
 import path from 'node:path';
+import { randomBytes } from 'node:crypto';
 import { execFileSync } from 'node:child_process';
 
 const PORT = Number(process.env.MOCK_PORT || 8097);
@@ -240,6 +244,7 @@ const views = [
 for (const v of views) items.set(v.Id, v);
 
 // ---------------------------------------------------------------- user data
+const quickRequests = new Map(); // Quick Connect: secret -> { code, approved }
 const userData = new Map(); // id -> { PlaybackPositionTicks, Played, IsFavorite, LastPlayedDate }
 const ud = (id) => {
   if (!userData.has(id)) userData.set(id, { PlaybackPositionTicks: 0, Played: false, IsFavorite: false, PlayCount: 0, LastPlayedDate: null });
@@ -383,6 +388,24 @@ const server = http.createServer(async (req, res) => {
     if (b.Username === USER.Name && b.Pw === PASSWORD) return send(res, 200, { AccessToken: TOKEN, User: USER, ServerId: 'mock-server' });
     return send(res, 401, { error: 'bad credentials' });
   }
+  if (p === '/QuickConnect/Enabled') return send(res, 200, true);
+  if (p === '/QuickConnect/Initiate' && req.method === 'POST') {
+    const code = String(100000 + Math.floor(Math.random() * 900000));
+    const secret = randomBytes(16).toString('hex');
+    quickRequests.set(secret, { code, approved: false });
+    log(`quick    code=${code}  approve: curl -X POST "http://127.0.0.1:${PORT}/QuickConnect/Authorize?code=${code}" -H "X-Emby-Token: ${TOKEN}"`);
+    return send(res, 200, { Secret: secret, Code: code, Authenticated: false, DateAdded: iso(Date.now()) });
+  }
+  if (p === '/QuickConnect/Connect') {
+    const r = quickRequests.get(q.get('secret') || '');
+    return r ? send(res, 200, { Authenticated: r.approved, Code: r.code }) : send(res, 404);
+  }
+  if (p === '/Users/AuthenticateWithQuickConnect' && req.method === 'POST') {
+    const b = await readBody(req);
+    if (!quickRequests.get(b.Secret)?.approved) return send(res, 401, { error: 'not approved' });
+    quickRequests.delete(b.Secret);
+    return send(res, 200, { AccessToken: TOKEN, User: USER, ServerId: 'mock-server' });
+  }
   if (parts[0] === 'Items' && parts[2] === 'Images') {
     const it = items.get(parts[1]);
     if (!it) return send(res, 404);
@@ -397,6 +420,12 @@ const server = http.createServer(async (req, res) => {
 
   if (p === '/Users/Me') return send(res, 200, USER);
   if (p === '/Sessions/Logout') return send(res, 204);
+  if (p === '/QuickConnect/Authorize' && req.method === 'POST') {
+    const r = [...quickRequests.values()].find((x) => x.code === q.get('code'));
+    if (!r) return send(res, 404, { error: 'unknown code' });
+    r.approved = true;
+    return send(res, 200, true);
+  }
   if (p === '/UserViews') return send(res, 200, { Items: views.map(withUserData), TotalRecordCount: views.length });
   if (p === '/UserItems/Resume') {
     const list = [...items.values()]

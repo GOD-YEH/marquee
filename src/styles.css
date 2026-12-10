@@ -404,10 +404,31 @@ select option {
   box-shadow: 0 30px 80px rgba(0, 0, 0, 0.5);
   -webkit-app-region: no-drag;
 }
-.login-card form {
+.login-card form,
+.login-step {
   display: flex;
   flex-direction: column;
   gap: 12px;
+}
+.qc-code {
+  padding: 18px 0;
+  border-radius: 14px;
+  background: rgba(255, 255, 255, 0.06);
+  border: 1px solid var(--line);
+  font-size: 44px;
+  font-weight: 800;
+  letter-spacing: 0.12em;
+  text-align: center;
+  font-variant-numeric: tabular-nums;
+  user-select: text;
+}
+.qc-wait {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 10px;
+  color: var(--muted);
+  font-size: 13px;
 }
 .login-card h1 {
   font-size: 24px;
