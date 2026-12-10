@@ -1,8 +1,8 @@
-import { app, BrowserWindow, ipcMain, safeStorage, shell } from 'electron';
+import { app, BrowserWindow, ipcMain, protocol, safeStorage, shell } from 'electron';
 import fs from 'node:fs';
 import path from 'node:path';
 import crypto from 'node:crypto';
-import { Playback } from './playback';
+import { Playback, THUMBS_SCHEME } from './playback';
 import { PlayerWindows } from './playerWindow';
 import type { GlassLayout, OverlayCommand, PlayRequest, PlayerEvent, Session, Settings } from './types';
 import type { AudioChoice, SubChoice, TrackMemory } from './tracks';
@@ -13,6 +13,9 @@ if (process.env.MARQUEE_USER_DATA) app.setPath('userData', process.env.MARQUEE_U
 // One Marquee per profile: launching it again brings the open window forward instead.
 const isFirstInstance = app.requestSingleInstanceLock();
 if (!isFirstInstance) app.quit();
+
+// Scrubbing thumbnails reach the overlay through a private scheme (see Playback.thumbnailSheet).
+protocol.registerSchemesAsPrivileged([{ scheme: THUMBS_SCHEME, privileges: { standard: true, secure: true } }]);
 
 let win: BrowserWindow | null = null;
 
@@ -225,6 +228,7 @@ app.on('second-instance', showMainWindow);
 
 if (isFirstInstance)
   app.whenReady().then(() => {
+    protocol.handle(THUMBS_SCHEME, (req) => playback.thumbnailSheet(req.url));
     createWindow();
     // Dev-only: preview the player UI with any URL/file mpv can open, no Jellyfin needed.
     const testUrl = process.env.MARQUEE_TEST_URL;

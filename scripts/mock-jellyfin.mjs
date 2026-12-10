@@ -237,6 +237,32 @@ SHOWS.forEach(([Name, ProductionYear, OfficialRating, CommunityRating, Overview,
 });
 for (const p of people) items.set(p.Id, { ...p, _palette: PALETTE[people.indexOf(p) % PALETTE.length] });
 
+// Trickplay (scrubbing thumbnails): a thumbnail every 10 s in sheets of 4 × 4. The last
+// sheet is shorter, like older servers make it. "Northbound" has none, to test without.
+const TRICKPLAY = { Width: 320, Height: 180, TileWidth: 4, TileHeight: 4, ThumbnailCount: DURATION / 10, Interval: 10_000, Bandwidth: 0 };
+for (const it of items.values())
+  if (it.MediaSources && it.Name !== 'Northbound') it.Trickplay = Object.fromEntries(it.MediaSources.map((s) => [s.Id, { 320: TRICKPLAY }]));
+
+/** One trickplay sheet as an SVG: each cell shows its thumbnail number and time, so a preview can be checked by eye. */
+function trickplaySheet(n) {
+  const { Width: w, Height: h, TileWidth: cols, TileHeight: rows, ThumbnailCount: count, Interval } = TRICKPLAY;
+  const first = n * cols * rows;
+  const cells = Math.min(cols * rows, count - first);
+  if (!(cells > 0)) return null;
+  const sheetRows = Math.ceil(cells / cols);
+  let body = '';
+  for (let k = 0; k < cells; k++) {
+    const i = first + k;
+    const x = (k % cols) * w;
+    const y = Math.floor(k / cols) * h;
+    const t = (i * Interval) / 1000;
+    body += `<rect x="${x}" y="${y}" width="${w}" height="${h}" fill="hsl(${(i * 37) % 360} 55% 38%)"/>`;
+    body += `<text x="${x + w / 2}" y="${y + h / 2 - 8}" font-size="56" font-weight="700" text-anchor="middle" dominant-baseline="middle" fill="#fff" font-family="sans-serif">#${i}</text>`;
+    body += `<text x="${x + w / 2}" y="${y + h / 2 + 44}" font-size="28" text-anchor="middle" dominant-baseline="middle" fill="#fff" font-family="sans-serif">${Math.floor(t / 60)}:${String(t % 60).padStart(2, '0')}</text>`;
+  }
+  return `<svg xmlns="http://www.w3.org/2000/svg" width="${cols * w}" height="${sheetRows * h}">${body}</svg>`;
+}
+
 const views = [
   { Id: 'v-movies', Name: 'Movies', Type: 'CollectionFolder', CollectionType: 'movies', ImageTags: { Primary: 'p' }, _palette: PALETTE[0] },
   { Id: 'v-shows', Name: 'Shows', Type: 'CollectionFolder', CollectionType: 'tvshows', ImageTags: { Primary: 'p' }, _palette: PALETTE[2] },
@@ -526,6 +552,12 @@ const server = http.createServer(async (req, res) => {
     }
     res.writeHead(200, { 'Content-Type': 'video/x-matroska', 'Content-Length': size, 'Accept-Ranges': 'bytes' });
     return fs.createReadStream(VIDEO).pipe(res);
+  }
+  if (parts[0] === 'Videos' && parts[2]?.toLowerCase() === 'trickplay') {
+    const n = Number(/^(\d+)\.jpg$/.exec(parts[4] || '')?.[1]);
+    const svg = items.get(parts[1])?.Trickplay && parts[3] === '320' && Number.isInteger(n) ? trickplaySheet(n) : null;
+    log(`trickplay item=${parts[1]} sheet=${parts[4]} source=${q.get('mediaSourceId')}${svg ? '' : ' -> 404'}`);
+    return svg ? send(res, 200, svg, 'image/svg+xml') : send(res, 404);
   }
   if (parts[0] === 'Videos' && parts[3] === 'Subtitles') {
     const file = { 2: 'en.srt', 3: 'zh.srt', 4: 'styled.ass' }[parts[4]];

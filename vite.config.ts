@@ -7,12 +7,13 @@ const { version } = JSON.parse(fs.readFileSync('package.json', 'utf8'));
 
 // Content-Security-Policy for the packaged app. Scripts only from the app itself;
 // images, video and API calls may go to any server, because the Jellyfin address
-// is whatever the user signs in to. (Build only: the dev server needs inline scripts.)
+// is whatever the user signs in to, plus marquee-thumbs: for scrubbing thumbnails.
+// (Build only: the dev server needs inline scripts.)
 const CSP = [
   "default-src 'self'",
   "script-src 'self'",
   "style-src 'self' 'unsafe-inline'",
-  'img-src * data: blob:',
+  'img-src * data: blob: marquee-thumbs:',
   'media-src * blob:',
   'connect-src *',
   "font-src 'self' data:",

@@ -117,6 +117,21 @@ export interface OverlayState {
   hasNext?: boolean;
   props: PlayerProps;
   prompt?: { kind: 'intro' } | { kind: 'next'; title: string; code: string; image?: string };
+  /** Thumbnails for previews while scrubbing, when the server has made them. */
+  trickplay?: TrickplayView;
+}
+
+/** Jellyfin trickplay: thumbnails taken every `interval` ms, packed into sheets of cols × rows. */
+export interface TrickplayView {
+  /** Address of one sheet; `{sheet}` is replaced by the sheet number. */
+  url: string;
+  /** Size of one thumbnail in pixels. */
+  width: number;
+  height: number;
+  cols: number;
+  rows: number;
+  count: number;
+  interval: number;
 }
 
 /** A control's rounded rectangle in overlay CSS pixels, with its current opacity. */

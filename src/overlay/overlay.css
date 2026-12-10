@@ -372,6 +372,20 @@ html.overlay-mode body {
   white-space: nowrap;
   pointer-events: none;
 }
+.tl-tip.has-thumb {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 4px;
+  padding: 4px 4px 5px;
+  border-radius: 12px;
+}
+.tl-thumb {
+  position: relative;
+  border-radius: 8px;
+  background-color: #000;
+  background-repeat: no-repeat;
+}
 
 /* ---------- Settings sheet ---------- */
 .sheet {

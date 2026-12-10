@@ -9,6 +9,9 @@ import type { GlassLayout, OverlayCommand, OverlayState, PlayRequest, PlayerEven
 
 const TICKS = 10_000_000;
 
+/** Private address the overlay loads scrubbing thumbnails from (see thumbnailSheet). */
+export const THUMBS_SCHEME = 'marquee-thumbs';
+
 interface Current {
   req: PlayRequest;
   item: any;
@@ -39,6 +42,8 @@ export class Playback {
   /** The user's subtitle position, and how far it's currently lifted for the controls. */
   private subPosBase = 100;
   private subLift = 0;
+  /** Scrubbing thumbnails of the playing item, with the sheets fetched so far. */
+  private thumbs?: { itemId: string; sourceId: string; width: number; sheetCount: number; sheets: Map<number, { type: string; body: ArrayBuffer }> };
 
   constructor(
     private opts: {
@@ -274,6 +279,7 @@ export class Playback {
     clearInterval(this.progressTimer);
     await this.reportStopped();
     this.cur = undefined;
+    this.thumbs = undefined;
     this.opts.windows.close();
     this.opts.emit({ type: 'ended' });
   }
@@ -524,6 +530,15 @@ export class Playback {
       started: false,
     };
 
+    const tp = trickplayFor(item, source.Id);
+    this.thumbs = tp && {
+      itemId: item.Id,
+      sourceId: tp.sourceId,
+      width: tp.width,
+      sheetCount: Math.ceil(tp.view.count / (tp.view.cols * tp.view.rows)),
+      sheets: new Map(),
+    };
+
     const { title, subtitle } = titles(item);
     this.state = {
       ...blankState(),
@@ -535,6 +550,7 @@ export class Playback {
       subtitle,
       position: (req.startTicks ?? 0) / TICKS,
       duration: (item.RunTimeTicks ?? 0) / TICKS,
+      trickplay: tp && { ...tp.view, url: `${THUMBS_SCHEME}://sheet/{sheet}.jpg?item=${encodeURIComponent(item.Id)}` },
     };
 
     // Segments + next episode load in the background; they're not needed to start.
@@ -581,6 +597,31 @@ export class Playback {
       if (this.cur?.started) this.report('/Sessions/Playing/Progress', this.progressBody({ EventName: 'TimeUpdate' }));
     }, 10_000);
     this.opts.emit({ type: 'started', itemId: item.Id, title });
+  }
+
+  /**
+   * Serves a thumbnail sheet of the playing item to the overlay (marquee-thumbs://sheet/N.jpg?item=ID).
+   * The main process fetches it with the sign-in token, so the token never reaches the overlay or a URL.
+   */
+  async thumbnailSheet(url: string): Promise<Response> {
+    const c = this.cur;
+    const t = this.thumbs;
+    const u = new URL(url);
+    const n = Number(/^\/(\d+)\.jpg$/.exec(u.pathname)?.[1]);
+    if (!c || !t || u.searchParams.get('item') !== t.itemId || !Number.isInteger(n) || n < 0 || n >= t.sheetCount)
+      return new Response(null, { status: 404 });
+    let sheet = t.sheets.get(n);
+    if (!sheet) {
+      const s = c.req.session;
+      const res = await fetch(
+        `${s.server}/Videos/${t.itemId}/TrickPlay/${t.width}/${n}.jpg?mediaSourceId=${encodeURIComponent(t.sourceId)}`,
+        { headers: { Authorization: this.authHeader(s) } },
+      ).catch(() => undefined);
+      if (!res?.ok) return new Response(null, { status: res?.status || 502 });
+      sheet = { type: res.headers.get('content-type') || 'image/jpeg', body: await res.arrayBuffer() };
+      t.sheets.set(n, sheet);
+    }
+    return new Response(sheet.body, { headers: { 'Content-Type': sheet.type } });
   }
 
   /** Dev-only: play a URL without Jellyfin, to preview the player UI (MARQUEE_TEST_URL). */
@@ -742,6 +783,31 @@ function toTrack(t: any): TrackInfo {
     selected: !!t.selected,
     forced: !!t.forced,
     src: t['external-filename'] || undefined,
+  };
+}
+
+/**
+ * The trickplay thumbnails for this version of the video (Jellyfin 10.9+): the
+ * smallest size at least 320px wide. Undefined when the server hasn't made any.
+ */
+export function trickplayFor(item: any, sourceId: string) {
+  const all = item?.Trickplay;
+  if (!all || typeof all !== 'object') return undefined;
+  const plain = (id: string) => id.replace(/-/g, '').toLowerCase();
+  const key = Object.keys(all).find((k) => plain(k) === plain(String(sourceId)));
+  const byWidth = key ? all[key] : undefined;
+  if (!byWidth || typeof byWidth !== 'object') return undefined;
+  const widths = Object.keys(byWidth)
+    .map(Number)
+    .filter((w) => w > 0)
+    .sort((a, b) => a - b);
+  const width = widths.find((w) => w >= 320) ?? widths[widths.length - 1];
+  const t = width ? byWidth[width] : undefined;
+  if (!(t?.ThumbnailCount > 0 && t.Interval > 0 && t.TileWidth > 0 && t.TileHeight > 0 && t.Width > 0 && t.Height > 0)) return undefined;
+  return {
+    sourceId: key!,
+    width,
+    view: { width: t.Width, height: t.Height, cols: t.TileWidth, rows: t.TileHeight, count: t.ThumbnailCount, interval: t.Interval },
   };
 }
 

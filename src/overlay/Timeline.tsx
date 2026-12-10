@@ -3,9 +3,48 @@
 // extrapolated every animation frame from the last report (position + elapsed
 // time × speed), gently corrected when a new report arrives, and written to
 // the DOM directly (no React re-render per frame).
+//
+// When the server has made trickplay thumbnails, pointing at the bar or
+// dragging the knob shows a picture of that moment above the time.
 import { useEffect, useRef, useState } from 'react';
-import type { OverlayState } from '../../electron/types';
+import type { OverlayState, TrickplayView } from '../../electron/types';
 import { cmd, fmt } from './bits';
+
+/** Width of the scrubbing preview on screen, in CSS pixels. */
+const PREVIEW_W = 200;
+
+/** Which thumbnail shows time `t` (seconds): its sheet, and its column and row in that sheet. */
+export function thumbAt(tp: TrickplayView, t: number) {
+  const i = Math.min(tp.count - 1, Math.max(0, Math.floor((t * 1000) / tp.interval)));
+  const perSheet = tp.cols * tp.rows;
+  const k = i % perSheet;
+  return { sheet: Math.floor(i / perSheet), col: k % tp.cols, row: Math.floor(k / tp.cols) };
+}
+
+/**
+ * Loads thumbnail sheets as they're needed and gives each one's pixel size once it
+ * has loaded. (A server may make the last sheet smaller, so sizes are measured.)
+ */
+function useSheet(url: string | undefined, sheet: number | undefined) {
+  const [sizes, setSizes] = useState<Record<string, { w: number; h: number }>>({});
+  const started = useRef(new Set<string>());
+  const src = url && sheet != null ? url.replace('{sheet}', String(sheet)) : undefined;
+  useEffect(() => {
+    if (!src || started.current.has(src)) return;
+    started.current.add(src);
+    const img = new Image();
+    img.onload = () => setSizes((m) => ({ ...m, [src]: { w: img.naturalWidth, h: img.naturalHeight } }));
+    // Try again on a later hover if it failed (server busy, network blip).
+    img.onerror = () => setTimeout(() => started.current.delete(src), 5000);
+    img.src = src;
+  }, [src]);
+  // A new video: forget the old one's sheets.
+  useEffect(() => {
+    started.current = new Set();
+    setSizes({});
+  }, [url]);
+  return src && sizes[src] ? { src, ...sizes[src] } : undefined;
+}
 
 export default function Timeline({ s, onScrub }: { s: OverlayState; onScrub: (v: boolean) => void }) {
   const trackRef = useRef<HTMLDivElement>(null);
@@ -94,6 +133,19 @@ export default function Timeline({ s, onScrub }: { s: OverlayState; onScrub: (v:
   const buffered = s.bufferedTo ? Math.min(1, s.bufferedTo / d) : 0;
   const tip = drag ?? hover;
 
+  // Scrubbing preview: the thumbnail for the time under the pointer, once its sheet has loaded.
+  const tp = s.trickplay;
+  const thumb = tp && tip != null && s.duration > 0 ? thumbAt(tp, tip * d) : undefined;
+  const sheet = useSheet(tp?.url, thumb?.sheet);
+  const preview = tp && thumb && sheet ? { tp, thumb, sheet, scale: PREVIEW_W / tp.width } : undefined;
+  // Keep a preview inside the bar at both ends.
+  let tipLeft = `${(tip ?? 0) * 100}%`;
+  if (preview && tip != null && trackRef.current) {
+    const w = trackRef.current.clientWidth;
+    const half = PREVIEW_W / 2 + 4;
+    tipLeft = `${Math.min(Math.max(tip * w, half), Math.max(half, w - half))}px`;
+  }
+
   return (
     <div className="tl">
       <span className="tl-time" ref={curRef}>
@@ -134,7 +186,19 @@ export default function Timeline({ s, onScrub }: { s: OverlayState; onScrub: (v:
         </div>
         <div className="tl-knob" ref={knobRef} />
         {tip != null && (
-          <div className="g solid tl-tip" style={{ left: `${tip * 100}%` }}>
+          <div className={`g solid tl-tip ${preview ? 'has-thumb' : ''}`} style={{ left: tipLeft }}>
+            {preview && (
+              <div
+                className="tl-thumb"
+                style={{
+                  width: PREVIEW_W,
+                  height: Math.round(preview.tp.height * preview.scale),
+                  backgroundImage: `url("${preview.sheet.src}")`,
+                  backgroundSize: `${preview.sheet.w * preview.scale}px ${preview.sheet.h * preview.scale}px`,
+                  backgroundPosition: `${-preview.thumb.col * preview.tp.width * preview.scale}px ${-preview.thumb.row * preview.tp.height * preview.scale}px`,
+                }}
+              />
+            )}
             {fmt(tip * d)}
           </div>
         )}
