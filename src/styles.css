@@ -250,16 +250,18 @@ h3 {
   place-items: center;
   border-radius: var(--r-full);
   color: var(--muted);
-  transition: background 0.2s, color 0.2s;
+  transition: background 0.2s, color 0.2s, opacity 0.2s, visibility 0.2s;
 }
 .icon-btn:hover,
 .icon-btn.active {
   color: var(--text);
   background: rgba(255, 255, 255, 0.1);
 }
+/* The back button keeps its slot when there's nowhere to go back to, so the
+   brand and tabs never jump sideways as you move between screens. */
 .icon-btn.hidden {
   visibility: hidden;
-  width: 0;
+  opacity: 0;
 }
 
 .screen {
