@@ -73,11 +73,28 @@ export default function App() {
     })();
   }, []);
 
+  // Libraries drive the nav and Home. If the server is offline at launch, keep trying (5 s, doubling
+  // to a minute) so they appear on their own once it's back instead of staying empty until a restart.
   useEffect(() => {
+    setViews([]); // never show the last account's libraries under a new sign-in
     if (!jf) return;
-    jf.views()
-      .then((r) => setViews(r.Items))
-      .catch(() => setViews([]));
+    let alive = true;
+    let timer = 0;
+    let delay = 5000;
+    const load = () =>
+      jf
+        .views()
+        .then((r) => alive && setViews(r.Items))
+        .catch(() => {
+          if (!alive) return;
+          timer = window.setTimeout(load, delay);
+          delay = Math.min(delay * 2, 60000);
+        });
+    load();
+    return () => {
+      alive = false;
+      window.clearTimeout(timer);
+    };
   }, [jf]);
 
   useEffect(

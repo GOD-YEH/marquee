@@ -45,7 +45,7 @@ export default function Settings() {
   const { jf, signOut } = useApp();
   const [s, setS] = useState<S | null>(null);
   const [mpvPath, setMpvPath] = useState('');
-  const [saved, setSaved] = useState(false);
+  const [saved, setSaved] = useState<keyof S | null>(null);
   const update = useUpdateState();
 
   const load = () =>
@@ -57,12 +57,15 @@ export default function Settings() {
     load();
   }, []);
 
+  // Say "Saved." beside the setting that changed, not always under Fullscreen.
   const save = async (patch: Partial<S>) => {
     await window.marquee.settings.set(patch);
     await load();
-    setSaved(true);
-    setTimeout(() => setSaved(false), 1500);
+    const key = Object.keys(patch)[0] as keyof S;
+    setSaved(key);
+    window.setTimeout(() => setSaved((k) => (k === key ? null : k)), 1500);
   };
+  const mpvDirty = mpvPath.trim() !== (s?.mpvPath || '');
 
   return (
     <div className="page settings">
@@ -85,20 +88,29 @@ export default function Settings() {
       <section className="panel">
         <h2>Player</h2>
         <Row label="mpv in use" warn={!s?.mpvFound}>
-          {s?.mpvFound || 'Not found. Run “npm run fetch-mpv” or set a path below.'}
+          {s?.mpvFound ||
+            (import.meta.env.DEV ? 'Not found. Run “npm run fetch-mpv” or set a path below.' : 'Not found. Reinstall Marquee, or set the path to mpv below.')}
         </Row>
         <Row label="Custom mpv path">
-          <div className="field-row">
+          <form
+            className="field-row"
+            onSubmit={(e) => {
+              e.preventDefault();
+              if (mpvDirty) save({ mpvPath: mpvPath.trim() || undefined });
+            }}
+          >
             <input
               value={mpvPath}
               placeholder={String.raw`C:\Tools\mpv\mpv.exe (optional)`}
               aria-label="Custom mpv path"
+              spellCheck={false}
               onChange={(e) => setMpvPath(e.target.value)}
             />
-            <button className="btn glass" onClick={() => save({ mpvPath: mpvPath.trim() || undefined })}>
+            <button className="btn glass" type="submit" disabled={!mpvDirty}>
               Save
             </button>
-          </div>
+          </form>
+          {saved === 'mpvPath' && <span className="set-hint">Saved.</span>}
         </Row>
         <Row label="Fullscreen">
           <input
@@ -109,7 +121,7 @@ export default function Settings() {
             onChange={(e) => save({ fullscreen: e.target.checked })}
           />
           <label htmlFor="set-fullscreen">Start playback in fullscreen</label>
-          {saved && <span className="set-hint">Saved.</span>}
+          {saved === 'fullscreen' && <span className="set-hint">Saved.</span>}
         </Row>
       </section>
 
