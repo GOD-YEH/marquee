@@ -1,11 +1,11 @@
-import { app, BrowserWindow, ipcMain, protocol, safeStorage, shell } from 'electron';
+import { app, BrowserWindow, ipcMain, Menu, protocol, safeStorage, screen, shell } from 'electron';
 import fs from 'node:fs';
 import path from 'node:path';
 import crypto from 'node:crypto';
 import { Playback, THUMBS_SCHEME } from './playback';
 import { PlayerWindows } from './playerWindow';
 import { Updater } from './updater';
-import type { GlassLayout, OverlayCommand, PlayRequest, PlayerEvent, Session, Settings } from './types';
+import type { GlassLayout, OverlayCommand, PlayRequest, PlayerEvent, Session, Settings, WindowState } from './types';
 import { withChoice, type AudioChoice, type SubChoice } from './tracks';
 
 // Dev/testing: use a separate profile (settings, saved sign-in) when set, so tests never touch the real one.
@@ -39,6 +39,7 @@ function loadSettings(): Settings {
     mpvPath: s.mpvPath,
     playerPrefs: s.playerPrefs,
     trackMemory: s.trackMemory,
+    window: s.window,
   };
   if (!s.deviceId) saveSettings(full);
   return full;
@@ -147,14 +148,61 @@ const playback = new Playback({
   emit,
 });
 
+// ---------- Menu ----------
+
+/**
+ * Electron's default menu ships reload and developer-tools shortcuts in the released app, and a
+ * reload mid-playback leaves mpv and its overlay orphaned. macOS gets the standard app, Edit (so
+ * copy and paste work in fields), View and Window menus; Windows and Linux hide the menu bar under
+ * the custom title bar, so the released app has none. Development builds keep reload and devtools.
+ */
+function setAppMenu() {
+  const dev = !app.isPackaged;
+  if (process.platform !== 'darwin') {
+    if (!dev) Menu.setApplicationMenu(null);
+    return;
+  }
+  const devItems: Electron.MenuItemConstructorOptions[] = dev
+    ? [{ role: 'reload' }, { role: 'forceReload' }, { role: 'toggleDevTools' }, { type: 'separator' }]
+    : [];
+  Menu.setApplicationMenu(
+    Menu.buildFromTemplate([
+      { role: 'appMenu' },
+      { role: 'editMenu' },
+      { label: 'View', submenu: [...devItems, { role: 'togglefullscreen' }] },
+      { role: 'windowMenu' },
+    ]),
+  );
+}
+
 // ---------- Window ----------
 
+const MIN_W = 960;
+const MIN_H = 600;
+
+/** The last window position, if it still fits on a connected display (a monitor may have gone). */
+function savedBounds(): WindowState | null {
+  const w = loadSettings().window;
+  if (!w || !(w.width >= MIN_W && w.height >= MIN_H)) return null;
+  const visible = screen.getAllDisplays().some(({ workArea: a }) => {
+    const overlapW = Math.min(w.x + w.width, a.x + a.width) - Math.max(w.x, a.x);
+    const overlapH = Math.min(w.y + w.height, a.y + a.height) - Math.max(w.y, a.y);
+    return overlapW >= 200 && overlapH >= 120;
+  });
+  return visible ? w : null;
+}
+
+function rememberBounds(w: BrowserWindow) {
+  const b = w.getNormalBounds();
+  saveSettings({ ...loadSettings(), window: { ...b, maximized: w.isMaximized() } });
+}
+
 function createWindow() {
+  const saved = savedBounds();
   win = new BrowserWindow({
-    width: 1440,
-    height: 900,
-    minWidth: 960,
-    minHeight: 600,
+    ...(saved ? { x: saved.x, y: saved.y, width: saved.width, height: saved.height } : { width: 1440, height: 900 }),
+    minWidth: MIN_W,
+    minHeight: MIN_H,
     backgroundColor: '#0b0c10',
     title: 'Marquee',
     titleBarStyle: 'hidden',
@@ -172,7 +220,11 @@ function createWindow() {
       nodeIntegration: false,
     },
   });
-  win.once('ready-to-show', () => win?.show());
+  win.once('ready-to-show', () => {
+    if (saved?.maximized) win?.maximize();
+    win?.show();
+  });
+  win.on('close', () => win && rememberBounds(win));
   win.on('closed', () => {
     win = null;
     playback.stop();
@@ -235,6 +287,7 @@ app.on('second-instance', showMainWindow);
 if (isFirstInstance)
   app.whenReady().then(() => {
     protocol.handle(THUMBS_SCHEME, (req) => playback.thumbnailSheet(req.url));
+    setAppMenu();
     createWindow();
     updater.start();
     // Dev-only: preview the player UI with any URL/file mpv can open, no Jellyfin needed.

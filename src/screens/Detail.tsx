@@ -14,6 +14,7 @@ import { pickAudio, pickSub, type TrackMemory } from '../../electron/tracks';
 import Img from '../components/Img';
 import { onActivateKey } from '../components/Card';
 import ErrorBox from '../components/ErrorBox';
+import { SkeletonDetail, SkeletonEpisodes } from '../components/Skeleton';
 import Row from '../components/Row';
 import { CheckIcon, HeartIcon, PlayIcon, RestartIcon, StarIcon } from '../components/Icons';
 
@@ -32,7 +33,7 @@ export default function Detail({ id, seasonId }: { id: string; seasonId?: string
         <ErrorBox title="Couldn't load this title." detail={item.error} onRetry={item.reload} />
       </div>
     );
-  if (!item.data) return <div className="page"><div className="spinner center" /></div>;
+  if (!item.data) return <SkeletonDetail />;
   const it = item.data;
 
   return (
@@ -289,7 +290,7 @@ function Seasons({ series, initialSeason }: { series: Item; initialSeason?: stri
         ))}
       </div>
       <div className="episodes">
-        {eps.loading && !eps.data && <div className="spinner center" />}
+        {eps.loading && !eps.data && <SkeletonEpisodes />}
         {eps.error && <ErrorBox title="Couldn't load the episodes." detail={eps.error} onRetry={eps.reload} />}
         {eps.data && eps.data.length === 0 && <div className="empty">No episodes in this season yet.</div>}
         {eps.data?.map((ep) => <EpisodeRow key={ep.Id} ep={ep} />)}

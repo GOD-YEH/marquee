@@ -142,6 +142,24 @@ h3 {
   height: 20px;
   width: 220px;
 }
+.skel-title {
+  height: 44px;
+  width: min(420px, 70%);
+  margin-bottom: var(--sp-3);
+}
+.skel-actions {
+  display: flex;
+  gap: var(--sp-3);
+  margin-top: var(--sp-8);
+}
+.skel-btn {
+  height: var(--ctl-h);
+  width: 140px;
+  border-radius: var(--r-full);
+}
+.episode-art.skel {
+  border-radius: var(--radius);
+}
 @keyframes shimmer {
   from {
     background-position: 100% 0;
@@ -1299,6 +1317,12 @@ select option {
   height: auto;
   padding: 0;
   color: var(--text);
+}
+.search-box input::-webkit-search-cancel-button {
+  display: none; /* our own Clear button replaces Chromium's */
+}
+.search-box .icon-btn {
+  margin-right: -12px;
 }
 .search-box:focus-within {
   border-color: rgba(246, 184, 75, 0.5);

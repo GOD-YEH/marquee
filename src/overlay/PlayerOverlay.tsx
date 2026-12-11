@@ -37,6 +37,7 @@ export default function PlayerOverlay() {
   }, []);
   useEffect(() => poke(), [poke]);
 
+  const wheelAcc = useRef(0);
   const flash = useCallback((text: string) => setOsd({ text, key: Date.now() }), []);
   useEffect(() => {
     if (!osd) return;
@@ -171,7 +172,15 @@ export default function PlayerOverlay() {
         }}
         onWheel={(e) => {
           poke();
-          cmd({ type: 'volume-rel', by: e.deltaY < 0 ? 2 : -2 });
+          // A mouse wheel notch is about 100 units; a trackpad sends many tiny ones. Step once per
+          // notch's worth so a trackpad swipe doesn't slam the volume to 0 or 130.
+          wheelAcc.current += e.deltaY;
+          if (Math.abs(wheelAcc.current) < 40) return;
+          const by = wheelAcc.current < 0 ? 2 : -2;
+          wheelAcc.current = 0;
+          const v = Math.max(0, Math.min(130, Math.round((stateRef.current?.volume ?? 100) + by)));
+          cmd({ type: 'volume-rel', by });
+          flash(`Volume ${v}%`);
         }}
       />
 

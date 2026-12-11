@@ -31,6 +31,16 @@ export interface Settings {
   playerPrefs?: Partial<PlayerProps>;
   /** Audio and subtitle choices per show (series id), so its other episodes play the same way. */
   trackMemory?: Record<string, TrackMemory>;
+  /** Where the main window was last, so it reopens in the same place and size. */
+  window?: WindowState;
+}
+
+export interface WindowState {
+  x: number;
+  y: number;
+  width: number;
+  height: number;
+  maximized?: boolean;
 }
 
 /** mpv properties the player's settings panel can change, with their defaults. */

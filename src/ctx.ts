@@ -50,7 +50,8 @@ export function useAsync<T>(fn: () => Promise<T>, deps: unknown[]) {
     setState((s) => ({ ...s, loading: true }));
     fn()
       .then((data) => alive && setState({ data, loading: false }))
-      .catch((e) => alive && setState({ error: e?.message || String(e), loading: false }));
+      // A failed background refresh keeps what's on screen; only a first load shows the error.
+      .catch((e) => alive && setState((s) => (s.data !== undefined ? { data: s.data, loading: false } : { error: e?.message || String(e), loading: false })));
     return () => {
       alive = false;
     };

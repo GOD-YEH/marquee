@@ -5,14 +5,14 @@ import ErrorBox from '../components/ErrorBox';
 import { SkeletonGrid } from '../components/Skeleton';
 
 export default function Person({ id, title }: { id: string; title: string }) {
-  const { jf } = useApp();
+  const { jf, refreshKey } = useApp();
   const person = useAsync(() => jf.item(id), [jf, id]);
   const credits = useAsync(
     () =>
       jf
         .items({ personIds: id, recursive: true, includeItemTypes: 'Movie,Series', sortBy: 'PremiereDate,ProductionYear', sortOrder: 'Descending' })
         .then((r) => r.Items),
-    [jf, id],
+    [jf, id, refreshKey],
   );
   const p = person.data;
   return (
