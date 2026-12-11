@@ -119,6 +119,84 @@ h3 {
   display: grid;
   place-items: center;
 }
+/* Loading placeholders: a soft shimmer in the shape of what's coming. */
+.skel {
+  background: linear-gradient(90deg, rgba(255, 255, 255, 0.04) 25%, rgba(255, 255, 255, 0.09) 40%, rgba(255, 255, 255, 0.04) 55%);
+  background-size: 300% 100%;
+  animation: shimmer 1.6s ease-in-out infinite;
+  border-radius: var(--r-xs);
+}
+.card-art.skel {
+  border-radius: var(--radius);
+  box-shadow: none;
+}
+.skel-line {
+  height: 12px;
+  margin-top: var(--sp-1);
+  width: 80%;
+}
+.skel-line.short {
+  width: 45%;
+}
+.skel-heading {
+  height: 20px;
+  width: 220px;
+}
+@keyframes shimmer {
+  from {
+    background-position: 100% 0;
+  }
+  to {
+    background-position: 0 0;
+  }
+}
+/* Actions menu (right-click on a card). */
+.menu {
+  position: fixed;
+  z-index: 120;
+  min-width: 220px;
+  padding: var(--sp-1);
+  border-radius: calc(var(--r-sm) + 4px); /* concentric with its items */
+  background: rgba(30, 32, 40, 0.96);
+  backdrop-filter: blur(20px);
+  border: 1px solid var(--line);
+  box-shadow: 0 16px 48px rgba(0, 0, 0, 0.55);
+  animation: menu-in 0.14s var(--ease);
+}
+.menu button {
+  display: flex;
+  align-items: center;
+  gap: var(--sp-3);
+  width: 100%;
+  height: var(--ctl-h-sm);
+  padding: 0 var(--sp-3);
+  border-radius: var(--r-sm);
+  font-size: var(--fs-sm);
+  text-align: left;
+  color: var(--text);
+}
+.menu button:hover,
+.menu button:focus-visible {
+  background: rgba(255, 255, 255, 0.1);
+  outline: none;
+}
+.menu button svg,
+.menu-icon {
+  flex: 0 0 16px;
+  width: 16px;
+  color: var(--muted);
+}
+.menu-sep {
+  height: 1px;
+  margin: var(--sp-1) var(--sp-2);
+  background: var(--line);
+}
+@keyframes menu-in {
+  from {
+    opacity: 0;
+    transform: scale(0.97);
+  }
+}
 .spinner {
   width: 34px;
   height: 34px;
@@ -188,6 +266,11 @@ h3 {
   }
 }
 .error-box {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: var(--sp-3) var(--sp-4);
   margin: 16px 0;
   padding: 16px 20px;
   border-radius: var(--r-sm);

@@ -30,7 +30,7 @@ export function useOpen() {
 }
 
 export default function Card({ item, variant = 'poster', playOnClick = false }: { item: Item; variant?: CardVariant; playOnClick?: boolean }) {
-  const { jf, play } = useApp();
+  const { jf, play, openMenu } = useApp();
   const open = useOpen();
   const pct = progressPct(item);
   const canPlay = ['Movie', 'Episode', 'Series', 'Season', 'Video', 'MusicVideo'].includes(item.Type);
@@ -56,7 +56,21 @@ export default function Card({ item, variant = 'poster', playOnClick = false }: 
       tabIndex={0}
       aria-label={[title, sub].filter(Boolean).join(', ')}
       onClick={activate}
-      onKeyDown={onActivateKey(activate)}
+      onKeyDown={(e) => {
+        // The Menu key or Shift+F10 opens the actions menu, as a right-click does.
+        if (e.key === 'ContextMenu' || (e.shiftKey && e.key === 'F10')) {
+          e.preventDefault();
+          const r = e.currentTarget.getBoundingClientRect();
+          openMenu(item, r.left + 16, r.top + 16);
+          return;
+        }
+        onActivateKey(activate)(e);
+      }}
+      onContextMenu={(e) => {
+        e.preventDefault();
+        openMenu(item, e.clientX, e.clientY);
+      }}
+      aria-haspopup="menu"
       title={item.Name}
     >
       <div className="card-art">

@@ -30,14 +30,21 @@ export interface AppCtx {
   refreshKey: number;
   views: Item[];
   signOut: () => void;
+  /** Show a short message at the bottom of the window. */
+  notify: (msg: string, kind?: 'info' | 'error') => void;
+  /** Tell the window title what an item is called once it has loaded. */
+  nameItem: (id: string, name: string) => void;
+  /** Open the actions menu for an item at a point in the window. */
+  openMenu: (item: Item, x: number, y: number) => void;
 }
 
 export const Ctx = createContext<AppCtx>(null as unknown as AppCtx);
 export const useApp = () => useContext(Ctx);
 
-/** Run an async loader; re-runs when deps change. */
+/** Run an async loader; re-runs when deps change, or when reload() is called (e.g. from a Try Again button). */
 export function useAsync<T>(fn: () => Promise<T>, deps: unknown[]) {
   const [state, setState] = useState<{ data?: T; error?: string; loading: boolean }>({ loading: true });
+  const [attempt, setAttempt] = useState(0);
   useEffect(() => {
     let alive = true;
     setState((s) => ({ ...s, loading: true }));
@@ -48,6 +55,7 @@ export function useAsync<T>(fn: () => Promise<T>, deps: unknown[]) {
       alive = false;
     };
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, deps);
-  return state;
+  }, [...deps, attempt]);
+  return { ...state, reload: () => setAttempt((n) => n + 1) };
 }
+

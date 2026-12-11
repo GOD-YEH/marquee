@@ -2,6 +2,8 @@ import { useEffect, useState } from 'react';
 import { useApp } from '../ctx';
 import { BackIcon, GearIcon, HeartIcon, SearchIcon } from './Icons';
 
+const MOD = document.documentElement.classList.contains('platform-mac') ? '⌘' : 'Ctrl+';
+
 const SUPPORTED = new Set(['movies', 'tvshows', 'boxsets', 'homevideos', 'musicvideos', 'mixed', undefined]);
 
 export default function Nav({ canGoBack }: { canGoBack: boolean }) {
@@ -47,10 +49,10 @@ export default function Nav({ canGoBack }: { canGoBack: boolean }) {
         <button className={`icon-btn ${route.name === 'favorites' ? 'active' : ''}`} onClick={() => go({ name: 'favorites' })} title="Favorites" aria-label="Favorites">
           <HeartIcon />
         </button>
-        <button className={`icon-btn ${route.name === 'search' ? 'active' : ''}`} onClick={() => go({ name: 'search' })} title="Search (Ctrl+F)" aria-label="Search">
+        <button className={`icon-btn ${route.name === 'search' ? 'active' : ''}`} onClick={() => go({ name: 'search' })} title={`Search (${MOD}F)`} aria-label="Search">
           <SearchIcon />
         </button>
-        <button className={`icon-btn ${route.name === 'settings' ? 'active' : ''}`} onClick={() => go({ name: 'settings' })} title="Settings" aria-label="Settings">
+        <button className={`icon-btn ${route.name === 'settings' ? 'active' : ''}`} onClick={() => go({ name: 'settings' })} title={`Settings (${MOD},)`} aria-label="Settings">
           <GearIcon />
         </button>
       </div>

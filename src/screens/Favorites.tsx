@@ -1,6 +1,8 @@
 import type { Item } from '../api/jellyfin';
 import { useApp, useAsync } from '../ctx';
 import Row from '../components/Row';
+import ErrorBox from '../components/ErrorBox';
+import { SkeletonRow } from '../components/Skeleton';
 import type { CardVariant } from '../components/Card';
 
 const GROUPS: { types: string[]; title: string; variant: CardVariant }[] = [
@@ -34,8 +36,8 @@ export default function Favorites() {
           {fav.data && <div className="muted">{all.length === 1 ? '1 item' : `${all.length.toLocaleString()} items`}</div>}
         </div>
       </div>
-      {fav.loading && !fav.data && <div className="spinner center" />}
-      {fav.error && <div className="error-box" role="alert">Couldn't load your favorites: {fav.error}</div>}
+      {fav.loading && !fav.data && <SkeletonRow />}
+      {fav.error && <ErrorBox title="Couldn't load your favorites." detail={fav.error} onRetry={fav.reload} />}
       {fav.data && all.length === 0 && (
         <div className="empty">Nothing here yet. Press the ♥ on a movie, show or episode to keep it here.</div>
       )}

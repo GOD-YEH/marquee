@@ -15,6 +15,15 @@ function Row({ label, children, warn }: { label?: ReactNode; children: ReactNode
   );
 }
 
+const MOD = typeof document !== 'undefined' && document.documentElement.classList.contains('platform-mac') ? '⌘' : 'Ctrl +';
+const APP_KEYS = [
+  [`${MOD} F`, 'Search'],
+  [`${MOD} ,`, 'Settings'],
+  ['Esc / Backspace', 'Go back'],
+  ['Enter', 'Open the selected title'],
+  ['Shift + F10', 'Actions for the selected title (or right-click)'],
+];
+
 const KEYS = [
   ['Space', 'Play / pause'],
   ['← / →', 'Back / forward 10 s'],
@@ -130,6 +139,18 @@ export default function Settings() {
             Release Notes
           </a>
         </Row>
+      </section>
+
+      <section className="panel">
+        <h2>App Keys</h2>
+        <div className="keys">
+          {APP_KEYS.map(([k, v]) => (
+            <div key={k} className="key-row">
+              <kbd>{k}</kbd>
+              <span>{v}</span>
+            </div>
+          ))}
+        </div>
       </section>
 
       <section className="panel">

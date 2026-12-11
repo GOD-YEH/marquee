@@ -13,20 +13,23 @@ import { useApp, useAsync } from '../ctx';
 import { pickAudio, pickSub, type TrackMemory } from '../../electron/tracks';
 import Img from '../components/Img';
 import { onActivateKey } from '../components/Card';
+import ErrorBox from '../components/ErrorBox';
 import Row from '../components/Row';
 import { CheckIcon, HeartIcon, PlayIcon, RestartIcon, StarIcon } from '../components/Icons';
 
 export default function Detail({ id, seasonId }: { id: string; seasonId?: string }) {
-  const { jf, refreshKey } = useApp();
+  const { jf, refreshKey, nameItem } = useApp();
   const [bump, setBump] = useState(0);
   const item = useAsync(() => jf.item(id), [jf, id, refreshKey, bump]);
+  const name = item.data?.Type === 'Episode' && item.data.SeriesName ? `${item.data.SeriesName}: ${item.data.Name}` : item.data?.Name;
+  useEffect(() => {
+    if (name) nameItem(id, name);
+  }, [id, name, nameItem]);
 
   if (item.error)
     return (
       <div className="page">
-        <div className="error-box" role="alert">
-          Couldn't load this title: {item.error}
-        </div>
+        <ErrorBox title="Couldn't load this title." detail={item.error} onRetry={item.reload} />
       </div>
     );
   if (!item.data) return <div className="page"><div className="spinner center" /></div>;
@@ -57,7 +60,7 @@ function Backdrop({ item }: { item: Item }) {
 }
 
 function Header({ item: it, onChanged }: { item: Item; onChanged: () => void }) {
-  const { jf, play, go } = useApp();
+  const { jf, play, go, notify } = useApp();
   const logo = jf.logo(it);
   const isPlayable = it.Type === 'Movie' || it.Type === 'Episode' || it.Type === 'Video' || it.Type === 'MusicVideo';
   const sources = it.MediaSources || [];
@@ -79,12 +82,20 @@ function Header({ item: it, onChanged }: { item: Item; onChanged: () => void }) 
   );
 
   const toggleWatched = async () => {
-    await jf.setPlayed(it.Id, !it.UserData?.Played);
-    onChanged();
+    try {
+      await jf.setPlayed(it.Id, !it.UserData?.Played);
+      onChanged();
+    } catch (e: any) {
+      notify(`Couldn't update watched status: ${e?.message || e}`, 'error');
+    }
   };
   const toggleFav = async () => {
-    await jf.setFavorite(it.Id, !it.UserData?.IsFavorite);
-    onChanged();
+    try {
+      await jf.setFavorite(it.Id, !it.UserData?.IsFavorite);
+      onChanged();
+    } catch (e: any) {
+      notify(`Couldn't update Favorites: ${e?.message || e}`, 'error');
+    }
   };
 
   const opts = { mediaSourceId: source?.Id, audioIndex: tracks.audio, subtitleIndex: tracks.sub, remember: tracks.touched };
@@ -279,7 +290,7 @@ function Seasons({ series, initialSeason }: { series: Item; initialSeason?: stri
       </div>
       <div className="episodes">
         {eps.loading && !eps.data && <div className="spinner center" />}
-        {eps.error && <div className="error-box" role="alert">Couldn't load the episodes: {eps.error}</div>}
+        {eps.error && <ErrorBox title="Couldn't load the episodes." detail={eps.error} onRetry={eps.reload} />}
         {eps.data && eps.data.length === 0 && <div className="empty">No episodes in this season yet.</div>}
         {eps.data?.map((ep) => <EpisodeRow key={ep.Id} ep={ep} />)}
       </div>
