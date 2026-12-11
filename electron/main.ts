@@ -159,10 +159,11 @@ function createWindow() {
     title: 'Marquee',
     titleBarStyle: 'hidden',
     // macOS: centre the traffic lights in the 64px header (the nav leaves room for them on the left).
-    // Windows/Linux: draw the window buttons over the header's right edge (the nav leaves room there).
+    // Windows/Linux: draw the window buttons over the header's right edge, the full 64px header height,
+    // so their icons sit on the same line as the header's (the nav leaves room there).
     ...(process.platform === 'darwin'
       ? { trafficLightPosition: { x: 20, y: 25 } }
-      : { titleBarOverlay: { color: '#00000000', symbolColor: '#e8e8ea', height: 44 } }),
+      : { titleBarOverlay: { color: '#00000000', symbolColor: '#e8e8ea', height: 64 } }),
     show: false,
     webPreferences: {
       preload: path.join(__dirname, 'preload.js'),
