@@ -35,8 +35,7 @@ html.overlay-mode body {
   --r-inner: 8px; /* controls inside a control, thumbnails */
   --r-ctl: 10px; /* rows, options, segmented controls, tooltips */
   --r-pill: 999px; /* fully rounded buttons and toasts */
-  --r-bar: 24px;
-  --r-sheet: 22px;
+  --r-panel: 24px; /* the control bar, sheets and the up-next card */
   --ease: cubic-bezier(0.2, 0.7, 0.2, 1);
   --fade: 0.32s;
 
@@ -216,7 +215,7 @@ html.overlay-mode body {
   transform: translateX(-50%);
 }
 .bar {
-  border-radius: var(--r-bar);
+  border-radius: var(--r-panel);
   padding: 8px 20px 14px;
 }
 .bar-row {
@@ -403,7 +402,7 @@ html.overlay-mode body {
   bottom: calc(100% + 12px);
   width: 344px;
   max-height: min(66vh, 600px);
-  border-radius: var(--r-sheet);
+  border-radius: var(--r-panel);
   display: flex;
   flex-direction: column;
   animation: ov-in 0.2s var(--ease);
@@ -673,14 +672,14 @@ html.overlay-mode body {
   gap: 12px;
   width: 340px;
   padding: 8px 16px 8px 8px;
-  border-radius: 20px;
+  border-radius: var(--r-panel);
   text-align: left;
 }
 .upnext img {
   width: 120px;
   aspect-ratio: 16 / 9;
   object-fit: cover;
-  border-radius: 13px;
+  border-radius: calc(var(--r-panel) - 8px); /* concentric: card corner minus its 8px padding */
 }
 .upnext-text {
   min-width: 0;

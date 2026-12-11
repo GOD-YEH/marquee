@@ -39,11 +39,13 @@
   --sp-12: 48px;
   --sp-16: 64px;
   /* One corner scale for the whole window. */
+  /* Anything you press or type in is a capsule (or a circle when it's square);
+     anything that holds content is a rounded rectangle, larger as it gets bigger. */
   --r-xs: 6px; /* badges, key caps */
-  --r-sm: 10px; /* buttons, inputs, artwork, notices */
-  --r-md: 16px; /* panels, banners, list rows */
+  --r-sm: 10px; /* artwork, notices */
+  --r-md: 16px; /* panels, list rows */
   --r-lg: 20px; /* dialogs */
-  --r-full: 999px; /* pills, chips, icon buttons, progress bars */
+  --r-full: 999px; /* every button, chip, field, tab and icon button; progress bars */
   --radius: var(--r-sm);
   /* One control height, so buttons and inputs line up side by side. */
   --ctl-h: 44px;
@@ -165,7 +167,7 @@ h3 {
   align-items: center;
   gap: 16px;
   padding: 12px 12px 12px 20px;
-  border-radius: var(--r-md);
+  border-radius: calc(var(--ctl-h-sm) / 2 + 12px); /* concentric with the button inside */
   background: rgba(30, 32, 40, 0.92);
   backdrop-filter: blur(20px);
   border: 1px solid var(--line);
@@ -261,7 +263,10 @@ h3 {
   overflow-x: auto;
 }
 .nav-tabs button {
-  padding: 8px 16px;
+  display: inline-flex;
+  align-items: center;
+  height: var(--ctl-h-sm);
+  padding: 0 16px;
   border-radius: var(--r-full);
   color: var(--muted);
   font-weight: 600;
@@ -281,8 +286,8 @@ h3 {
   gap: 4px;
 }
 .icon-btn {
-  width: 38px;
-  height: 38px;
+  width: var(--ctl-h-sm);
+  height: var(--ctl-h-sm);
   display: grid;
   place-items: center;
   border-radius: var(--r-full);
@@ -338,7 +343,7 @@ h3 {
   text-decoration: none;
   height: var(--ctl-h);
   padding: 0 24px;
-  border-radius: var(--r-sm);
+  border-radius: var(--r-full);
   font-weight: 650;
   font-size: var(--fs-md);
   line-height: 1;
@@ -413,9 +418,9 @@ input,
 select {
   background: rgba(255, 255, 255, 0.07);
   border: 1px solid var(--line);
-  border-radius: var(--r-sm);
+  border-radius: var(--r-full);
   height: var(--ctl-h);
-  padding: 0 16px;
+  padding: 0 20px;
   outline: none;
   transition: border 0.2s, background 0.2s, box-shadow 0.2s;
 }
@@ -439,10 +444,10 @@ input::placeholder {
   color: var(--dim);
 }
 select {
-  padding-right: 32px;
+  padding-right: 40px;
   appearance: none;
   background-image: linear-gradient(45deg, transparent 50%, #aaa 50%), linear-gradient(135deg, #aaa 50%, transparent 50%);
-  background-position: calc(100% - 17px) 52%, calc(100% - 12px) 52%;
+  background-position: calc(100% - 23px) 52%, calc(100% - 18px) 52%;
   background-size: 5px 5px;
   background-repeat: no-repeat;
   cursor: pointer;
@@ -1097,7 +1102,7 @@ select option {
   gap: 24px;
   padding: 12px;
   margin: 0 -12px;
-  border-radius: var(--r-md);
+  border-radius: calc(var(--radius) + 12px); /* concentric with the artwork inside */
   cursor: pointer;
   transition: background 0.2s;
 }
@@ -1195,9 +1200,9 @@ select option {
   display: flex;
   align-items: center;
   gap: 16px;
-  padding: 0 20px;
   height: 60px;
-  border-radius: var(--r-md);
+  border-radius: var(--r-full);
+  padding: 0 24px;
   background: rgba(255, 255, 255, 0.07);
   border: 1px solid var(--line);
   margin-bottom: 36px;
