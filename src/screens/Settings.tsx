@@ -1,9 +1,36 @@
-import { useEffect, useState } from 'react';
+import { useEffect, useState, type ReactNode } from 'react';
 import { useApp } from '../ctx';
 import { APP_VERSION } from '../api/jellyfin';
 import { updateText, useUpdateState } from '../components/UpdateBanner';
 
 type S = Awaited<ReturnType<typeof window.marquee.settings.get>>;
+
+/** One settings row: a label column and a value column, the same widths in every panel. */
+function Row({ label, children, warn }: { label?: ReactNode; children: ReactNode; warn?: boolean }) {
+  return (
+    <div className="set-row">
+      <span className="set-label">{label}</span>
+      <div className={`set-value ${warn ? 'warn' : ''}`}>{children}</div>
+    </div>
+  );
+}
+
+const KEYS = [
+  ['Space', 'Play / pause'],
+  ['← / →', 'Back / forward 10 s'],
+  ['Shift + ← / →', 'Back / forward 1 min'],
+  ['↑ / ↓', 'Volume up / down'],
+  ['M', 'Mute'],
+  ['A', 'Next audio track'],
+  ['S', 'Next subtitle track'],
+  ['Z / X', 'Subtitle delay −/+ 0.1 s'],
+  ['Enter', 'Skip intro / play next'],
+  ['N', 'Play next episode'],
+  ['F / double-click', 'Toggle fullscreen'],
+  ['I', 'Playback stats'],
+  ['Esc', 'Exit fullscreen, then stop'],
+  ['Q', 'Stop and return'],
+];
 
 export default function Settings() {
   const { jf, signOut } = useApp();
@@ -34,55 +61,56 @@ export default function Settings() {
 
       <section className="panel">
         <h2>Account</h2>
-        <div className="kv">
-          <span>Server</span>
-          <span>
-            {jf.s.serverName ? `${jf.s.serverName} · ` : ''}
-            {jf.s.server}
-          </span>
-        </div>
-        <div className="kv">
-          <span>Signed in as</span>
-          <span>{jf.s.userName}</span>
-        </div>
-        <button className="btn glass" onClick={signOut}>
-          Sign Out
-        </button>
+        <Row label="Server">
+          {jf.s.serverName ? `${jf.s.serverName} · ` : ''}
+          {jf.s.server}
+        </Row>
+        <Row label="Signed in as">{jf.s.userName}</Row>
+        <Row>
+          <button className="btn glass" onClick={signOut}>
+            Sign Out
+          </button>
+        </Row>
       </section>
 
       <section className="panel">
         <h2>Player</h2>
-        <div className="kv">
-          <span>mpv in use</span>
-          <span className={s?.mpvFound ? '' : 'warn'}>{s?.mpvFound || 'Not found. Run “npm run fetch-mpv” or set a path below.'}</span>
-        </div>
-        <label className="field">
-          <span>Custom mpv.exe path (optional)</span>
+        <Row label="mpv in use" warn={!s?.mpvFound}>
+          {s?.mpvFound || 'Not found. Run “npm run fetch-mpv” or set a path below.'}
+        </Row>
+        <Row label="Custom mpv path">
           <div className="field-row">
-            <input value={mpvPath} placeholder={String.raw`C:\Tools\mpv\mpv.exe`} onChange={(e) => setMpvPath(e.target.value)} />
+            <input
+              value={mpvPath}
+              placeholder={String.raw`C:\Tools\mpv\mpv.exe (optional)`}
+              aria-label="Custom mpv path"
+              onChange={(e) => setMpvPath(e.target.value)}
+            />
             <button className="btn glass" onClick={() => save({ mpvPath: mpvPath.trim() || undefined })}>
               Save
             </button>
           </div>
-        </label>
-        <label className="toggle">
-          <input type="checkbox" checked={!!s?.fullscreen} onChange={(e) => save({ fullscreen: e.target.checked })} />
-          <span>Start playback in fullscreen</span>
-        </label>
-        {saved && <div className="muted">Saved.</div>}
+        </Row>
+        <Row label="Fullscreen">
+          <input
+            type="checkbox"
+            className="switch"
+            id="set-fullscreen"
+            checked={!!s?.fullscreen}
+            onChange={(e) => save({ fullscreen: e.target.checked })}
+          />
+          <label htmlFor="set-fullscreen">Start playback in fullscreen</label>
+          {saved && <span className="set-hint">Saved.</span>}
+        </Row>
       </section>
 
       <section className="panel">
         <h2>About</h2>
-        <div className="kv">
-          <span>Version</span>
-          <span>Marquee {APP_VERSION}</span>
-        </div>
-        <div className="kv">
-          <span>Updates</span>
-          <span className={update.status === 'error' ? 'warn' : ''}>{updateText(update)}</span>
-        </div>
-        <div className="btns">
+        <Row label="Version">Marquee {APP_VERSION}</Row>
+        <Row label="Updates" warn={update.status === 'error'}>
+          {updateText(update)}
+        </Row>
+        <Row>
           {update.status === 'ready' || update.status === 'available' ? (
             <button className="btn primary" onClick={() => window.marquee.update.install()}>
               {update.status === 'ready' ? 'Restart to Update' : `Download ${update.version}`}
@@ -98,32 +126,17 @@ export default function Settings() {
               </button>
             )
           )}
-          <a className="btn link" href="https://github.com/GOD-YEH/marquee/releases" target="_blank" rel="noreferrer">
-            Release notes
+          <a className="btn glass" href="https://github.com/GOD-YEH/marquee/releases" target="_blank" rel="noreferrer">
+            Release Notes
           </a>
-        </div>
+        </Row>
       </section>
 
       <section className="panel">
         <h2>Player Keys</h2>
         <div className="keys">
-          {[
-            ['Space', 'Play / pause'],
-            ['← / →', 'Back / forward 10 s'],
-            ['Shift + ← / →', 'Back / forward 1 min'],
-            ['↑ / ↓', 'Volume up / down'],
-            ['M', 'Mute'],
-            ['A', 'Next audio track'],
-            ['S', 'Next subtitle track'],
-            ['Z / X', 'Subtitle delay −/+ 0.1 s'],
-            ['Enter', 'Skip intro / play next'],
-            ['N', 'Play next episode'],
-            ['F / double-click', 'Toggle fullscreen'],
-            ['I', 'Playback stats'],
-            ['Esc', 'Exit fullscreen, then stop'],
-            ['Q', 'Stop and return'],
-          ].map(([k, v]) => (
-            <div key={k} className="kv">
+          {KEYS.map(([k, v]) => (
+            <div key={k} className="key-row">
               <kbd>{k}</kbd>
               <span>{v}</span>
             </div>

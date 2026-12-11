@@ -158,7 +158,11 @@ function createWindow() {
     backgroundColor: '#0b0c10',
     title: 'Marquee',
     titleBarStyle: 'hidden',
-    titleBarOverlay: { color: '#00000000', symbolColor: '#e8e8ea', height: 44 },
+    // macOS: centre the traffic lights in the 64px header (the nav leaves room for them on the left).
+    // Windows/Linux: draw the window buttons over the header's right edge (the nav leaves room there).
+    ...(process.platform === 'darwin'
+      ? { trafficLightPosition: { x: 20, y: 25 } }
+      : { titleBarOverlay: { color: '#00000000', symbolColor: '#e8e8ea', height: 44 } }),
     show: false,
     webPreferences: {
       preload: path.join(__dirname, 'preload.js'),

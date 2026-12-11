@@ -46,7 +46,7 @@ export default function UpdateBanner() {
   return (
     <div className="update-banner" role="status">
       <span>{s.status === 'ready' ? `Marquee ${s.version} is ready to install.` : `Marquee ${s.version} is out.`}</span>
-      <button className="btn primary" onClick={() => window.marquee.update.install()}>
+      <button className="btn primary sm" onClick={() => window.marquee.update.install()}>
         {s.status === 'ready' ? 'Restart to Update' : 'Download'}
       </button>
       <button className="btn link small" onClick={() => setNotNow(s.version)}>

@@ -9,7 +9,16 @@
   --dim: #6c707b;
   --accent: #f6b84b;
   --accent-2: #ff8a3d;
-  --radius: 10px;
+  /* One corner scale for the whole window. */
+  --r-xs: 6px; /* badges, key caps */
+  --r-sm: 10px; /* buttons, inputs, artwork, notices */
+  --r-md: 16px; /* panels, banners, list rows */
+  --r-lg: 20px; /* dialogs */
+  --r-full: 999px; /* pills, chips, icon buttons, progress bars */
+  --radius: var(--r-sm);
+  /* One control height, so buttons and inputs line up side by side. */
+  --ctl-h: 44px;
+  --ctl-h-sm: 36px;
   --pad: clamp(24px, 4vw, 64px);
   --poster-w: clamp(140px, 11.5vw, 200px);
   --land-w: clamp(240px, 19vw, 340px);
@@ -61,7 +70,7 @@ h3 {
 }
 ::-webkit-scrollbar-thumb {
   background: rgba(255, 255, 255, 0.14);
-  border-radius: 10px;
+  border-radius: var(--r-full);
   border: 3px solid var(--bg);
 }
 
@@ -98,7 +107,7 @@ h3 {
   bottom: 32px;
   transform: translateX(-50%);
   padding: 12px 20px;
-  border-radius: 999px;
+  border-radius: var(--r-full);
   background: rgba(30, 32, 40, 0.92);
   backdrop-filter: blur(20px);
   border: 1px solid var(--line);
@@ -119,18 +128,13 @@ h3 {
   align-items: center;
   gap: 14px;
   padding: 10px 12px 10px 18px;
-  border-radius: 16px;
+  border-radius: var(--r-md);
   background: rgba(30, 32, 40, 0.92);
   backdrop-filter: blur(20px);
   border: 1px solid var(--line);
   box-shadow: 0 10px 40px rgba(0, 0, 0, 0.5);
   font-size: 14px;
   animation: rise-in 0.3s var(--ease);
-}
-.update-banner .btn.primary {
-  height: 36px;
-  padding: 0 16px;
-  font-size: 14px;
 }
 @keyframes rise-in {
   from {
@@ -147,7 +151,7 @@ h3 {
 .error-box {
   margin: 16px 0;
   padding: 14px 18px;
-  border-radius: var(--radius);
+  border-radius: var(--r-sm);
   background: rgba(255, 80, 80, 0.1);
   border: 1px solid rgba(255, 80, 80, 0.3);
 }
@@ -165,11 +169,19 @@ h3 {
   display: flex;
   align-items: center;
   gap: 24px;
-  padding: 0 150px 0 calc(var(--pad) - 12px);
+  /* Windows/Linux draw the window buttons over the right edge (about 138px), so leave room there. */
+  --nav-pad-l: calc(var(--pad) - 12px);
+  --nav-pad-r: 150px;
+  padding: 0 var(--nav-pad-r) 0 var(--nav-pad-l);
   z-index: 50;
   background: linear-gradient(to bottom, rgba(0, 0, 0, 0.6), transparent);
   transition: background 0.3s, backdrop-filter 0.3s;
   -webkit-app-region: drag;
+}
+/* macOS puts the traffic lights top-left (see trafficLightPosition), so the room goes there instead. */
+.platform-mac .nav {
+  --nav-pad-l: max(calc(var(--pad) - 12px), 92px);
+  --nav-pad-r: calc(var(--pad) - 12px);
 }
 .nav.solid {
   background: rgba(11, 12, 16, 0.78);
@@ -213,7 +225,7 @@ h3 {
 }
 .nav-tabs button {
   padding: 7px 14px;
-  border-radius: 999px;
+  border-radius: var(--r-full);
   color: var(--muted);
   font-weight: 600;
   white-space: nowrap;
@@ -236,7 +248,7 @@ h3 {
   height: 38px;
   display: grid;
   place-items: center;
-  border-radius: 50%;
+  border-radius: var(--r-full);
   color: var(--muted);
   transition: background 0.2s, color 0.2s;
 }
@@ -279,12 +291,14 @@ h3 {
   display: inline-flex;
   align-items: center;
   gap: 9px;
+  justify-content: center;
   text-decoration: none;
-  height: 46px;
-  padding: 0 24px;
-  border-radius: 10px;
+  height: var(--ctl-h);
+  padding: 0 22px;
+  border-radius: var(--r-sm);
   font-weight: 650;
   font-size: 15px;
+  line-height: 1;
   transition: transform 0.15s var(--ease), background 0.2s, opacity 0.2s;
   white-space: nowrap;
 }
@@ -314,11 +328,15 @@ h3 {
 .btn.glass:hover {
   background: rgba(255, 255, 255, 0.2);
 }
+.btn.sm {
+  height: var(--ctl-h-sm);
+  padding: 0 16px;
+  font-size: 14px;
+}
 .btn.round {
-  width: 46px;
+  width: var(--ctl-h);
   padding: 0;
-  justify-content: center;
-  border-radius: 50%;
+  border-radius: var(--r-full);
 }
 .btn.round.on {
   color: var(--accent);
@@ -340,7 +358,6 @@ h3 {
 }
 .btn.wide {
   width: 100%;
-  justify-content: center;
 }
 .btns {
   display: flex;
@@ -352,8 +369,9 @@ input,
 select {
   background: rgba(255, 255, 255, 0.07);
   border: 1px solid var(--line);
-  border-radius: 10px;
-  padding: 11px 14px;
+  border-radius: var(--r-sm);
+  height: var(--ctl-h);
+  padding: 0 14px;
   outline: none;
   transition: border 0.2s, background 0.2s;
 }
@@ -375,8 +393,11 @@ select option {
   background: #1b1d24;
 }
 .chip {
-  padding: 9px 16px;
-  border-radius: 999px;
+  display: inline-flex;
+  align-items: center;
+  height: var(--ctl-h);
+  padding: 0 16px;
+  border-radius: var(--r-full);
   border: 1px solid var(--line);
   background: rgba(255, 255, 255, 0.05);
   font-weight: 600;
@@ -395,7 +416,7 @@ select option {
 .pill {
   padding: 1px 7px;
   border: 1px solid rgba(255, 255, 255, 0.35);
-  border-radius: 4px;
+  border-radius: var(--r-xs);
   font-size: 12px;
   font-weight: 600;
 }
@@ -426,7 +447,7 @@ select option {
   position: relative;
   width: min(420px, 90vw);
   padding: 40px;
-  border-radius: 20px;
+  border-radius: var(--r-lg);
   background: rgba(20, 22, 28, 0.7);
   border: 1px solid var(--line);
   backdrop-filter: blur(30px);
@@ -441,7 +462,7 @@ select option {
 }
 .qc-code {
   padding: 18px 0;
-  border-radius: 14px;
+  border-radius: var(--r-md);
   background: rgba(255, 255, 255, 0.06);
   border: 1px solid var(--line);
   font-size: 44px;
@@ -471,7 +492,7 @@ select option {
 }
 .notice {
   padding: 10px 14px;
-  border-radius: 10px;
+  border-radius: var(--r-sm);
   background: rgba(246, 184, 75, 0.12);
   border: 1px solid rgba(246, 184, 75, 0.35);
   font-size: 13px;
@@ -556,7 +577,7 @@ select option {
 .hero-dots button {
   width: 8px;
   height: 8px;
-  border-radius: 99px;
+  border-radius: var(--r-full);
   background: rgba(255, 255, 255, 0.35);
   transition: width 0.3s var(--ease), background 0.3s;
 }
@@ -731,7 +752,7 @@ select option {
   right: 8px;
   min-width: 24px;
   height: 24px;
-  border-radius: 99px;
+  border-radius: var(--r-full);
   display: grid;
   place-items: center;
   background: var(--accent);
@@ -752,14 +773,14 @@ select option {
   right: 10px;
   bottom: 10px;
   height: 4px;
-  border-radius: 9px;
+  border-radius: var(--r-full);
   background: rgba(255, 255, 255, 0.25);
   overflow: hidden;
 }
 .progress > div {
   height: 100%;
   background: var(--accent);
-  border-radius: 9px;
+  border-radius: var(--r-full);
 }
 .progress.wide {
   position: static;
@@ -902,7 +923,7 @@ select option {
   font-weight: 700;
   letter-spacing: 0.03em;
   padding: 3px 8px;
-  border-radius: 5px;
+  border-radius: var(--r-xs);
   background: rgba(255, 255, 255, 0.12);
   color: #e6e7ea;
 }
@@ -991,7 +1012,7 @@ select option {
   gap: 22px;
   padding: 12px;
   margin: 0 -12px;
-  border-radius: 14px;
+  border-radius: var(--r-md);
   cursor: pointer;
   transition: background 0.2s;
 }
@@ -1091,7 +1112,7 @@ select option {
   gap: 14px;
   padding: 0 20px;
   height: 60px;
-  border-radius: 16px;
+  border-radius: var(--r-md);
   background: rgba(255, 255, 255, 0.07);
   border: 1px solid var(--line);
   margin-bottom: 36px;
@@ -1102,6 +1123,7 @@ select option {
   border: 0;
   background: transparent;
   font-size: 20px;
+  height: auto;
   padding: 0;
   color: var(--text);
 }
@@ -1110,80 +1132,127 @@ select option {
 }
 
 /* ---------- Settings ---------- */
+/* Every row is the same two columns: a muted label, then the value or control. */
 .settings h1 {
   margin-bottom: 24px;
 }
 .panel {
   max-width: 760px;
-  padding: 24px;
+  padding: 0 24px 8px;
   margin-bottom: 20px;
-  border-radius: 16px;
+  border-radius: var(--r-md);
   background: var(--panel);
   border: 1px solid var(--line);
-  display: flex;
-  flex-direction: column;
-  gap: 14px;
-  align-items: flex-start;
 }
 .panel h2 {
   font-size: 17px;
+  padding: 20px 0 10px;
 }
-.kv {
-  display: flex;
+.set-row {
+  display: grid;
+  grid-template-columns: 180px minmax(0, 1fr);
+  align-items: center;
   gap: 16px;
-  width: 100%;
+  min-height: 60px;
+  padding: 8px 0;
+  border-top: 1px solid var(--line);
 }
-.kv > :first-child {
-  width: 160px;
-  flex: 0 0 auto;
+.set-label {
   color: var(--muted);
 }
-.kv .warn {
+.set-value {
+  min-width: 0;
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 12px;
+  overflow-wrap: anywhere;
+}
+.set-value .warn,
+.set-value.warn {
   color: #ffb36b;
 }
-.field {
-  width: 100%;
-  display: flex;
-  flex-direction: column;
-  gap: 8px;
+.set-value label {
+  cursor: pointer;
+}
+.set-hint {
   color: var(--muted);
   font-size: 13px;
 }
 .field-row {
   display: flex;
   gap: 10px;
+  width: 100%;
 }
 .field-row input {
   flex: 1;
+  min-width: 0;
 }
-.toggle {
-  display: flex;
-  align-items: center;
-  gap: 10px;
+
+/* On/off switch (a styled checkbox), rounded like every other control. */
+input.switch,
+input.switch:focus {
+  appearance: none;
+  flex: 0 0 auto;
+  position: relative;
+  width: 42px;
+  height: 24px;
+  margin: 0;
+  padding: 0;
+  border: 0;
+  border-radius: var(--r-full);
+  background: rgba(255, 255, 255, 0.18);
   cursor: pointer;
+  transition: background 0.2s;
 }
-.toggle input {
+input.switch::after {
+  content: '';
+  position: absolute;
+  top: 3px;
+  left: 3px;
   width: 18px;
   height: 18px;
-  accent-color: var(--accent);
+  border-radius: 50%;
+  background: #fff;
+  box-shadow: 0 1px 3px rgba(0, 0, 0, 0.35);
+  transition: transform 0.2s var(--ease);
 }
+input.switch:checked {
+  background: var(--accent);
+}
+input.switch:checked::after {
+  transform: translateX(18px);
+}
+input.switch:focus-visible {
+  outline: 2px solid rgba(246, 184, 75, 0.6);
+  outline-offset: 2px;
+}
+
+/* Player keys: key cap and description share one baseline, two columns. */
 .keys {
-  width: 100%;
   display: grid;
-  grid-template-columns: 1fr 1fr;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
   gap: 10px 24px;
+  padding: 12px 0 16px;
+  border-top: 1px solid var(--line);
+}
+.key-row {
+  display: flex;
+  align-items: center;
+  gap: 14px;
+  min-width: 0;
 }
 kbd {
+  flex: 0 0 132px;
   font-family: inherit;
   font-size: 12px;
   font-weight: 700;
+  line-height: 1.5;
   padding: 3px 8px;
-  border-radius: 6px;
+  border-radius: var(--r-xs);
   background: rgba(255, 255, 255, 0.1);
   border: 1px solid var(--line);
-  color: var(--text) !important;
-  width: auto !important;
-  min-width: 120px;
+  color: var(--text);
   text-align: center;
 }
 
