@@ -158,7 +158,12 @@ export default function App() {
     setStack([{ name: 'home' }]);
   }, [jf]);
 
-  if (booting) return <div className="boot"><div className="spinner" /></div>;
+  if (booting)
+    return (
+      <div className="boot">
+        <div className="spinner" role="status" aria-label="Loading" />
+      </div>
+    );
 
   if (!session || !jf)
     return (
@@ -184,7 +189,11 @@ export default function App() {
         {route.name === 'favorites' && <Favorites />}
         {route.name === 'settings' && <Settings />}
       </main>
-      {toast && <div className={`toast ${toast.kind}`}>{toast.msg}</div>}
+      {toast && (
+        <div className={`toast ${toast.kind}`} role={toast.kind === 'error' ? 'alert' : 'status'}>
+          {toast.msg}
+        </div>
+      )}
       <UpdateBanner />
     </Ctx.Provider>
   );

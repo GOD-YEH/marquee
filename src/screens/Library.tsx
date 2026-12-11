@@ -105,11 +105,11 @@ export default function Library({ id, title, collectionType }: { id: string; tit
       <div className="page-head">
         <div>
           <h1>{title}</h1>
-          {total != null && <div className="muted">{total.toLocaleString()} items</div>}
+          {total != null && <div className="muted">{total === 1 ? '1 item' : `${total.toLocaleString()} items`}</div>}
         </div>
         <div className="filters">
           {!isFolder && genres.data && genres.data.length > 0 && (
-            <select value={genre} onChange={(e) => setGenre(e.target.value)}>
+            <select value={genre} onChange={(e) => setGenre(e.target.value)} aria-label="Genre">
               <option value="">All Genres</option>
               {genres.data.map((g) => (
                 <option key={g} value={g}>
@@ -118,25 +118,46 @@ export default function Library({ id, title, collectionType }: { id: string; tit
               ))}
             </select>
           )}
-          <select value={sort} onChange={(e) => setSort(Number(e.target.value))}>
+          <select value={sort} onChange={(e) => setSort(Number(e.target.value))} aria-label="Sort by">
             {SORTS.map((s, i) => (
               <option key={s.label} value={i}>
                 {s.label}
               </option>
             ))}
           </select>
-          <button className={`chip ${unwatched ? 'on' : ''}`} onClick={() => setUnwatched((u) => !u)}>
+          <button className={`chip ${unwatched ? 'on' : ''}`} aria-pressed={unwatched} onClick={() => setUnwatched((u) => !u)}>
             Unwatched
           </button>
         </div>
       </div>
-      {error && <div className="error-box">{error}</div>}
+      {error && <div className="error-box" role="alert">Couldn't load this library: {error}</div>}
       <div className="grid">
         {items.map((it) => (
           <Card key={it.Id} item={it} />
         ))}
       </div>
-      {!loading && total === 0 && <div className="empty">Nothing here.</div>}
+      {!loading && total === 0 && (
+        <div className="empty">
+          {unwatched || genre ? (
+            <>
+              Nothing matches these filters.
+              <div>
+                <button
+                  className="btn glass sm"
+                  onClick={() => {
+                    setUnwatched(false);
+                    setGenre('');
+                  }}
+                >
+                  Clear Filters
+                </button>
+              </div>
+            </>
+          ) : (
+            'This library is empty.'
+          )}
+        </div>
+      )}
       {loading && <div className="spinner center" />}
       <div ref={sentinel} style={{ height: 1 }} />
     </div>

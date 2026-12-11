@@ -47,10 +47,18 @@ export default function Search() {
     <div className="page search">
       <div className="search-box">
         <SearchIcon size={22} />
-        <input autoFocus placeholder="Movies, shows, episodes, people…" value={term} onChange={(e) => setTerm(e.target.value)} />
-        {loading && <div className="spinner small" />}
+        <input
+          autoFocus
+          type="search"
+          aria-label="Search your library"
+          placeholder="Movies, shows, episodes, people…"
+          value={term}
+          onChange={(e) => setTerm(e.target.value)}
+        />
+        {loading && <div className="spinner small" role="status" aria-label="Searching" />}
       </div>
-      {results && results.length === 0 && !loading && <div className="empty">No results for “{term}”.</div>}
+      {!results && term.trim().length < 2 && <div className="empty">Search for movies, shows, episodes and people in your library.</div>}
+      {results && results.length === 0 && !loading && <div className="empty">No results for “{term.trim()}”.</div>}
       {results &&
         GROUPS.map((g) => (
           <Row key={g.type} title={g.title} items={results.filter((r) => r.Type === g.type)} variant={g.variant} />

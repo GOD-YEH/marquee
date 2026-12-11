@@ -10,19 +10,28 @@ export default function Hero({ items }: { items: Item[] }) {
   const open = useOpen();
   const [i, setI] = useState(0);
   const [paused, setPaused] = useState(false);
+  // No auto-advance for people who ask their OS for less motion.
+  const still = typeof matchMedia === 'function' && matchMedia('(prefers-reduced-motion: reduce)').matches;
 
   useEffect(() => {
-    if (items.length < 2 || paused) return;
+    if (items.length < 2 || paused || still) return;
     const t = setInterval(() => setI((x) => (x + 1) % items.length), 9000);
     return () => clearInterval(t);
-  }, [items.length, paused]);
+  }, [items.length, paused, still]);
 
   if (!items.length) return <div className="hero hero-empty" />;
   const it = items[i % items.length];
   const logo = jf.logo(it);
 
   return (
-    <section className="hero" onMouseEnter={() => setPaused(true)} onMouseLeave={() => setPaused(false)}>
+    <section
+      className="hero"
+      aria-label="Featured"
+      onMouseEnter={() => setPaused(true)}
+      onMouseLeave={() => setPaused(false)}
+      onFocus={() => setPaused(true)}
+      onBlur={(e) => !e.currentTarget.contains(e.relatedTarget as Node) && setPaused(false)}
+    >
       {items.map((x, idx) => (
         <div
           key={x.Id}
@@ -42,7 +51,7 @@ export default function Hero({ items }: { items: Item[] }) {
           {it.ProductionYear && <span>{it.ProductionYear}</span>}
           {it.OfficialRating && <span className="pill">{it.OfficialRating}</span>}
           {it.Type === 'Movie' && it.RunTimeTicks ? <span>{formatRuntime(it.RunTimeTicks)}</span> : null}
-          {it.Type === 'Series' && it.ChildCount ? <span>{it.ChildCount} Seasons</span> : null}
+          {it.Type === 'Series' && it.ChildCount ? <span>{it.ChildCount} Season{it.ChildCount > 1 ? 's' : ''}</span> : null}
           {it.Genres?.slice(0, 3).map((g) => <span key={g}>{g}</span>)}
         </div>
         {it.Overview && <p className="hero-overview">{it.Overview}</p>}
@@ -58,7 +67,13 @@ export default function Hero({ items }: { items: Item[] }) {
       {items.length > 1 && (
         <div className="hero-dots">
           {items.map((x, idx) => (
-            <button key={x.Id} className={idx === i % items.length ? 'on' : ''} onClick={() => setI(idx)} aria-label={x.Name} />
+            <button
+              key={x.Id}
+              className={idx === i % items.length ? 'on' : ''}
+              onClick={() => setI(idx)}
+              aria-label={`Show ${x.Name}`}
+              aria-current={idx === i % items.length ? 'true' : undefined}
+            />
           ))}
         </div>
       )}

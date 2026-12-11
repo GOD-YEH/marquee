@@ -12,6 +12,7 @@ import {
 import { useApp, useAsync } from '../ctx';
 import { pickAudio, pickSub, type TrackMemory } from '../../electron/tracks';
 import Img from '../components/Img';
+import { onActivateKey } from '../components/Card';
 import Row from '../components/Row';
 import { CheckIcon, HeartIcon, PlayIcon, RestartIcon, StarIcon } from '../components/Icons';
 
@@ -20,7 +21,14 @@ export default function Detail({ id, seasonId }: { id: string; seasonId?: string
   const [bump, setBump] = useState(0);
   const item = useAsync(() => jf.item(id), [jf, id, refreshKey, bump]);
 
-  if (item.error) return <div className="page"><div className="error-box">{item.error}</div></div>;
+  if (item.error)
+    return (
+      <div className="page">
+        <div className="error-box" role="alert">
+          Couldn't load this title: {item.error}
+        </div>
+      </div>
+    );
   if (!item.data) return <div className="page"><div className="spinner center" /></div>;
   const it = item.data;
 
@@ -133,10 +141,22 @@ function Header({ item: it, onChanged }: { item: Item; onChanged: () => void }) 
             {it.Type === 'Series' && nextUp.data ? `Play ${episodeLabel(nextUp.data)}` : 'Play'}
           </button>
         )}
-        <button className={`btn glass round ${it.UserData?.Played ? 'on' : ''}`} onClick={toggleWatched} title={it.UserData?.Played ? 'Mark unwatched' : 'Mark watched'}>
+        <button
+          className={`btn glass round ${it.UserData?.Played ? 'on' : ''}`}
+          onClick={toggleWatched}
+          title={it.UserData?.Played ? 'Mark unwatched' : 'Mark watched'}
+          aria-label={it.UserData?.Played ? 'Mark unwatched' : 'Mark watched'}
+          aria-pressed={!!it.UserData?.Played}
+        >
           <CheckIcon size={18} />
         </button>
-        <button className={`btn glass round ${it.UserData?.IsFavorite ? 'on fav' : ''}`} onClick={toggleFav} title="Favorite">
+        <button
+          className={`btn glass round ${it.UserData?.IsFavorite ? 'on fav' : ''}`}
+          onClick={toggleFav}
+          title={it.UserData?.IsFavorite ? 'Remove from Favorites' : 'Add to Favorites'}
+          aria-label={it.UserData?.IsFavorite ? 'Remove from Favorites' : 'Add to Favorites'}
+          aria-pressed={!!it.UserData?.IsFavorite}
+        >
           <HeartIcon size={18} filled={it.UserData?.IsFavorite} />
         </button>
       </div>
@@ -251,7 +271,7 @@ function Seasons({ series, initialSeason }: { series: Item; initialSeason?: stri
     <section className="seasons">
       <div className="season-tabs">
         {list.map((s) => (
-          <button key={s.Id} className={s.Id === sel ? 'active' : ''} onClick={() => setSel(s.Id)}>
+          <button key={s.Id} className={s.Id === sel ? 'active' : ''} aria-pressed={s.Id === sel} onClick={() => setSel(s.Id)}>
             {s.Name}
             {s.UserData?.Played && <CheckIcon size={12} />}
           </button>
@@ -259,6 +279,8 @@ function Seasons({ series, initialSeason }: { series: Item; initialSeason?: stri
       </div>
       <div className="episodes">
         {eps.loading && !eps.data && <div className="spinner center" />}
+        {eps.error && <div className="error-box" role="alert">Couldn't load the episodes: {eps.error}</div>}
+        {eps.data && eps.data.length === 0 && <div className="empty">No episodes in this season yet.</div>}
         {eps.data?.map((ep) => <EpisodeRow key={ep.Id} ep={ep} />)}
       </div>
     </section>
@@ -268,8 +290,9 @@ function Seasons({ series, initialSeason }: { series: Item; initialSeason?: stri
 function EpisodeRow({ ep }: { ep: Item }) {
   const { jf, play, go } = useApp();
   const pct = progressPct(ep);
+  const open = () => go({ name: 'detail', id: ep.Id });
   return (
-    <div className="episode" onClick={() => go({ name: 'detail', id: ep.Id })}>
+    <div className="episode" role="button" tabIndex={0} aria-label={`${episodeLabel(ep)}, ${ep.Name}`} onClick={open} onKeyDown={onActivateKey(open)}>
       <div className="episode-art">
         <Img src={jf.image(ep.Id, 'Primary', ep.ImageTags?.Primary, { maxWidth: 480 })} alt={ep.Name} fallback={episodeLabel(ep)} />
         {ep.UserData?.Played && (
@@ -289,6 +312,9 @@ function EpisodeRow({ ep }: { ep: Item }) {
               e.stopPropagation();
               play(ep);
             }}
+            title="Play"
+            aria-label={`Play ${ep.Name}`}
+            tabIndex={-1}
           >
             <PlayIcon size={22} />
           </button>

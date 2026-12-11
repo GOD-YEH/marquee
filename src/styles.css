@@ -5,10 +5,39 @@
   --panel-2: rgba(255, 255, 255, 0.09);
   --line: rgba(255, 255, 255, 0.09);
   --text: #f3f3f5;
+  --text-2: #d6d8de; /* body copy on dark: overviews, meta lines */
+  --text-3: var(--text-3); /* dense secondary copy: episode summaries */
   --muted: #a0a3ad;
-  --dim: #6c707b;
+  --dim: #80848f; /* lowest-emphasis text; still 4.5:1 on the darkest panels */
   --accent: #f6b84b;
   --accent-2: #ff8a3d;
+  --on-accent: #0b0c10; /* text and icons on accent or white fills */
+  --surface-solid: #1b1d24; /* opaque menus, e.g. select options */
+  --danger: var(--danger);
+  --warn: var(--warn);
+  --fav: var(--fav);
+  --focus: var(--accent);
+  /* Type scale: every font-size in the app comes from here. */
+  --fs-2xs: 12px;
+  --fs-xs: 13px;
+  --fs-sm: 14px;
+  --fs-md: 15px;
+  --fs-lg: 17px;
+  --fs-xl: 20px;
+  --fs-2xl: 24px;
+  --fs-3xl: 34px;
+  --fs-4xl: 44px;
+  /* Spacing runs on a 4px grid. */
+  --sp-1: 4px;
+  --sp-2: 8px;
+  --sp-3: 12px;
+  --sp-4: 16px;
+  --sp-5: 20px;
+  --sp-6: 24px;
+  --sp-8: 32px;
+  --sp-10: 40px;
+  --sp-12: 48px;
+  --sp-16: 64px;
   /* One corner scale for the whole window. */
   --r-xs: 6px; /* badges, key caps */
   --r-sm: 10px; /* buttons, inputs, artwork, notices */
@@ -34,8 +63,9 @@ body {
   margin: 0;
   background: var(--bg);
   color: var(--text);
-  font-family: 'Segoe UI Variable Text', 'Segoe UI', system-ui, sans-serif;
-  font-size: 15px;
+  font-family: 'Segoe UI Variable Text', 'Segoe UI', -apple-system, BlinkMacSystemFont, system-ui, sans-serif;
+  font-size: var(--fs-md);
+  line-height: 1.4;
   -webkit-font-smoothing: antialiased;
   overflow-x: hidden;
 }
@@ -51,18 +81,25 @@ button {
   border: 0;
   padding: 0;
 }
+:focus-visible {
+  outline: 2px solid var(--focus);
+  outline-offset: 2px;
+}
+:focus:not(:focus-visible) {
+  outline: none;
+}
 h1,
 h2,
 h3 {
   margin: 0;
-  font-family: 'Segoe UI Variable Display', 'Segoe UI', system-ui, sans-serif;
+  font-family: 'Segoe UI Variable Display', 'Segoe UI', -apple-system, BlinkMacSystemFont, system-ui, sans-serif;
   letter-spacing: -0.01em;
 }
 .muted {
   color: var(--muted);
 }
 .small {
-  font-size: 13px;
+  font-size: var(--fs-xs);
 }
 ::-webkit-scrollbar {
   width: 10px;
@@ -126,14 +163,14 @@ h3 {
   z-index: 90;
   display: flex;
   align-items: center;
-  gap: 14px;
-  padding: 10px 12px 10px 18px;
+  gap: 16px;
+  padding: 12px 12px 12px 20px;
   border-radius: var(--r-md);
   background: rgba(30, 32, 40, 0.92);
   backdrop-filter: blur(20px);
   border: 1px solid var(--line);
   box-shadow: 0 10px 40px rgba(0, 0, 0, 0.5);
-  font-size: 14px;
+  font-size: var(--fs-sm);
   animation: rise-in 0.3s var(--ease);
 }
 @keyframes rise-in {
@@ -150,7 +187,7 @@ h3 {
 }
 .error-box {
   margin: 16px 0;
-  padding: 14px 18px;
+  padding: 16px 20px;
   border-radius: var(--r-sm);
   background: rgba(255, 80, 80, 0.1);
   border: 1px solid rgba(255, 80, 80, 0.3);
@@ -200,14 +237,14 @@ h3 {
 .brand {
   display: flex;
   align-items: center;
-  gap: 9px;
+  gap: 8px;
   font-weight: 700;
-  font-size: 19px;
+  font-size: var(--fs-xl);
   letter-spacing: -0.02em;
-  padding: 6px 8px;
+  padding: 8px 8px;
 }
 .brand.big {
-  font-size: 26px;
+  font-size: var(--fs-2xl);
   justify-content: center;
   margin-bottom: 28px;
 }
@@ -224,7 +261,7 @@ h3 {
   overflow-x: auto;
 }
 .nav-tabs button {
-  padding: 7px 14px;
+  padding: 8px 16px;
   border-radius: var(--r-full);
   color: var(--muted);
   font-weight: 600;
@@ -276,8 +313,12 @@ h3 {
   padding: 96px var(--pad) 64px;
 }
 .page h1 {
-  font-size: 34px;
+  font-size: var(--fs-3xl);
   font-weight: 700;
+  overflow-wrap: anywhere;
+}
+.empty .btn {
+  margin-top: var(--sp-4);
 }
 .page-head {
   display: flex;
@@ -292,14 +333,14 @@ h3 {
 .btn {
   display: inline-flex;
   align-items: center;
-  gap: 9px;
+  gap: 8px;
   justify-content: center;
   text-decoration: none;
   height: var(--ctl-h);
-  padding: 0 22px;
+  padding: 0 24px;
   border-radius: var(--r-sm);
   font-weight: 650;
-  font-size: 15px;
+  font-size: var(--fs-md);
   line-height: 1;
   transition: transform 0.15s var(--ease), background 0.2s, opacity 0.2s;
   white-space: nowrap;
@@ -310,17 +351,18 @@ h3 {
 .btn:disabled {
   opacity: 0.5;
   cursor: default;
+  pointer-events: none;
 }
 .btn.primary {
   background: #f4f4f6;
-  color: #0b0c10;
+  color: var(--on-accent);
 }
 .btn.primary:hover {
   background: #fff;
 }
 .btn-sub {
   font-weight: 500;
-  font-size: 13px;
+  font-size: var(--fs-xs);
   opacity: 0.6;
 }
 .btn.glass {
@@ -333,7 +375,7 @@ h3 {
 .btn.sm {
   height: var(--ctl-h-sm);
   padding: 0 16px;
-  font-size: 14px;
+  font-size: var(--fs-sm);
 }
 .btn.round {
   width: var(--ctl-h);
@@ -344,7 +386,7 @@ h3 {
   color: var(--accent);
 }
 .btn.round.on.fav {
-  color: #ff5a6e;
+  color: var(--fav);
 }
 .btn.link {
   height: auto;
@@ -356,7 +398,7 @@ h3 {
   color: var(--text);
 }
 .btn.link.small {
-  font-size: 13px;
+  font-size: var(--fs-xs);
 }
 .btn.wide {
   width: 100%;
@@ -373,14 +415,28 @@ select {
   border: 1px solid var(--line);
   border-radius: var(--r-sm);
   height: var(--ctl-h);
-  padding: 0 14px;
+  padding: 0 16px;
   outline: none;
-  transition: border 0.2s, background 0.2s;
+  transition: border 0.2s, background 0.2s, box-shadow 0.2s;
+}
+input:hover,
+select:hover {
+  border-color: rgba(255, 255, 255, 0.18);
 }
 input:focus,
 select:focus {
   border-color: rgba(246, 184, 75, 0.6);
   background: rgba(255, 255, 255, 0.1);
+  box-shadow: 0 0 0 3px rgba(246, 184, 75, 0.18);
+  outline: none;
+}
+input:disabled,
+select:disabled {
+  opacity: 0.5;
+  cursor: default;
+}
+input::placeholder {
+  color: var(--dim);
 }
 select {
   padding-right: 32px;
@@ -392,7 +448,7 @@ select {
   cursor: pointer;
 }
 select option {
-  background: #1b1d24;
+  background: var(--surface-solid);
 }
 .chip {
   display: inline-flex;
@@ -405,21 +461,25 @@ select option {
   font-weight: 600;
   color: var(--muted);
 }
+.chip:hover {
+  color: var(--text);
+  background: rgba(255, 255, 255, 0.1);
+}
 .chip.on {
-  color: #0b0c10;
+  color: var(--on-accent);
   background: var(--accent);
   border-color: var(--accent);
 }
 .filters {
   display: flex;
-  gap: 10px;
+  gap: 12px;
   align-items: center;
 }
 .pill {
-  padding: 1px 7px;
+  padding: 1px 8px;
   border: 1px solid rgba(255, 255, 255, 0.35);
   border-radius: var(--r-xs);
-  font-size: 12px;
+  font-size: var(--fs-2xs);
   font-weight: 600;
 }
 
@@ -463,11 +523,11 @@ select option {
   gap: 12px;
 }
 .qc-code {
-  padding: 18px 0;
+  padding: 20px 0;
   border-radius: var(--r-md);
   background: rgba(255, 255, 255, 0.06);
   border: 1px solid var(--line);
-  font-size: 44px;
+  font-size: var(--fs-4xl);
   font-weight: 800;
   letter-spacing: 0.12em;
   text-align: center;
@@ -478,26 +538,26 @@ select option {
   display: flex;
   align-items: center;
   justify-content: center;
-  gap: 10px;
+  gap: 12px;
   color: var(--muted);
-  font-size: 13px;
+  font-size: var(--fs-xs);
 }
 .login-card h1 {
-  font-size: 24px;
+  font-size: var(--fs-2xl);
 }
 .login-card p {
   margin: 0 0 8px;
 }
 .form-error {
-  color: #ff8b8b;
-  font-size: 13px;
+  color: var(--danger);
+  font-size: var(--fs-xs);
 }
 .notice {
-  padding: 10px 14px;
+  padding: 12px 16px;
   border-radius: var(--r-sm);
   background: rgba(246, 184, 75, 0.12);
   border: 1px solid rgba(246, 184, 75, 0.35);
-  font-size: 13px;
+  font-size: var(--fs-xs);
   line-height: 1.45;
 }
 
@@ -550,23 +610,23 @@ select option {
   object-fit: contain;
   object-position: left bottom;
   filter: drop-shadow(0 4px 24px rgba(0, 0, 0, 0.5));
-  margin-bottom: 18px;
+  margin-bottom: 20px;
 }
 .hero-title {
   font-size: clamp(36px, 4.6vw, 64px);
   font-weight: 800;
   line-height: 1.05;
-  margin-bottom: 14px;
+  margin-bottom: 16px;
   text-shadow: 0 2px 30px rgba(0, 0, 0, 0.5);
 }
 .hero-overview {
-  color: #d9dae0;
+  color: var(--text-2);
   line-height: 1.55;
   display: -webkit-box;
   -webkit-line-clamp: 3;
   -webkit-box-orient: vertical;
   overflow: hidden;
-  margin: 12px 0 22px;
+  margin: 12px 0 24px;
   text-shadow: 0 1px 12px rgba(0, 0, 0, 0.6);
 }
 .hero-dots {
@@ -583,6 +643,9 @@ select option {
   background: rgba(255, 255, 255, 0.35);
   transition: width 0.3s var(--ease), background 0.3s;
 }
+.hero-dots button:hover {
+  background: rgba(255, 255, 255, 0.6);
+}
 .hero-dots button.on {
   width: 26px;
   background: #fff;
@@ -591,15 +654,15 @@ select option {
   display: flex;
   align-items: center;
   flex-wrap: wrap;
-  gap: 6px 16px;
-  color: #d0d2d8;
-  font-size: 14px;
+  gap: 8px 16px;
+  color: var(--text-2);
+  font-size: var(--fs-sm);
   font-weight: 500;
 }
 .rating {
   display: inline-flex;
   align-items: center;
-  gap: 5px;
+  gap: 4px;
   color: var(--accent);
   font-weight: 700;
 }
@@ -610,6 +673,11 @@ select option {
   margin-top: -8vh;
   padding-bottom: 64px;
   z-index: 2;
+}
+/* Home's rows carry their own side padding, so messages there need it too. */
+.rows > .error-box,
+.rows > .empty {
+  margin: var(--sp-4) var(--pad);
 }
 .row {
   margin: 0 0 36px;
@@ -626,7 +694,7 @@ select option {
   padding: 0;
 }
 .row-head h2 {
-  font-size: 20px;
+  font-size: var(--fs-xl);
   font-weight: 700;
 }
 .row-wrap {
@@ -663,7 +731,8 @@ select option {
 .row-arrow.left {
   left: 0;
 }
-.row-wrap:hover .row-arrow {
+.row-wrap:hover .row-arrow,
+.row-arrow:focus-visible {
   opacity: 1;
 }
 .card {
@@ -725,8 +794,17 @@ select option {
   transition: opacity 0.25s;
 }
 .card:hover .card-hover,
-.episode:hover .card-hover {
+.episode:hover .card-hover,
+.card:focus-within .card-hover,
+.episode:focus-within .card-hover {
   opacity: 1;
+}
+.card:focus-visible {
+  outline: none;
+}
+.card:focus-visible .card-art {
+  outline: 2px solid var(--focus);
+  outline-offset: 3px;
 }
 .card-play {
   width: 52px;
@@ -736,12 +814,14 @@ select option {
   place-items: center;
   padding-left: 3px;
   background: rgba(255, 255, 255, 0.92);
-  color: #0b0c10;
+  color: var(--on-accent);
   transform: scale(0.85);
   transition: transform 0.25s var(--ease);
 }
 .card:hover .card-play,
-.episode:hover .card-play {
+.episode:hover .card-play,
+.card:focus-within .card-play,
+.episode:focus-within .card-play {
   transform: scale(1);
 }
 .card-play:hover {
@@ -759,12 +839,12 @@ select option {
   place-items: center;
   background: var(--accent);
   color: #111;
-  font-size: 12px;
+  font-size: var(--fs-2xs);
   font-weight: 800;
   box-shadow: 0 2px 8px rgba(0, 0, 0, 0.4);
 }
 .badge-count {
-  padding: 0 7px;
+  padding: 0 8px;
   background: rgba(15, 16, 20, 0.85);
   color: #fff;
   backdrop-filter: blur(8px);
@@ -790,18 +870,18 @@ select option {
   margin-top: 16px;
 }
 .card-meta {
-  padding: 9px 2px 0;
+  padding: 8px 2px 0;
 }
 .card-title {
   font-weight: 600;
-  font-size: 14px;
+  font-size: var(--fs-sm);
   white-space: nowrap;
   overflow: hidden;
   text-overflow: ellipsis;
 }
 .card-sub {
   color: var(--muted);
-  font-size: 13px;
+  font-size: var(--fs-xs);
   margin-top: 2px;
   white-space: nowrap;
   overflow: hidden;
@@ -810,7 +890,7 @@ select option {
 .grid {
   display: grid;
   grid-template-columns: repeat(auto-fill, minmax(var(--poster-w), 1fr));
-  gap: 28px 18px;
+  gap: 28px 20px;
 }
 
 /* Library tiles */
@@ -842,7 +922,7 @@ select option {
   bottom: 12px;
   z-index: 1;
   font-weight: 700;
-  font-size: 17px;
+  font-size: var(--fs-lg);
 }
 .tile:hover {
   transform: scale(1.03);
@@ -912,32 +992,32 @@ select option {
   font-size: clamp(34px, 4.2vw, 58px);
   font-weight: 800;
   line-height: 1.08;
-  margin-bottom: 14px;
+  margin-bottom: 16px;
 }
 .badges {
   display: flex;
   flex-wrap: wrap;
-  gap: 6px;
-  margin-top: 14px;
+  gap: 8px;
+  margin-top: 16px;
 }
 .qbadge {
-  font-size: 11px;
+  font-size: var(--fs-2xs);
   font-weight: 700;
   letter-spacing: 0.03em;
   padding: 3px 8px;
   border-radius: var(--r-xs);
   background: rgba(255, 255, 255, 0.12);
-  color: #e6e7ea;
+  color: var(--text-2);
 }
 .tagline {
-  margin: 18px 0 0;
+  margin: 20px 0 0;
   font-style: italic;
-  color: #d9dae0;
+  color: var(--text-2);
 }
 .overview {
-  color: #d2d4da;
+  color: var(--text-2);
   line-height: 1.6;
-  margin: 14px 0 26px;
+  margin: 16px 0 24px;
   max-width: 680px;
 }
 .overview.clamp {
@@ -949,15 +1029,15 @@ select option {
 .pickers {
   display: flex;
   flex-wrap: wrap;
-  gap: 14px;
+  gap: 16px;
   align-items: flex-end;
-  margin-top: 22px;
+  margin-top: 24px;
 }
 .pickers label {
   display: flex;
   flex-direction: column;
-  gap: 6px;
-  font-size: 12px;
+  gap: 8px;
+  font-size: var(--fs-2xs);
   color: var(--muted);
   font-weight: 600;
   text-transform: uppercase;
@@ -968,13 +1048,13 @@ select option {
   max-width: 300px;
   text-transform: none;
   letter-spacing: 0;
-  font-size: 14px;
+  font-size: var(--fs-sm);
   color: var(--text);
   background-color: rgba(20, 22, 28, 0.6);
   backdrop-filter: blur(12px);
 }
 .file-info {
-  font-size: 13px;
+  font-size: var(--fs-xs);
   padding-bottom: 12px;
 }
 
@@ -984,21 +1064,24 @@ select option {
 }
 .season-tabs {
   display: flex;
-  gap: 6px;
+  gap: 8px;
   overflow-x: auto;
-  margin-bottom: 18px;
+  margin-bottom: 20px;
   border-bottom: 1px solid var(--line);
 }
 .season-tabs button {
   display: inline-flex;
   align-items: center;
-  gap: 6px;
+  gap: 8px;
   padding: 12px 16px;
   color: var(--muted);
   font-weight: 650;
   white-space: nowrap;
   border-bottom: 2px solid transparent;
   margin-bottom: -1px;
+}
+.season-tabs button:hover {
+  color: var(--text);
 }
 .season-tabs button.active {
   color: var(--text);
@@ -1007,11 +1090,11 @@ select option {
 .episodes {
   display: flex;
   flex-direction: column;
-  gap: 6px;
+  gap: 8px;
 }
 .episode {
   display: flex;
-  gap: 22px;
+  gap: 24px;
   padding: 12px;
   margin: 0 -12px;
   border-radius: var(--r-md);
@@ -1036,18 +1119,18 @@ select option {
 }
 .episode-title {
   font-weight: 650;
-  font-size: 16px;
+  font-size: var(--fs-lg);
   margin-bottom: 4px;
 }
 .ep-num {
   color: var(--muted);
-  margin-right: 10px;
+  margin-right: 12px;
 }
 .episode-overview {
-  color: #c0c2c9;
+  color: var(--text-3);
   line-height: 1.5;
   margin: 8px 0 0;
-  font-size: 14px;
+  font-size: var(--fs-sm);
   display: -webkit-box;
   -webkit-line-clamp: 3;
   -webkit-box-orient: vertical;
@@ -1057,7 +1140,7 @@ select option {
 
 /* People */
 .row-scroll.people {
-  gap: 18px;
+  gap: 20px;
 }
 .person {
   flex: 0 0 auto;
@@ -1067,10 +1150,10 @@ select option {
 .person .img {
   width: 104px;
   height: 104px;
-  margin: 0 auto 10px;
+  margin: 0 auto 12px;
   border-radius: 50%;
   object-fit: cover;
-  font-size: 22px;
+  font-size: var(--fs-2xl);
   transition: transform 0.25s var(--ease);
 }
 .person:hover .img {
@@ -1078,11 +1161,11 @@ select option {
 }
 .person-name {
   font-weight: 600;
-  font-size: 13px;
+  font-size: var(--fs-xs);
 }
 .person-role {
   color: var(--muted);
-  font-size: 12px;
+  font-size: var(--fs-2xs);
   margin-top: 2px;
   white-space: nowrap;
   overflow: hidden;
@@ -1103,7 +1186,7 @@ select option {
   background: var(--bg-2);
 }
 .section-title {
-  font-size: 20px;
+  font-size: var(--fs-xl);
   margin-bottom: 16px;
 }
 
@@ -1111,7 +1194,7 @@ select option {
 .search-box {
   display: flex;
   align-items: center;
-  gap: 14px;
+  gap: 16px;
   padding: 0 20px;
   height: 60px;
   border-radius: var(--r-md);
@@ -1124,7 +1207,7 @@ select option {
   flex: 1;
   border: 0;
   background: transparent;
-  font-size: 20px;
+  font-size: var(--fs-xl);
   height: auto;
   padding: 0;
   color: var(--text);
@@ -1147,8 +1230,8 @@ select option {
   border: 1px solid var(--line);
 }
 .panel h2 {
-  font-size: 17px;
-  padding: 20px 0 10px;
+  font-size: var(--fs-lg);
+  padding: 20px 0 12px;
 }
 .set-row {
   display: grid;
@@ -1172,18 +1255,18 @@ select option {
 }
 .set-value .warn,
 .set-value.warn {
-  color: #ffb36b;
+  color: var(--warn);
 }
 .set-value label {
   cursor: pointer;
 }
 .set-hint {
   color: var(--muted);
-  font-size: 13px;
+  font-size: var(--fs-xs);
 }
 .field-row {
   display: flex;
-  gap: 10px;
+  gap: 12px;
   width: 100%;
 }
 .field-row input {
@@ -1234,20 +1317,20 @@ input.switch:focus-visible {
 .keys {
   display: grid;
   grid-template-columns: repeat(2, minmax(0, 1fr));
-  gap: 10px 24px;
+  gap: 12px 24px;
   padding: 12px 0 16px;
   border-top: 1px solid var(--line);
 }
 .key-row {
   display: flex;
   align-items: center;
-  gap: 14px;
+  gap: 16px;
   min-width: 0;
 }
 kbd {
   flex: 0 0 132px;
   font-family: inherit;
-  font-size: 12px;
+  font-size: var(--fs-2xs);
   font-weight: 700;
   line-height: 1.5;
   padding: 3px 8px;
@@ -1260,4 +1343,16 @@ kbd {
 
 .critic {
   color: var(--muted);
+}
+
+/* People who ask their OS for less motion get instant changes and no drifting backgrounds. */
+@media (prefers-reduced-motion: reduce) {
+  *,
+  *::before,
+  *::after {
+    animation-duration: 0.01ms !important;
+    animation-iteration-count: 1 !important;
+    transition-duration: 0.01ms !important;
+    scroll-behavior: auto !important;
+  }
 }

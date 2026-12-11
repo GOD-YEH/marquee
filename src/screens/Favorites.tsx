@@ -35,7 +35,7 @@ export default function Favorites() {
         </div>
       </div>
       {fav.loading && !fav.data && <div className="spinner center" />}
-      {fav.error && <div className="error-box">Couldn't load your favorites: {fav.error}</div>}
+      {fav.error && <div className="error-box" role="alert">Couldn't load your favorites: {fav.error}</div>}
       {fav.data && all.length === 0 && (
         <div className="empty">Nothing here yet. Press the ♥ on a movie, show or episode to keep it here.</div>
       )}

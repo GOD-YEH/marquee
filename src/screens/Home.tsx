@@ -52,7 +52,7 @@ export default function Home() {
       <Hero items={hero.data || []} />
       <div className="rows">
         {loading && <div className="spinner center" />}
-        {resume.error && <div className="error-box">Couldn't load your library: {resume.error}</div>}
+        {resume.error && <div className="error-box" role="alert">Couldn't load your library: {resume.error}</div>}
         <Row title="Continue Watching" items={continueItems} variant="landscape" playOnClick />
         {latest.data?.map(({ view, items }) => (
           <Row

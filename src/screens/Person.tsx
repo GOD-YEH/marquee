@@ -26,6 +26,8 @@ export default function Person({ id, title }: { id: string; title: string }) {
       </div>
       <h2 className="section-title">In Your Library</h2>
       {credits.loading && <div className="spinner center" />}
+      {credits.error && <div className="error-box" role="alert">Couldn't load {title}'s titles: {credits.error}</div>}
+      {credits.data && credits.data.length === 0 && <div className="empty">No movies or shows with {title} in your library.</div>}
       <div className="grid">{credits.data?.map((it) => <Card key={it.Id} item={it} />)}</div>
     </div>
   );

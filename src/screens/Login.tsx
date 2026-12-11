@@ -139,11 +139,15 @@ export default function Login({ onLogin, relogin }: { onLogin: (s: Session) => P
             <p className="muted">Enter your server address.</p>
             <input
               autoFocus
+              aria-label="Server address"
+              inputMode="url"
+              autoComplete="url"
+              spellCheck={false}
               placeholder="192.168.1.10:8096 or https://jellyfin.example.com"
               value={server}
               onChange={(e) => setServer(e.target.value)}
             />
-            {err && <div className="form-error">{err}</div>}
+            {err && <div className="form-error" role="alert">{err}</div>}
             <button className="btn primary wide" disabled={busy || !server.trim()}>
               {busy ? 'Connecting…' : 'Continue'}
             </button>
@@ -154,9 +158,25 @@ export default function Login({ onLogin, relogin }: { onLogin: (s: Session) => P
             <h1>Sign in</h1>
             {where}
             {relogin && <div className="notice">You were signed out by the server. Sign in again to continue.</div>}
-            <input autoFocus={!user} placeholder="Username" value={user} onChange={(e) => setUser(e.target.value)} />
-            <input autoFocus={!!user} type="password" placeholder="Password" value={pw} onChange={(e) => setPw(e.target.value)} />
-            {err && <div className="form-error">{err}</div>}
+            <input
+              autoFocus={!user}
+              aria-label="Username"
+              autoComplete="username"
+              spellCheck={false}
+              placeholder="Username"
+              value={user}
+              onChange={(e) => setUser(e.target.value)}
+            />
+            <input
+              autoFocus={!!user}
+              type="password"
+              aria-label="Password"
+              autoComplete="current-password"
+              placeholder="Password"
+              value={pw}
+              onChange={(e) => setPw(e.target.value)}
+            />
+            {err && <div className="form-error" role="alert">{err}</div>}
             <button className="btn primary wide" disabled={busy || !user}>
               {busy ? 'Signing in…' : 'Sign In'}
             </button>
@@ -201,7 +221,7 @@ export default function Login({ onLogin, relogin }: { onLogin: (s: Session) => P
                 {busy ? 'Getting a code…' : 'Get a new code'}
               </button>
             )}
-            {err && <div className="form-error">{err}</div>}
+            {err && <div className="form-error" role="alert">{err}</div>}
             <button
               type="button"
               className="btn link"
