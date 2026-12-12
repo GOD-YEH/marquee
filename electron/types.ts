@@ -1,4 +1,5 @@
 // Types shared between the Electron main process and the renderer.
+import type { TrackMemory } from './tracks';
 
 export interface Session {
   server: string;
@@ -18,6 +19,8 @@ export interface PlayRequest {
   subtitleIndex?: number;
   /** Start position in ticks (1 tick = 100 ns). Omit to start from the beginning. */
   startTicks?: number;
+  /** Which of audioIndex/subtitleIndex the user picked by hand; those are remembered for the rest of the show. */
+  remember?: { audio?: boolean; sub?: boolean };
 }
 
 export interface Settings {
@@ -26,6 +29,18 @@ export interface Settings {
   fullscreen: boolean;
   /** Remembered player adjustments (subtitle style etc.), applied when mpv starts. */
   playerPrefs?: Partial<PlayerProps>;
+  /** Audio and subtitle choices per show (series id), so its other episodes play the same way. */
+  trackMemory?: Record<string, TrackMemory>;
+  /** Where the main window was last, so it reopens in the same place and size. */
+  window?: WindowState;
+}
+
+export interface WindowState {
+  x: number;
+  y: number;
+  width: number;
+  height: number;
+  maximized?: boolean;
 }
 
 /** mpv properties the player's settings panel can change, with their defaults. */
@@ -112,6 +127,34 @@ export interface OverlayState {
   hasNext?: boolean;
   props: PlayerProps;
   prompt?: { kind: 'intro' } | { kind: 'next'; title: string; code: string; image?: string };
+  /** Thumbnails for previews while scrubbing, when the server has made them. */
+  trickplay?: TrickplayView;
+}
+
+/** Where updating Marquee stands (see electron/updater.ts). */
+export type UpdateState =
+  | { status: 'off' } // development builds: no updates
+  | { status: 'idle' } // not checked yet
+  | { status: 'checking' }
+  | { status: 'latest'; checkedAt: number }
+  | { status: 'downloading'; version: string; percent: number }
+  /** Downloaded: installs when Marquee quits, or now with "Restart to update". */
+  | { status: 'ready'; version: string }
+  /** Portable version: a newer version to download from `url`. */
+  | { status: 'available'; version: string; url: string }
+  | { status: 'error'; message: string };
+
+/** Jellyfin trickplay: thumbnails taken every `interval` ms, packed into sheets of cols × rows. */
+export interface TrickplayView {
+  /** Address of one sheet; `{sheet}` is replaced by the sheet number. */
+  url: string;
+  /** Size of one thumbnail in pixels. */
+  width: number;
+  height: number;
+  cols: number;
+  rows: number;
+  count: number;
+  interval: number;
 }
 
 /** A control's rounded rectangle in overlay CSS pixels, with its current opacity. */

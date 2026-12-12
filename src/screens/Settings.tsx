@@ -1,13 +1,52 @@
-import { useEffect, useState } from 'react';
+import { useEffect, useState, type ReactNode } from 'react';
 import { useApp } from '../ctx';
+import { APP_VERSION } from '../api/jellyfin';
+import { updateText, useUpdateState } from '../components/UpdateBanner';
 
 type S = Awaited<ReturnType<typeof window.marquee.settings.get>>;
+
+/** One settings row: a label column and a value column, the same widths in every panel. */
+function Row({ label, children, warn }: { label?: ReactNode; children: ReactNode; warn?: boolean }) {
+  return (
+    <div className="set-row">
+      <span className="set-label">{label}</span>
+      <div className={`set-value ${warn ? 'warn' : ''}`}>{children}</div>
+    </div>
+  );
+}
+
+const MOD = typeof document !== 'undefined' && document.documentElement.classList.contains('platform-mac') ? '⌘' : 'Ctrl +';
+const APP_KEYS = [
+  [`${MOD} F`, 'Search'],
+  [`${MOD} ,`, 'Settings'],
+  ['Esc / Backspace', 'Go back'],
+  ['Enter', 'Open the selected title'],
+  ['Shift + F10', 'Actions for the selected title (or right-click)'],
+];
+
+const KEYS = [
+  ['Space', 'Play / pause'],
+  ['← / →', 'Back / forward 10 s'],
+  ['Shift + ← / →', 'Back / forward 1 min'],
+  ['↑ / ↓', 'Volume up / down'],
+  ['M', 'Mute'],
+  ['A', 'Next audio track'],
+  ['S', 'Next subtitle track'],
+  ['Z / X', 'Subtitle delay −/+ 0.1 s'],
+  ['Enter', 'Skip intro / play next'],
+  ['N', 'Play next episode'],
+  ['F / double-click', 'Toggle fullscreen'],
+  ['I', 'Playback stats'],
+  ['Esc', 'Exit fullscreen, then stop'],
+  ['Q', 'Stop and return'],
+];
 
 export default function Settings() {
   const { jf, signOut } = useApp();
   const [s, setS] = useState<S | null>(null);
   const [mpvPath, setMpvPath] = useState('');
-  const [saved, setSaved] = useState(false);
+  const [saved, setSaved] = useState<keyof S | null>(null);
+  const update = useUpdateState();
 
   const load = () =>
     window.marquee.settings.get().then((x) => {
@@ -18,12 +57,15 @@ export default function Settings() {
     load();
   }, []);
 
+  // Say "Saved." beside the setting that changed, not always under Fullscreen.
   const save = async (patch: Partial<S>) => {
     await window.marquee.settings.set(patch);
     await load();
-    setSaved(true);
-    setTimeout(() => setSaved(false), 1500);
+    const key = Object.keys(patch)[0] as keyof S;
+    setSaved(key);
+    window.setTimeout(() => setSaved((k) => (k === key ? null : k)), 1500);
   };
+  const mpvDirty = mpvPath.trim() !== (s?.mpvPath || '');
 
   return (
     <div className="page settings">
@@ -31,64 +73,103 @@ export default function Settings() {
 
       <section className="panel">
         <h2>Account</h2>
-        <div className="kv">
-          <span>Server</span>
-          <span>
-            {jf.s.serverName ? `${jf.s.serverName} · ` : ''}
-            {jf.s.server}
-          </span>
-        </div>
-        <div className="kv">
-          <span>Signed in as</span>
-          <span>{jf.s.userName}</span>
-        </div>
-        <button className="btn glass" onClick={signOut}>
-          Sign Out
-        </button>
+        <Row label="Server">
+          {jf.s.serverName ? `${jf.s.serverName} · ` : ''}
+          {jf.s.server}
+        </Row>
+        <Row label="Signed in as">{jf.s.userName}</Row>
+        <Row>
+          <button className="btn glass" onClick={signOut}>
+            Sign Out
+          </button>
+        </Row>
       </section>
 
       <section className="panel">
         <h2>Player</h2>
-        <div className="kv">
-          <span>mpv in use</span>
-          <span className={s?.mpvFound ? '' : 'warn'}>{s?.mpvFound || 'Not found. Run “npm run fetch-mpv” or set a path below.'}</span>
-        </div>
-        <label className="field">
-          <span>Custom mpv.exe path (optional)</span>
-          <div className="field-row">
-            <input value={mpvPath} placeholder={String.raw`C:\Tools\mpv\mpv.exe`} onChange={(e) => setMpvPath(e.target.value)} />
-            <button className="btn glass" onClick={() => save({ mpvPath: mpvPath.trim() || undefined })}>
+        <Row label="mpv in use" warn={!s?.mpvFound}>
+          {s?.mpvFound ||
+            (import.meta.env.DEV ? 'Not found. Run “npm run fetch-mpv” or set a path below.' : 'Not found. Reinstall Marquee, or set the path to mpv below.')}
+        </Row>
+        <Row label="Custom mpv path">
+          <form
+            className="field-row"
+            onSubmit={(e) => {
+              e.preventDefault();
+              if (mpvDirty) save({ mpvPath: mpvPath.trim() || undefined });
+            }}
+          >
+            <input
+              value={mpvPath}
+              placeholder={String.raw`C:\Tools\mpv\mpv.exe (optional)`}
+              aria-label="Custom mpv path"
+              spellCheck={false}
+              onChange={(e) => setMpvPath(e.target.value)}
+            />
+            <button className="btn glass" type="submit" disabled={!mpvDirty}>
               Save
             </button>
-          </div>
-        </label>
-        <label className="toggle">
-          <input type="checkbox" checked={!!s?.fullscreen} onChange={(e) => save({ fullscreen: e.target.checked })} />
-          <span>Start playback in fullscreen</span>
-        </label>
-        {saved && <div className="muted">Saved.</div>}
+          </form>
+          {saved === 'mpvPath' && <span className="set-hint">Saved.</span>}
+        </Row>
+        <Row label="Fullscreen">
+          <input
+            type="checkbox"
+            className="switch"
+            id="set-fullscreen"
+            checked={!!s?.fullscreen}
+            onChange={(e) => save({ fullscreen: e.target.checked })}
+          />
+          <label htmlFor="set-fullscreen">Start playback in fullscreen</label>
+          {saved === 'fullscreen' && <span className="set-hint">Saved.</span>}
+        </Row>
+      </section>
+
+      <section className="panel">
+        <h2>About</h2>
+        <Row label="Version">Marquee {APP_VERSION}</Row>
+        <Row label="Updates" warn={update.status === 'error'}>
+          {updateText(update)}
+        </Row>
+        <Row>
+          {update.status === 'ready' || update.status === 'available' ? (
+            <button className="btn primary" onClick={() => window.marquee.update.install()}>
+              {update.status === 'ready' ? 'Restart to Update' : `Download ${update.version}`}
+            </button>
+          ) : (
+            update.status !== 'off' && (
+              <button
+                className="btn glass"
+                disabled={update.status === 'checking' || update.status === 'downloading'}
+                onClick={() => window.marquee.update.check()}
+              >
+                Check for Updates
+              </button>
+            )
+          )}
+          <a className="btn glass" href="https://github.com/GOD-YEH/marquee/releases" target="_blank" rel="noreferrer">
+            Release Notes
+          </a>
+        </Row>
+      </section>
+
+      <section className="panel">
+        <h2>App Keys</h2>
+        <div className="keys">
+          {APP_KEYS.map(([k, v]) => (
+            <div key={k} className="key-row">
+              <kbd>{k}</kbd>
+              <span>{v}</span>
+            </div>
+          ))}
+        </div>
       </section>
 
       <section className="panel">
         <h2>Player Keys</h2>
         <div className="keys">
-          {[
-            ['Space', 'Play / pause'],
-            ['← / →', 'Back / forward 10 s'],
-            ['Shift + ← / →', 'Back / forward 1 min'],
-            ['↑ / ↓', 'Volume up / down'],
-            ['M', 'Mute'],
-            ['A', 'Next audio track'],
-            ['S', 'Next subtitle track'],
-            ['Z / X', 'Subtitle delay −/+ 0.1 s'],
-            ['Enter', 'Skip intro / play next'],
-            ['N', 'Play next episode'],
-            ['F / double-click', 'Toggle fullscreen'],
-            ['I', 'Playback stats'],
-            ['Esc', 'Exit fullscreen, then stop'],
-            ['Q', 'Stop and return'],
-          ].map(([k, v]) => (
-            <div key={k} className="kv">
+          {KEYS.map(([k, v]) => (
+            <div key={k} className="key-row">
               <kbd>{k}</kbd>
               <span>{v}</span>
             </div>

@@ -2,6 +2,8 @@ import { useCallback, useEffect, useRef, useState } from 'react';
 import type { Item } from '../api/jellyfin';
 import { useApp, useAsync } from '../ctx';
 import Card from '../components/Card';
+import ErrorBox from '../components/ErrorBox';
+import { SkeletonGrid } from '../components/Skeleton';
 
 const PAGE = 60;
 
@@ -28,15 +30,37 @@ function typesFor(collectionType?: string) {
   }
 }
 
+type Prefs = { sort: number; unwatched: boolean };
+const prefsKey = (id: string) => `marquee.library.${id}`;
+function loadPrefs(id: string): Prefs {
+  try {
+    const p = JSON.parse(localStorage.getItem(prefsKey(id)) || '{}');
+    return { sort: Number.isInteger(p.sort) && SORTS[p.sort] ? p.sort : 0, unwatched: p.unwatched === true };
+  } catch {
+    return { sort: 0, unwatched: false };
+  }
+}
+function savePrefs(id: string, p: Prefs) {
+  try {
+    localStorage.setItem(prefsKey(id), JSON.stringify(p));
+  } catch {
+    // Storage full or blocked: the choice just isn't remembered.
+  }
+}
+
 export default function Library({ id, title, collectionType }: { id: string; title: string; collectionType?: string }) {
   const { jf, refreshKey } = useApp();
-  const [sort, setSort] = useState(0);
-  const [unwatched, setUnwatched] = useState(false);
+  // Sort and the Unwatched filter are remembered per library.
+  const [saved] = useState(() => loadPrefs(id));
+  const [sort, setSort] = useState(saved.sort);
+  const [unwatched, setUnwatched] = useState(saved.unwatched);
+  useEffect(() => savePrefs(id, { sort, unwatched }), [id, sort, unwatched]);
   const [genre, setGenre] = useState('');
   const [items, setItems] = useState<Item[]>([]);
   const [total, setTotal] = useState<number | null>(null);
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState('');
+  const [attempt, setAttempt] = useState(0);
   const sentinel = useRef<HTMLDivElement>(null);
   const gen = useRef(0);
 
@@ -46,7 +70,7 @@ export default function Library({ id, title, collectionType }: { id: string; tit
   );
 
   const query = useCallback(
-    (start: number) => {
+    (start: number, limit = PAGE) => {
       const s = SORTS[sort];
       return jf.items({
         parentId: id,
@@ -54,7 +78,7 @@ export default function Library({ id, title, collectionType }: { id: string; tit
         sortBy: s.sortBy,
         sortOrder: s.order,
         startIndex: start,
-        limit: PAGE,
+        limit,
         isPlayed: unwatched ? false : undefined,
         genres: genre || undefined,
         enableTotalRecordCount: true,
@@ -78,7 +102,29 @@ export default function Library({ id, title, collectionType }: { id: string; tit
       })
       .catch((e) => g === gen.current && setError(e.message))
       .finally(() => g === gen.current && setLoading(false));
-  }, [query, refreshKey]);
+  }, [query, attempt]);
+
+  // After playback or a change from the actions menu, refresh what's loaded in place, keeping the scroll position.
+  const firstRefresh = useRef(true);
+  const loaded = useRef(0);
+  loaded.current = items.length;
+  useEffect(() => {
+    if (firstRefresh.current) {
+      firstRefresh.current = false;
+      return;
+    }
+    const g = gen.current;
+    query(0, Math.max(loaded.current, PAGE))
+      .then((r) => {
+        if (g !== gen.current) return;
+        setItems(r.Items);
+        setTotal(r.TotalRecordCount);
+      })
+      .catch(() => {
+        // Keep showing what we have; the next change will try again.
+      });
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [refreshKey]);
 
   const loadMore = useCallback(() => {
     if (loading || total == null || items.length >= total) return;
@@ -105,11 +151,11 @@ export default function Library({ id, title, collectionType }: { id: string; tit
       <div className="page-head">
         <div>
           <h1>{title}</h1>
-          {total != null && <div className="muted">{total.toLocaleString()} items</div>}
+          {total != null && <div className="muted">{total === 1 ? '1 item' : `${total.toLocaleString()} items`}</div>}
         </div>
         <div className="filters">
           {!isFolder && genres.data && genres.data.length > 0 && (
-            <select value={genre} onChange={(e) => setGenre(e.target.value)}>
+            <select value={genre} onChange={(e) => setGenre(e.target.value)} aria-label="Genre">
               <option value="">All Genres</option>
               {genres.data.map((g) => (
                 <option key={g} value={g}>
@@ -118,26 +164,48 @@ export default function Library({ id, title, collectionType }: { id: string; tit
               ))}
             </select>
           )}
-          <select value={sort} onChange={(e) => setSort(Number(e.target.value))}>
+          <select value={sort} onChange={(e) => setSort(Number(e.target.value))} aria-label="Sort by">
             {SORTS.map((s, i) => (
               <option key={s.label} value={i}>
                 {s.label}
               </option>
             ))}
           </select>
-          <button className={`chip ${unwatched ? 'on' : ''}`} onClick={() => setUnwatched((u) => !u)}>
+          <button className={`chip ${unwatched ? 'on' : ''}`} aria-pressed={unwatched} onClick={() => setUnwatched((u) => !u)}>
             Unwatched
           </button>
         </div>
       </div>
-      {error && <div className="error-box">{error}</div>}
+      {error && <ErrorBox title="Couldn't load this library." detail={error} onRetry={() => setAttempt((n) => n + 1)} />}
       <div className="grid">
         {items.map((it) => (
           <Card key={it.Id} item={it} />
         ))}
       </div>
-      {!loading && total === 0 && <div className="empty">Nothing here.</div>}
-      {loading && <div className="spinner center" />}
+      {!loading && total === 0 && (
+        <div className="empty">
+          {unwatched || genre ? (
+            <>
+              Nothing matches these filters.
+              <div>
+                <button
+                  className="btn glass sm"
+                  onClick={() => {
+                    setUnwatched(false);
+                    setGenre('');
+                  }}
+                >
+                  Clear Filters
+                </button>
+              </div>
+            </>
+          ) : (
+            'This library is empty.'
+          )}
+        </div>
+      )}
+      {loading && items.length === 0 && !error && <SkeletonGrid />}
+      {loading && items.length > 0 && <div className="spinner center" />}
       <div ref={sentinel} style={{ height: 1 }} />
     </div>
   );

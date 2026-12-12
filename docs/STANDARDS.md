@@ -1,0 +1,230 @@
+# Marquee standards
+
+One product, three clients: the **desktop** app (Electron + mpv, shipping today), a **web** app and an **Android** app (both planned). This document is the contract they share. When a client and this document disagree, fix one of them in the same change, never leave them apart.
+
+- **Same everywhere:** tokens, shapes, wording, screen states, navigation model, player behaviour.
+- **Native where it matters:** window chrome, back gesture, touch targets, menus, file pickers, media sessions. Follow the platform there, using Marquee's tokens.
+
+Contents: [Principles](#1-principles) · [Tokens](#2-tokens) · [Shape](#3-shape) · [Components](#4-components) · [Layout](#5-layout) · [Screen states](#6-screen-states) · [Navigation and input](#7-navigation-and-input) · [Player](#8-player) · [Accessibility](#9-accessibility) · [Writing](#10-writing) · [Platforms](#11-platforms) · [Engineering](#12-engineering) · [Review checklist](#13-review-checklist)
+
+---
+
+## 1. Principles
+
+1. **The artwork is the interface.** Chrome stays dark, quiet and out of the way. Colour comes from posters and backdrops; the accent is used sparingly for focus and "on" states.
+2. **Never lose the user's place.** Going back returns to the same screen at the same scroll position, with the same filters.
+3. **Every wait and every failure has a shape.** Loading shows a skeleton of what's coming, failure says what went wrong and offers Try Again, empty says why it's empty.
+4. **Feedback for every action.** Anything that changes state (volume, watched, favourite, a setting) shows its result within 100 ms.
+5. **Only what's needed.** A feature earns its place by saving the user time or confusion. No settings for things we can decide well ourselves.
+
+## 2. Tokens
+
+Tokens are the only source of colour, size, spacing, corners and motion. No raw hex or pixel values in components except where a token can't express it (and then with a comment saying why).
+
+Desktop and web read them as CSS custom properties from `src/styles.css` (app) and `src/overlay/overlay.css` (player). Android defines the same names in its Compose theme (`MarqueeTheme`). 1 CSS px = 1 dp; font sizes are sp.
+
+### 2.1 Colour (dark only)
+
+| Token | Value | Use |
+|---|---|---|
+| `bg` | `#0b0c10` | App background |
+| `bg-2` | `#13151b` | Artwork placeholder, sunken areas |
+| `panel` | `rgba(255,255,255,.055)` | Panels, list rows |
+| `panel-2` | `rgba(255,255,255,.09)` | Raised panels, hover on panels |
+| `line` | `rgba(255,255,255,.09)` | Hairlines and borders |
+| `surface-solid` | `#1b1d24` | Opaque menus and popovers |
+| `text` | `#f3f3f5` | Titles, primary text |
+| `text-2` | `#d6d8de` | Body copy: overviews, meta lines |
+| `text-3` | `#c0c2c9` | Dense secondary copy: episode summaries |
+| `muted` | `#a0a3ad` | Labels, inactive tabs, icons |
+| `dim` | `#80848f` | Lowest-emphasis text (counts, hints) |
+| `accent` | `#f6b84b` | Focus ring, "on" states, progress |
+| `accent-2` | `#ff8a3d` | Gradient partner of accent only |
+| `on-accent` | `#0b0c10` | Text on accent or white fills |
+| `danger` | `#ff8b8b` | Errors |
+| `warn` | `#ffb36b` | Warnings (e.g. mpv not found) |
+| `fav` | `#ff5a6e` | Favourite hearts only |
+| `focus` | = `accent` | Keyboard focus ring |
+
+Rules: text on `bg` or `panel` must reach 4.5:1 (`dim` is the floor). The primary button is a near-white fill (`#f4f4f6`) with `on-accent` text, not the accent colour.
+
+### 2.2 Type
+
+System fonts only: Segoe UI Variable on Windows, San Francisco on Apple, Roboto on Android, `system-ui` on the web.
+
+| Token | Size | Use |
+|---|---|---|
+| `fs-2xs` | 12 | Badges, tiny captions |
+| `fs-xs` | 13 | Hints, counts, secondary labels |
+| `fs-sm` | 14 | Small buttons, dense lists |
+| `fs-md` | 15 | **Body (base)** |
+| `fs-lg` | 17 | Panel headings, episode titles |
+| `fs-xl` | 20 | Search field, section emphasis |
+| `fs-2xl` | 24 | Row headings |
+| `fs-3xl` | 34 | Page titles |
+| `fs-4xl` | 44 | Title-page headline (when no logo art) |
+
+Line height 1.4 for body, 1.1–1.2 for headings. Weights: 400 body, 600 labels, 650 buttons and titles, 700+ headlines.
+
+Player overlay has its own smaller scale because it sits over video: `fs-cap` 11.5, `fs-xs` 12.5, `fs-sm` 13 (base), `fs-md` 14, `fs-lg` 16.
+
+### 2.3 Spacing
+
+4 px grid: `sp-1` 4 · `sp-2` 8 · `sp-3` 12 · `sp-4` 16 · `sp-5` 20 · `sp-6` 24 · `sp-8` 32 · `sp-10` 40 · `sp-12` 48 · `sp-16` 64.
+Page side padding `pad` = clamp(24, 4vw, 64). Gaps between related controls 12, between groups 24–32, between sections 48+.
+
+### 2.4 Size
+
+| Token | Value | Use |
+|---|---|---|
+| `ctl-h` | 44 | Buttons, fields, selects (one height so they line up) |
+| `ctl-h-sm` | 36 | Small buttons, nav tabs, icon buttons |
+| header | 64 | Top bar on every platform |
+| `poster-w` | clamp(140, 11.5vw, 200) | Poster cards (2:3) |
+| `land-w` | clamp(240, 19vw, 340) | Landscape cards (16:9) |
+
+Android raises every touch target to at least 48 dp (the visible control may stay 44/36; pad the hit area).
+
+### 2.5 Corners
+
+| Token | Value | Use |
+|---|---|---|
+| `r-xs` | 6 | Badges, key caps, skeleton lines |
+| `r-sm` | 10 | Artwork, notices (`radius`) |
+| `r-md` | 16 | Panels, list rows |
+| `r-lg` | 20 | Dialogs |
+| `r-full` | 999 | Every control |
+| overlay `r-panel` | 24 | Player bar, sheets, up-next card |
+
+### 2.6 Motion
+
+Easing `ease` = cubic-bezier(0.2, 0.7, 0.2, 1). Durations: 150 ms press, 200 ms hover and colour, 320 ms fades (overlay). Pressed buttons scale to 0.97. Skeleton shimmer 1.6 s. With reduced motion on: no transforms, no auto-advancing hero, no shimmer movement.
+
+## 3. Shape
+
+- **Anything you press or type in is a capsule** (`r-full`): buttons, fields, selects, chips, tabs, search box, icon buttons (which become circles).
+- **Anything that holds content is a rounded rectangle**, rounder as it gets bigger: artwork `r-sm`, panels `r-md`, dialogs `r-lg`.
+- **Nested corners are concentric:** outer radius = inner radius + the padding between them (e.g. episode row = `radius + 12px` around its 12 px-inset artwork).
+
+## 4. Components
+
+Each exists once per client and is reused, never restyled locally.
+
+| Component | Standard |
+|---|---|
+| Button | `primary` (white fill, the one main action per view), `glass` (secondary), `round` (icon-only, circle), `link` (text only). Sizes 44 and `sm` 36. Disabled = 50% opacity, not clickable. |
+| Field / select | 44 high, capsule, 20 px side padding (select 40 px right for its arrow). Hover lightens, focus shows the accent ring, disabled dims. |
+| Chip / toggle chip | Capsule, `aria-pressed` for on/off. |
+| Switch | For settings that apply immediately. Label beside it, clickable. |
+| Icon button | 36 circle, `muted` icon, white on hover/active. Always has a label (tooltip + accessible name). |
+| Card | Poster 2:3 or landscape 16:9, `r-sm` artwork, title + one meta line. Play button shows on hover and focus. Watched tick and progress bar on the art. Opens with click/Enter/Space; actions menu on right-click / Shift+F10 / long-press. |
+| Row | Heading + horizontal scroller with arrow buttons on hover/focus (desktop/web) or swipe (Android). |
+| Panel | `panel` fill, `line` border, `r-md`. Settings rows are a two-column grid: 180 px label, value. |
+| Menu | `surface-solid`, `r-md`, items 36 high with icon. Keyboard: arrows, Home/End, Esc closes and returns focus. Clamped inside the window. |
+| Toast | Bottom centre, capsule. Info 3.5 s, error 7 s. `role=status` (info) / `alert` (error). |
+| Error box | Title ("Couldn't load …"), detail line, Try Again button. `role=alert`. |
+| Skeleton | Grey shapes matching the real layout (cards, rows, title header, episode rows). Hidden from screen readers. |
+| Empty state | One sentence saying why it's empty, plus the action that fixes it if there is one (e.g. Clear Filters). |
+
+## 5. Layout
+
+- **Header:** 64 high, fixed, translucent over content. Back button keeps its slot even when hidden, so tabs never shift. Leaves room for system window buttons (macOS left, Windows/Linux right, 64 px tall caption buttons).
+- **Pages:** `pad` side padding, content starts below the header. Title pages use a full-bleed backdrop with the header text bottom-left, max 760 px wide.
+- **Grids:** library grid fills columns at `poster-w`; rows scroll horizontally.
+- **Breakpoints:** desktop min window 960×600. Web adds a compact layout under 720 px wide (tabs move into a menu, cards size from the viewport). Android phone = compact layout; tablet = desktop layout.
+
+## 6. Screen states
+
+Every screen and every async section implements all four:
+
+| State | Must show |
+|---|---|
+| Loading (first time) | Skeleton of the final layout. A spinner only for actions under a second or inside a button. |
+| Loaded | The content. |
+| Empty | Why it's empty + the fixing action. |
+| Error | Error box with Try Again. A failure is never shown as "No results". |
+
+Plus:
+- **Background refresh** (after playback ends, after watched/favourite changes) updates in place. If it fails, keep what's on screen; don't swap content for an error.
+- **Offline server:** keep the session, show errors per section, and retry loading libraries on a backoff (5 s doubling to 60 s) so the app recovers without a restart.
+- **Session expired (401):** go to sign-in with the server and user already filled in.
+
+## 7. Navigation and input
+
+- **Stack navigation.** Opening a screen pushes; back pops. Re-opening the current screen scrolls to top instead of pushing a duplicate. The last 5 screens stay alive with scroll position. Library sort/filter is remembered per library.
+- **Back:** Esc / Backspace (desktop, web; not while typing), browser back (web), system back gesture (Android). Esc in a filled field clears focus first, doesn't navigate.
+- **Shortcuts (desktop/web):** Ctrl/⌘ F search, Ctrl/⌘ , settings, Enter open, Shift+F10 or right-click actions. Show them in Settings › App Keys and in tooltips.
+- **Window title** follows the page: "Title · Marquee" (desktop and web document title).
+- **Focus:** every interactive element is reachable by keyboard and shows a 2 px `focus` outline with 2 px offset on `:focus-visible` only. On Android TV (later), focus is the primary input and the same ring applies.
+- **Actions menu items, in order:** Play/Resume · Play from Start · Open · Go to Show (episodes) · — · Mark Watched/Unwatched · Add to/Remove from Favorites. Failures report through a toast.
+
+## 8. Player
+
+Same controls and behaviour on every client; only the engine differs (mpv on desktop, HTML5 video + hls.js on web, Media3 ExoPlayer on Android).
+
+- **Controls hide** after 2.8 s without input while playing; always visible while paused.
+- **Bar:** mute + volume · previous chapter, −10 s, play/pause, +10 s, next · settings, subtitles, fill/fit, fullscreen · timeline with elapsed and remaining time and scrub thumbnails.
+- **On-screen feedback** for every change: seek amount, volume %, mute, subtitle delay, track changes.
+- **Keys:** Space play/pause · ←/→ 10 s (Shift 1 min) · ↑/↓ volume 5 · M mute · A audio · S subtitles · Z/X subtitle delay ∓0.1 s · Enter skip intro / play next · N next episode · F or double-click fullscreen · I stats · Esc exit fullscreen then stop · Q stop. Mouse wheel changes volume one step per notch (2%), trackpad deltas accumulated.
+- **Touch (Android, web on touch):** tap toggles controls, double-tap left/right seeks 10 s, horizontal drag scrubs, vertical drag on the right edge changes volume, on the left brightness (Android only).
+- **Skip Intro** and **Up Next** prompts when segment data exists. Per-show audio and subtitle choices are remembered and reused for the show's other episodes.
+- **Progress** reports to Jellyfin on start, every 10 s, pause, seek and stop, so resume points match across clients.
+- **Media session:** system media keys, lock-screen / notification controls (Android), Media Session API (web).
+
+## 9. Accessibility
+
+- Contrast: text 4.5:1 minimum, large text and icons 3:1.
+- Every icon-only control has an accessible name; toggles expose pressed state; menus use menu roles.
+- Focus order follows reading order; no keyboard traps; menus return focus on close.
+- Respect reduced motion (§2.6) and system font scaling on Android (layouts must survive 1.3× text).
+- Captions/subtitles always reachable within two actions from playback.
+
+## 10. Writing
+
+- **Buttons and tabs: Title Case**, verb first, three words or fewer: Play, Resume, Try Again, Sign Out, Clear Filters, Add to Favorites.
+- **Everything else: sentence case**, plain words, no jargon, no exclamation marks.
+- **Errors:** what failed in one short sentence ("Couldn't load the episodes."), then the detail, then Try Again. Never blame the user. Never show a stack trace.
+- **Empty states:** say why ("Nothing matches these filters.") and how to fix it.
+- **Counts:** "1 item", "24 items". Seasons: "1 Season", "3 Seasons".
+- **No developer instructions in release builds** (e.g. no "run npm …").
+
+## 11. Platforms
+
+### Desktop (shipping)
+Electron 33, React 18, TypeScript, Vite. mpv plays everything directly; the player UI is a transparent overlay window. Custom title bar (macOS traffic lights at 20,25; Windows/Linux caption overlay 64 high). Window remembers position, size and maximised state. Release builds have no reload or devtools shortcuts; macOS has App, Edit, View and Window menus.
+
+### Web (planned)
+- Reuse the desktop renderer (`src/`) with a web shell: replace `window.marquee` (settings, session, player) with browser implementations (localStorage for prefs, the Jellyfin token in session storage or an httpOnly cookie via a proxy, HTML5 video player).
+- **Playback:** direct play when the browser supports the container/codecs, otherwise ask Jellyfin for HLS transcoding; play with hls.js (Safari native HLS). The overlay UI is reused; the glass blur uses CSS `backdrop-filter`.
+- **Routing:** each screen has a URL (`/library/:id`, `/item/:id`, `/search?q=`, `/settings`), browser back = app back, deep links work.
+- No window chrome: header has no traffic-light/caption padding.
+- Must work in current Chrome, Edge, Firefox and Safari; compact layout under 720 px.
+
+### Android (planned)
+- **Kotlin + Jetpack Compose, Media3 ExoPlayer** (with the FFmpeg extension for audio formats the device can't decode). Material 3 components themed entirely with Marquee tokens — dark, capsule controls, no Material colour roles left at defaults.
+- Same screens and states; bottom-sheet actions menu on long-press; system back; edge-to-edge with insets; 48 dp targets.
+- Player follows §8 including touch gestures, picture-in-picture, background audio off by default, media notification.
+- Jellyfin direct play where ExoPlayer supports it, transcoding otherwise.
+- Phone first; tablet uses the wide layout; Android TV is a later, separate pass (D-pad focus).
+
+## 12. Engineering
+
+- TypeScript strict on desktop and web; Kotlin with explicit nullability on Android.
+- **Before every push:** `npm run typecheck`, `npx vite build` and `node scripts/build-electron.mjs` pass (Android: `./gradlew lint test assembleDebug`).
+- No raw colours or sizes outside token files. New async UI ships with its loading, empty and error states.
+- One shared API layer per client for Jellyfin; error objects carry `status` so 401 can route to sign-in.
+- Secrets: the access token is encrypted at rest (Electron `safeStorage`, Android `EncryptedSharedPreferences`/Keystore). Never log tokens.
+- Branches: work on a feature branch, open a pull request into main, no force-pushes to shared branches. Pull request descriptions start with Before / After.
+
+## 13. Review checklist
+
+Copy into a pull request when it touches UI:
+
+- [ ] Uses tokens only (colour, type, spacing, corners, motion)
+- [ ] Controls are capsules; containers are rounded rectangles; nested corners concentric
+- [ ] Loading, empty and error states present; refresh failures keep content
+- [ ] Back returns to the same place
+- [ ] Keyboard reachable, visible focus, accessible names (touch targets ≥ 48 dp on Android)
+- [ ] Reduced motion respected
+- [ ] Wording follows §10
+- [ ] Checked on each platform it affects (macOS and Windows title bars for desktop)

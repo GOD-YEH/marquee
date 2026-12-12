@@ -2,6 +2,8 @@ import { useApp, useAsync } from '../ctx';
 import type { Item } from '../api/jellyfin';
 import Hero from '../components/Hero';
 import Row from '../components/Row';
+import ErrorBox from '../components/ErrorBox';
+import { SkeletonRow } from '../components/Skeleton';
 
 const MEDIA_LIBS = new Set(['movies', 'tvshows', 'homevideos', 'musicvideos', 'mixed', undefined]);
 
@@ -51,8 +53,23 @@ export default function Home() {
     <div className="home">
       <Hero items={hero.data || []} />
       <div className="rows">
-        {loading && <div className="spinner center" />}
-        {resume.error && <div className="error-box">Couldn't load your library: {resume.error}</div>}
+        {loading && (
+          <>
+            <SkeletonRow variant="landscape" count={5} />
+            <SkeletonRow />
+          </>
+        )}
+        {resume.error && (
+        <ErrorBox
+          title="Couldn't load your library."
+          detail={resume.error}
+          onRetry={() => {
+            resume.reload();
+            nextUp.reload();
+            latest.reload();
+          }}
+        />
+      )}
         <Row title="Continue Watching" items={continueItems} variant="landscape" playOnClick />
         {latest.data?.map(({ view, items }) => (
           <Row

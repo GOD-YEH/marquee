@@ -1,0 +1,98 @@
+// Remembers the audio and subtitle tracks you chose for a show, and finds the
+// same kind of track in its other episodes: same language first, then the same
+// track title or subtitle format. Plain functions with no Electron or DOM
+// imports, shared by the main process (next episode, playing from a list) and
+// the detail page (so its pickers show what will actually play).
+
+/** The fields of a Jellyfin MediaStream that matching looks at. */
+export interface StreamInfo {
+  Index: number;
+  Type: string;
+  Language?: string;
+  Title?: string;
+  Codec?: string;
+  IsForced?: boolean;
+}
+
+export interface AudioChoice {
+  lang: string;
+  title?: string;
+}
+
+export type SubChoice = { off: true } | { off?: false; lang: string; title?: string; codec?: string; forced?: boolean };
+
+export interface TrackMemory {
+  audio?: AudioChoice;
+  sub?: SubChoice;
+  /** When it last changed (ms), so the oldest shows are forgotten first. */
+  at: number;
+}
+
+// Jellyfin mostly reports ISO 639-2 codes, but files also carry 639-1 codes or
+// the other 639-2 spelling of the same language.
+const SAME: Record<string, string> = {
+  en: 'eng', ja: 'jpn', zh: 'chi', zho: 'chi', fr: 'fre', fra: 'fre', de: 'ger', deu: 'ger', es: 'spa', it: 'ita',
+  ko: 'kor', pt: 'por', ru: 'rus', nl: 'dut', nld: 'dut', cs: 'cze', ces: 'cze', el: 'gre', ell: 'gre', ms: 'may',
+  msa: 'may', ar: 'ara', hi: 'hin', sv: 'swe', no: 'nor', nb: 'nor', nob: 'nor', da: 'dan', fi: 'fin', pl: 'pol',
+  tr: 'tur', th: 'tha', vi: 'vie', id: 'ind', he: 'heb', hu: 'hun', uk: 'ukr', ro: 'rum', ron: 'rum', fa: 'per',
+  fas: 'per', sk: 'slo', slk: 'slo', is: 'ice', isl: 'ice', tl: 'tgl', fil: 'tgl',
+};
+
+/** A comparable language code; '' when unknown. */
+export function langKey(code?: string) {
+  const c = (code || '').trim().toLowerCase().split(/[-_]/)[0];
+  if (!c || c === 'und') return '';
+  return SAME[c] || c;
+}
+
+/** How many shows' choices are kept; the least recently changed go first. */
+export const MAX_SHOWS = 300;
+
+/**
+ * The saved choices with a show's new audio and/or subtitle choice added. Parts
+ * left undefined keep what was saved for the show before.
+ */
+export function withChoice(
+  all: Record<string, TrackMemory> | undefined,
+  seriesId: string,
+  patch: { audio?: AudioChoice; sub?: SubChoice },
+  now = Date.now(),
+  max = MAX_SHOWS,
+) {
+  const next = { ...all };
+  const mem: TrackMemory = { ...next[seriesId], at: now };
+  if (patch.audio) mem.audio = patch.audio;
+  if (patch.sub) mem.sub = patch.sub;
+  next[seriesId] = mem;
+  const ids = Object.keys(next);
+  if (ids.length > max) for (const id of ids.sort((a, b) => next[a].at - next[b].at).slice(0, ids.length - max)) delete next[id];
+  return next;
+}
+
+/** Jellyfin index of the audio track that matches `want`, or undefined to keep the server's default. */
+export function pickAudio(streams: StreamInfo[], want?: AudioChoice): number | undefined {
+  if (!want) return undefined;
+  const same = streams.filter((s) => s.Type === 'Audio' && langKey(s.Language) === want.lang);
+  return (same.find((s) => want.title && s.Title === want.title) ?? same[0])?.Index;
+}
+
+/** Jellyfin index of the matching subtitle track, -1 for "off", or undefined to keep the server's default. */
+export function pickSub(streams: StreamInfo[], want?: SubChoice): number | undefined {
+  if (!want) return undefined;
+  if (want.off) return -1;
+  const same = streams.filter((s) => s.Type === 'Subtitle' && langKey(s.Language) === want.lang && !!s.IsForced === !!want.forced);
+  return (same.find((s) => want.title && s.Title === want.title) ?? same.find((s) => want.codec && s.Codec === want.codec) ?? same[0])?.Index;
+}
+
+/** Describes the audio track at `index`, to look for in other episodes. */
+export function audioChoice(streams: StreamInfo[], index?: number): AudioChoice | undefined {
+  const s = streams.find((x) => x.Type === 'Audio' && x.Index === index);
+  return s ? { lang: langKey(s.Language), title: s.Title || undefined } : undefined;
+}
+
+/** Describes the subtitle track at `index` (-1 = off), to look for in other episodes. */
+export function subChoice(streams: StreamInfo[], index?: number): SubChoice | undefined {
+  if (index === -1) return { off: true };
+  const s = streams.find((x) => x.Type === 'Subtitle' && x.Index === index);
+  return s ? { lang: langKey(s.Language), title: s.Title || undefined, codec: s.Codec || undefined, forced: !!s.IsForced } : undefined;
+}

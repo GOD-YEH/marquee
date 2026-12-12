@@ -1,17 +1,37 @@
 import { contextBridge, ipcRenderer } from 'electron';
 import type { GlassLayout, OverlayCommand, OverlayState, PlayRequest, PlayerEvent, Session, Settings } from './types';
+import type { TrackMemory } from './tracks';
+import type { UpdateState } from './types';
 
 const api = {
   session: {
     get: (): Promise<Session | null> => ipcRenderer.invoke('session:get'),
     set: (s: Session | null): Promise<void> => ipcRenderer.invoke('session:set', s),
   },
+  update: {
+    get: (): Promise<UpdateState> => ipcRenderer.invoke('update:get'),
+    check: (): Promise<void> => ipcRenderer.invoke('update:check'),
+    /** Restart into a downloaded update, or open the download page (portable). */
+    install: () => ipcRenderer.send('update:install'),
+    onState: (cb: (s: UpdateState) => void) => {
+      const fn = (_: unknown, s: UpdateState) => cb(s);
+      ipcRenderer.on('update:state', fn);
+      return () => {
+        ipcRenderer.off('update:state', fn);
+      };
+    },
+  },
+  tracks: {
+    /** The audio/subtitle choice remembered for a show, if any. */
+    get: (seriesId: string): Promise<TrackMemory | null> => ipcRenderer.invoke('tracks:get', seriesId),
+  },
   settings: {
     get: (): Promise<Settings & { mpvFound: string | null }> => ipcRenderer.invoke('settings:get'),
     set: (patch: Partial<Settings>): Promise<Settings> => ipcRenderer.invoke('settings:set', patch),
   },
   player: {
-    play: (req: PlayRequest): Promise<{ ok: boolean; error?: string }> => ipcRenderer.invoke('player:play', req),
+    /** `status` is the server's HTTP status when a request failed (401 = signed out). */
+    play: (req: PlayRequest): Promise<{ ok: boolean; error?: string; status?: number }> => ipcRenderer.invoke('player:play', req),
     stop: (): Promise<void> => ipcRenderer.invoke('player:stop'),
     onEvent: (cb: (e: PlayerEvent) => void) => {
       const fn = (_: unknown, e: PlayerEvent) => cb(e);

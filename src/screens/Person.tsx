@@ -1,16 +1,18 @@
 import { useApp, useAsync } from '../ctx';
 import Card from '../components/Card';
 import Img from '../components/Img';
+import ErrorBox from '../components/ErrorBox';
+import { SkeletonGrid } from '../components/Skeleton';
 
 export default function Person({ id, title }: { id: string; title: string }) {
-  const { jf } = useApp();
+  const { jf, refreshKey } = useApp();
   const person = useAsync(() => jf.item(id), [jf, id]);
   const credits = useAsync(
     () =>
       jf
         .items({ personIds: id, recursive: true, includeItemTypes: 'Movie,Series', sortBy: 'PremiereDate,ProductionYear', sortOrder: 'Descending' })
         .then((r) => r.Items),
-    [jf, id],
+    [jf, id, refreshKey],
   );
   const p = person.data;
   return (
@@ -25,7 +27,9 @@ export default function Person({ id, title }: { id: string; title: string }) {
         </div>
       </div>
       <h2 className="section-title">In Your Library</h2>
-      {credits.loading && <div className="spinner center" />}
+      {credits.loading && !credits.data && <SkeletonGrid count={6} />}
+      {credits.error && <ErrorBox title={`Couldn't load ${title}'s titles.`} detail={credits.error} onRetry={credits.reload} />}
+      {credits.data && credits.data.length === 0 && <div className="empty">No movies or shows with {title} in your library.</div>}
       <div className="grid">{credits.data?.map((it) => <Card key={it.Id} item={it} />)}</div>
     </div>
   );

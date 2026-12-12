@@ -6,10 +6,14 @@
 //
 //   npm run mock          -> http://127.0.0.1:8097   (sign in as tester / test)
 //
+// Quick Connect: the console prints each code with the command that approves
+// it, standing in for another signed-in Jellyfin app.
+//
 // Requests to /Sessions/* are logged to .mock-media/requests.log.
 import http from 'node:http';
 import fs from 'node:fs';
 import path from 'node:path';
+import { randomBytes } from 'node:crypto';
 import { execFileSync } from 'node:child_process';
 
 const PORT = Number(process.env.MOCK_PORT || 8097);
@@ -18,7 +22,7 @@ const TICKS = 10_000_000;
 const DURATION = 180; // seconds of the sample video
 const USER = { Id: 'u-tester', Name: 'tester' };
 const PASSWORD = 'test';
-const TOKEN = 'mock-token-0123456789';
+const TOKEN = process.env.MOCK_TOKEN || 'mock-token-0123456789'; // start with another MOCK_TOKEN to test an expired sign-in
 
 // ---------------------------------------------------------------- media
 fs.mkdirSync(ROOT, { recursive: true });
@@ -233,6 +237,32 @@ SHOWS.forEach(([Name, ProductionYear, OfficialRating, CommunityRating, Overview,
 });
 for (const p of people) items.set(p.Id, { ...p, _palette: PALETTE[people.indexOf(p) % PALETTE.length] });
 
+// Trickplay (scrubbing thumbnails): a thumbnail every 10 s in sheets of 4 × 4. The last
+// sheet is shorter, like older servers make it. "Northbound" has none, to test without.
+const TRICKPLAY = { Width: 320, Height: 180, TileWidth: 4, TileHeight: 4, ThumbnailCount: DURATION / 10, Interval: 10_000, Bandwidth: 0 };
+for (const it of items.values())
+  if (it.MediaSources && it.Name !== 'Northbound') it.Trickplay = Object.fromEntries(it.MediaSources.map((s) => [s.Id, { 320: TRICKPLAY }]));
+
+/** One trickplay sheet as an SVG: each cell shows its thumbnail number and time, so a preview can be checked by eye. */
+function trickplaySheet(n) {
+  const { Width: w, Height: h, TileWidth: cols, TileHeight: rows, ThumbnailCount: count, Interval } = TRICKPLAY;
+  const first = n * cols * rows;
+  const cells = Math.min(cols * rows, count - first);
+  if (!(cells > 0)) return null;
+  const sheetRows = Math.ceil(cells / cols);
+  let body = '';
+  for (let k = 0; k < cells; k++) {
+    const i = first + k;
+    const x = (k % cols) * w;
+    const y = Math.floor(k / cols) * h;
+    const t = (i * Interval) / 1000;
+    body += `<rect x="${x}" y="${y}" width="${w}" height="${h}" fill="hsl(${(i * 37) % 360} 55% 38%)"/>`;
+    body += `<text x="${x + w / 2}" y="${y + h / 2 - 8}" font-size="56" font-weight="700" text-anchor="middle" dominant-baseline="middle" fill="#fff" font-family="sans-serif">#${i}</text>`;
+    body += `<text x="${x + w / 2}" y="${y + h / 2 + 44}" font-size="28" text-anchor="middle" dominant-baseline="middle" fill="#fff" font-family="sans-serif">${Math.floor(t / 60)}:${String(t % 60).padStart(2, '0')}</text>`;
+  }
+  return `<svg xmlns="http://www.w3.org/2000/svg" width="${cols * w}" height="${sheetRows * h}">${body}</svg>`;
+}
+
 const views = [
   { Id: 'v-movies', Name: 'Movies', Type: 'CollectionFolder', CollectionType: 'movies', ImageTags: { Primary: 'p' }, _palette: PALETTE[0] },
   { Id: 'v-shows', Name: 'Shows', Type: 'CollectionFolder', CollectionType: 'tvshows', ImageTags: { Primary: 'p' }, _palette: PALETTE[2] },
@@ -240,6 +270,7 @@ const views = [
 for (const v of views) items.set(v.Id, v);
 
 // ---------------------------------------------------------------- user data
+const quickRequests = new Map(); // Quick Connect: secret -> { code, approved }
 const userData = new Map(); // id -> { PlaybackPositionTicks, Played, IsFavorite, LastPlayedDate }
 const ud = (id) => {
   if (!userData.has(id)) userData.set(id, { PlaybackPositionTicks: 0, Played: false, IsFavorite: false, PlayCount: 0, LastPlayedDate: null });
@@ -250,7 +281,8 @@ Object.assign(ud('m-3'), { PlaybackPositionTicks: 70 * TICKS, LastPlayedDate: is
 Object.assign(ud('m-6'), { Played: true, PlayCount: 1 });
 Object.assign(ud('s-1-s1-e1'), { Played: true, PlayCount: 1, LastPlayedDate: iso(now - 2 * day) });
 Object.assign(ud('s-1-s1-e2'), { Played: true, PlayCount: 1, LastPlayedDate: iso(now - day) });
-ud('m-2').IsFavorite = true;
+// Favorites: a movie, a show, an episode and a person.
+for (const id of ['m-2', 's-2', 's-1-s1-e3', 'p-ava']) ud(id).IsFavorite = true;
 
 const episodesOf = (seriesId) => [...items.values()].filter((x) => x.Type === 'Episode' && x.SeriesId === seriesId);
 
@@ -357,6 +389,7 @@ function queryItems(q) {
   const genres = q.get('genres');
   if (genres) list = list.filter((x) => (x.Genres || []).includes(genres));
   if (q.get('isPlayed') === 'false') list = list.filter((x) => !withUserData(x).UserData?.Played);
+  if (q.get('isFavorite') === 'true' || (q.get('filters') || '').split(',').includes('IsFavorite')) list = list.filter((x) => ud(x.Id).IsFavorite);
   if (q.get('imageTypes') === 'Backdrop') list = list.filter((x) => x.BackdropImageTags?.length);
   return sortItems(list, q.get('sortBy') || 'SortName', q.get('sortOrder') || 'Ascending');
 }
@@ -381,6 +414,24 @@ const server = http.createServer(async (req, res) => {
     if (b.Username === USER.Name && b.Pw === PASSWORD) return send(res, 200, { AccessToken: TOKEN, User: USER, ServerId: 'mock-server' });
     return send(res, 401, { error: 'bad credentials' });
   }
+  if (p === '/QuickConnect/Enabled') return send(res, 200, true);
+  if (p === '/QuickConnect/Initiate' && req.method === 'POST') {
+    const code = String(100000 + Math.floor(Math.random() * 900000));
+    const secret = randomBytes(16).toString('hex');
+    quickRequests.set(secret, { code, approved: false });
+    log(`quick    code=${code}  approve: curl -X POST "http://127.0.0.1:${PORT}/QuickConnect/Authorize?code=${code}" -H "X-Emby-Token: ${TOKEN}"`);
+    return send(res, 200, { Secret: secret, Code: code, Authenticated: false, DateAdded: iso(Date.now()) });
+  }
+  if (p === '/QuickConnect/Connect') {
+    const r = quickRequests.get(q.get('secret') || '');
+    return r ? send(res, 200, { Authenticated: r.approved, Code: r.code }) : send(res, 404);
+  }
+  if (p === '/Users/AuthenticateWithQuickConnect' && req.method === 'POST') {
+    const b = await readBody(req);
+    if (!quickRequests.get(b.Secret)?.approved) return send(res, 401, { error: 'not approved' });
+    quickRequests.delete(b.Secret);
+    return send(res, 200, { AccessToken: TOKEN, User: USER, ServerId: 'mock-server' });
+  }
   if (parts[0] === 'Items' && parts[2] === 'Images') {
     const it = items.get(parts[1]);
     if (!it) return send(res, 404);
@@ -395,6 +446,12 @@ const server = http.createServer(async (req, res) => {
 
   if (p === '/Users/Me') return send(res, 200, USER);
   if (p === '/Sessions/Logout') return send(res, 204);
+  if (p === '/QuickConnect/Authorize' && req.method === 'POST') {
+    const r = [...quickRequests.values()].find((x) => x.code === q.get('code'));
+    if (!r) return send(res, 404, { error: 'unknown code' });
+    r.approved = true;
+    return send(res, 200, true);
+  }
   if (p === '/UserViews') return send(res, 200, { Items: views.map(withUserData), TotalRecordCount: views.length });
   if (p === '/UserItems/Resume') {
     const list = [...items.values()]
@@ -420,7 +477,8 @@ const server = http.createServer(async (req, res) => {
   }
   if (p === '/Persons') {
     const term = (q.get('searchTerm') || '').toLowerCase();
-    const list = people.filter((x) => x.Name.toLowerCase().includes(term));
+    let list = people.filter((x) => x.Name.toLowerCase().includes(term));
+    if (q.get('isFavorite') === 'true') list = list.filter((x) => ud(x.Id).IsFavorite);
     return send(res, 200, { Items: list.map(withUserData), TotalRecordCount: list.length });
   }
   if (parts[0] === 'Shows' && parts[2] === 'Seasons') {
@@ -494,6 +552,12 @@ const server = http.createServer(async (req, res) => {
     }
     res.writeHead(200, { 'Content-Type': 'video/x-matroska', 'Content-Length': size, 'Accept-Ranges': 'bytes' });
     return fs.createReadStream(VIDEO).pipe(res);
+  }
+  if (parts[0] === 'Videos' && parts[2]?.toLowerCase() === 'trickplay') {
+    const n = Number(/^(\d+)\.jpg$/.exec(parts[4] || '')?.[1]);
+    const svg = items.get(parts[1])?.Trickplay && parts[3] === '320' && Number.isInteger(n) ? trickplaySheet(n) : null;
+    log(`trickplay item=${parts[1]} sheet=${parts[4]} source=${q.get('mediaSourceId')}${svg ? '' : ' -> 404'}`);
+    return svg ? send(res, 200, svg, 'image/svg+xml') : send(res, 404);
   }
   if (parts[0] === 'Videos' && parts[3] === 'Subtitles') {
     const file = { 2: 'en.srt', 3: 'zh.srt', 4: 'styled.ass' }[parts[4]];

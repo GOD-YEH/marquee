@@ -16,8 +16,8 @@ html.overlay-mode body {
 
 .ov {
   /* --- tokens --- */
-  --font: 'Segoe UI Variable Text', 'Segoe UI', system-ui, sans-serif;
-  --font-display: 'Segoe UI Variable Display', 'Segoe UI', system-ui, sans-serif;
+  --font: 'Segoe UI Variable Text', 'Segoe UI', -apple-system, BlinkMacSystemFont, system-ui, sans-serif;
+  --font-display: 'Segoe UI Variable Display', 'Segoe UI', -apple-system, BlinkMacSystemFont, system-ui, sans-serif;
   --text-1: #ffffff;
   --text-2: rgba(255, 255, 255, 0.72);
   --text-3: rgba(255, 255, 255, 0.48);
@@ -26,15 +26,23 @@ html.overlay-mode body {
   --track: rgba(255, 255, 255, 0.26);
   --hair: rgba(255, 255, 255, 0.16);
   --tint: rgba(28, 28, 32, 0.86); /* no blur available: near-solid */
-  --r-bar: 24px;
-  --r-sheet: 22px;
+  /* Type scale: every font-size in the overlay comes from here. */
+  --fs-cap: 11.5px; /* timecodes, captions, hints */
+  --fs-xs: 12.5px; /* labels, options, chips */
+  --fs-sm: 13px; /* body (the base size) */
+  --fs-md: 14px; /* titles inside a sheet */
+  --fs-lg: 16px; /* the playing title */
+  --r-inner: 8px; /* controls inside a control, thumbnails */
+  --r-ctl: 10px; /* rows, options, segmented controls, tooltips */
+  --r-pill: 999px; /* fully rounded buttons and toasts */
+  --r-panel: 24px; /* the control bar, sheets and the up-next card */
   --ease: cubic-bezier(0.2, 0.7, 0.2, 1);
   --fade: 0.32s;
 
   position: fixed;
   inset: 0;
   color: var(--text-1);
-  font: 13px/1.35 var(--font);
+  font: var(--fs-sm)/1.35 var(--font);
 }
 .ov.glass-on {
   --tint: rgba(30, 30, 34, 0.34); /* real blur underneath: let it through */
@@ -135,7 +143,7 @@ html.overlay-mode body {
 .ib.sm {
   width: 28px;
   height: 28px;
-  font-size: 16px;
+  font-size: var(--fs-lg);
 }
 .ib:disabled {
   opacity: 0.32;
@@ -149,12 +157,12 @@ html.overlay-mode body {
   left: 18px;
   height: 32px;
   padding: 0 14px 0 11px;
-  border-radius: 16px;
+  border-radius: var(--r-pill);
   display: inline-flex;
   align-items: center;
   gap: 6px;
   font-weight: 600;
-  font-size: 12.5px;
+  font-size: var(--fs-xs);
 }
 .ov-close:hover {
   background-color: rgba(255, 255, 255, 0.06);
@@ -207,7 +215,7 @@ html.overlay-mode body {
   transform: translateX(-50%);
 }
 .bar {
-  border-radius: var(--r-bar);
+  border-radius: var(--r-panel);
   padding: 8px 20px 14px;
 }
 .bar-row {
@@ -290,7 +298,7 @@ html.overlay-mode body {
 }
 .tl-time {
   min-width: 42px;
-  font-size: 11.5px;
+  font-size: var(--fs-cap);
   font-weight: 600;
   font-variant-numeric: tabular-nums;
   color: var(--text-2);
@@ -365,12 +373,26 @@ html.overlay-mode body {
   bottom: 24px;
   transform: translateX(-50%);
   padding: 4px 10px;
-  border-radius: 10px;
-  font-size: 11.5px;
+  border-radius: var(--r-ctl);
+  font-size: var(--fs-cap);
   font-weight: 600;
   font-variant-numeric: tabular-nums;
   white-space: nowrap;
   pointer-events: none;
+}
+.tl-tip.has-thumb {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 4px;
+  padding: 4px 4px 5px;
+  border-radius: calc(var(--r-inner) + 4px) /* thumb corner + padding */;
+}
+.tl-thumb {
+  position: relative;
+  border-radius: var(--r-inner);
+  background-color: #000;
+  background-repeat: no-repeat;
 }
 
 /* ---------- Settings sheet ---------- */
@@ -380,7 +402,7 @@ html.overlay-mode body {
   bottom: calc(100% + 12px);
   width: 344px;
   max-height: min(66vh, 600px);
-  border-radius: var(--r-sheet);
+  border-radius: var(--r-panel);
   display: flex;
   flex-direction: column;
   animation: ov-in 0.2s var(--ease);
@@ -415,7 +437,7 @@ html.overlay-mode body {
   justify-content: space-between;
   height: 22px;
   margin-bottom: 4px;
-  font-size: 11px;
+  font-size: var(--fs-cap);
   font-weight: 600;
   letter-spacing: 0.06em;
   text-transform: uppercase;
@@ -423,13 +445,13 @@ html.overlay-mode body {
 }
 .link {
   margin-right: -8px; /* text lines up with the values column */
-  font-size: 11.5px;
+  font-size: var(--fs-cap);
   font-weight: 600;
   letter-spacing: 0;
   text-transform: none;
   color: var(--text-2);
   padding: 2px 8px;
-  border-radius: 8px;
+  border-radius: var(--r-inner);
 }
 .link:hover {
   color: #fff;
@@ -449,7 +471,7 @@ html.overlay-mode body {
   line-height: 1.25;
 }
 .row-label small {
-  font-size: 11px;
+  font-size: var(--fs-cap);
   color: var(--text-3);
   white-space: nowrap;
 }
@@ -464,7 +486,7 @@ html.overlay-mode body {
 .row-val {
   width: 50px;
   text-align: right;
-  font-size: 12px;
+  font-size: var(--fs-xs);
   font-variant-numeric: tabular-nums;
   color: var(--text-2);
 }
@@ -474,7 +496,7 @@ html.overlay-mode body {
   display: inline-flex;
   padding: 2px;
   gap: 2px;
-  border-radius: 10px;
+  border-radius: var(--r-ctl);
   background: rgba(255, 255, 255, 0.08);
 }
 .seg.stretch {
@@ -487,8 +509,8 @@ html.overlay-mode body {
 .seg button {
   height: 26px;
   padding: 0 10px;
-  border-radius: 8px;
-  font-size: 12.5px;
+  border-radius: var(--r-inner);
+  font-size: var(--fs-xs);
   font-weight: 500;
   color: var(--text-2);
   transition: background 0.15s, color 0.15s;
@@ -508,7 +530,7 @@ html.overlay-mode body {
   position: relative;
   width: 38px;
   height: 22px;
-  border-radius: 11px;
+  border-radius: var(--r-pill);
   background: rgba(255, 255, 255, 0.22);
   transition: background 0.2s;
 }
@@ -541,7 +563,7 @@ html.overlay-mode body {
 .stepper span {
   min-width: 70px;
   text-align: center;
-  font-size: 12.5px;
+  font-size: var(--fs-xs);
   font-weight: 600;
   font-variant-numeric: tabular-nums;
 }
@@ -568,9 +590,9 @@ html.overlay-mode body {
 .chip {
   height: 26px;
   padding: 0 12px;
-  border-radius: 13px;
+  border-radius: var(--r-pill);
   background: rgba(255, 255, 255, 0.1);
-  font-size: 12.5px;
+  font-size: var(--fs-xs);
   font-weight: 600;
 }
 .chip:hover {
@@ -595,7 +617,7 @@ html.overlay-mode body {
   width: 100%;
   min-height: 34px;
   padding: 0 8px;
-  border-radius: 10px;
+  border-radius: var(--r-ctl);
   text-align: left;
   color: var(--text-2);
 }
@@ -615,7 +637,7 @@ html.overlay-mode body {
   white-space: nowrap;
 }
 .opt-sub {
-  font-size: 12px;
+  font-size: var(--fs-xs);
   color: var(--text-3);
   white-space: nowrap;
   overflow: hidden;
@@ -640,9 +662,9 @@ html.overlay-mode body {
 .prompt {
   height: 40px;
   padding: 0 20px;
-  border-radius: 20px;
+  border-radius: var(--r-pill);
   font-weight: 600;
-  font-size: 13.5px;
+  font-size: var(--fs-sm);
 }
 .upnext {
   display: flex;
@@ -650,20 +672,20 @@ html.overlay-mode body {
   gap: 12px;
   width: 340px;
   padding: 8px 16px 8px 8px;
-  border-radius: 20px;
+  border-radius: var(--r-panel);
   text-align: left;
 }
 .upnext img {
   width: 120px;
   aspect-ratio: 16 / 9;
   object-fit: cover;
-  border-radius: 13px;
+  border-radius: calc(var(--r-panel) - 8px); /* concentric: card corner minus its 8px padding */
 }
 .upnext-text {
   min-width: 0;
 }
 .upnext-label {
-  font-size: 11px;
+  font-size: var(--fs-cap);
   font-weight: 600;
   letter-spacing: 0.06em;
   text-transform: uppercase;
@@ -672,13 +694,13 @@ html.overlay-mode body {
 .upnext-title {
   margin: 2px 0 1px;
   font-weight: 600;
-  font-size: 14px;
+  font-size: var(--fs-md);
   white-space: nowrap;
   overflow: hidden;
   text-overflow: ellipsis;
 }
 .upnext-code {
-  font-size: 12px;
+  font-size: var(--fs-xs);
   color: var(--text-2);
 }
 .prompt:hover,
@@ -694,11 +716,11 @@ html.overlay-mode body {
   transform: translateX(-50%);
   height: 32px;
   padding: 0 16px;
-  border-radius: 16px;
+  border-radius: var(--r-pill);
   display: flex;
   align-items: center;
   font-weight: 600;
-  font-size: 12.5px;
+  font-size: var(--fs-xs);
   pointer-events: none;
   animation: ov-osd 1.2s var(--ease) forwards;
 }
@@ -721,13 +743,13 @@ html.overlay-mode body {
 .sheet-title {
   flex: 1;
   font-weight: 600;
-  font-size: 14px;
+  font-size: var(--fs-md);
 }
 .row-btn {
   width: calc(100% + 16px);
   margin: 0 -8px;
   padding: 0 8px;
-  border-radius: 10px;
+  border-radius: var(--r-ctl);
   text-align: left;
   transition: background 0.15s;
 }
@@ -737,7 +759,7 @@ html.overlay-mode body {
 .row-value {
   margin-left: auto;
   color: var(--text-2);
-  font-size: 13px;
+  font-size: var(--fs-sm);
   white-space: nowrap;
   overflow: hidden;
   text-overflow: ellipsis;
@@ -758,7 +780,7 @@ html.overlay-mode body {
   max-height: none;
 }
 .opt .font-name {
-  font-size: 14px;
+  font-size: var(--fs-md);
   font-weight: 400;
 }
 .opt.on .font-name {
@@ -766,11 +788,29 @@ html.overlay-mode body {
 }
 .opt-sample {
   margin-left: auto;
-  font-size: 14px;
+  font-size: var(--fs-md);
   color: var(--text-3);
   white-space: nowrap;
 }
 .note {
-  font-size: 11.5px;
+  font-size: var(--fs-cap);
   line-height: 1.45;
+}
+
+/* Keyboard focus, when the overlay window has it. */
+.ov :focus-visible {
+  outline: 2px solid var(--text-1);
+  outline-offset: 2px;
+}
+.ov :focus:not(:focus-visible) {
+  outline: none;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .ov *,
+  .ov *::before,
+  .ov *::after {
+    animation-duration: 0.01ms !important;
+    transition-duration: 0.01ms !important;
+  }
 }

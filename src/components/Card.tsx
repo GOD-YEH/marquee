@@ -5,6 +5,17 @@ import { CheckIcon, PlayIcon } from './Icons';
 
 export type CardVariant = 'poster' | 'landscape';
 
+/** Lets a clickable non-button element (a card, a list row) open with Enter or Space, like a button. */
+export function onActivateKey(fn: () => void) {
+  return (e: React.KeyboardEvent) => {
+    if (e.target !== e.currentTarget) return;
+    if (e.key === 'Enter' || e.key === ' ') {
+      e.preventDefault();
+      fn();
+    }
+  };
+}
+
 /** Where clicking an item should take you. */
 export function useOpen() {
   const { go } = useApp();
@@ -19,7 +30,7 @@ export function useOpen() {
 }
 
 export default function Card({ item, variant = 'poster', playOnClick = false }: { item: Item; variant?: CardVariant; playOnClick?: boolean }) {
-  const { jf, play } = useApp();
+  const { jf, play, openMenu } = useApp();
   const open = useOpen();
   const pct = progressPct(item);
   const canPlay = ['Movie', 'Episode', 'Series', 'Season', 'Video', 'MusicVideo'].includes(item.Type);
@@ -27,6 +38,7 @@ export default function Card({ item, variant = 'poster', playOnClick = false }: 
   const unplayed = item.UserData?.UnplayedItemCount;
   const img = variant === 'landscape' ? jf.landscape(item, 560) : jf.poster(item, 360);
 
+  const activate = () => (playOnClick ? play(item) : open(item));
   const title = item.Type === 'Episode' && variant === 'landscape' ? item.SeriesName || item.Name : item.Name;
   const sub =
     item.Type === 'Episode'
@@ -38,7 +50,29 @@ export default function Card({ item, variant = 'poster', playOnClick = false }: 
           : '';
 
   return (
-    <div className={`card ${variant}`} onClick={() => (playOnClick ? play(item) : open(item))} title={item.Name}>
+    <div
+      className={`card ${variant}`}
+      role="button"
+      tabIndex={0}
+      aria-label={[title, sub].filter(Boolean).join(', ')}
+      onClick={activate}
+      onKeyDown={(e) => {
+        // The Menu key or Shift+F10 opens the actions menu, as a right-click does.
+        if (e.key === 'ContextMenu' || (e.shiftKey && e.key === 'F10')) {
+          e.preventDefault();
+          const r = e.currentTarget.getBoundingClientRect();
+          openMenu(item, r.left + 16, r.top + 16);
+          return;
+        }
+        onActivateKey(activate)(e);
+      }}
+      onContextMenu={(e) => {
+        e.preventDefault();
+        openMenu(item, e.clientX, e.clientY);
+      }}
+      aria-haspopup="menu"
+      title={item.Name}
+    >
       <div className="card-art">
         <Img src={img} alt={item.Name} />
         {played && (
@@ -60,6 +94,8 @@ export default function Card({ item, variant = 'poster', playOnClick = false }: 
               play(item);
             }}
             title="Play"
+            aria-label={`Play ${item.Name}`}
+            tabIndex={-1}
           >
             <PlayIcon size={22} />
           </button>}

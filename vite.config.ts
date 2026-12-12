@@ -1,14 +1,19 @@
+import fs from 'node:fs';
 import { defineConfig, type Plugin } from 'vite';
 import react from '@vitejs/plugin-react';
 
+// The app version shown in Settings and sent to the Jellyfin server.
+const { version } = JSON.parse(fs.readFileSync(new URL('./package.json', import.meta.url), 'utf8'));
+
 // Content-Security-Policy for the packaged app. Scripts only from the app itself;
 // images, video and API calls may go to any server, because the Jellyfin address
-// is whatever the user signs in to. (Build only: the dev server needs inline scripts.)
+// is whatever the user signs in to, plus marquee-thumbs: for scrubbing thumbnails.
+// (Build only: the dev server needs inline scripts.)
 const CSP = [
   "default-src 'self'",
   "script-src 'self'",
   "style-src 'self' 'unsafe-inline'",
-  'img-src * data: blob:',
+  'img-src * data: blob: marquee-thumbs:',
   'media-src * blob:',
   'connect-src *',
   "font-src 'self' data:",
@@ -25,6 +30,7 @@ const csp = (): Plugin => ({
 
 export default defineConfig({
   plugins: [react(), csp()],
+  define: { __APP_VERSION__: JSON.stringify(version) },
   base: './',
   build: { outDir: 'dist', emptyOutDir: true },
   server: { port: 5173, strictPort: true },

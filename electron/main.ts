@@ -1,13 +1,22 @@
-import { app, BrowserWindow, ipcMain, safeStorage, shell } from 'electron';
+import { app, BrowserWindow, ipcMain, Menu, protocol, safeStorage, screen, shell } from 'electron';
 import fs from 'node:fs';
 import path from 'node:path';
 import crypto from 'node:crypto';
-import { Playback } from './playback';
+import { Playback, THUMBS_SCHEME } from './playback';
 import { PlayerWindows } from './playerWindow';
-import type { GlassLayout, OverlayCommand, PlayRequest, PlayerEvent, Session, Settings } from './types';
+import { Updater } from './updater';
+import type { GlassLayout, OverlayCommand, PlayRequest, PlayerEvent, Session, Settings, WindowState } from './types';
+import { withChoice, type AudioChoice, type SubChoice } from './tracks';
 
 // Dev/testing: use a separate profile (settings, saved sign-in) when set, so tests never touch the real one.
 if (process.env.MARQUEE_USER_DATA) app.setPath('userData', process.env.MARQUEE_USER_DATA);
+
+// One Marquee per profile: launching it again brings the open window forward instead.
+const isFirstInstance = app.requestSingleInstanceLock();
+if (!isFirstInstance) app.quit();
+
+// Scrubbing thumbnails reach the overlay through a private scheme (see Playback.thumbnailSheet).
+protocol.registerSchemesAsPrivileged([{ scheme: THUMBS_SCHEME, privileges: { standard: true, secure: true } }]);
 
 let win: BrowserWindow | null = null;
 
@@ -24,7 +33,14 @@ function loadSettings(): Settings {
   } catch {
     /* first run */
   }
-  const full: Settings = { deviceId: s.deviceId || crypto.randomUUID(), fullscreen: s.fullscreen ?? true, mpvPath: s.mpvPath, playerPrefs: s.playerPrefs };
+  const full: Settings = {
+    deviceId: s.deviceId || crypto.randomUUID(),
+    fullscreen: s.fullscreen ?? true,
+    mpvPath: s.mpvPath,
+    playerPrefs: s.playerPrefs,
+    trackMemory: s.trackMemory,
+    window: s.window,
+  };
   if (!s.deviceId) saveSettings(full);
   return full;
 }
@@ -32,6 +48,12 @@ function loadSettings(): Settings {
 function saveSettings(s: Settings) {
   fs.mkdirSync(dataDir(), { recursive: true });
   fs.writeFileSync(settingsFile(), JSON.stringify(s, null, 2));
+}
+
+/** Saves a show's audio and/or subtitle choice. */
+function rememberTracks(seriesId: string, patch: { audio?: AudioChoice; sub?: SubChoice }) {
+  const s = loadSettings();
+  saveSettings({ ...s, trackMemory: withChoice(s.trackMemory, seriesId, patch) });
 }
 
 function loadSession(): Session | null {
@@ -81,14 +103,17 @@ function resolveMpv(): string {
 
 // ---------- Playback ----------
 
+function showMainWindow() {
+  if (!win) return;
+  if (win.isMinimized()) win.restore();
+  win.show();
+  win.focus();
+}
+
 const emit = (e: PlayerEvent) => {
   if (!win) return;
   win.webContents.send('player:event', e);
-  if (e.type === 'ended' || e.type === 'error') {
-    if (win.isMinimized()) win.restore();
-    win.show();
-    win.focus();
-  }
+  if (e.type === 'ended' || e.type === 'error') showMainWindow();
 };
 
 /** Loads the renderer (dev server or built files) into a window, at a given #hash route. */
@@ -101,6 +126,7 @@ function loadRenderer(w: BrowserWindow, hash = '') {
 const playerWindows = new PlayerWindows(path.join(__dirname, 'preload.js'), loadRenderer);
 
 const playback = new Playback({
+  version: app.getVersion(),
   mpvExe: resolveMpv,
   configDir: () => {
     const dir = bundledMpvDir();
@@ -116,22 +142,76 @@ const playback = new Playback({
     else prefs[prop] = value;
     saveSettings({ ...s, playerPrefs: prefs });
   },
+  trackMemory: (seriesId) => loadSettings().trackMemory?.[seriesId],
+  rememberTracks,
   windows: playerWindows,
   emit,
 });
 
+// ---------- Menu ----------
+
+/**
+ * Electron's default menu ships reload and developer-tools shortcuts in the released app, and a
+ * reload mid-playback leaves mpv and its overlay orphaned. macOS gets the standard app, Edit (so
+ * copy and paste work in fields), View and Window menus; Windows and Linux hide the menu bar under
+ * the custom title bar, so the released app has none. Development builds keep reload and devtools.
+ */
+function setAppMenu() {
+  const dev = !app.isPackaged;
+  if (process.platform !== 'darwin') {
+    if (!dev) Menu.setApplicationMenu(null);
+    return;
+  }
+  const devItems: Electron.MenuItemConstructorOptions[] = dev
+    ? [{ role: 'reload' }, { role: 'forceReload' }, { role: 'toggleDevTools' }, { type: 'separator' }]
+    : [];
+  Menu.setApplicationMenu(
+    Menu.buildFromTemplate([
+      { role: 'appMenu' },
+      { role: 'editMenu' },
+      { label: 'View', submenu: [...devItems, { role: 'togglefullscreen' }] },
+      { role: 'windowMenu' },
+    ]),
+  );
+}
+
 // ---------- Window ----------
 
+const MIN_W = 960;
+const MIN_H = 600;
+
+/** The last window position, if it still fits on a connected display (a monitor may have gone). */
+function savedBounds(): WindowState | null {
+  const w = loadSettings().window;
+  if (!w || !(w.width >= MIN_W && w.height >= MIN_H)) return null;
+  const visible = screen.getAllDisplays().some(({ workArea: a }) => {
+    const overlapW = Math.min(w.x + w.width, a.x + a.width) - Math.max(w.x, a.x);
+    const overlapH = Math.min(w.y + w.height, a.y + a.height) - Math.max(w.y, a.y);
+    return overlapW >= 200 && overlapH >= 120;
+  });
+  return visible ? w : null;
+}
+
+function rememberBounds(w: BrowserWindow) {
+  const b = w.getNormalBounds();
+  saveSettings({ ...loadSettings(), window: { ...b, maximized: w.isMaximized() } });
+}
+
 function createWindow() {
+  const saved = savedBounds();
   win = new BrowserWindow({
-    width: 1440,
-    height: 900,
-    minWidth: 960,
-    minHeight: 600,
+    ...(saved ? { x: saved.x, y: saved.y, width: saved.width, height: saved.height } : { width: 1440, height: 900 }),
+    minWidth: MIN_W,
+    minHeight: MIN_H,
     backgroundColor: '#0b0c10',
     title: 'Marquee',
     titleBarStyle: 'hidden',
-    titleBarOverlay: { color: '#00000000', symbolColor: '#e8e8ea', height: 44 },
+    // macOS: centre the traffic lights in the 64px header (the nav leaves room for them on the left).
+    // Windows/Linux: draw the window buttons over the header's right edge, the full 64px header height,
+    // so their icons sit on the same line as the header's (the nav leaves room there).
+    ...(process.platform === 'darwin'
+      ? { trafficLightPosition: { x: 20, y: 25 } }
+      : { titleBarOverlay: { color: '#00000000', symbolColor: '#e8e8ea', height: 64 } }),
     show: false,
     webPreferences: {
       preload: path.join(__dirname, 'preload.js'),
@@ -140,7 +220,11 @@ function createWindow() {
       nodeIntegration: false,
     },
   });
-  win.once('ready-to-show', () => win?.show());
+  win.once('ready-to-show', () => {
+    if (saved?.maximized) win?.maximize();
+    win?.show();
+  });
+  win.on('close', () => win && rememberBounds(win));
   win.on('closed', () => {
     win = null;
     playback.stop();
@@ -157,6 +241,7 @@ function createWindow() {
 
 ipcMain.handle('session:get', () => loadSession());
 ipcMain.handle('session:set', (_e, s: Session | null) => saveSession(s));
+ipcMain.handle('tracks:get', (_e, seriesId: string) => loadSettings().trackMemory?.[seriesId] ?? null);
 ipcMain.handle('settings:get', () => {
   const s = loadSettings();
   let mpvFound: string | null = null;
@@ -179,18 +264,36 @@ ipcMain.handle('player:play', async (_e, req: PlayRequest) => {
     return { ok: true };
   } catch (err: any) {
     playback.stop();
-    return { ok: false, error: err?.message || String(err) };
+    return { ok: false, error: err?.message || String(err), status: typeof err?.status === 'number' ? err.status : undefined };
   }
 });
 ipcMain.handle('player:stop', () => playback.stop());
+const updater = new Updater({
+  emit: (s) => {
+    if (win && !win.isDestroyed()) win.webContents.send('update:state', s);
+  },
+  beforeInstall: () => playback.kill(),
+});
+ipcMain.handle('update:get', () => updater.get());
+ipcMain.handle('update:check', () => updater.check());
+ipcMain.on('update:install', () => updater.install());
+
 ipcMain.handle('overlay:get-state', () => playback.getState());
 ipcMain.on('overlay:cmd', (_e, c: OverlayCommand) => playback.command(c));
 ipcMain.on('overlay:glass', (_e, layout: GlassLayout) => playback.setGlass(layout));
 
-app.whenReady().then(() => {
-  createWindow();
-  // Dev-only: preview the player UI with any URL/file mpv can open, no Jellyfin needed.
-  const testUrl = process.env.MARQUEE_TEST_URL;
-  if (testUrl) playback.playTest(testUrl, 'Big Test Pattern').catch((e) => console.error(e));
-});
+app.on('second-instance', showMainWindow);
+
+if (isFirstInstance)
+  app.whenReady().then(() => {
+    protocol.handle(THUMBS_SCHEME, (req) => playback.thumbnailSheet(req.url));
+    setAppMenu();
+    createWindow();
+    updater.start();
+    // Dev-only: preview the player UI with any URL/file mpv can open, no Jellyfin needed.
+    const testUrl = process.env.MARQUEE_TEST_URL;
+    if (testUrl) playback.playTest(testUrl, 'Big Test Pattern').catch((e) => console.error(e));
+  });
 app.on('window-all-closed', () => app.quit());
+// mpv is a separate program: never leave it running after Marquee has gone.
+app.on('will-quit', () => playback.kill());

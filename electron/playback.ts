@@ -4,10 +4,13 @@
 import { Mpv } from './mpv';
 import type { PlayerWindows } from './playerWindow';
 import { PLAYER_DEFAULTS, REMEMBERED_PROPS } from './types';
+import { audioChoice, pickAudio, pickSub, subChoice, type AudioChoice, type SubChoice, type TrackMemory } from './tracks';
 import type { GlassLayout, OverlayCommand, OverlayState, PlayRequest, PlayerEvent, PlayerProp, PlayerProps, Session, TrackInfo } from './types';
 
 const TICKS = 10_000_000;
-const APP_VERSION = '0.1.0';
+
+/** Private address the overlay loads scrubbing thumbnails from (see thumbnailSheet). */
+export const THUMBS_SCHEME = 'marquee-thumbs';
 
 interface Current {
   req: PlayRequest;
@@ -39,15 +42,20 @@ export class Playback {
   /** The user's subtitle position, and how far it's currently lifted for the controls. */
   private subPosBase = 100;
   private subLift = 0;
+  /** Scrubbing thumbnails of the playing item, with the sheets fetched so far. */
+  private thumbs?: { itemId: string; sourceId: string; width: number; sheetCount: number; sheets: Map<number, { type: string; body: ArrayBuffer }> };
 
   constructor(
     private opts: {
+      version: string;
       mpvExe: () => string;
       configDir: () => string | undefined;
       deviceId: () => string;
       fullscreen: () => boolean;
       prefs: () => Partial<PlayerProps>;
       savePref: (prop: PlayerProp, value: unknown) => void;
+      trackMemory: (seriesId: string) => TrackMemory | undefined;
+      rememberTracks: (seriesId: string, patch: { audio?: AudioChoice; sub?: SubChoice }) => void;
       windows: PlayerWindows;
       emit: (e: PlayerEvent) => void;
     },
@@ -58,7 +66,7 @@ export class Playback {
   private authHeader(s: Session) {
     return (
       `MediaBrowser Client="Marquee", Device="Windows", DeviceId="${this.opts.deviceId()}", ` +
-      `Version="${APP_VERSION}", Token="${s.token}"`
+      `Version="${this.opts.version}", Token="${s.token}"`
     );
   }
 
@@ -71,7 +79,7 @@ export class Playback {
         ...(init.headers || {}),
       },
     });
-    if (!res.ok) throw new Error(`${init.method || 'GET'} ${path} → HTTP ${res.status}`);
+    if (!res.ok) throw Object.assign(new Error(`${init.method || 'GET'} ${path} → HTTP ${res.status}`), { status: res.status });
     const text = await res.text();
     return text ? JSON.parse(text) : null;
   }
@@ -271,6 +279,7 @@ export class Playback {
     clearInterval(this.progressTimer);
     await this.reportStopped();
     this.cur = undefined;
+    this.thumbs = undefined;
     this.opts.windows.close();
     this.opts.emit({ type: 'ended' });
   }
@@ -285,6 +294,11 @@ export class Playback {
   stop() {
     if (this.mpv?.alive) this.mpv.command('quit').catch(() => this.mpv?.kill());
     else this.opts.windows.close();
+  }
+
+  /** Ends mpv at once (Marquee is quitting or about to be updated). */
+  kill() {
+    this.mpv?.kill();
   }
 
   // ---------- Subtitle lift ----------
@@ -454,8 +468,22 @@ export class Playback {
     const subChanged = sub !== undefined && sub !== c.subtitleIndex;
     if (audio !== undefined) c.audioIndex = audio;
     if (sub !== undefined) c.subtitleIndex = sub;
-    if (report && (audioChanged || subChanged))
+    if (report && (audioChanged || subChanged)) {
       this.report('/Sessions/Playing/Progress', this.progressBody({ EventName: subChanged ? 'SubtitleTrackChange' : 'AudioTrackChange' }));
+      // A change during playback is the user's choice: use it for the rest of the show.
+      this.rememberTracks(c, { audio: audioChanged, sub: subChanged });
+    }
+  }
+
+  /** Saves the current audio and/or subtitle track of an episode as the choice for its show. */
+  private rememberTracks(c: Current, which: { audio?: boolean; sub?: boolean }) {
+    if (c.item.Type !== 'Episode' || !c.item.SeriesId) return;
+    const streams = c.source.MediaStreams || [];
+    const patch = {
+      audio: which.audio ? audioChoice(streams, c.audioIndex) : undefined,
+      sub: which.sub ? subChoice(streams, c.subtitleIndex) : undefined,
+    };
+    if (patch.audio || patch.sub) this.opts.rememberTracks(c.item.SeriesId, patch);
   }
 
   // ---------- Playing ----------
@@ -494,14 +522,27 @@ export class Playback {
     const source = sources.find((m) => m.Id === req.mediaSourceId) || sources[0];
     if (!source) throw new Error('This item has no playable media.');
 
+    // Tracks: what this request picked, else what was chosen earlier in the same show, else the server's default.
+    const streams: any[] = source.MediaStreams || [];
+    const memory = item.Type === 'Episode' && item.SeriesId ? this.opts.trackMemory(item.SeriesId) : undefined;
     this.cur = {
       req,
       item,
       source,
       playSessionId: info?.PlaySessionId,
-      audioIndex: req.audioIndex ?? source.DefaultAudioStreamIndex,
-      subtitleIndex: req.subtitleIndex ?? source.DefaultSubtitleStreamIndex ?? -1,
+      audioIndex: req.audioIndex ?? pickAudio(streams, memory?.audio) ?? source.DefaultAudioStreamIndex,
+      subtitleIndex: req.subtitleIndex ?? pickSub(streams, memory?.sub) ?? source.DefaultSubtitleStreamIndex ?? -1,
       started: false,
+    };
+    const cur = this.cur;
+
+    const tp = trickplayFor(item, source.Id);
+    this.thumbs = tp && {
+      itemId: item.Id,
+      sourceId: tp.sourceId,
+      width: tp.width,
+      sheetCount: Math.ceil(tp.view.count / (tp.view.cols * tp.view.rows)),
+      sheets: new Map(),
     };
 
     const { title, subtitle } = titles(item);
@@ -515,6 +556,7 @@ export class Playback {
       subtitle,
       position: (req.startTicks ?? 0) / TICKS,
       duration: (item.RunTimeTicks ?? 0) / TICKS,
+      trickplay: tp && { ...tp.view, url: `${THUMBS_SCHEME}://sheet/{sheet}.jpg?item=${encodeURIComponent(item.Id)}` },
     };
 
     // Segments + next episode load in the background; they're not needed to start.
@@ -553,6 +595,8 @@ export class Playback {
     const fresh = ((await mpv.get<any[]>('track-list').catch(() => [])) || []) as any[];
     this.state.tracks = fresh.map(toTrack).filter((t: TrackInfo) => t.type !== 'video');
     this.syncSelection(false);
+    // Tracks picked by hand on the detail page become the show's choice (unless another video has started since).
+    if (req.remember && this.cur === cur) this.rememberTracks(cur, req.remember);
     this.pushState({ loading: false });
     await this.report('/Sessions/Playing', this.progressBody());
     clearInterval(this.progressTimer);
@@ -560,6 +604,31 @@ export class Playback {
       if (this.cur?.started) this.report('/Sessions/Playing/Progress', this.progressBody({ EventName: 'TimeUpdate' }));
     }, 10_000);
     this.opts.emit({ type: 'started', itemId: item.Id, title });
+  }
+
+  /**
+   * Serves a thumbnail sheet of the playing item to the overlay (marquee-thumbs://sheet/N.jpg?item=ID).
+   * The main process fetches it with the sign-in token, so the token never reaches the overlay or a URL.
+   */
+  async thumbnailSheet(url: string): Promise<Response> {
+    const c = this.cur;
+    const t = this.thumbs;
+    const u = new URL(url);
+    const n = Number(/^\/(\d+)\.jpg$/.exec(u.pathname)?.[1]);
+    if (!c || !t || u.searchParams.get('item') !== t.itemId || !Number.isInteger(n) || n < 0 || n >= t.sheetCount)
+      return new Response(null, { status: 404 });
+    let sheet = t.sheets.get(n);
+    if (!sheet) {
+      const s = c.req.session;
+      const res = await fetch(
+        `${s.server}/Videos/${t.itemId}/TrickPlay/${t.width}/${n}.jpg?mediaSourceId=${encodeURIComponent(t.sourceId)}`,
+        { headers: { Authorization: this.authHeader(s) } },
+      ).catch(() => undefined);
+      if (!res?.ok) return new Response(null, { status: res?.status || 502 });
+      sheet = { type: res.headers.get('content-type') || 'image/jpeg', body: await res.arrayBuffer() };
+      t.sheets.set(n, sheet);
+    }
+    return new Response(sheet.body, { headers: { 'Content-Type': sheet.type } });
   }
 
   /** Dev-only: play a URL without Jellyfin, to preview the player UI (MARQUEE_TEST_URL). */
@@ -721,6 +790,31 @@ function toTrack(t: any): TrackInfo {
     selected: !!t.selected,
     forced: !!t.forced,
     src: t['external-filename'] || undefined,
+  };
+}
+
+/**
+ * The trickplay thumbnails for this version of the video (Jellyfin 10.9+): the
+ * smallest size at least 320px wide. Undefined when the server hasn't made any.
+ */
+export function trickplayFor(item: any, sourceId: string) {
+  const all = item?.Trickplay;
+  if (!all || typeof all !== 'object') return undefined;
+  const plain = (id: string) => id.replace(/-/g, '').toLowerCase();
+  const key = Object.keys(all).find((k) => plain(k) === plain(String(sourceId)));
+  const byWidth = key ? all[key] : undefined;
+  if (!byWidth || typeof byWidth !== 'object') return undefined;
+  const widths = Object.keys(byWidth)
+    .map(Number)
+    .filter((w) => w > 0)
+    .sort((a, b) => a - b);
+  const width = widths.find((w) => w >= 320) ?? widths[widths.length - 1];
+  const t = width ? byWidth[width] : undefined;
+  if (!(t?.ThumbnailCount > 0 && t.Interval > 0 && t.TileWidth > 0 && t.TileHeight > 0 && t.Width > 0 && t.Height > 0)) return undefined;
+  return {
+    sourceId: key!,
+    width,
+    view: { width: t.Width, height: t.Height, cols: t.TileWidth, rows: t.TileHeight, count: t.ThumbnailCount, interval: t.Interval },
   };
 }
 

@@ -20,6 +20,7 @@ export interface MediaStream {
   Title?: string;
   IsExternal?: boolean;
   IsDefault?: boolean;
+  IsForced?: boolean;
   Width?: number;
   Height?: number;
   VideoRange?: string;
@@ -92,7 +93,7 @@ export interface ItemsResult {
   TotalRecordCount: number;
 }
 
-const APP_VERSION = '0.1.0';
+export const APP_VERSION = __APP_VERSION__;
 export const TICKS_PER_SECOND = 10_000_000;
 
 export const ITEM_FIELDS = [
@@ -133,7 +134,9 @@ async function request<T>(server: string, path: string, token?: string, init: Re
     headers: { Authorization: authHeader(token), 'Content-Type': 'application/json', ...(init.headers || {}) },
   });
   if (!res.ok) {
-    const err = new Error(res.status === 401 ? 'Invalid username or password' : `Server returned HTTP ${res.status}`);
+    const err = new Error(
+      res.status === 401 && token ? 'You were signed out by the server.' : `Server returned HTTP ${res.status}`,
+    );
     (err as any).status = res.status;
     throw err;
   }
@@ -145,13 +148,53 @@ export async function publicInfo(server: string) {
   return request<{ ServerName: string; Version: string; Id: string }>(server, '/System/Info/Public');
 }
 
+type AuthResult = { AccessToken: string; User: { Id: string; Name: string } };
+
 export async function login(server: string, username: string, password: string): Promise<Session> {
-  const r = await request<{ AccessToken: string; User: { Id: string; Name: string } }>(
-    server,
-    '/Users/AuthenticateByName',
-    undefined,
-    { method: 'POST', body: JSON.stringify({ Username: username, Pw: password }) },
-  );
+  try {
+    const r = await request<AuthResult>(server, '/Users/AuthenticateByName', undefined, {
+      method: 'POST',
+      body: JSON.stringify({ Username: username, Pw: password }),
+    });
+    return { server, token: r.AccessToken, userId: r.User.Id, userName: r.User.Name };
+  } catch (e: any) {
+    if (e?.status === 401) throw Object.assign(new Error('Invalid username or password'), { status: 401 });
+    throw e;
+  }
+}
+
+// ---- Quick Connect: sign in by approving a 6-digit code in another Jellyfin app.
+
+export async function quickConnectEnabled(server: string) {
+  try {
+    return (await request<boolean>(server, '/QuickConnect/Enabled')) === true;
+  } catch {
+    return false;
+  }
+}
+
+export async function quickConnectStart(server: string) {
+  type Started = { Secret: string; Code: string };
+  try {
+    return await request<Started>(server, '/QuickConnect/Initiate', undefined, { method: 'POST' });
+  } catch (e: any) {
+    // Servers before 10.9 used GET here.
+    if (e?.status === 405) return request<Started>(server, '/QuickConnect/Initiate');
+    throw e;
+  }
+}
+
+/** True once the code has been approved. Fails with status 404 when the code has expired. */
+export async function quickConnectApproved(server: string, secret: string) {
+  const r = await request<{ Authenticated: boolean }>(server, `/QuickConnect/Connect${qs({ secret })}`);
+  return r?.Authenticated === true;
+}
+
+export async function quickConnectLogin(server: string, secret: string): Promise<Session> {
+  const r = await request<AuthResult>(server, '/Users/AuthenticateWithQuickConnect', undefined, {
+    method: 'POST',
+    body: JSON.stringify({ Secret: secret }),
+  });
   return { server, token: r.AccessToken, userId: r.User.Id, userName: r.User.Name };
 }
 
@@ -163,22 +206,34 @@ function qs(params: Record<string, string | number | boolean | undefined>) {
 }
 
 export class Jellyfin {
-  constructor(public s: Session) {}
+  /** `onUnauthorized` runs when the server rejects the token (sign-in expired or revoked). */
+  constructor(
+    public s: Session,
+    private onUnauthorized?: () => void,
+  ) {}
+
+  private call<T>(path: string, init?: RequestInit) {
+    return request<T>(this.s.server, path, this.s.token, init).catch((e) => {
+      if (e?.status === 401) this.onUnauthorized?.();
+      throw e;
+    });
+  }
 
   get<T>(path: string, params: Record<string, string | number | boolean | undefined> = {}) {
-    return request<T>(this.s.server, path + qs(params), this.s.token);
+    return this.call<T>(path + qs(params));
   }
 
   post<T>(path: string, body?: unknown) {
-    return request<T>(this.s.server, path, this.s.token, { method: 'POST', body: body ? JSON.stringify(body) : undefined });
+    return this.call<T>(path, { method: 'POST', body: body ? JSON.stringify(body) : undefined });
   }
 
   del<T>(path: string) {
-    return request<T>(this.s.server, path, this.s.token, { method: 'DELETE' });
+    return this.call<T>(path, { method: 'DELETE' });
   }
 
   logout() {
-    return this.post('/Sessions/Logout').catch(() => undefined);
+    // Not this.post: signing out with a token that's already invalid isn't an "expired" event.
+    return request(this.s.server, '/Sessions/Logout', this.s.token, { method: 'POST' }).catch(() => undefined);
   }
 
   views() {
@@ -247,6 +302,24 @@ export class Jellyfin {
       limit,
       includeItemTypes: 'Movie,Series,Episode,BoxSet',
     });
+  }
+
+  /** Everything the user has hearted (people come from favoritePeople). */
+  favorites() {
+    return this.items({
+      recursive: true,
+      isFavorite: true,
+      includeItemTypes: 'Movie,Series,Episode,BoxSet,Video,MusicVideo',
+      sortBy: 'SortName',
+      sortOrder: 'Ascending',
+      limit: 500,
+    }).then((r) => r.Items);
+  }
+
+  favoritePeople() {
+    return this.get<ItemsResult>('/Persons', { userId: this.s.userId, isFavorite: true, limit: 100 }).then((r) =>
+      r.Items.map((p) => ({ ...p, Type: 'Person' })),
+    );
   }
 
   searchPeople(term: string, limit = 12) {

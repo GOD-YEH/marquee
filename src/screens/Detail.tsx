@@ -10,17 +10,30 @@ import {
   type MediaSource,
 } from '../api/jellyfin';
 import { useApp, useAsync } from '../ctx';
+import { pickAudio, pickSub, type TrackMemory } from '../../electron/tracks';
 import Img from '../components/Img';
+import { onActivateKey } from '../components/Card';
+import ErrorBox from '../components/ErrorBox';
+import { SkeletonDetail, SkeletonEpisodes } from '../components/Skeleton';
 import Row from '../components/Row';
 import { CheckIcon, HeartIcon, PlayIcon, RestartIcon, StarIcon } from '../components/Icons';
 
 export default function Detail({ id, seasonId }: { id: string; seasonId?: string }) {
-  const { jf, refreshKey } = useApp();
+  const { jf, refreshKey, nameItem } = useApp();
   const [bump, setBump] = useState(0);
   const item = useAsync(() => jf.item(id), [jf, id, refreshKey, bump]);
+  const name = item.data?.Type === 'Episode' && item.data.SeriesName ? `${item.data.SeriesName}: ${item.data.Name}` : item.data?.Name;
+  useEffect(() => {
+    if (name) nameItem(id, name);
+  }, [id, name, nameItem]);
 
-  if (item.error) return <div className="page"><div className="error-box">{item.error}</div></div>;
-  if (!item.data) return <div className="page"><div className="spinner center" /></div>;
+  if (item.error)
+    return (
+      <div className="page">
+        <ErrorBox title="Couldn't load this title." detail={item.error} onRetry={item.reload} />
+      </div>
+    );
+  if (!item.data) return <SkeletonDetail />;
   const it = item.data;
 
   return (
@@ -48,13 +61,18 @@ function Backdrop({ item }: { item: Item }) {
 }
 
 function Header({ item: it, onChanged }: { item: Item; onChanged: () => void }) {
-  const { jf, play, go } = useApp();
+  const { jf, play, go, notify } = useApp();
   const logo = jf.logo(it);
   const isPlayable = it.Type === 'Movie' || it.Type === 'Episode' || it.Type === 'Video' || it.Type === 'MusicVideo';
   const sources = it.MediaSources || [];
   const [srcId, setSrcId] = useState<string | undefined>(sources[0]?.Id);
   const source = sources.find((s) => s.Id === srcId) || sources[0];
-  const tracks = useTracks(source);
+  // Episodes start with the tracks chosen earlier in the same show.
+  const memory = useAsync(
+    () => (it.Type === 'Episode' && it.SeriesId ? window.marquee.tracks.get(it.SeriesId) : Promise.resolve(null)),
+    [it.Id, it.SeriesId],
+  );
+  const tracks = useTracks(source, memory.data);
   const pct = progressPct(it);
   const hasResume = (it.UserData?.PlaybackPositionTicks || 0) > 30 * TICKS_PER_SECOND;
 
@@ -65,15 +83,23 @@ function Header({ item: it, onChanged }: { item: Item; onChanged: () => void }) 
   );
 
   const toggleWatched = async () => {
-    await jf.setPlayed(it.Id, !it.UserData?.Played);
-    onChanged();
+    try {
+      await jf.setPlayed(it.Id, !it.UserData?.Played);
+      onChanged();
+    } catch (e: any) {
+      notify(`Couldn't update watched status: ${e?.message || e}`, 'error');
+    }
   };
   const toggleFav = async () => {
-    await jf.setFavorite(it.Id, !it.UserData?.IsFavorite);
-    onChanged();
+    try {
+      await jf.setFavorite(it.Id, !it.UserData?.IsFavorite);
+      onChanged();
+    } catch (e: any) {
+      notify(`Couldn't update Favorites: ${e?.message || e}`, 'error');
+    }
   };
 
-  const opts = { mediaSourceId: source?.Id, audioIndex: tracks.audio, subtitleIndex: tracks.sub };
+  const opts = { mediaSourceId: source?.Id, audioIndex: tracks.audio, subtitleIndex: tracks.sub, remember: tracks.touched };
   const badges = mediaBadges(source);
 
   return (
@@ -127,10 +153,22 @@ function Header({ item: it, onChanged }: { item: Item; onChanged: () => void }) 
             {it.Type === 'Series' && nextUp.data ? `Play ${episodeLabel(nextUp.data)}` : 'Play'}
           </button>
         )}
-        <button className={`btn glass round ${it.UserData?.Played ? 'on' : ''}`} onClick={toggleWatched} title={it.UserData?.Played ? 'Mark unwatched' : 'Mark watched'}>
+        <button
+          className={`btn glass round ${it.UserData?.Played ? 'on' : ''}`}
+          onClick={toggleWatched}
+          title={it.UserData?.Played ? 'Mark unwatched' : 'Mark watched'}
+          aria-label={it.UserData?.Played ? 'Mark unwatched' : 'Mark watched'}
+          aria-pressed={!!it.UserData?.Played}
+        >
           <CheckIcon size={18} />
         </button>
-        <button className={`btn glass round ${it.UserData?.IsFavorite ? 'on fav' : ''}`} onClick={toggleFav} title="Favorite">
+        <button
+          className={`btn glass round ${it.UserData?.IsFavorite ? 'on fav' : ''}`}
+          onClick={toggleFav}
+          title={it.UserData?.IsFavorite ? 'Remove from Favorites' : 'Add to Favorites'}
+          aria-label={it.UserData?.IsFavorite ? 'Remove from Favorites' : 'Add to Favorites'}
+          aria-pressed={!!it.UserData?.IsFavorite}
+        >
           <HeartIcon size={18} filled={it.UserData?.IsFavorite} />
         </button>
       </div>
@@ -191,16 +229,34 @@ function fileInfo(s: MediaSource) {
   return [s.Container?.toUpperCase(), gb, mbps].filter(Boolean).join(' · ');
 }
 
-function useTracks(source?: MediaSource) {
+function useTracks(source?: MediaSource, memory?: TrackMemory | null) {
   const audioList = useMemo(() => (source?.MediaStreams || []).filter((s) => s.Type === 'Audio'), [source]);
   const subList = useMemo(() => (source?.MediaStreams || []).filter((s) => s.Type === 'Subtitle'), [source]);
   const [audio, setAudio] = useState<number | undefined>(source?.DefaultAudioStreamIndex);
   const [sub, setSub] = useState<number>(source?.DefaultSubtitleStreamIndex ?? -1);
+  // Pickers the user changed here. Only those are saved as the show's choice.
+  const [touched, setTouched] = useState({ audio: false, sub: false });
   useEffect(() => {
-    setAudio(source?.DefaultAudioStreamIndex ?? audioList[0]?.Index);
-    setSub(source?.DefaultSubtitleStreamIndex ?? -1);
-  }, [source, audioList]);
-  return { audioList, subList, audio, sub, setAudio, setSub };
+    const streams = source?.MediaStreams || [];
+    setAudio(pickAudio(streams, memory?.audio) ?? source?.DefaultAudioStreamIndex ?? audioList[0]?.Index);
+    setSub(pickSub(streams, memory?.sub) ?? source?.DefaultSubtitleStreamIndex ?? -1);
+    setTouched({ audio: false, sub: false });
+  }, [source, audioList, memory]);
+  return {
+    audioList,
+    subList,
+    audio,
+    sub,
+    touched,
+    setAudio: (v: number) => {
+      setAudio(v);
+      setTouched((t) => ({ ...t, audio: true }));
+    },
+    setSub: (v: number) => {
+      setSub(v);
+      setTouched((t) => ({ ...t, sub: true }));
+    },
+  };
 }
 
 function Seasons({ series, initialSeason }: { series: Item; initialSeason?: string }) {
@@ -227,14 +283,16 @@ function Seasons({ series, initialSeason }: { series: Item; initialSeason?: stri
     <section className="seasons">
       <div className="season-tabs">
         {list.map((s) => (
-          <button key={s.Id} className={s.Id === sel ? 'active' : ''} onClick={() => setSel(s.Id)}>
+          <button key={s.Id} className={s.Id === sel ? 'active' : ''} aria-pressed={s.Id === sel} onClick={() => setSel(s.Id)}>
             {s.Name}
             {s.UserData?.Played && <CheckIcon size={12} />}
           </button>
         ))}
       </div>
       <div className="episodes">
-        {eps.loading && !eps.data && <div className="spinner center" />}
+        {eps.loading && !eps.data && <SkeletonEpisodes />}
+        {eps.error && <ErrorBox title="Couldn't load the episodes." detail={eps.error} onRetry={eps.reload} />}
+        {eps.data && eps.data.length === 0 && <div className="empty">No episodes in this season yet.</div>}
         {eps.data?.map((ep) => <EpisodeRow key={ep.Id} ep={ep} />)}
       </div>
     </section>
@@ -244,8 +302,9 @@ function Seasons({ series, initialSeason }: { series: Item; initialSeason?: stri
 function EpisodeRow({ ep }: { ep: Item }) {
   const { jf, play, go } = useApp();
   const pct = progressPct(ep);
+  const open = () => go({ name: 'detail', id: ep.Id });
   return (
-    <div className="episode" onClick={() => go({ name: 'detail', id: ep.Id })}>
+    <div className="episode" role="button" tabIndex={0} aria-label={`${episodeLabel(ep)}, ${ep.Name}`} onClick={open} onKeyDown={onActivateKey(open)}>
       <div className="episode-art">
         <Img src={jf.image(ep.Id, 'Primary', ep.ImageTags?.Primary, { maxWidth: 480 })} alt={ep.Name} fallback={episodeLabel(ep)} />
         {ep.UserData?.Played && (
@@ -265,6 +324,9 @@ function EpisodeRow({ ep }: { ep: Item }) {
               e.stopPropagation();
               play(ep);
             }}
+            title="Play"
+            aria-label={`Play ${ep.Name}`}
+            tabIndex={-1}
           >
             <PlayIcon size={22} />
           </button>
