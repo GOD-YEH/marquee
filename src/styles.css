@@ -158,7 +158,7 @@ h3 {
   border-radius: var(--r-full);
 }
 .episode-art.skel {
-  border-radius: var(--radius);
+  border-radius: var(--episode-art-r);
 }
 @keyframes shimmer {
   from {
@@ -173,8 +173,10 @@ h3 {
   position: fixed;
   z-index: 120;
   min-width: 220px;
+  --menu-r: calc(var(--r-sm) + 4px);
+  --menu-gap: calc(1px + var(--sp-1)); /* border + padding */
   padding: var(--sp-1);
-  border-radius: calc(var(--r-sm) + 4px); /* concentric with its items */
+  border-radius: var(--menu-r);
   background: rgba(30, 32, 40, 0.96);
   backdrop-filter: blur(20px);
   border: 1px solid var(--line);
@@ -192,6 +194,16 @@ h3 {
   font-size: var(--fs-sm);
   text-align: left;
   color: var(--text);
+}
+/* Nested corners (STANDARDS §3): the first and last items sit in the menu's corners, 5 px in.
+   d = 5 ≤ R / 2 = 7, so their corner there is R − d; their other corners keep r-sm. */
+.menu > button:first-child {
+  border-top-left-radius: calc(var(--menu-r) - var(--menu-gap));
+  border-top-right-radius: calc(var(--menu-r) - var(--menu-gap));
+}
+.menu > button:last-child {
+  border-bottom-left-radius: calc(var(--menu-r) - var(--menu-gap));
+  border-bottom-right-radius: calc(var(--menu-r) - var(--menu-gap));
 }
 .menu button:hover,
 .menu button:focus-visible {
@@ -1203,7 +1215,12 @@ select option {
   gap: 24px;
   padding: 12px;
   margin: 0 -12px;
-  border-radius: calc(var(--radius) + 12px); /* concentric with the artwork inside */
+  /* Artwork corners (STANDARDS §3): the artwork sits 12 px inside the row's left corners.
+     R = 22, d = 12 is between R / 2 and 1.25R, so those two corners are R / 2; the right
+     corners aren't nested and keep the artwork's own radius. */
+  --episode-r: calc(var(--radius) + 12px);
+  --episode-art-r: calc(var(--episode-r) / 2) var(--radius) var(--radius) calc(var(--episode-r) / 2);
+  border-radius: var(--episode-r);
   cursor: pointer;
   transition: background 0.2s;
 }
@@ -1215,7 +1232,7 @@ select option {
   flex: 0 0 auto;
   width: clamp(200px, 20vw, 300px);
   aspect-ratio: 16 / 9;
-  border-radius: var(--radius);
+  border-radius: var(--episode-art-r);
   overflow: hidden;
   background: var(--bg-2);
 }
