@@ -392,7 +392,7 @@ private fun ScrubPreview(model: PlayerModel, ms: Long, modifier: Modifier) {
             val w = 200.dp
             val h = w * t.info.height / t.info.width
             val scale = with(density) { w.toPx() } / t.info.width
-            Box(Modifier.size(w, h).clip(MqShape.xs).clipToBounds()) {
+            Box(Modifier.size(w, h).clip(MqShape.scrubThumb).clipToBounds()) {
                 AsyncImage(
                     model.trickplayUrl(sheet),
                     null,
