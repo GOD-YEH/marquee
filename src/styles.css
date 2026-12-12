@@ -6,16 +6,16 @@
   --line: rgba(255, 255, 255, 0.09);
   --text: #f3f3f5;
   --text-2: #d6d8de; /* body copy on dark: overviews, meta lines */
-  --text-3: var(--text-3); /* dense secondary copy: episode summaries */
+  --text-3: #c0c2c9; /* dense secondary copy: episode summaries */
   --muted: #a0a3ad;
   --dim: #80848f; /* lowest-emphasis text; still 4.5:1 on the darkest panels */
   --accent: #f6b84b;
   --accent-2: #ff8a3d;
   --on-accent: #0b0c10; /* text and icons on accent or white fills */
   --surface-solid: #1b1d24; /* opaque menus, e.g. select options */
-  --danger: var(--danger);
-  --warn: var(--warn);
-  --fav: var(--fav);
+  --danger: #ff8b8b; /* errors */
+  --warn: #ffb36b; /* warnings */
+  --fav: #ff5a6e; /* favourite hearts */
   --focus: var(--accent);
   /* Type scale: every font-size in the app comes from here. */
   --fs-2xs: 12px;
