@@ -1,0 +1,6 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <!-- Mirrors MarqueeTheme tokens; only used before Compose draws (window background, launcher). -->
+    <color name="bg">#FF0B0C10</color>
+    <color name="accent">#FFF6B84B</color>
+</resources>
