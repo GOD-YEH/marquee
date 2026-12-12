@@ -9,6 +9,7 @@ import {
   quickConnectStart,
   type Session,
 } from '../api/jellyfin';
+import { IS_WEB } from '../platform';
 
 /** Who was signed in when the server ended the session, so they can sign straight back in. */
 export type Relogin = { server: string; serverName?: string; userName: string };
@@ -89,7 +90,12 @@ export default function Login({ onLogin, relogin }: { onLogin: (s: Session) => P
       setServerName(info.ServerName);
       setStep('user');
     } catch {
-      setErr(`Couldn't reach a Jellyfin server at ${url}. Check the address and port (usually :8096).`);
+      if (IS_WEB && location.protocol === 'https:' && url.startsWith('http:'))
+        // Browsers block an http:// server from a page served over https://.
+        setErr(`This page is served over https, so the browser won't connect to ${url}. Use your server's https address.`);
+      else if (IS_WEB)
+        setErr(`Couldn't reach a Jellyfin server at ${url}. Check the address and port (usually :8096), and that the server allows this site in its CORS settings.`);
+      else setErr(`Couldn't reach a Jellyfin server at ${url}. Check the address and port (usually :8096).`);
     } finally {
       setBusy(false);
     }

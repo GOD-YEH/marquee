@@ -1,0 +1,170 @@
+package io.github.godyeh.marquee.core
+
+import kotlinx.coroutines.test.runTest
+import kotlinx.serialization.json.jsonArray
+import kotlinx.serialization.json.jsonObject
+import kotlinx.serialization.json.jsonPrimitive
+import okhttp3.OkHttpClient
+import okhttp3.mockwebserver.MockResponse
+import okhttp3.mockwebserver.MockWebServer
+import org.junit.After
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNull
+import org.junit.Assert.assertTrue
+import org.junit.Assert.fail
+import org.junit.Before
+import org.junit.Test
+
+class FormatTest {
+    @Test fun runtime() {
+        assertEquals("", formatRuntime(null))
+        assertEquals("45m", formatRuntime(45L * 60 * TICKS_PER_SECOND))
+        assertEquals("2h 5m", formatRuntime(125L * 60 * TICKS_PER_SECOND))
+    }
+
+    @Test fun counts() {
+        assertEquals("1 item", countLabel(1, "item"))
+        assertEquals("1,204 items", countLabel(1204, "item"))
+        assertEquals("1 Season", seasonsLabel(1))
+        assertEquals("3 Seasons", seasonsLabel(3))
+    }
+
+    @Test fun episodeAndClock() {
+        assertEquals("S2 · E5", episodeLabel(Item(type = "Episode", parentIndexNumber = 2, indexNumber = 5)))
+        assertEquals("", episodeLabel(Item(type = "Movie")))
+        assertEquals("1:23", formatClock(83))
+        assertEquals("1:02:05", formatClock(3725))
+    }
+
+    @Test fun badges() {
+        val src = MediaSource(
+            mediaStreams = listOf(
+                MediaStream(type = "Video", width = 3840, codec = "hevc", videoRangeType = "DOVI"),
+                MediaStream(type = "Audio", codec = "eac3", channels = 6),
+                MediaStream(type = "Subtitle", codec = "srt"),
+            ),
+        )
+        assertEquals(listOf("4K", "Dolby Vision", "HEVC", "DD+", "5.1", "CC"), mediaBadges(src))
+    }
+
+    @Test fun progress() {
+        val it = Item(runTimeTicks = 1000, userData = UserData(playbackPositionTicks = 250))
+        assertEquals(25.0, progressPct(it), 0.001)
+    }
+}
+
+class PlaybackRulesTest {
+    private val streams = listOf(
+        MediaStream(index = 1, type = "Audio", language = "eng"),
+        MediaStream(index = 2, type = "Audio", language = "jpn"),
+        MediaStream(index = 3, type = "Subtitle", language = "eng", isForced = true),
+        MediaStream(index = 4, type = "Subtitle", language = "eng"),
+    )
+
+    @Test fun remembersTracks() {
+        assertEquals(2, pickAudio(streams, TrackMemory(audioLanguage = "jpn")))
+        assertEquals(4, pickSubtitle(streams, TrackMemory(subtitleLanguage = "eng")))
+        assertEquals(-1, pickSubtitle(streams, TrackMemory(subtitlesOff = true)))
+        assertNull(pickAudio(streams, null))
+    }
+
+    @Test fun prompts() {
+        val seg = Segments(introStart = 10.0, introEnd = 70.0, outroStart = 1200.0)
+        assertEquals(Prompt.SkipIntro, promptAt(30.0, 1300.0, seg, hasNext = true))
+        assertEquals(Prompt.None, promptAt(100.0, 1300.0, seg, hasNext = true))
+        assertEquals(Prompt.UpNext, promptAt(1250.0, 1300.0, seg, hasNext = true))
+        assertEquals(Prompt.None, promptAt(1250.0, 1300.0, seg, hasNext = false))
+        assertEquals(Prompt.UpNext, promptAt(1290.0, 1300.0, Segments(), hasNext = true))
+    }
+
+    @Test fun profileTranscodesToHls() {
+        val p = deviceProfile(DeviceCaps(setOf("h264", "hevc"), setOf("aac", "ac3")))
+        val t = p["TranscodingProfiles"]!!.jsonArray[0].jsonObject
+        assertEquals("hls", t["Protocol"]!!.jsonPrimitive.content)
+        assertEquals("h264,hevc", t["VideoCodec"]!!.jsonPrimitive.content)
+        val d = p["DirectPlayProfiles"]!!.jsonArray[0].jsonObject
+        assertEquals("aac,ac3", d["AudioCodec"]!!.jsonPrimitive.content)
+    }
+
+    @Test fun thumbnailTiles() {
+        val t = Thumbs("s", TrickplayInfo(width = 320, tileWidth = 10, tileHeight = 10, thumbnailCount = 250, interval = 10_000))
+        assertEquals(Triple(0, 0, 0), t.tileAt(0.0))
+        assertEquals(Triple(0, 5, 1), t.tileAt(155.0))
+        assertEquals(Triple(1, 0, 0), t.tileAt(1000.0))
+        assertEquals(Triple(2, 9, 4), t.tileAt(99_999.0)) // clamped to the last thumbnail
+    }
+}
+
+class JellyfinClientTest {
+    private lateinit var server: MockWebServer
+    private val http = JellyfinHttp(OkHttpClient(), ClientInfo("Pixel \"8\" ✓", "dev-1", "0.2.0"))
+
+    @Before fun start() { server = MockWebServer().apply { start() } }
+    @After fun stop() { server.shutdown() }
+
+    private val base get() = server.url("/jf").toString()
+
+    @Test fun signsInAndSendsHeader() = runTest {
+        server.enqueue(MockResponse().setBody("""{"AccessToken":"tok","User":{"Id":"u1","Name":"chai"},"Extra":1}"""))
+        val s = JellyfinAuth(http).login(normalizeServer(base), "chai", "pw")
+        assertEquals("tok", s.token)
+        val req = server.takeRequest()
+        assertEquals("/jf/Users/AuthenticateByName", req.path)
+        val auth = req.getHeader("Authorization")!!
+        assertTrue(auth.contains("Device=\"Pixel _8_ _\""))
+        assertFalse(auth.contains("Token="))
+    }
+
+    @Test fun wrongPasswordIsAPlainSentence() = runTest {
+        server.enqueue(MockResponse().setResponseCode(401))
+        try {
+            JellyfinAuth(http).login(base, "chai", "nope")
+            fail()
+        } catch (e: ApiException) {
+            assertEquals(401, e.status)
+            assertEquals("That username or password isn't right.", e.message)
+        }
+    }
+
+    @Test fun expiredTokenCallsBack() = runTest {
+        var expired = false
+        val jf = Jellyfin(Session(base, "old", "u1", "chai"), http) { expired = true }
+        server.enqueue(MockResponse().setResponseCode(401))
+        try {
+            jf.views()
+            fail()
+        } catch (e: ApiException) {
+            assertEquals(401, e.status)
+        }
+        assertTrue(expired)
+    }
+
+    @Test fun parsesItemsAndBuildsImageUrls() = runTest {
+        server.enqueue(
+            MockResponse().setBody(
+                """{"Items":[{"Id":"e1","Name":"Pilot","Type":"Episode","SeriesId":"s1","SeriesPrimaryImageTag":"t9","ImageTags":{"Primary":"p1"},"UserData":{"Played":true}}],"TotalRecordCount":1}""",
+            ),
+        )
+        val jf = Jellyfin(Session(base, "tok", "u1", "chai"), http)
+        val r = jf.resume()
+        val ep = r.items.single()
+        assertTrue(ep.played)
+        assertEquals("$base/Items/s1/Images/Primary?tag=t9&quality=90&maxWidth=400", jf.poster(ep))
+        assertTrue(jf.landscape(ep)!!.contains("/Items/e1/Images/Primary"))
+        val req = server.takeRequest()
+        assertTrue(req.path!!.startsWith("/jf/UserItems/Resume?userId=u1"))
+        assertTrue(req.getHeader("Authorization")!!.contains("Token=\"tok\""))
+    }
+
+    @Test fun offlineServerHasStatusZero() = runTest {
+        server.shutdown()
+        try {
+            JellyfinAuth(http).publicInfo(base)
+            fail()
+        } catch (e: ApiException) {
+            assertEquals(0, e.status)
+            assertEquals("Couldn't reach the server.", e.message)
+        }
+    }
+}

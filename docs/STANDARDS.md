@@ -1,6 +1,6 @@
 # Marquee standards
 
-One product, three clients: the **desktop** app (Electron + mpv, shipping today), a **web** app and an **Android** app (both planned). This document is the contract they share. When a client and this document disagree, fix one of them in the same change, never leave them apart.
+One product, three clients: the **desktop** app (Electron + mpv, shipping today), a **web** app (first version in `src/web`) and an **Android** app (planned). This document is the contract they share. When a client and this document disagree, fix one of them in the same change, never leave them apart.
 
 - **Same everywhere:** tokens, shapes, wording, screen states, navigation model, player behaviour.
 - **Native where it matters:** window chrome, back gesture, touch targets, menus, file pickers, media sessions. Follow the platform there, using Marquee's tokens.
@@ -166,7 +166,7 @@ Same controls and behaviour on every client; only the engine differs (mpv on des
 - **Bar:** mute + volume · previous chapter, −10 s, play/pause, +10 s, next · settings, subtitles, fill/fit, fullscreen · timeline with elapsed and remaining time and scrub thumbnails.
 - **On-screen feedback** for every change: seek amount, volume %, mute, subtitle delay, track changes.
 - **Keys:** Space play/pause · ←/→ 10 s (Shift 1 min) · ↑/↓ volume 5 · M mute · A audio · S subtitles · Z/X subtitle delay ∓0.1 s · Enter skip intro / play next · N next episode · F or double-click fullscreen · I stats · Esc exit fullscreen then stop · Q stop. Mouse wheel changes volume one step per notch (2%), trackpad deltas accumulated.
-- **Touch (Android, web on touch):** tap toggles controls, double-tap left/right seeks 10 s, horizontal drag scrubs, vertical drag on the right edge changes volume, on the left brightness (Android only).
+- **Touch (Android, web on touch):** tap toggles controls, double-tap left/right seeks 10 s (middle: fullscreen), horizontal drag scrubs, vertical drag on the right edge changes volume, on the left brightness (Android only). Web has tap and double-tap so far; drag to scrub is still to do (the timeline itself can be dragged).
 - **Skip Intro** and **Up Next** prompts when segment data exists. Per-show audio and subtitle choices are remembered and reused for the show's other episodes.
 - **Progress** reports to Jellyfin on start, every 10 s, pause, seek and stop, so resume points match across clients.
 - **Media session:** system media keys, lock-screen / notification controls (Android), Media Session API (web).
@@ -193,9 +193,9 @@ Same controls and behaviour on every client; only the engine differs (mpv on des
 ### Desktop (shipping)
 Electron 33, React 18, TypeScript, Vite. mpv plays everything directly; the player UI is a transparent overlay window. Custom title bar (macOS traffic lights at 20,25; Windows/Linux caption overlay 64 high). Window remembers position, size and maximised state. Release builds have no reload or devtools shortcuts; macOS has App, Edit, View and Window menus.
 
-### Web (planned)
-- Reuse the desktop renderer (`src/`) with a web shell: replace `window.marquee` (settings, session, player) with browser implementations (localStorage for prefs, the Jellyfin token in session storage or an httpOnly cookie via a proxy, HTML5 video player).
-- **Playback:** direct play when the browser supports the container/codecs, otherwise ask Jellyfin for HLS transcoding; play with hls.js (Safari native HLS). The overlay UI is reused; the glass blur uses CSS `backdrop-filter`.
+### Web (first version)
+- Reuses the desktop renderer (`src/`) with a web shell in `src/web` and `web/index.html`; `IS_WEB` (`src/platform.ts`) is the only switch inside shared code. `src/web/bridge.ts` replaces `window.marquee`: preferences, per-show track choices and volume in localStorage, the Jellyfin session in **sessionStorage** (gone when the tab closes; never localStorage). A browser `<video>` can't send headers, so direct-play and thumbnail addresses carry the token as `api_key`, as Jellyfin's own web client does.
+- **Playback** (`src/web/player.ts`): asks Jellyfin's PlaybackInfo with a device profile built from what the browser says it can decode. Direct play when it can, otherwise the server's HLS transcode played with hls.js (Safari: native HLS); if direct play fails it retries once as a transcode. Switching audio, or turning on a picture subtitle (PGS, VobSub), restarts the stream at the same moment; text subtitles are fetched as WebVTT and drawn by the page with the player's subtitle style. The overlay UI is reused; the glass blur uses CSS `backdrop-filter`. Volume tops out at 100 %, and settings a browser can't do (audio delay, gamma, aspect override, deband, deinterlace, styled-subtitle override) are hidden through `OverlayState.unsupported`.
 - **Routing:** each screen has a URL (`/library/:id`, `/item/:id`, `/search?q=`, `/settings`), browser back = app back, deep links work.
 - No window chrome: header has no traffic-light/caption padding.
 - Must work in current Chrome, Edge, Firefox and Safari; compact layout under 720 px.
@@ -210,7 +210,7 @@ Electron 33, React 18, TypeScript, Vite. mpv plays everything directly; the play
 ## 12. Engineering
 
 - TypeScript strict on desktop and web; Kotlin with explicit nullability on Android.
-- **Before every push:** `npm run typecheck`, `npx vite build` and `node scripts/build-electron.mjs` pass (Android: `./gradlew lint test assembleDebug`).
+- **Before every push:** `npm run typecheck`, `npx vite build`, `node scripts/build-electron.mjs` and `npm run web:build` pass (Android: `./gradlew lint test assembleDebug`).
 - No raw colours or sizes outside token files. New async UI ships with its loading, empty and error states.
 - One shared API layer per client for Jellyfin; error objects carry `status` so 401 can route to sign-in.
 - Secrets: the access token is encrypted at rest (Electron `safeStorage`, Android `EncryptedSharedPreferences`/Keystore). Never log tokens.

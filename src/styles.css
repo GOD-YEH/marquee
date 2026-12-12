@@ -1468,3 +1468,109 @@ kbd {
     scroll-behavior: auto !important;
   }
 }
+
+/* ---------- Compact tab menu (narrow windows; the web app on a phone) ---------- */
+.nav-menu {
+  display: none;
+  position: relative;
+  min-width: 0;
+}
+.nav-menu-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--sp-1);
+  max-width: 100%;
+  height: var(--ctl-h-sm);
+  padding: 0 var(--sp-3) 0 var(--sp-4);
+  border-radius: var(--r-full);
+  background: rgba(255, 255, 255, 0.12);
+  font-weight: 600;
+  white-space: nowrap;
+}
+.nav-menu-btn span {
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.nav-menu-btn svg {
+  flex: 0 0 auto;
+  transform: rotate(90deg);
+  color: var(--muted);
+  transition: transform 0.2s var(--ease);
+}
+.nav-menu-btn[aria-expanded='true'] svg {
+  transform: rotate(-90deg);
+}
+.nav-menu-list {
+  position: absolute;
+  top: calc(100% + var(--sp-2));
+  left: 0;
+  max-height: calc(100vh - 96px);
+  overflow-y: auto;
+}
+
+/* ---------- Web app ---------- */
+/* A browser tab has no window buttons to make room for, and nothing to drag. */
+:root.platform-web .nav {
+  --nav-pad-l: calc(var(--pad) - 12px);
+  --nav-pad-r: calc(var(--pad) - 12px);
+}
+:root.platform-web .nav,
+:root.platform-web .login {
+  -webkit-app-region: no-drag;
+}
+
+/* Under 720 px wide: tabs move into a menu, artwork and headings size from the viewport (STANDARDS §5). */
+@media (max-width: 719px) {
+  :root {
+    --poster-w: clamp(104px, 28vw, 150px);
+    --land-w: clamp(220px, 72vw, 300px);
+  }
+  .nav {
+    gap: var(--sp-2);
+  }
+  .nav-tabs {
+    display: none;
+  }
+  .nav-menu {
+    display: block;
+  }
+  .brand {
+    font-size: var(--fs-lg);
+  }
+  /* The brand dot alone is enough to go Home when space is short. */
+  .nav-left .brand {
+    font-size: 0;
+    gap: 0;
+    padding: var(--sp-3);
+  }
+  .page h1 {
+    font-size: var(--fs-2xl);
+  }
+  .grid {
+    gap: var(--sp-5) var(--sp-3);
+  }
+  .hero {
+    height: 72vh;
+    min-height: 420px;
+  }
+  .hero-body {
+    width: auto;
+    right: var(--pad);
+  }
+  .hero-logo {
+    max-width: 70vw;
+  }
+  .hero-title {
+    font-size: var(--fs-3xl);
+  }
+  .detail-head {
+    min-height: 64vh;
+    padding-top: 96px;
+  }
+  .detail-logo {
+    max-width: 80vw;
+  }
+  .detail-title {
+    font-size: var(--fs-3xl);
+  }
+}

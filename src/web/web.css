@@ -1,0 +1,82 @@
+/* ==========================================================================
+   Web version only. The app's screens use src/styles.css as on desktop; this
+   file places the browser player and its subtitles (docs/STANDARDS.md §9).
+   ========================================================================== */
+
+.web-player {
+  position: fixed;
+  inset: 0;
+  z-index: 1000;
+  background: #000;
+  overflow: hidden;
+  outline: none;
+}
+
+.web-video {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  object-fit: contain;
+  background: #000;
+  transform-origin: center;
+}
+
+/* No mpv underneath to blur the video, so the browser blurs it behind the controls. */
+.web-player .ov {
+  --tint: rgba(28, 28, 32, 0.5);
+}
+.web-player .g:not(.solid) {
+  -webkit-backdrop-filter: blur(24px) saturate(1.4);
+  backdrop-filter: blur(24px) saturate(1.4);
+}
+/* Browsers without backdrop-filter get the desktop's near-solid fallback. */
+@supports not ((backdrop-filter: blur(1px)) or (-webkit-backdrop-filter: blur(1px))) {
+  .web-player .ov {
+    --tint: rgba(28, 28, 32, 0.86);
+  }
+}
+
+.web-subs {
+  position: absolute;
+  left: 5%;
+  right: 5%;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 0.1em;
+  text-align: center;
+  pointer-events: none;
+  transition: bottom 0.32s cubic-bezier(0.2, 0.7, 0.2, 1);
+}
+.web-sub-line {
+  line-height: 1.25;
+  white-space: pre-wrap;
+  border-radius: 4px;
+  -webkit-font-smoothing: antialiased;
+}
+
+/* The stats box (I key): mpv draws its own on desktop. */
+.ov-stats {
+  position: absolute;
+  top: 70px;
+  left: 22px;
+  max-width: min(520px, calc(100% - 44px));
+  padding: 12px 16px;
+  border-radius: var(--r-ctl);
+  font: var(--fs-cap) / 1.6 ui-monospace, 'Cascadia Mono', Consolas, monospace;
+  color: var(--text-1);
+  pointer-events: none;
+}
+
+/* While the player is open the page underneath doesn't scroll. */
+html.player-open,
+html.player-open body {
+  overflow: hidden;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .web-subs {
+    transition: none;
+  }
+}

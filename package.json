@@ -12,7 +12,10 @@
     "fetch-mpv": "node scripts/fetch-mpv.mjs",
     "start": "electron .",
     "dist": "npm run build && electron-builder --config electron-builder.yml",
-    "mock": "node scripts/mock-jellyfin.mjs"
+    "mock": "node scripts/mock-jellyfin.mjs",
+    "web:dev": "vite --config vite.web.config.ts",
+    "web:build": "tsc --noEmit && vite build --config vite.web.config.ts",
+    "web:preview": "vite preview --config vite.web.config.ts"
   },
   "dependencies": {
     "electron-updater": "^6.8.11",
@@ -21,15 +24,16 @@
     "react-dom": "^18.3.1"
   },
   "devDependencies": {
+    "7zip-bin": "^5.2.0",
     "@fluentui/svg-icons": "^1.1.347",
     "@types/node": "^22.10.0",
     "@types/react": "^18.3.12",
     "@types/react-dom": "^18.3.1",
     "@vitejs/plugin-react": "^4.3.4",
-    "7zip-bin": "^5.2.0",
     "electron": "^33.2.0",
     "electron-builder": "^25.1.8",
     "esbuild": "^0.24.0",
+    "hls.js": "^1.7.5",
     "typescript": "^5.7.2",
     "vite": "^6.0.3"
   }

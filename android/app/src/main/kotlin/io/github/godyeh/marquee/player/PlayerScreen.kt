@@ -1,0 +1,505 @@
+package io.github.godyeh.marquee.player
+
+import androidx.annotation.OptIn
+import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.core.tween
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.foundation.background
+import androidx.compose.foundation.border
+import androidx.compose.ui.draw.clipToBounds
+import androidx.compose.foundation.gestures.detectDragGestures
+import androidx.compose.foundation.gestures.detectTapGestures
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.offset
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.requiredSize
+import androidx.compose.foundation.layout.safeDrawing
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.widthIn
+import androidx.compose.foundation.layout.windowInsetsPadding
+import androidx.compose.foundation.layout.wrapContentSize
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.items
+import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.Icon
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.ModalBottomSheet
+import androidx.compose.material3.Slider
+import androidx.compose.material3.SliderDefaults
+import androidx.compose.material3.Text
+import androidx.compose.material3.rememberModalBottomSheetState
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableFloatStateOf
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.res.painterResource
+import androidx.compose.ui.semantics.LiveRegionMode
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.liveRegion
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.semantics.stateDescription
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.IntOffset
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.viewinterop.AndroidView
+import androidx.media3.common.util.UnstableApi
+import androidx.media3.ui.AspectRatioFrameLayout
+import androidx.media3.ui.PlayerView
+import coil3.compose.AsyncImage
+import io.github.godyeh.marquee.R
+import io.github.godyeh.marquee.core.Prompt
+import io.github.godyeh.marquee.core.episodeLabel
+import io.github.godyeh.marquee.core.formatClock
+import io.github.godyeh.marquee.ui.components.ButtonKind
+import io.github.godyeh.marquee.ui.components.MqButton
+import io.github.godyeh.marquee.ui.components.MqIconButton
+import io.github.godyeh.marquee.ui.components.Pressable
+import io.github.godyeh.marquee.ui.theme.LocalReducedMotion
+import io.github.godyeh.marquee.ui.theme.MqColor
+import io.github.godyeh.marquee.ui.theme.MqMotion
+import io.github.godyeh.marquee.ui.theme.MqShape
+import io.github.godyeh.marquee.ui.theme.MqSpace
+import io.github.godyeh.marquee.ui.theme.MqType
+import kotlinx.coroutines.delay
+import kotlin.math.abs
+import kotlin.math.roundToInt
+
+private enum class Sheet { Audio, Subtitles }
+
+@OptIn(UnstableApi::class)
+@Composable
+fun PlayerScreen(
+    model: PlayerModel,
+    inPip: Boolean,
+    onClose: () -> Unit,
+    onFinished: () -> Unit,
+    onPip: () -> Unit,
+    volume: () -> Float,
+    setVolume: (Float) -> Unit,
+    brightness: () -> Float,
+    setBrightness: (Float) -> Unit,
+) {
+    val reduced = LocalReducedMotion.current
+    var sheet by remember { mutableStateOf<Sheet?>(null) }
+    var scrubMs by remember { mutableStateOf<Long?>(null) }
+
+    LaunchedEffect(model.finished) { if (model.finished) onFinished() }
+
+    // Hide the controls 2.8 s after the last input while playing; keep them while paused (§8).
+    LaunchedEffect(model.inputTick, model.playing, model.controlsVisible, sheet, scrubMs) {
+        if (model.controlsVisible && model.playing && sheet == null && scrubMs == null) {
+            delay(MqMotion.controlsHideMs)
+            model.hideControls()
+        }
+    }
+    LaunchedEffect(model.feedback?.id) {
+        val f = model.feedback ?: return@LaunchedEffect
+        delay(1_200)
+        model.clearFeedback(f.id)
+    }
+
+    Box(Modifier.fillMaxSize().background(Color.Black)) {
+        AndroidView(
+            factory = { ctx ->
+                PlayerView(ctx).apply {
+                    useController = false
+                    player = model.player
+                    setShowBuffering(PlayerView.SHOW_BUFFERING_NEVER)
+                    subtitleView?.setUserDefaultStyle()
+                    subtitleView?.setUserDefaultTextSize()
+                }
+            },
+            update = { v ->
+                v.resizeMode = if (model.fit) AspectRatioFrameLayout.RESIZE_MODE_FIT else AspectRatioFrameLayout.RESIZE_MODE_ZOOM
+                v.keepScreenOn = model.playing
+            },
+            modifier = Modifier.fillMaxSize(),
+        )
+
+        if (!inPip) {
+            Gestures(model, volume, setVolume, brightness, setBrightness, onScrub = { scrubMs = it })
+        }
+
+        if (model.loading || model.buffering) {
+            CircularProgressIndicator(
+                Modifier.align(Alignment.Center).size(48.dp).semantics { contentDescription = "Loading" },
+                color = MqColor.text,
+                strokeWidth = 3.dp,
+            )
+        }
+
+        if (inPip) return@Box
+
+        model.error?.let { e -> PlayerError(e, onRetry = { model.retry() }, onClose = onClose) }
+
+        // Feedback pill, top centre.
+        model.feedback?.let { f ->
+            Text(
+                f.text,
+                color = MqColor.text,
+                fontSize = MqType.Overlay.lg,
+                fontWeight = FontWeight.SemiBold,
+                modifier = Modifier
+                    .align(Alignment.TopCenter)
+                    .windowInsetsPadding(WindowInsets.safeDrawing)
+                    .padding(top = MqSpace.sp8)
+                    .clip(MqShape.full)
+                    .background(MqColor.scrim)
+                    .padding(horizontal = MqSpace.sp5, vertical = MqSpace.sp2)
+                    .semantics { liveRegion = LiveRegionMode.Polite },
+            )
+        }
+
+        scrubMs?.let { ms -> ScrubPreview(model, ms, Modifier.align(Alignment.Center)) }
+
+        AnimatedVisibility(
+            visible = model.controlsVisible || !model.playing,
+            enter = fadeIn(tween(if (reduced) 0 else MqMotion.hover, easing = MqMotion.ease)),
+            exit = fadeOut(tween(if (reduced) 0 else MqMotion.fade, easing = MqMotion.ease)),
+            modifier = Modifier.fillMaxSize(),
+        ) {
+            Controls(model, onClose, onPip, onSheet = { sheet = it; model.poke() }, onScrub = { scrubMs = it })
+        }
+
+        PromptButton(model, lifted = model.controlsVisible || !model.playing, modifier = Modifier.align(Alignment.BottomEnd))
+
+        sheet?.let { s -> TrackSheet(model, s) { sheet = null } }
+    }
+}
+
+@Composable
+private fun Gestures(
+    model: PlayerModel,
+    volume: () -> Float,
+    setVolume: (Float) -> Unit,
+    brightness: () -> Float,
+    setBrightness: (Float) -> Unit,
+    onScrub: (Long?) -> Unit,
+) {
+    BoxWithConstraints(Modifier.fillMaxSize()) {
+        val widthPx = constraints.maxWidth.toFloat().coerceAtLeast(1f)
+        val heightPx = constraints.maxHeight.toFloat().coerceAtLeast(1f)
+        Box(
+            Modifier
+                .fillMaxSize()
+                .pointerInput(Unit) {
+                    detectTapGestures(
+                        onTap = { model.toggleControls() },
+                        onDoubleTap = { o -> model.seekBy(if (o.x < widthPx / 2) -10 else 10) },
+                    )
+                }
+                .pointerInput(Unit) {
+                    var mode = 0 // 1 scrub, 2 volume, 3 brightness
+                    var startMs = 0L
+                    var target = 0L
+                    var level = 0f
+                    var dx = 0f
+                    var dy = 0f
+                    var startX = 0f
+                    detectDragGestures(
+                        onDragStart = { o ->
+                            mode = 0; dx = 0f; dy = 0f; startX = o.x
+                            startMs = model.positionMs
+                        },
+                        onDragEnd = {
+                            if (mode == 1) {
+                                model.seekTo(target)
+                                onScrub(null)
+                            }
+                            mode = 0
+                        },
+                        onDragCancel = {
+                            if (mode == 1) onScrub(null)
+                            mode = 0
+                        },
+                        onDrag = { change, amount ->
+                            change.consume()
+                            dx += amount.x
+                            dy += amount.y
+                            if (mode == 0) {
+                                mode = when {
+                                    abs(dx) > abs(dy) -> 1
+                                    startX > widthPx / 2 -> 2
+                                    else -> 3
+                                }
+                                level = when (mode) {
+                                    2 -> volume()
+                                    3 -> brightness()
+                                    else -> 0f
+                                }
+                            }
+                            when (mode) {
+                                1 -> {
+                                    // A full swipe across the screen covers up to 10 minutes.
+                                    val span = model.durationMs.coerceAtMost(600_000L).coerceAtLeast(60_000L)
+                                    target = (startMs + (dx / widthPx * span).toLong()).coerceIn(0, model.durationMs.coerceAtLeast(0))
+                                    onScrub(target)
+                                }
+                                2 -> {
+                                    level = (level - amount.y / heightPx).coerceIn(0f, 1f)
+                                    setVolume(level)
+                                    model.say("Volume ${(level * 100).roundToInt()}%")
+                                }
+                                3 -> {
+                                    level = (level - amount.y / heightPx).coerceIn(0.01f, 1f)
+                                    setBrightness(level)
+                                    model.say("Brightness ${(level * 100).roundToInt()}%")
+                                }
+                            }
+                        },
+                    )
+                },
+        )
+    }
+}
+
+@Composable
+private fun Controls(model: PlayerModel, onClose: () -> Unit, onPip: () -> Unit, onSheet: (Sheet) -> Unit, onScrub: (Long?) -> Unit) {
+    val (title, sub) = model.titles
+    val hasChapters = model.item?.chapters.orEmpty().isNotEmpty()
+    Box(Modifier.fillMaxSize()) {
+        // Top: Close, and the title while paused.
+        Box(
+            Modifier.fillMaxWidth().align(Alignment.TopCenter)
+                .background(Brush.verticalGradient(listOf(Color.Black.copy(alpha = 0.6f), Color.Transparent))),
+        ) {
+            Row(
+                Modifier.windowInsetsPadding(WindowInsets.safeDrawing).padding(MqSpace.sp4).fillMaxWidth(),
+                verticalAlignment = Alignment.Top,
+                horizontalArrangement = Arrangement.spacedBy(MqSpace.sp4),
+            ) {
+                MqButton("Close", onClose, small = true, icon = R.drawable.ic_dismiss)
+                if (!model.playing && !model.loading) {
+                    Column(Modifier.weight(1f)) {
+                        Text(title, color = MqColor.text, fontSize = MqType.Overlay.lg, fontWeight = FontWeight.SemiBold, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                        if (sub.isNotEmpty()) Text(sub, color = MqColor.text3, fontSize = MqType.Overlay.sm, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                    }
+                }
+            }
+        }
+
+        // Bottom bar: timeline, then mute · chapter, −10, play, +10, next · audio, subtitles, fit/fill, PiP.
+        Column(
+            Modifier
+                .align(Alignment.BottomCenter)
+                .fillMaxWidth()
+                .background(Brush.verticalGradient(listOf(Color.Transparent, Color.Black.copy(alpha = 0.7f))))
+                .windowInsetsPadding(WindowInsets.safeDrawing)
+                .padding(horizontal = MqSpace.sp4, vertical = MqSpace.sp3),
+        ) {
+            Timeline(model, onScrub)
+            Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                Row(Modifier.weight(1f), verticalAlignment = Alignment.CenterVertically) {
+                    val muted = model.muted
+                    MqIconButton(if (muted) R.drawable.ic_speaker_mute else R.drawable.ic_speaker_2, "Mute", { model.toggleMute(); model.poke() }, on = muted, onColor = MqColor.text)
+                }
+                Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(MqSpace.sp1)) {
+                    MqIconButton(R.drawable.ic_previous, if (hasChapters) "Previous chapter" else "Restart", { model.chapter(false); model.poke() })
+                    MqIconButton(R.drawable.ic_back_10, "Back 10 s", { model.seekBy(-10); model.poke() })
+                    MqIconButton(
+                        if (model.playing) R.drawable.ic_pause else R.drawable.ic_play,
+                        if (model.playing) "Pause" else "Play",
+                        { model.togglePlay(); model.poke() },
+                        round = true, size = 56.dp, iconSize = 28.dp,
+                    )
+                    MqIconButton(R.drawable.ic_forward_10, "Forward 10 s", { model.seekBy(10); model.poke() })
+                    MqIconButton(R.drawable.ic_next, if (model.next != null) "Next episode" else "Next chapter", {
+                        if (model.next != null) model.playNext() else model.chapter(true)
+                        model.poke()
+                    })
+                }
+                Row(Modifier.weight(1f), horizontalArrangement = Arrangement.End, verticalAlignment = Alignment.CenterVertically) {
+                    MqIconButton(R.drawable.ic_player_settings, "Audio", { onSheet(Sheet.Audio) })
+                    MqIconButton(R.drawable.ic_subtitles, "Subtitles", { onSheet(Sheet.Subtitles) }, on = model.subtitleIndex >= 0, onColor = MqColor.text)
+                    MqIconButton(if (model.fit) R.drawable.ic_scale_fill else R.drawable.ic_scale_fit, if (model.fit) "Fill screen" else "Fit to screen", { model.toggleFit(); model.poke() })
+                    MqIconButton(R.drawable.ic_pip, "Picture in picture", onPip)
+                }
+            }
+        }
+    }
+}
+
+@kotlin.OptIn(ExperimentalMaterial3Api::class)
+@Composable
+private fun Timeline(model: PlayerModel, onScrub: (Long?) -> Unit) {
+    var dragging by remember { mutableStateOf(false) }
+    var value by remember { mutableFloatStateOf(0f) }
+    val dur = model.durationMs.coerceAtLeast(1)
+    val shown = if (dragging) value else (model.positionMs.toFloat() / dur).coerceIn(0f, 1f)
+    val posMs = (shown * dur).toLong()
+    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(MqSpace.sp3)) {
+        Text(formatClock(posMs / 1000), color = MqColor.text, fontSize = MqType.Overlay.sm)
+        Slider(
+            value = shown,
+            onValueChange = { v ->
+                dragging = true
+                value = v
+                onScrub((v * dur).toLong())
+                model.poke()
+            },
+            onValueChangeFinished = {
+                model.seekTo((value * dur).toLong())
+                dragging = false
+                onScrub(null)
+            },
+            colors = SliderDefaults.colors(
+                thumbColor = MqColor.text,
+                activeTrackColor = MqColor.accent,
+                inactiveTrackColor = MqColor.text.copy(alpha = 0.25f),
+            ),
+            modifier = Modifier.weight(1f).semantics {
+                contentDescription = "Timeline"
+                stateDescription = "${formatClock(posMs / 1000)} of ${formatClock(dur / 1000)}"
+            },
+        )
+        Text("−" + formatClock((dur - posMs).coerceAtLeast(0) / 1000), color = MqColor.text, fontSize = MqType.Overlay.sm)
+    }
+}
+
+/** Scrub thumbnail from Jellyfin's trickplay sheets, with the time under it. */
+@Composable
+private fun ScrubPreview(model: PlayerModel, ms: Long, modifier: Modifier) {
+    val it = model.item
+    val t = model.thumbs
+    val density = LocalDensity.current
+    Column(modifier.clip(MqShape.sm).background(MqColor.scrim).padding(MqSpace.sp2), horizontalAlignment = Alignment.CenterHorizontally) {
+        if (it != null && t != null && t.info.width > 0 && t.info.height > 0) {
+            val (sheet, col, row) = t.tileAt(ms / 1000.0)
+            val w = 200.dp
+            val h = w * t.info.height / t.info.width
+            val scale = with(density) { w.toPx() } / t.info.width
+            Box(Modifier.size(w, h).clip(MqShape.xs).clipToBounds()) {
+                AsyncImage(
+                    model.trickplayUrl(sheet),
+                    null,
+                    contentScale = ContentScale.FillBounds,
+                    modifier = Modifier
+                        .wrapContentSize(Alignment.TopStart, unbounded = true)
+                        .requiredSize(w * t.info.tileWidth, h * t.info.tileHeight)
+                        .offset { IntOffset((-col * t.info.width * scale).roundToInt(), (-row * t.info.height * scale).roundToInt()) },
+                )
+            }
+            Spacer(Modifier.height(MqSpace.sp1))
+        }
+        Text(formatClock(ms / 1000), color = MqColor.text, fontSize = MqType.Overlay.md, fontWeight = FontWeight.SemiBold)
+    }
+}
+
+/** Skip Intro and Up Next (§8). Sits above the bar while the controls show. */
+@Composable
+private fun PromptButton(model: PlayerModel, lifted: Boolean, modifier: Modifier) {
+    val prompt = model.prompt
+    if (prompt == Prompt.None) return
+    Box(modifier.windowInsetsPadding(WindowInsets.safeDrawing).padding(end = MqSpace.sp6, bottom = if (lifted) 132.dp else MqSpace.sp6)) {
+        when (prompt) {
+            Prompt.SkipIntro -> MqButton("Skip Intro", { model.skipIntro() })
+            Prompt.UpNext -> {
+                val n = model.next ?: return@Box
+                Pressable(onClick = { model.playNext() }, label = "Up Next: ${n.name}", shape = MqShape.md) {
+                    Row(
+                        Modifier.widthIn(max = 360.dp).clip(MqShape.md).background(MqColor.glass).border(1.dp, MqColor.line, MqShape.md).padding(MqSpace.sp3),
+                        horizontalArrangement = Arrangement.spacedBy(MqSpace.sp3),
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        Column {
+                            Text("Up Next", color = MqColor.muted, fontSize = MqType.Overlay.cap, fontWeight = FontWeight.SemiBold)
+                            Text(n.name, color = MqColor.text, fontSize = MqType.Overlay.md, fontWeight = FontWeight.SemiBold, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                            Text(episodeLabel(n), color = MqColor.text3, fontSize = MqType.Overlay.xs)
+                        }
+                    }
+                }
+            }
+            Prompt.None -> Unit
+        }
+    }
+}
+
+@kotlin.OptIn(ExperimentalMaterial3Api::class)
+@Composable
+private fun TrackSheet(model: PlayerModel, sheet: Sheet, onDismiss: () -> Unit) {
+    val state = rememberModalBottomSheetState(skipPartiallyExpanded = true)
+    ModalBottomSheet(onDismissRequest = onDismiss, sheetState = state, containerColor = MqColor.surfaceSolid, shape = MqShape.panelTop) {
+        val rows: List<Pair<Int, String>> = when (sheet) {
+            Sheet.Audio -> model.audioList.map { it.index to it.label }
+            Sheet.Subtitles -> listOf(-1 to "Off") + model.subtitleList.map { s ->
+                s.index to (s.label + if (s.isExternal == true && !s.label.contains("external", ignoreCase = true)) " (external)" else "")
+            }
+        }
+        val selected = if (sheet == Sheet.Audio) model.audioIndex else model.subtitleIndex
+        Text(
+            if (sheet == Sheet.Audio) "Audio" else "Subtitles",
+            style = MaterialTheme.typography.titleMedium,
+            color = MqColor.text,
+            modifier = Modifier.padding(horizontal = MqSpace.sp6, vertical = MqSpace.sp2),
+        )
+        if (rows.isEmpty()) {
+            Text("This video has no other tracks.", color = MqColor.muted, modifier = Modifier.padding(MqSpace.sp6))
+        }
+        LazyColumn(Modifier.padding(bottom = MqSpace.sp6)) {
+            items(rows, key = { it.first }) { (index, label) ->
+                Pressable(
+                    onClick = {
+                        if (sheet == Sheet.Audio) model.setAudio(index) else model.setSubtitle(index)
+                        onDismiss()
+                    },
+                    label = null,
+                    shape = MqShape.xs,
+                    modifier = Modifier.fillMaxWidth().semantics { stateDescription = if (index == selected) "Selected" else "" },
+                ) {
+                    Row(
+                        Modifier.fillMaxWidth().height(52.dp).padding(horizontal = MqSpace.sp6),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(MqSpace.sp4),
+                    ) {
+                        Box(Modifier.width(20.dp)) {
+                            if (index == selected) Icon(painterResource(R.drawable.ic_checkmark), null, tint = MqColor.accent, modifier = Modifier.size(20.dp))
+                        }
+                        Text(label, color = MqColor.text, style = MaterialTheme.typography.bodyLarge, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                    }
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun PlayerError(message: String, onRetry: () -> Unit, onClose: () -> Unit) {
+    Box(Modifier.fillMaxSize().background(Color.Black.copy(alpha = 0.7f)), contentAlignment = Alignment.Center) {
+        Column(
+            Modifier.widthIn(max = 420.dp).padding(MqSpace.sp6).semantics { liveRegion = LiveRegionMode.Assertive },
+            horizontalAlignment = Alignment.CenterHorizontally,
+            verticalArrangement = Arrangement.spacedBy(MqSpace.sp3),
+        ) {
+            Text("Couldn't play this title.", color = MqColor.danger, style = MaterialTheme.typography.titleMedium)
+            Text(message, color = MqColor.text3, style = MaterialTheme.typography.bodyMedium)
+            Row(horizontalArrangement = Arrangement.spacedBy(MqSpace.sp3)) {
+                MqButton("Try Again", onRetry, kind = ButtonKind.Primary, small = true)
+                MqButton("Close", onClose, small = true)
+            }
+        }
+    }
+}

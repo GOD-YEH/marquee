@@ -122,8 +122,14 @@ export function setDeviceId(id: string) {
   deviceIdCache = id;
 }
 
-function authHeader(token?: string) {
-  let h = `MediaBrowser Client="Marquee", Device="Windows", DeviceId="${deviceIdCache}", Version="${APP_VERSION}"`;
+/** How this device shows in the server's dashboard (Devices, Activity). The web app names the browser. */
+let deviceName = 'Windows';
+export function setDeviceName(name: string) {
+  deviceName = name.replace(/"/g, '');
+}
+
+export function authHeader(token?: string) {
+  let h = `MediaBrowser Client="Marquee", Device="${deviceName}", DeviceId="${deviceIdCache}", Version="${APP_VERSION}"`;
   if (token) h += `, Token="${token}"`;
   return h;
 }

@@ -1,0 +1,562 @@
+package io.github.godyeh.marquee.player
+
+import android.app.Application
+import android.net.Uri
+import androidx.annotation.OptIn
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableLongStateOf
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.setValue
+import androidx.lifecycle.AndroidViewModel
+import androidx.lifecycle.viewModelScope
+import androidx.media3.common.AudioAttributes
+import androidx.media3.common.C
+import androidx.media3.common.MediaItem
+import androidx.media3.common.MediaMetadata
+import androidx.media3.common.MimeTypes
+import androidx.media3.common.PlaybackException
+import androidx.media3.common.Player
+import androidx.media3.common.TrackSelectionOverride
+import androidx.media3.common.Tracks
+import androidx.media3.common.util.UnstableApi
+import androidx.media3.datasource.okhttp.OkHttpDataSource
+import androidx.media3.exoplayer.ExoPlayer
+import androidx.media3.exoplayer.source.DefaultMediaSourceFactory
+import io.github.godyeh.marquee.MarqueeApp
+import io.github.godyeh.marquee.core.ITEM_FIELDS
+import io.github.godyeh.marquee.core.Item
+import io.github.godyeh.marquee.core.Jellyfin
+import io.github.godyeh.marquee.core.MediaSource
+import io.github.godyeh.marquee.core.MediaStream
+import io.github.godyeh.marquee.core.PlayMethod
+import io.github.godyeh.marquee.core.PlaybackEvent
+import io.github.godyeh.marquee.core.PlaybackReport
+import io.github.godyeh.marquee.core.Prompt
+import io.github.godyeh.marquee.core.Segments
+import io.github.godyeh.marquee.core.StreamPlan
+import io.github.godyeh.marquee.core.TICKS_PER_SECOND
+import io.github.godyeh.marquee.core.Thumbs
+import io.github.godyeh.marquee.core.TrackMemory
+import io.github.godyeh.marquee.core.pickAudio
+import io.github.godyeh.marquee.core.pickSubtitle
+import io.github.godyeh.marquee.core.playbackInfoRequest
+import io.github.godyeh.marquee.core.playerTitles
+import io.github.godyeh.marquee.core.promptAt
+import io.github.godyeh.marquee.core.segmentsFrom
+import io.github.godyeh.marquee.core.streamPlan
+import io.github.godyeh.marquee.core.thumbsFor
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.isActive
+import kotlinx.coroutines.launch
+import kotlinx.serialization.json.JsonObject
+import kotlinx.serialization.json.JsonPrimitive
+
+/** On-screen feedback for every change (§8): seek amount, volume, mute, track changes. */
+data class Feedback(val id: Long, val text: String)
+
+/**
+ * Everything the player does: asks Jellyfin how to play, runs ExoPlayer, maps Jellyfin's audio and
+ * subtitle choices onto ExoPlayer's tracks, reports progress, and finds the next episode.
+ */
+@OptIn(UnstableApi::class)
+class PlayerModel(app: Application) : AndroidViewModel(app) {
+    private val graph = (app as MarqueeApp).graph
+    private var jf: Jellyfin? = null
+
+    val player: ExoPlayer
+
+    var item by mutableStateOf<Item?>(null)
+        private set
+    var source by mutableStateOf<MediaSource?>(null)
+        private set
+    var error by mutableStateOf<String?>(null)
+        private set
+    var loading by mutableStateOf(true)
+        private set
+    var audioIndex by mutableStateOf<Int?>(null)
+        private set
+    /** -1 = subtitles off. */
+    var subtitleIndex by mutableStateOf(-1)
+        private set
+    var segments by mutableStateOf(Segments())
+        private set
+    var next by mutableStateOf<Item?>(null)
+        private set
+    var thumbs by mutableStateOf<Thumbs?>(null)
+        private set
+    var positionMs by mutableLongStateOf(0L)
+        private set
+    var durationMs by mutableLongStateOf(0L)
+        private set
+    var playing by mutableStateOf(false)
+        private set
+    var buffering by mutableStateOf(false)
+        private set
+    var fit by mutableStateOf(graph.prefs.fitToScreen)
+        private set
+    var feedback by mutableStateOf<Feedback?>(null)
+        private set
+    var finished by mutableStateOf(false)
+        private set
+
+    /** Controls show on any input and hide 2.8 s later while playing (§8). */
+    var controlsVisible by mutableStateOf(true)
+        private set
+    /** Goes up on every input, so the hide timer restarts. */
+    var inputTick by mutableLongStateOf(0L)
+        private set
+    val controlsHidden: Boolean get() = !controlsVisible
+
+    fun poke() {
+        controlsVisible = true
+        inputTick++
+    }
+
+    fun hideControls() {
+        controlsVisible = false
+    }
+
+    fun toggleControls() {
+        if (controlsVisible) hideControls() else poke()
+    }
+
+    /** Player-only mute; the phone's own volume is left alone. */
+    var muted by mutableStateOf(false)
+        private set
+
+    fun toggleMute() {
+        muted = !muted
+        player.volume = if (muted) 0f else 1f
+        say(if (muted) "Muted" else "Sound on")
+    }
+
+    val titles: Pair<String, String> get() = item?.let { playerTitles(it) } ?: ("" to "")
+    val audioList: List<MediaStream> get() = source?.audioStreams.orEmpty()
+    val subtitleList: List<MediaStream> get() = source?.subtitleStreams.orEmpty()
+    val prompt: Prompt get() = promptAt(positionMs / 1000.0, durationMs / 1000.0, segments, next != null)
+
+    private var request: PlayRequest? = null
+    private var plan: StreamPlan? = null
+    private var playSessionId: String? = null
+    private var started = false
+    private var triedTranscode = false
+    private var feedbackId = 0L
+    private var ticker: Job? = null
+    private var reporter: Job? = null
+
+    init {
+        player = ExoPlayer.Builder(app)
+            .setAudioAttributes(AudioAttributes.Builder().setUsage(C.USAGE_MEDIA).setContentType(C.AUDIO_CONTENT_TYPE_MOVIE).build(), true)
+            .setHandleAudioBecomingNoisy(true)
+            .setSeekBackIncrementMs(10_000)
+            .setSeekForwardIncrementMs(10_000)
+            .build()
+        player.addListener(object : Player.Listener {
+            override fun onIsPlayingChanged(isPlaying: Boolean) {
+                playing = isPlaying
+                if (started) report(PlaybackEvent.Progress, eventName = if (isPlaying) "unpause" else "pause")
+            }
+
+            override fun onPlaybackStateChanged(state: Int) {
+                buffering = state == Player.STATE_BUFFERING
+                if (state == Player.STATE_READY && !started) {
+                    started = true
+                    report(PlaybackEvent.Start)
+                    startReporter()
+                }
+                if (state == Player.STATE_ENDED) onEnded()
+            }
+
+            override fun onTracksChanged(tracks: Tracks) {
+                applyTracks()
+            }
+
+            override fun onPlayerError(e: PlaybackException) {
+                onPlaybackError(e)
+            }
+        })
+        PlaybackBus.player = player
+        ticker = viewModelScope.launch {
+            while (isActive) {
+                positionMs = player.currentPosition.coerceAtLeast(0)
+                durationMs = player.duration.takeIf { it != C.TIME_UNSET } ?: ((source?.runTimeTicks ?: item?.runTimeTicks ?: 0L) / 10_000)
+                delay(250)
+            }
+        }
+    }
+
+    // ---- Starting
+
+    fun start(req: PlayRequest) {
+        if (request == req && item != null) return
+        request = req
+        val session = graph.sessions.load() ?: run { error = "You're not signed in."; return }
+        jf = graph.jellyfin(session)
+        load(req)
+    }
+
+    private fun load(req: PlayRequest, keepPositionMs: Long? = null) {
+        val jf = jf ?: return
+        loading = true
+        error = null
+        viewModelScope.launch {
+            try {
+                var it = jf.item(req.itemId, "$ITEM_FIELDS,Chapters,Trickplay")
+                it = resolvePlayable(jf, it)
+                val memory = it.seriesId?.let { s -> graph.prefs.tracks(s) }
+                val startTicks = when {
+                    keepPositionMs != null -> keepPositionMs * 10_000
+                    req.fromStart -> 0L
+                    it.resumeTicks > 30 * TICKS_PER_SECOND -> it.resumeTicks
+                    else -> 0L
+                }
+                val firstSource = it.mediaSources.firstOrNull { s -> s.id == req.mediaSourceId } ?: it.mediaSources.firstOrNull()
+                val streams = firstSource?.mediaStreams.orEmpty()
+                val audio = req.audioIndex ?: pickAudio(streams, memory) ?: firstSource?.defaultAudioStreamIndex
+                val sub = req.subtitleIndex ?: pickSubtitle(streams, memory) ?: firstSource?.defaultSubtitleStreamIndex ?: -1
+                rememberTracks(it, streams, audio, sub, req.rememberAudio, req.rememberSubtitle)
+
+                item = it
+                audioIndex = audio
+                subtitleIndex = sub
+                prepare(jf, it, req.mediaSourceId ?: firstSource?.id, startTicks, forceTranscode = false)
+                launch { segments = runCatching { segmentsFrom(jf.segments(it.id)) }.getOrDefault(Segments()) }
+                launch { next = if (it.type == "Episode") runCatching { jf.nextEpisode(it) }.getOrNull() else null }
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                error = e.message ?: "Couldn't play this title."
+                loading = false
+            }
+        }
+    }
+
+    /** A show or season plays its next episode (or its first). */
+    private suspend fun resolvePlayable(jf: Jellyfin, it: Item): Item {
+        val ep = when (it.type) {
+            "Series" -> jf.nextUp(1, it.id).items.firstOrNull()
+                ?: jf.seasons(it.id).items.firstOrNull { s -> s.indexNumber != 0 }?.let { s -> jf.episodes(it.id, s.id).items.firstOrNull() }
+            "Season" -> it.seriesId?.let { s -> jf.episodes(s, it.id).items.let { eps -> eps.firstOrNull { e -> !e.played } ?: eps.firstOrNull() } }
+            else -> return it
+        } ?: throw IllegalStateException("There's nothing to play here yet.")
+        return jf.item(ep.id, "$ITEM_FIELDS,Chapters,Trickplay")
+    }
+
+    private suspend fun prepare(jf: Jellyfin, it: Item, sourceId: String?, startTicks: Long, forceTranscode: Boolean) {
+        var req: JsonObject = playbackInfoRequest(jf.session.userId, graph.caps, sourceId, startTicks, audioIndex, subtitleIndex.takeIf { s -> s >= 0 })
+        if (forceTranscode) req = JsonObject(req + mapOf("EnableDirectPlay" to JsonPrimitive(false), "EnableDirectStream" to JsonPrimitive(false)))
+        val info = jf.playbackInfo(it.id, req)
+        info.errorCode?.let { code -> throw IllegalStateException(playbackError(code)) }
+        val src = info.mediaSources.firstOrNull { s -> s.id == sourceId } ?: info.mediaSources.firstOrNull()
+            ?: throw IllegalStateException("This title has no playable file.")
+        val p = streamPlan(jf, it.id, src, info.playSessionId)
+        source = src
+        plan = p
+        playSessionId = info.playSessionId
+        thumbs = thumbsFor(it, src.id)
+
+        val (title, sub) = playerTitles(it)
+        val builder = MediaItem.Builder()
+            .setUri(p.url)
+            .setMediaId(it.id)
+            .setMediaMetadata(
+                MediaMetadata.Builder().setTitle(title).setSubtitle(sub).setArtist(sub)
+                    .setArtworkUri(jf.backdrop(it, 960)?.let(Uri::parse)).build(),
+            )
+            .setSubtitleConfigurations(externalSubtitles(jf, src))
+        if (p.isHls) builder.setMimeType(MimeTypes.APPLICATION_M3U8)
+
+        val data = OkHttpDataSource.Factory(graph.ok).setDefaultRequestProperties(mapOf("Authorization" to jf.authorization))
+        player.setMediaSource(DefaultMediaSourceFactory(data).createMediaSource(builder.build()), startTicks / 10_000)
+        player.prepare()
+        player.playWhenReady = true
+        loading = false
+    }
+
+    private fun playbackError(code: String) = when (code) {
+        "NotAllowed" -> "Your account isn't allowed to play this."
+        "NoCompatibleStream" -> "The server couldn't find a way to play this on this phone."
+        "RateLimitExceeded" -> "The server is busy. Try again in a moment."
+        else -> "The server couldn't play this ($code)."
+    }
+
+    /** Text subtitles the server serves as separate files (§11: styled and switchable on the phone). */
+    private fun externalSubtitles(jf: Jellyfin, src: MediaSource): List<MediaItem.SubtitleConfiguration> =
+        src.subtitleStreams.mapNotNull { s ->
+            val url = s.deliveryUrl?.takeIf { s.deliveryMethod == "External" } ?: return@mapNotNull null
+            val ext = Uri.parse(url).lastPathSegment?.substringAfterLast('.', "")?.lowercase().orEmpty()
+            val mime = when (ext.ifEmpty { s.codec?.lowercase().orEmpty() }) {
+                "srt", "subrip" -> MimeTypes.APPLICATION_SUBRIP
+                "vtt", "webvtt" -> MimeTypes.TEXT_VTT
+                "ass", "ssa" -> MimeTypes.TEXT_SSA
+                "ttml" -> MimeTypes.APPLICATION_TTML
+                else -> return@mapNotNull null
+            }
+            MediaItem.SubtitleConfiguration.Builder(Uri.parse(jf.absolute(url)))
+                .setId("jf:${s.index}")
+                .setMimeType(mime)
+                .setLanguage(s.language)
+                .setLabel(s.label)
+                .setSelectionFlags(if (s.isForced == true) C.SELECTION_FLAG_FORCED else 0)
+                .build()
+        }
+
+    // ---- Tracks
+
+    /**
+     * Puts the chosen Jellyfin streams onto ExoPlayer's tracks. Embedded tracks are matched by
+     * order within their type; external subtitles by the id they were added with.
+     */
+    private fun applyTracks() {
+        val src = source ?: return
+        val tracks = player.currentTracks
+        val b = player.trackSelectionParameters.buildUpon()
+        val transcoding = plan?.method == PlayMethod.Transcode
+
+        if (!transcoding) {
+            val groups = tracks.groups.filter { it.type == C.TRACK_TYPE_AUDIO }
+            val embedded = src.audioStreams.filter { it.isExternal != true }
+            val i = embedded.indexOfFirst { it.index == audioIndex }
+            if (i in groups.indices) b.setOverrideForType(TrackSelectionOverride(groups[i].mediaTrackGroup, 0))
+        }
+
+        val sub = src.subtitleStreams.firstOrNull { it.index == subtitleIndex }
+        val text = tracks.groups.filter { it.type == C.TRACK_TYPE_TEXT }
+        val group = when {
+            sub == null -> null
+            sub.deliveryMethod == "External" -> text.firstOrNull { g -> (0 until g.length).any { g.getTrackFormat(it).id?.endsWith("jf:${sub.index}") == true } }
+            sub.deliveryMethod == "Encode" -> null // burned into the picture by the server
+            else -> {
+                val embedded = text.filter { g -> (0 until g.length).none { g.getTrackFormat(it).id?.contains("jf:") == true } }
+                val streams = src.subtitleStreams.filter { it.isExternal != true && it.deliveryMethod != "External" }
+                streams.indexOfFirst { it.index == sub.index }.takeIf { it in embedded.indices }?.let { embedded[it] }
+            }
+        }
+        if (group != null) {
+            b.setTrackTypeDisabled(C.TRACK_TYPE_TEXT, false).setOverrideForType(TrackSelectionOverride(group.mediaTrackGroup, 0))
+        } else {
+            b.setTrackTypeDisabled(C.TRACK_TYPE_TEXT, true)
+        }
+        val params = b.build()
+        if (params != player.trackSelectionParameters) player.trackSelectionParameters = params
+    }
+
+    fun setAudio(index: Int) {
+        val it = item ?: return
+        if (index == audioIndex) return
+        audioIndex = index
+        rememberTracks(it, source?.mediaStreams.orEmpty(), index, subtitleIndex, saveAudio = true, saveSub = false)
+        say("Audio: " + (audioList.firstOrNull { s -> s.index == index }?.label ?: "Track"))
+        // Transcoding picks audio on the server, so ask again from where we are.
+        if (plan?.method == PlayMethod.Transcode) reload() else applyTracks()
+    }
+
+    fun setSubtitle(index: Int) {
+        val it = item ?: return
+        if (index == subtitleIndex) return
+        val before = source?.subtitleStreams?.firstOrNull { s -> s.index == subtitleIndex }
+        val after = source?.subtitleStreams?.firstOrNull { s -> s.index == index }
+        subtitleIndex = index
+        rememberTracks(it, source?.mediaStreams.orEmpty(), audioIndex, index, saveAudio = false, saveSub = true)
+        say(if (after == null) "Subtitles off" else "Subtitles: ${after.label}")
+        // Burned-in subtitles need a new stream from the server.
+        if (plan?.method == PlayMethod.Transcode && (before?.deliveryMethod == "Encode" || after?.deliveryMethod == "Encode")) reload() else applyTracks()
+    }
+
+    fun cycleAudio() {
+        val list = audioList
+        if (list.size < 2) return say("Only one audio track")
+        val i = list.indexOfFirst { it.index == audioIndex }
+        setAudio(list[(i + 1) % list.size].index)
+    }
+
+    fun cycleSubtitles() {
+        val options = listOf(-1) + subtitleList.map { it.index }
+        val i = options.indexOf(subtitleIndex)
+        setSubtitle(options[(i + 1) % options.size])
+    }
+
+    /** Per-show choices (§8): only what the person changed is saved. */
+    private fun rememberTracks(it: Item, streams: List<MediaStream>, audioIdx: Int?, sub: Int, saveAudio: Boolean, saveSub: Boolean) {
+        val series = it.seriesId ?: return
+        if (!saveAudio && !saveSub) return
+        val old = graph.prefs.tracks(series) ?: TrackMemory()
+        var m = old
+        if (saveAudio) m = m.copy(audioLanguage = streams.firstOrNull { s -> s.index == audioIdx }?.language ?: old.audioLanguage)
+        if (saveSub) {
+            m = if (sub < 0) m.copy(subtitlesOff = true) else m.copy(subtitlesOff = false, subtitleLanguage = streams.firstOrNull { s -> s.index == sub }?.language)
+        }
+        graph.prefs.setTracks(series, m)
+    }
+
+    private fun reload() {
+        val req = request ?: return
+        val it = item ?: return
+        val pos = player.currentPosition
+        report(PlaybackEvent.Stopped)
+        started = false
+        load(req.copy(itemId = it.id, fromStart = false, mediaSourceId = source?.id, audioIndex = audioIndex, subtitleIndex = subtitleIndex, rememberAudio = false, rememberSubtitle = false), keepPositionMs = pos)
+    }
+
+    // ---- Controls
+
+    fun togglePlay() {
+        if (player.isPlaying) player.pause() else {
+            if (player.playbackState == Player.STATE_ENDED) player.seekTo(0)
+            player.play()
+        }
+    }
+
+    fun seekBy(seconds: Int) {
+        val to = (player.currentPosition + seconds * 1000L).coerceAtLeast(0).let { t -> if (durationMs > 0) t.coerceAtMost(durationMs) else t }
+        player.seekTo(to)
+        positionMs = to
+        val amount = if (kotlin.math.abs(seconds) % 60 == 0) "${kotlin.math.abs(seconds) / 60} min" else "${kotlin.math.abs(seconds)} s"
+        say(if (seconds >= 0) "Forward $amount" else "Back $amount")
+        report(PlaybackEvent.Progress, eventName = "timeupdate")
+    }
+
+    fun seekTo(ms: Long) {
+        player.seekTo(ms.coerceAtLeast(0).let { t -> if (durationMs > 0) t.coerceAtMost(durationMs) else t })
+        positionMs = ms
+        report(PlaybackEvent.Progress, eventName = "timeupdate")
+    }
+
+    fun chapter(forward: Boolean) {
+        val chapters = item?.chapters.orEmpty().map { it.startPositionTicks / 10_000 }
+        val now = player.currentPosition
+        val target = if (forward) chapters.firstOrNull { it > now + 1_000 } else chapters.lastOrNull { it < now - 3_000 } ?: 0L
+        if (target == null) {
+            if (forward) next?.let { playNext() } ?: say("No more chapters")
+            return
+        }
+        player.seekTo(target)
+        say(if (forward) "Next chapter" else "Previous chapter")
+    }
+
+    fun skipIntro() {
+        val end = segments.introEnd ?: return
+        seekTo((end * 1000).toLong())
+        say("Skipped intro")
+    }
+
+    fun playNext() {
+        val n = next ?: return
+        report(PlaybackEvent.Stopped)
+        started = false
+        PlaybackBus.ended.value++
+        segments = Segments()
+        next = null
+        val req = PlayRequest(n.id)
+        request = req
+        load(req)
+    }
+
+    fun toggleFit() {
+        fit = !fit
+        graph.prefs.fitToScreen = fit
+        say(if (fit) "Fit to screen" else "Fill screen")
+    }
+
+    fun say(text: String) {
+        feedback = Feedback(++feedbackId, text)
+    }
+
+    /** Address of one trickplay sheet for the scrub preview, or null when there is none. */
+    fun trickplayUrl(sheet: Int): String? {
+        val t = thumbs ?: return null
+        val id = item?.id ?: return null
+        return jf?.trickplaySheet(id, t.sourceId, t.info.width, sheet)
+    }
+
+    fun clearFeedback(id: Long) {
+        if (feedback?.id == id) feedback = null
+    }
+
+    private fun onEnded() {
+        if (next != null) playNext() else stop()
+    }
+
+    private fun onPlaybackError(e: PlaybackException) {
+        val it = item
+        // Direct play failed on this phone: ask the server to convert it, once.
+        if (it != null && !triedTranscode && plan?.method == PlayMethod.DirectPlay) {
+            triedTranscode = true
+            val pos = player.currentPosition
+            val jf = jf ?: return
+            viewModelScope.launch {
+                try {
+                    prepare(jf, it, source?.id, pos * 10_000, forceTranscode = true)
+                } catch (x: CancellationException) {
+                    throw x
+                } catch (x: Exception) {
+                    error = x.message ?: "Couldn't play this title."
+                }
+            }
+            return
+        }
+        error = when (e.errorCode) {
+            PlaybackException.ERROR_CODE_IO_NETWORK_CONNECTION_FAILED, PlaybackException.ERROR_CODE_IO_NETWORK_CONNECTION_TIMEOUT -> "Couldn't reach the server."
+            PlaybackException.ERROR_CODE_IO_BAD_HTTP_STATUS -> "The server stopped sending the video."
+            else -> "This phone couldn't play the video (${e.errorCodeName})."
+        }
+    }
+
+    fun retry() {
+        val req = request ?: return
+        triedTranscode = false
+        load(req.copy(itemId = item?.id ?: req.itemId), keepPositionMs = player.currentPosition.takeIf { it > 0 })
+    }
+
+    /** Stop for good: final report, then the screen closes. */
+    fun stop() {
+        if (started) report(PlaybackEvent.Stopped)
+        started = false
+        player.stop()
+        finished = true
+        PlaybackBus.ended.value++
+    }
+
+    // ---- Progress reports (§8): start, every 10 s, pause, seek and stop
+
+    private fun startReporter() {
+        reporter?.cancel()
+        reporter = viewModelScope.launch {
+            while (isActive) {
+                delay(10_000)
+                if (player.isPlaying) report(PlaybackEvent.Progress, eventName = "timeupdate")
+            }
+        }
+    }
+
+    private fun report(event: PlaybackEvent, eventName: String? = null) {
+        val jf = jf ?: return
+        val it = item ?: return
+        val src = source ?: return
+        val body = PlaybackReport(
+            itemId = it.id,
+            mediaSourceId = src.id,
+            playSessionId = playSessionId,
+            positionTicks = player.currentPosition.coerceAtLeast(0) * 10_000,
+            isPaused = !player.isPlaying,
+            isMuted = player.volume == 0f,
+            playMethod = plan?.method?.wire ?: PlayMethod.DirectPlay.wire,
+            audioStreamIndex = audioIndex,
+            subtitleStreamIndex = subtitleIndex,
+            eventName = eventName,
+        )
+        // Stop reports must get out even as the screen closes.
+        graph.appScope.launch { jf.report(event, body) }
+    }
+
+    override fun onCleared() {
+        if (started) report(PlaybackEvent.Stopped)
+        ticker?.cancel()
+        reporter?.cancel()
+        if (PlaybackBus.player === player) PlaybackBus.player = null
+        player.release()
+        super.onCleared()
+    }
+}
