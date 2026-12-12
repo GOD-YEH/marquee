@@ -7,7 +7,7 @@ import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
-import androidx.compose.foundation.clipToBounds
+import androidx.compose.ui.draw.clipToBounds
 import androidx.compose.foundation.gestures.detectDragGestures
 import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.layout.Arrangement
@@ -343,7 +343,7 @@ private fun Controls(model: PlayerModel, onClose: () -> Unit, onPip: () -> Unit,
     }
 }
 
-@OptIn(ExperimentalMaterial3Api::class)
+@kotlin.OptIn(ExperimentalMaterial3Api::class)
 @Composable
 private fun Timeline(model: PlayerModel, onScrub: (Long?) -> Unit) {
     var dragging by remember { mutableStateOf(false) }
@@ -438,7 +438,7 @@ private fun PromptButton(model: PlayerModel, lifted: Boolean, modifier: Modifier
     }
 }
 
-@OptIn(ExperimentalMaterial3Api::class)
+@kotlin.OptIn(ExperimentalMaterial3Api::class)
 @Composable
 private fun TrackSheet(model: PlayerModel, sheet: Sheet, onDismiss: () -> Unit) {
     val state = rememberModalBottomSheetState(skipPartiallyExpanded = true)

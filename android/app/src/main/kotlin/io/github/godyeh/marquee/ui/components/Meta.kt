@@ -29,7 +29,6 @@ fun MetaLine(it: Item, extra: List<String> = emptyList(), genres: Int = 3, modif
         modifier,
         horizontalArrangement = Arrangement.spacedBy(MqSpace.sp3),
         verticalArrangement = Arrangement.spacedBy(MqSpace.sp1),
-        itemVerticalAlignment = Alignment.CenterVertically,
     ) {
         it.communityRating?.takeIf { r -> r > 0 }?.let { r ->
             val v = String.format(Locale.US, "%.1f", r)

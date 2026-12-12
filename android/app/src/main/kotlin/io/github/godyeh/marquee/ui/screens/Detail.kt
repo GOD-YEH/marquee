@@ -196,7 +196,7 @@ private fun DetailHead(it: Item, onChanged: () -> Unit) {
             it.taglines.firstOrNull()?.let { t -> Text(t, color = MqColor.text2, style = MaterialTheme.typography.titleMedium) }
             it.overview?.let { o -> Text(o, color = MqColor.text2, style = MaterialTheme.typography.bodyLarge) }
 
-            FlowRow(horizontalArrangement = Arrangement.spacedBy(MqSpace.sp3), verticalArrangement = Arrangement.spacedBy(MqSpace.sp3), itemVerticalAlignment = Alignment.CenterVertically) {
+            FlowRow(horizontalArrangement = Arrangement.spacedBy(MqSpace.sp3), verticalArrangement = Arrangement.spacedBy(MqSpace.sp3)) {
                 if (playsItself && hasResume) {
                     MqButton("Resume", { nav.play(it, request) }, kind = ButtonKind.Primary, icon = R.drawable.ic_play, sub = remaining(it))
                     MqButton("Start Over", { nav.play(it, request.copy(fromStart = true)) }, icon = R.drawable.ic_restart)
@@ -223,7 +223,7 @@ private fun DetailHead(it: Item, onChanged: () -> Unit) {
                 }
             }
             if (playsItself && source != null) {
-                FlowRow(horizontalArrangement = Arrangement.spacedBy(MqSpace.sp2), verticalArrangement = Arrangement.spacedBy(MqSpace.sp2), itemVerticalAlignment = Alignment.CenterVertically) {
+                FlowRow(horizontalArrangement = Arrangement.spacedBy(MqSpace.sp2), verticalArrangement = Arrangement.spacedBy(MqSpace.sp2)) {
                     if (sources.size > 1) {
                         MqSelect("Version", sources.map { s -> s.name ?: s.container.orEmpty() }, sources.indexOf(source), { i -> srcId = sources[i].id })
                     }
