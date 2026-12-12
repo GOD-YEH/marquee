@@ -24,7 +24,8 @@ jobs:
           distribution: temurin
           java-version: 17
 
-      - uses: android-actions/setup-android@v3
+      # Uses the Android SDK already installed on GitHub's Ubuntu runners (ANDROID_HOME).
+      # The workflow doesn't install SDK packages or accept SDK licences itself.
 
       - uses: gradle/actions/setup-gradle@v4
 
