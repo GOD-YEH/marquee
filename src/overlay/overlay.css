@@ -679,7 +679,9 @@ html.overlay-mode body {
   width: 120px;
   aspect-ratio: 16 / 9;
   object-fit: cover;
-  border-radius: calc(var(--r-panel) - 8px); /* concentric: card corner minus its 8px padding */
+  /* Nested corners (STANDARDS §3): the thumbnail's left corners sit 8 px inside the card's.
+     d = 8 ≤ R / 2 = 12, so they are R − d; the right corners aren't nested and keep r-inner. */
+  border-radius: calc(var(--r-panel) - 8px) var(--r-inner) var(--r-inner) calc(var(--r-panel) - 8px);
 }
 .upnext-text {
   min-width: 0;
