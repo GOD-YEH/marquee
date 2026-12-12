@@ -1,0 +1,168 @@
+package io.github.godyeh.marquee.data
+
+import android.content.Context
+import android.media.MediaCodecList
+import android.security.keystore.KeyGenParameterSpec
+import android.security.keystore.KeyProperties
+import android.util.Base64
+import androidx.core.content.edit
+import io.github.godyeh.marquee.core.DeviceCaps
+import io.github.godyeh.marquee.core.MarqueeJson
+import io.github.godyeh.marquee.core.Session
+import io.github.godyeh.marquee.core.TrackMemory
+import java.security.KeyStore
+import java.util.UUID
+import javax.crypto.Cipher
+import javax.crypto.KeyGenerator
+import javax.crypto.SecretKey
+import javax.crypto.spec.GCMParameterSpec
+
+/**
+ * The signed-in session. The access token is encrypted at rest with an AES key that never leaves
+ * the Android Keystore (STANDARDS §12). The token is never logged.
+ */
+class SessionStore(context: Context) {
+    private val prefs = context.getSharedPreferences("session", Context.MODE_PRIVATE)
+
+    fun load(): Session? {
+        val server = prefs.getString("server", null) ?: return null
+        val userId = prefs.getString("userId", null) ?: return null
+        val userName = prefs.getString("userName", null) ?: return null
+        val sealed = prefs.getString("token", null) ?: return null
+        val token = runCatching { Vault.open(sealed) }.getOrNull() ?: return null
+        return Session(server, token, userId, userName, prefs.getString("serverName", null))
+    }
+
+    fun save(s: Session) {
+        prefs.edit {
+            putString("server", s.server)
+            putString("userId", s.userId)
+            putString("userName", s.userName)
+            putString("serverName", s.serverName)
+            putString("token", Vault.seal(s.token))
+            // Remembered for the sign-in screen after signing out.
+            putString("lastServer", s.server)
+            putString("lastUser", s.userName)
+        }
+    }
+
+    fun clear() {
+        prefs.edit {
+            remove("token")
+            remove("userId")
+            remove("server")
+        }
+    }
+
+    val lastServer: String? get() = prefs.getString("lastServer", null)
+    val lastUser: String? get() = prefs.getString("lastUser", null)
+}
+
+private object Vault {
+    private const val ALIAS = "marquee.session"
+    private const val TRANSFORM = "AES/GCM/NoPadding"
+
+    private fun key(): SecretKey {
+        val ks = KeyStore.getInstance("AndroidKeyStore").apply { load(null) }
+        (ks.getKey(ALIAS, null) as? SecretKey)?.let { return it }
+        val gen = KeyGenerator.getInstance(KeyProperties.KEY_ALGORITHM_AES, "AndroidKeyStore")
+        gen.init(
+            KeyGenParameterSpec.Builder(ALIAS, KeyProperties.PURPOSE_ENCRYPT or KeyProperties.PURPOSE_DECRYPT)
+                .setBlockModes(KeyProperties.BLOCK_MODE_GCM)
+                .setEncryptionPaddings(KeyProperties.ENCRYPTION_PADDING_NONE)
+                .setKeySize(256)
+                .build(),
+        )
+        return gen.generateKey()
+    }
+
+    fun seal(plain: String): String {
+        val c = Cipher.getInstance(TRANSFORM)
+        c.init(Cipher.ENCRYPT_MODE, key())
+        val iv = Base64.encodeToString(c.iv, Base64.NO_WRAP)
+        val data = Base64.encodeToString(c.doFinal(plain.toByteArray()), Base64.NO_WRAP)
+        return "$iv:$data"
+    }
+
+    fun open(sealed: String): String {
+        val (iv, data) = sealed.split(':', limit = 2)
+        val c = Cipher.getInstance(TRANSFORM)
+        c.init(Cipher.DECRYPT_MODE, key(), GCMParameterSpec(128, Base64.decode(iv, Base64.NO_WRAP)))
+        return String(c.doFinal(Base64.decode(data, Base64.NO_WRAP)))
+    }
+}
+
+/** Small remembered choices: device id, per-library sort and filter, per-show tracks. */
+class Prefs(context: Context) {
+    private val prefs = context.getSharedPreferences("prefs", Context.MODE_PRIVATE)
+
+    val deviceId: String
+        get() = prefs.getString("deviceId", null) ?: UUID.randomUUID().toString().also { prefs.edit { putString("deviceId", it) } }
+
+    data class LibraryPrefs(val sort: Int = 0, val unwatched: Boolean = false)
+
+    fun library(id: String) = LibraryPrefs(prefs.getInt("lib.$id.sort", 0), prefs.getBoolean("lib.$id.unwatched", false))
+
+    fun setLibrary(id: String, p: LibraryPrefs) = prefs.edit {
+        putInt("lib.$id.sort", p.sort)
+        putBoolean("lib.$id.unwatched", p.unwatched)
+    }
+
+    fun tracks(seriesId: String): TrackMemory? =
+        prefs.getString("tracks.$seriesId", null)?.let { runCatching { MarqueeJson.decodeFromString(TrackMemory.serializer(), it) }.getOrNull() }
+
+    fun setTracks(seriesId: String, m: TrackMemory) = prefs.edit {
+        putString("tracks.$seriesId", MarqueeJson.encodeToString(TrackMemory.serializer(), m))
+    }
+
+    /** Keep playing audio after leaving the player. Off by default (§11, Android). */
+    var backgroundAudio: Boolean
+        get() = prefs.getBoolean("player.background", false)
+        set(v) = prefs.edit { putBoolean("player.background", v) }
+
+    var fitToScreen: Boolean
+        get() = prefs.getBoolean("player.fit", true)
+        set(v) = prefs.edit { putBoolean("player.fit", v) }
+}
+
+/** What this phone decodes in hardware or software, mapped to Jellyfin codec names. */
+object DeviceCapsProbe {
+    private val VIDEO = mapOf(
+        "video/avc" to "h264",
+        "video/hevc" to "hevc",
+        "video/x-vnd.on2.vp9" to "vp9",
+        "video/av01" to "av1",
+        "video/mp4v-es" to "mpeg4",
+        "video/mpeg2" to "mpeg2video",
+    )
+    private val AUDIO = mapOf(
+        "audio/mp4a-latm" to "aac",
+        "audio/mpeg" to "mp3",
+        "audio/opus" to "opus",
+        "audio/vorbis" to "vorbis",
+        "audio/flac" to "flac",
+        "audio/ac3" to "ac3",
+        "audio/eac3" to "eac3",
+        "audio/eac3-joc" to "eac3",
+        "audio/true-hd" to "truehd",
+        "audio/vnd.dts" to "dts",
+        "audio/vnd.dts.hd" to "dts",
+        "audio/raw" to "pcm_s16le",
+    )
+
+    fun probe(): DeviceCaps {
+        val video = linkedSetOf("h264")
+        val audio = linkedSetOf("aac", "mp3", "flac", "opus", "vorbis") // ExoPlayer decodes these in software
+        runCatching {
+            for (info in MediaCodecList(MediaCodecList.REGULAR_CODECS).codecInfos) {
+                if (info.isEncoder) continue
+                for (type in info.supportedTypes) {
+                    VIDEO[type.lowercase()]?.let { video += it }
+                    AUDIO[type.lowercase()]?.let { audio += it }
+                }
+            }
+        }
+        if ("pcm_s16le" in audio) audio += listOf("pcm_s24le", "pcm_s16be")
+        return DeviceCaps(video, audio)
+    }
+}

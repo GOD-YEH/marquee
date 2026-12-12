@@ -1,0 +1,11 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- From docs/logo.svg: the marquee screen with its bulbs and the play mark, sized for the adaptive icon safe zone. -->
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="108dp" android:height="108dp"
+    android:viewportWidth="108" android:viewportHeight="108">
+    <group android:scaleX="0.34" android:scaleY="0.34" android:translateX="10.48" android:translateY="10.48">
+        <path android:fillColor="#FF14102A" android:pathData="M66,58h124a26,26 0 0 1 26,26v88a26,26 0 0 1 -26,26h-124a26,26 0 0 1 -26,-26v-88a26,26 0 0 1 26,-26z" />
+        <path android:fillColor="#FFFFE9A8" android:pathData="M63,76a5,5 0 1,0 10,0a5,5 0 1,0 -10,0M93,76a5,5 0 1,0 10,0a5,5 0 1,0 -10,0M123,76a5,5 0 1,0 10,0a5,5 0 1,0 -10,0M153,76a5,5 0 1,0 10,0a5,5 0 1,0 -10,0M183,76a5,5 0 1,0 10,0a5,5 0 1,0 -10,0M63,180a5,5 0 1,0 10,0a5,5 0 1,0 -10,0M93,180a5,5 0 1,0 10,0a5,5 0 1,0 -10,0M123,180a5,5 0 1,0 10,0a5,5 0 1,0 -10,0M153,180a5,5 0 1,0 10,0a5,5 0 1,0 -10,0M183,180a5,5 0 1,0 10,0a5,5 0 1,0 -10,0M53,112a5,5 0 1,0 10,0a5,5 0 1,0 -10,0M53,144a5,5 0 1,0 10,0a5,5 0 1,0 -10,0M193,112a5,5 0 1,0 10,0a5,5 0 1,0 -10,0M193,144a5,5 0 1,0 10,0a5,5 0 1,0 -10,0" />
+        <path android:fillColor="#FFFFFFFF" android:strokeColor="#FFFFFFFF" android:strokeWidth="10" android:strokeLineJoin="round" android:pathData="M112,104L156,128L112,152Z" />
+    </group>
+</vector>
