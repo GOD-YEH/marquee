@@ -125,9 +125,21 @@ Design, UX and engineering rules shared by the desktop, web and Android clients 
 | `npm run typecheck` | Type-check the project |
 | `npm run mock` | Start a fake Jellyfin on `http://127.0.0.1:8097` (user `tester`, password `test`) with sample movies and shows, a generated video, SRT/ASS subtitles, intro/outro markers, trickplay thumbnails, Quick Connect and progress tracking |
 | `npm run dist` | Build the installer and portable exe |
+| `npm run web:dev` | Run the web version with hot reload on `http://localhost:5174` |
+| `npm run web:build` | Build the web version into `dist-web/` |
+| `npm run web:preview` | Serve the built web version on `http://localhost:4174` |
 
 - Set `MARQUEE_USER_DATA` to a folder to test with a separate profile.
 - Set `MARQUEE_TEST_URL` to anything mpv can open (e.g. `av://lavfi:testsrc2`) before `npm run dev` / `npm start` to preview the player without Jellyfin.
+
+### 🌐 Web version
+
+The same app runs in a browser: `npm run web:build`, then serve `dist-web/` from any static host. Pages have real addresses (`/item/…`, `/library/…`, `/search?q=…`), so the host must answer unknown paths with `index.html` (the SPA fallback most hosts offer).
+
+- **Same address scheme as your server.** A page served over https can't talk to an `http://` Jellyfin server, so serve both over https, or both over http on your own network.
+- **CORS.** The browser calls your Jellyfin server directly. Jellyfin allows this by default; a reverse proxy in front of it must pass the CORS headers through.
+- **Playback.** Files the browser can decode play as they are; anything else (most MKV with DTS or TrueHD audio, 10-bit H.264, picture subtitles) is converted by the server, so its transcoding has to work.
+- **Sign-in** lasts until the tab is closed. Video and thumbnail addresses carry your access token, because a browser video can't send it any other way.
 
 <details>
 <summary><b>Project layout</b></summary>
@@ -144,8 +156,11 @@ electron/
 src/
 ├── api/jellyfin.ts   REST client and artwork helpers
 ├── overlay/          player controls (bar, timeline, settings sheet)
+├── web/              web version: browser player, window.marquee stand-in, routing
 ├── screens/          app screens
 └── components/       shared UI
+web/
+└── index.html        web version's page (vite.web.config.ts builds it)
 resources/mpv/
 ├── mpv.conf          Marquee's own mpv profile (your global mpv config is left alone)
 ├── input.conf        key bindings

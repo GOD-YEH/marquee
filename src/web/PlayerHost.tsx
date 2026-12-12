@@ -1,0 +1,162 @@
+// Shows the web player over the app while a video plays: the <video> element,
+// the subtitles, and the same player controls the desktop app draws in its
+// overlay window (src/overlay). The app underneath is made inert meanwhile, so
+// keys, clicks and screen readers only reach the player.
+import { useEffect, useRef, useState } from 'react';
+import type { OverlayState } from '../../electron/types';
+import PlayerOverlay from '../overlay/PlayerOverlay';
+import { engine } from './bridge';
+import { cuesAt, type Cue } from './vtt';
+
+export default function PlayerHost() {
+  const [active, setActive] = useState(engine.active);
+  useEffect(() => engine.onActive(setActive), []);
+  return active ? <Player /> : null;
+}
+
+function Player() {
+  const hostRef = useRef<HTMLDivElement>(null);
+  const videoRef = useRef<HTMLVideoElement>(null);
+
+  useEffect(() => {
+    const host = hostRef.current!;
+    const video = videoRef.current!;
+    const html = document.documentElement;
+    const app = document.getElementById('root');
+    const before = document.activeElement as HTMLElement | null;
+    html.classList.add('player-open');
+    app?.setAttribute('inert', '');
+    app?.setAttribute('aria-hidden', 'true');
+    host.focus();
+    engine.attach(host, video);
+    const onFs = () => engine.setFullscreen(!!document.fullscreenElement);
+    document.addEventListener('fullscreenchange', onFs);
+    onFs();
+    return () => {
+      document.removeEventListener('fullscreenchange', onFs);
+      engine.detach(video);
+      html.classList.remove('player-open');
+      app?.removeAttribute('inert');
+      app?.removeAttribute('aria-hidden');
+      before?.focus?.();
+    };
+  }, []);
+
+  return (
+    <div ref={hostRef} className="web-player" role="dialog" aria-modal="true" aria-label="Video player" tabIndex={-1}>
+      <video ref={videoRef} className="web-video" playsInline preload="auto" />
+      <Subtitles video={videoRef} />
+      <PlayerOverlay />
+    </div>
+  );
+}
+
+// mpv sizes subtitles in pixels of a 720-line picture; these match resources/mpv/mpv.conf.
+const MPV_FONT = 40;
+const MPV_MARGIN = 22;
+
+/**
+ * Draws the chosen text subtitle with the player's subtitle settings: size,
+ * font, colour, bold/italic, outline, shadow, background, position and delay.
+ * Lifts above the controls while they show, like mpv does on desktop.
+ */
+function Subtitles({ video }: { video: React.RefObject<HTMLVideoElement> }) {
+  const [s, setS] = useState<OverlayState>(engine.getState());
+  const [shown, setShown] = useState<Cue[]>([]);
+  const [height, setHeight] = useState(window.innerHeight);
+  const [lift, setLift] = useState(0);
+  const delayRef = useRef(0);
+  delayRef.current = Number(s.props['sub-delay']) || 0;
+
+  useEffect(() => engine.onState(setS), []);
+
+  useEffect(() => {
+    const onResize = () => setHeight(window.innerHeight);
+    window.addEventListener('resize', onResize);
+    let raf = 0;
+    let last: Cue[] = [];
+    const tick = () => {
+      const v = video.current;
+      if (v) {
+        const now = cuesAt(engine.cues, v.currentTime - delayRef.current);
+        if (now.length !== last.length || now.some((c, i) => c !== last[i])) {
+          last = now;
+          setShown(now);
+        }
+        setLift((l) => (l === engine.subLift ? l : engine.subLift));
+      }
+      raf = requestAnimationFrame(tick);
+    };
+    raf = requestAnimationFrame(tick);
+    return () => {
+      cancelAnimationFrame(raf);
+      window.removeEventListener('resize', onResize);
+    };
+  }, [video]);
+
+  if (!shown.length) return null;
+  const p = s.props;
+  const unit = height / 720;
+  const size = MPV_FONT * unit * (Number(p['sub-scale']) || 1);
+  const outline = Number(p['sub-border-size']) * unit;
+  const shadow = Number(p['sub-shadow-offset']) * unit;
+  const box = p['sub-border-style'] === 'background-box' ? 'rgba(0, 0, 0, 0.55)' : p['sub-border-style'] === 'opaque-box' ? 'rgba(0, 0, 0, 0.85)' : '';
+  const color = cssColor(String(p['sub-color']));
+  const shadows = [
+    !box && outline > 0 && outlineShadow(outline),
+    !box && shadow > 0 && `${shadow}px ${shadow}px ${Math.max(1, shadow)}px rgba(0, 0, 0, 0.5)`,
+  ]
+    .filter(Boolean)
+    .join(', ');
+  const pos = Math.min(100, Math.max(0, Number(p['sub-pos']) || 100));
+  const bottom = (100 - pos) + lift;
+
+  return (
+    <div className="web-subs" aria-live="off" style={{ bottom: `calc(${bottom}% + ${MPV_MARGIN * unit}px)` }}>
+      {shown.map((c, ci) =>
+        c.lines.map((line, li) => (
+          <div
+            key={`${ci}-${li}`}
+            className="web-sub-line"
+            style={{
+              fontFamily: `"${p['sub-font']}", ${fallbackFonts}`,
+              fontSize: `${size}px`,
+              fontWeight: p['sub-bold'] || /semibold/i.test(String(p['sub-font'])) ? 600 : 400,
+              fontStyle: p['sub-italic'] ? 'italic' : undefined,
+              color,
+              textShadow: shadows || undefined,
+              background: box || undefined,
+              padding: box ? `${0.08 * size}px ${0.3 * size}px` : undefined,
+            }}
+          >
+            {line.map((span, si) => (
+              <span key={si} style={{ fontWeight: span.b ? 700 : undefined, fontStyle: span.i ? 'italic' : undefined, textDecoration: span.u ? 'underline' : undefined }}>
+                {span.text}
+              </span>
+            ))}
+          </div>
+        )),
+      )}
+    </div>
+  );
+}
+
+const fallbackFonts = "'Segoe UI', -apple-system, BlinkMacSystemFont, system-ui, sans-serif";
+
+/** mpv colours are #AARRGGBB or #RRGGBB; CSS wants #RRGGBBAA. */
+function cssColor(c: string) {
+  const hex = c.replace('#', '');
+  if (hex.length === 8) return `#${hex.slice(2)}${hex.slice(0, 2)}`;
+  if (hex.length === 6) return `#${hex}`;
+  return '#ffffff';
+}
+
+/** A text outline made of shadows in eight directions (works in every browser, unlike -webkit-text-stroke on its own). */
+function outlineShadow(w: number) {
+  const out: string[] = [];
+  for (let a = 0; a < 8; a++) {
+    const r = (a * Math.PI) / 4;
+    out.push(`${(Math.cos(r) * w).toFixed(2)}px ${(Math.sin(r) * w).toFixed(2)}px 0 #000`);
+  }
+  return out.join(', ');
+}

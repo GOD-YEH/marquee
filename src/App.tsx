@@ -12,6 +12,8 @@ import Search from './screens/Search';
 import Favorites from './screens/Favorites';
 import Person from './screens/Person';
 import Settings from './screens/Settings';
+import { IS_WEB } from './platform';
+import { initialStack, pushStack, replaceStack } from './web/routes';
 import './styles.css';
 
 /** How many screens stay mounted behind the current one. */
@@ -20,7 +22,8 @@ const KEEP_ALIVE = 5;
 export default function App() {
   const [booting, setBooting] = useState(true);
   const [session, setSession] = useState<Session | null>(null);
-  const [stack, setStack] = useState<Route[]>([{ name: 'home' }]);
+  // On the web the address bar says which screen to open (a link, a reload); the desktop app starts at Home.
+  const [stack, setStack] = useState<Route[]>(() => (IS_WEB ? initialStack() : [{ name: 'home' }]));
   const [refreshKey, setRefreshKey] = useState(0);
   const [views, setViews] = useState<Item[]>([]);
   const [toast, setToast] = useState<{ msg: string; kind: 'info' | 'error' } | null>(null);
@@ -46,6 +49,7 @@ export default function App() {
     setRelogin({ server: cur.server, serverName: cur.serverName, userName: cur.userName });
     setSession(null);
     setStack([{ name: 'home' }]);
+    if (IS_WEB) replaceStack([{ name: 'home' }]);
     setToast(null);
   }, []);
 
@@ -123,12 +127,54 @@ export default function App() {
     }
     scrolls.current[s.length - 1] = window.scrollY;
     wentBack.current = false;
-    setStack(r.name === 'home' ? [r] : [...s, r]);
+    const next = r.name === 'home' ? [r] : [...s, r];
+    if (IS_WEB) pushStack(next);
+    setStack(next);
   }, []);
   const back = useCallback(() => {
+    // On the web, back is the browser's back: the popstate handler below restores the stack.
+    if (IS_WEB) {
+      if (stackRef.current.length > 1) history.back();
+      return;
+    }
     wentBack.current = true;
     setStack((s) => (s.length > 1 ? s.slice(0, -1) : s));
   }, []);
+
+  // Web: the browser's back and forward buttons (and Esc, via back()) move through the saved stacks.
+  useEffect(() => {
+    if (!IS_WEB) return;
+    history.scrollRestoration = 'manual';
+    if (!history.state?.stack) replaceStack(stackRef.current);
+    const onPop = (e: PopStateEvent) => {
+      const next: Route[] | undefined = e.state?.stack;
+      if (!Array.isArray(next) || !next.length) return;
+      const cur = stackRef.current;
+      if (next.length > cur.length) scrolls.current[cur.length - 1] = window.scrollY;
+      wentBack.current = next.length < cur.length;
+      setStack(next);
+    };
+    window.addEventListener('popstate', onPop);
+    return () => window.removeEventListener('popstate', onPop);
+  }, []);
+
+  // A library or person opened from a link has only an id; fill in its name once the libraries load.
+  useEffect(() => {
+    if (!IS_WEB || !views.length) return;
+    setStack((s) => {
+      let changed = false;
+      const next = s.map((r) => {
+        if (r.name !== 'library' || r.title) return r;
+        const v = views.find((x) => x.Id === r.id);
+        if (!v) return r;
+        changed = true;
+        return { ...r, title: v.Name, collectionType: v.CollectionType };
+      });
+      if (!changed) return s;
+      replaceStack(next);
+      return next;
+    });
+  }, [views]);
 
   // New screens open at the top; going back returns to where that screen was scrolled.
   useLayoutEffect(() => {
@@ -147,7 +193,7 @@ export default function App() {
     const r = stack[stack.length - 1];
     const t =
       r.name === 'library' || r.name === 'person'
-        ? r.title
+        ? r.title || names[r.id]
         : r.name === 'detail'
           ? names[r.id]
           : r.name === 'search'
@@ -162,6 +208,8 @@ export default function App() {
 
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
+      // The web player sits on top of the app in the same page and handles its own keys.
+      if (IS_WEB && document.documentElement.classList.contains('player-open')) return;
       const el = e.target as HTMLElement;
       const typing = el?.tagName === 'INPUT' || el?.tagName === 'TEXTAREA' || el?.tagName === 'SELECT' || el?.isContentEditable;
       // Ctrl+F (Cmd+F on Mac) opens Search from anywhere.
@@ -180,10 +228,11 @@ export default function App() {
       // Esc in a field with text clears the field first; only an empty field (or no field) goes back.
       if (e.key === 'Escape' && (el?.tagName === 'INPUT' || el?.tagName === 'TEXTAREA') && (el as HTMLInputElement).value) return;
       if ((e.key === 'Escape' || (e.key === 'Backspace' && !typing)) && stack.length > 1) back();
-      if (e.key === 'BrowserBack' || (e.altKey && e.key === 'ArrowLeft')) back();
+      // In a browser these already go back by themselves; handling them too would go back twice.
+      if (!IS_WEB && (e.key === 'BrowserBack' || (e.altKey && e.key === 'ArrowLeft'))) back();
     };
     const onMouse = (e: MouseEvent) => {
-      if (e.button === 3) back();
+      if (!IS_WEB && e.button === 3) back();
     };
     window.addEventListener('keydown', onKey);
     window.addEventListener('mouseup', onMouse);
@@ -241,6 +290,7 @@ export default function App() {
     setRelogin(null);
     setSession(null);
     setStack([{ name: 'home' }]);
+    if (IS_WEB) replaceStack([{ name: 'home' }]);
   }, [jf]);
 
   if (booting)
