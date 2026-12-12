@@ -104,7 +104,16 @@ Easing `ease` = cubic-bezier(0.2, 0.7, 0.2, 1). Durations: 150 ms press, 200 ms 
 
 - **Anything you press or type in is a capsule** (`r-full`): buttons, fields, selects, chips, tabs, search box, icon buttons (which become circles).
 - **Anything that holds content is a rounded rectangle**, rounder as it gets bigger: artwork `r-sm`, panels `r-md`, dialogs `r-lg`.
-- **Nested corners are concentric:** outer radius = inner radius + the padding between them (e.g. episode row = `radius + 12px` around its 12 px-inset artwork).
+- **Nested corners follow the gap between them.** This applies where a shape sits in a corner of its container with the same gap on both sides. Change only the inner radius r; keep layout, colours, strokes and sizes.
+  - R is the container's outer radius and B is the inner shape's radius on its own.
+  - d is the distance between the two outer edges along a straight side. With an inside stroke, d = stroke width + padding; if you measured the total, count the stroke once.
+  - d ≤ 0.5R: r = R − d, so the two arcs share a centre.
+  - 0.5R < d ≤ 1.25R: r = 0.5R.
+  - 1.25R < d < 2R: r moves linearly from 0.5R to B.
+  - d ≥ 2R: r = B.
+  - r is never more than half the inner shape's short side. Capsules keep their capsule shape, and corners with uneven gaps keep their own shape.
+  - A focus ring drawn just outside a control is the outer shape: its radius is the control's radius plus the gap.
+  - Example: a thumbnail inside a 10 px panel with 8 px padding has d = 8, so r = 0.5R = 5. Android has this as `nestedRadius()` in `android/core`.
 
 ## 4. Components
 
@@ -221,7 +230,7 @@ Electron 33, React 18, TypeScript, Vite. mpv plays everything directly; the play
 Copy into a pull request when it touches UI:
 
 - [ ] Uses tokens only (colour, type, spacing, corners, motion)
-- [ ] Controls are capsules; containers are rounded rectangles; nested corners concentric
+- [ ] Controls are capsules; containers are rounded rectangles; nested corners follow the gap rule in §3
 - [ ] Loading, empty and error states present; refresh failures keep content
 - [ ] Back returns to the same place
 - [ ] Keyboard reachable, visible focus, accessible names (touch targets ≥ 48 dp on Android)
