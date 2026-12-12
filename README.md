@@ -117,6 +117,8 @@ mpv plays in its own window. The controls are drawn in a transparent window pinn
 
 ## 🧪 Development
 
+Design, UX and engineering rules shared by the desktop, web and Android clients are in [docs/STANDARDS.md](docs/STANDARDS.md). Read it before changing the UI.
+
 | Command | What it does |
 |---|---|
 | `npm run dev` | Run with hot reload |
