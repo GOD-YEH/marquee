@@ -1,0 +1,26 @@
+// Entry point of the web version (web/index.html). Puts the browser bridge in
+// place of Electron's window.marquee, then shows the same app as on desktop,
+// with the browser player on top when a video plays.
+import React from 'react';
+import { createRoot } from 'react-dom/client';
+import { installBridge } from './bridge';
+import './web.css';
+
+installBridge();
+
+const html = document.documentElement;
+// platform-web drops the desktop window-button spacing; platform-mac shows ⌘ in key hints.
+html.classList.add('platform-web', /Mac OS X|Macintosh|iPhone|iPad/.test(navigator.userAgent) ? 'platform-mac' : 'platform-other');
+
+Promise.all([import('../App'), import('./PlayerHost')]).then(([{ default: App }, { default: PlayerHost }]) => {
+  createRoot(document.getElementById('root')!).render(
+    <React.StrictMode>
+      <App />
+    </React.StrictMode>,
+  );
+  createRoot(document.getElementById('player')!).render(
+    <React.StrictMode>
+      <PlayerHost />
+    </React.StrictMode>,
+  );
+});

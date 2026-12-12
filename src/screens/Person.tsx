@@ -1,12 +1,18 @@
+import { useEffect } from 'react';
 import { useApp, useAsync } from '../ctx';
 import Card from '../components/Card';
 import Img from '../components/Img';
 import ErrorBox from '../components/ErrorBox';
 import { SkeletonGrid } from '../components/Skeleton';
 
-export default function Person({ id, title }: { id: string; title: string }) {
-  const { jf, refreshKey } = useApp();
+export default function Person({ id, title: given }: { id: string; title: string }) {
+  const { jf, refreshKey, nameItem } = useApp();
   const person = useAsync(() => jf.item(id), [jf, id]);
+  // Opened from a link (web), the name isn't known until the person loads.
+  const title = given || person.data?.Name || '';
+  useEffect(() => {
+    if (person.data?.Name) nameItem(id, person.data.Name);
+  }, [person.data, id, nameItem]);
   const credits = useAsync(
     () =>
       jf

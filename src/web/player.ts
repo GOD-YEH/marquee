@@ -1,0 +1,1057 @@
+// The web app's player engine: the browser counterpart of electron/playback.ts.
+//
+// It asks Jellyfin how this browser should play the video (PlaybackInfo with a
+// device profile built from what the browser says it can decode), then either
+// plays the file directly in a <video> element or plays the server's HLS
+// transcode through hls.js (Safari's own HLS where hls.js can't run). It keeps
+// an OverlayState in the same shape the desktop player sends, and takes the
+// same OverlayCommands, so the player controls (src/overlay) are reused as is.
+//
+// Like the desktop player it reports progress to Jellyfin (start, every 10 s,
+// pause, seek, track changes, stop), offers Skip Intro and Up Next, remembers
+// audio and subtitle choices per show, and shows scrubbing thumbnails.
+//
+// Differences a browser forces:
+// - Switching audio, or turning on a picture-based subtitle (PGS, VobSub),
+//   restarts the stream at the same moment, because the server has to remux
+//   or burn the subtitle in. Text subtitles switch instantly.
+// - Text subtitles are fetched as WebVTT and drawn by the page (see
+//   Subtitles in PlayerHost.tsx), so size, colour, outline, position and delay
+//   all work, and they lift above the controls like on desktop.
+// - Volume tops out at 100%, and a few mpv-only settings are hidden.
+import { authHeader } from '../api/jellyfin';
+import { PLAYER_DEFAULTS, REMEMBERED_PROPS } from '../../electron/types';
+import type { OverlayCommand, OverlayState, PlayRequest, PlayerEvent, PlayerProp, PlayerProps, Session, TrackInfo } from '../../electron/types';
+import { audioChoice, pickAudio, pickSub, subChoice, type AudioChoice, type SubChoice, type TrackMemory } from '../../electron/tracks';
+import { trickplayFor } from './trickplay';
+import { parseVtt, type Cue } from './vtt';
+
+const TICKS = 10_000_000;
+
+/** mpv settings a browser can't do; the settings sheet hides them. */
+const UNSUPPORTED: PlayerProp[] = ['audio-delay', 'deband', 'deinterlace', 'gamma', 'video-aspect-override', 'sub-ass-override'];
+
+/** Ceiling for what the server may send, in bits per second. High enough that it never limits a home network. */
+const MAX_BITRATE = 120_000_000;
+
+/** Subtitle formats that are pictures, not text: the server has to burn them into the video for a browser. */
+const IMAGE_SUBS = new Set(['pgs', 'pgssub', 'hdmv_pgs_subtitle', 'dvdsub', 'dvd_subtitle', 'dvbsub', 'dvb_subtitle', 'vobsub', 'xsub']);
+const isImageSub = (codec?: string) => IMAGE_SUBS.has((codec || '').toLowerCase());
+
+type Method = 'DirectPlay' | 'Transcode';
+
+interface Current {
+  req: PlayRequest;
+  item: any;
+  source: any;
+  playSessionId?: string;
+  method: Method;
+  audioIndex?: number;
+  subtitleIndex?: number;
+  intro?: { start: number; end: number };
+  outroStart?: number;
+  next?: any;
+  started: boolean;
+  /** Direct play failed once already; the server converts from now on. */
+  forceTranscode: boolean;
+  /** Whether the playing stream has a subtitle burned into the picture. */
+  burnedIn: boolean;
+}
+
+export interface EngineOptions {
+  deviceId: () => string;
+  fullscreen: () => boolean;
+  prefs: () => Partial<PlayerProps>;
+  savePref: (prop: PlayerProp, value: unknown) => void;
+  trackMemory: (seriesId: string) => TrackMemory | undefined;
+  rememberTracks: (seriesId: string, patch: { audio?: AudioChoice; sub?: SubChoice }) => void;
+  volume: () => { volume: number; muted: boolean };
+  saveVolume: (v: { volume: number; muted: boolean }) => void;
+}
+
+type HlsLike = { destroy(): void; recoverMediaError(): void; startLoad(at?: number): void };
+
+export class WebPlayer {
+  active = false;
+  /** The text subtitle cues of the chosen track (empty when off or burned in). */
+  cues: Cue[] = [];
+  /** How far subtitles are lifted to clear the controls, in % of the player's height. */
+  subLift = 0;
+
+  private state: OverlayState = blankState();
+  private cur?: Current;
+  private video?: HTMLVideoElement;
+  private host?: HTMLElement;
+  private hls?: HlsLike;
+  private waiters: ((v: HTMLVideoElement) => void)[] = [];
+  private stateListeners = new Set<(s: OverlayState) => void>();
+  private eventListeners = new Set<(e: PlayerEvent) => void>();
+  private activeListeners = new Set<(on: boolean) => void>();
+  private stateTimer?: number;
+  private progressTimer?: number;
+  private seekTimer?: number;
+  private statsTimer?: number;
+  private lastPositionPush = 0;
+  /** Bumped on every load and stop, so an older load that finishes late is ignored. */
+  private loadSeq = 0;
+  private recoveredOnce = false;
+
+  constructor(private opts: EngineOptions) {
+    // Closing the tab mid-video still saves where you were.
+    window.addEventListener('pagehide', () => {
+      if (this.cur?.started) this.report('/Sessions/Playing/Stopped', this.progressBody(), true);
+    });
+  }
+
+  // ---------- Subscriptions (bridge and host) ----------
+
+  getState(): OverlayState {
+    return { ...this.state };
+  }
+  onState(cb: (s: OverlayState) => void) {
+    this.stateListeners.add(cb);
+    return () => void this.stateListeners.delete(cb);
+  }
+  onEvent(cb: (e: PlayerEvent) => void) {
+    this.eventListeners.add(cb);
+    return () => void this.eventListeners.delete(cb);
+  }
+  onActive(cb: (on: boolean) => void) {
+    this.activeListeners.add(cb);
+    return () => void this.activeListeners.delete(cb);
+  }
+  private emit(e: PlayerEvent) {
+    for (const cb of this.eventListeners) cb(e);
+  }
+  private setActive(on: boolean) {
+    if (this.active === on) return;
+    this.active = on;
+    for (const cb of this.activeListeners) cb(on);
+  }
+
+  /** Push state to the controls. Position updates are throttled; everything else is immediate. */
+  private pushState(patch: Partial<OverlayState>, immediate = true) {
+    Object.assign(this.state, patch);
+    const send = () => {
+      const snap = { ...this.state };
+      for (const cb of this.stateListeners) cb(snap);
+    };
+    if (immediate) {
+      window.clearTimeout(this.stateTimer);
+      this.stateTimer = undefined;
+      send();
+    } else if (!this.stateTimer) {
+      this.stateTimer = window.setTimeout(() => {
+        this.stateTimer = undefined;
+        send();
+      }, 150);
+    }
+  }
+
+  /** The host component hands over its <video> once the player is on screen. */
+  attach(host: HTMLElement, video: HTMLVideoElement) {
+    this.host = host;
+    this.video = video;
+    this.wireVideo(video);
+    this.applyPictureProps();
+    for (const w of this.waiters.splice(0)) w(video);
+  }
+
+  detach(video: HTMLVideoElement) {
+    if (this.video === video) {
+      this.video = undefined;
+      this.host = undefined;
+    }
+  }
+
+  private videoReady(): Promise<HTMLVideoElement> {
+    return this.video ? Promise.resolve(this.video) : new Promise((r) => this.waiters.push(r));
+  }
+
+  // ---------- Jellyfin HTTP ----------
+
+  private async api(s: Session, path: string, init: RequestInit = {}): Promise<any> {
+    const res = await fetch(s.server + path, {
+      ...init,
+      headers: { Authorization: authHeader(s.token), 'Content-Type': 'application/json', ...(init.headers || {}) },
+    });
+    if (!res.ok) throw Object.assign(new Error(res.status === 401 ? 'You were signed out by the server.' : `Server returned HTTP ${res.status}`), { status: res.status });
+    const text = await res.text();
+    return text ? JSON.parse(text) : null;
+  }
+
+  private report(path: string, body: Record<string, unknown>, keepalive = false) {
+    const c = this.cur;
+    if (!c) return Promise.resolve();
+    return this.api(c.req.session, path, { method: 'POST', body: JSON.stringify(body), keepalive }).catch(() => undefined);
+  }
+
+  private progressBody(extra: Record<string, unknown> = {}) {
+    const c = this.cur!;
+    return {
+      ItemId: c.item.Id,
+      MediaSourceId: c.source.Id,
+      PlaySessionId: c.playSessionId,
+      PositionTicks: Math.round(this.state.position * TICKS),
+      IsPaused: this.state.paused,
+      IsMuted: this.state.muted,
+      VolumeLevel: Math.round(this.state.volume),
+      CanSeek: true,
+      PlayMethod: c.method,
+      AudioStreamIndex: c.audioIndex,
+      SubtitleStreamIndex: c.subtitleIndex ?? -1,
+      ...extra,
+    };
+  }
+
+  // ---------- Playing ----------
+
+  async play(req: PlayRequest): Promise<void> {
+    // A browser only allows fullscreen straight after a click, so ask before any waiting.
+    if (this.opts.fullscreen() && !document.fullscreenElement) this.enterFullscreenSoon();
+    if (this.cur?.started) await this.reportStopped();
+    const s = req.session;
+    const item = await this.getItem(s, req.itemId);
+    const guess = (item.MediaSources || []).find((m: any) => m.Id === req.mediaSourceId) || item.MediaSources?.[0];
+    const streams: any[] = guess?.MediaStreams || [];
+    const memory = item.Type === 'Episode' && item.SeriesId ? this.opts.trackMemory(item.SeriesId) : undefined;
+
+    const c: Current = {
+      req,
+      item,
+      source: guess,
+      method: 'DirectPlay',
+      audioIndex: req.audioIndex ?? pickAudio(streams, memory?.audio) ?? guess?.DefaultAudioStreamIndex,
+      subtitleIndex: req.subtitleIndex ?? pickSub(streams, memory?.sub) ?? guess?.DefaultSubtitleStreamIndex ?? -1,
+      started: false,
+      forceTranscode: false,
+      burnedIn: false,
+    };
+    this.cur = c;
+    this.cues = [];
+
+    const { title, subtitle } = titles(item);
+    const vol = this.opts.volume();
+    this.state = {
+      ...blankState(),
+      volume: vol.volume,
+      muted: vol.muted,
+      props: { ...PLAYER_DEFAULTS, ...this.opts.prefs() } as PlayerProps,
+      loading: true,
+      title,
+      subtitle,
+      position: (req.startTicks ?? 0) / TICKS,
+      duration: (item.RunTimeTicks ?? 0) / TICKS,
+      chapters: chaptersOf(item),
+      fullscreen: this.state.fullscreen,
+    };
+    this.setActive(true);
+    this.pushState({});
+    this.loadExtras(c);
+
+    await this.load(c, (req.startTicks ?? 0) / TICKS);
+    if (this.cur !== c) return;
+
+    c.started = true;
+    // Tracks picked by hand on the detail page become the show's choice.
+    if (req.remember) this.rememberTracks(c, req.remember);
+    await this.report('/Sessions/Playing', this.progressBody());
+    window.clearInterval(this.progressTimer);
+    this.progressTimer = window.setInterval(() => {
+      if (this.cur?.started) this.report('/Sessions/Playing/Progress', this.progressBody({ EventName: 'TimeUpdate' }));
+    }, 10_000);
+    this.setMediaSession(c);
+    this.emit({ type: 'started', itemId: item.Id, title });
+  }
+
+  private async getItem(s: Session, id: string) {
+    const fields = 'Chapters,Trickplay,MediaSources,MediaStreams';
+    try {
+      return await this.api(s, `/Items/${id}?userId=${s.userId}&fields=${fields}`);
+    } catch (e: any) {
+      if (e?.status === 401) throw e;
+      return await this.api(s, `/Users/${s.userId}/Items/${id}`);
+    }
+  }
+
+  /**
+   * Ask the server how to play the item with the current track choices, and start the stream at `at` seconds.
+   * Used to start, and again to switch audio, burn in a picture subtitle or fall back to converting.
+   */
+  private async load(c: Current, at: number): Promise<void> {
+    const seq = ++this.loadSeq;
+    const s = c.req.session;
+    const defaultAudio = c.source?.DefaultAudioStreamIndex ?? (c.source?.MediaStreams || []).find((x: any) => x.Type === 'Audio')?.Index;
+    // A browser can't switch audio tracks inside a file, so another track means the server remuxes it.
+    const otherAudio = c.audioIndex != null && defaultAudio != null && c.audioIndex !== defaultAudio;
+    const info = await this.api(s, `/Items/${c.item.Id}/PlaybackInfo?userId=${s.userId}`, {
+      method: 'POST',
+      body: JSON.stringify({
+        UserId: s.userId,
+        MediaSourceId: c.req.mediaSourceId ?? c.source?.Id,
+        AudioStreamIndex: c.audioIndex,
+        SubtitleStreamIndex: c.subtitleIndex ?? -1,
+        StartTimeTicks: 0,
+        IsPlayback: true,
+        AutoOpenLiveStream: true,
+        EnableDirectPlay: !c.forceTranscode && !otherAudio,
+        EnableDirectStream: !c.forceTranscode,
+        EnableTranscoding: true,
+        AllowVideoStreamCopy: !c.forceTranscode,
+        AllowAudioStreamCopy: !c.forceTranscode,
+        MaxStreamingBitrate: MAX_BITRATE,
+        DeviceProfile: browserProfile(),
+      }),
+    });
+    if (seq !== this.loadSeq || this.cur !== c) return;
+    const sources: any[] = info?.MediaSources || [];
+    const source = sources.find((m) => m.Id === (c.req.mediaSourceId ?? c.source?.Id)) || sources[0];
+    if (!source) throw new Error('This video has nothing this browser can play.');
+    c.source = { ...c.source, ...source, MediaStreams: source.MediaStreams || c.source?.MediaStreams };
+    c.playSessionId = info?.PlaySessionId;
+    const sub = (c.source.MediaStreams || []).find((x: any) => x.Type === 'Subtitle' && x.Index === c.subtitleIndex);
+    c.burnedIn = !!(sub && isImageSub(sub.Codec) && source.TranscodingUrl);
+
+    const token = encodeURIComponent(s.token);
+    let url: string;
+    let hls = false;
+    if (source.TranscodingUrl) {
+      c.method = 'Transcode';
+      url = s.server + source.TranscodingUrl;
+      hls = /\.m3u8/i.test(source.TranscodingUrl) || source.TranscodingSubProtocol === 'hls';
+    } else if (otherAudio && !c.forceTranscode) {
+      // The file as is would play its default audio track: have the server send the chosen one.
+      c.forceTranscode = true;
+      return this.load(c, at);
+    } else if (source.SupportsDirectPlay || source.SupportsDirectStream) {
+      c.method = 'DirectPlay';
+      // A <video> can't send headers, so the token has to ride in the address (as in Jellyfin's own web app).
+      url =
+        `${s.server}/Videos/${c.item.Id}/stream?static=true&mediaSourceId=${encodeURIComponent(source.Id)}` +
+        `&deviceId=${encodeURIComponent(this.opts.deviceId())}` +
+        (info?.PlaySessionId ? `&playSessionId=${encodeURIComponent(info.PlaySessionId)}` : '') +
+        `&api_key=${token}`;
+    } else {
+      throw new Error("Your server can't convert this video for the browser. Check its transcoding settings.");
+    }
+
+    const tp = trickplayFor(c.item, c.source.Id);
+    this.pushState({
+      loading: true,
+      tracks: tracksOf(c),
+      trickplay: tp && {
+        ...tp.view,
+        url: `${s.server}/Videos/${c.item.Id}/Trickplay/${tp.width}/{sheet}.jpg?mediaSourceId=${encodeURIComponent(tp.sourceId)}&api_key=${token}`,
+      },
+    });
+
+    const video = await this.videoReady();
+    if (seq !== this.loadSeq) return;
+    this.teardownStream(video);
+    this.recoveredOnce = false;
+
+    const ready = new Promise<void>((resolve, reject) => {
+      const ok = () => (cleanup(), resolve());
+      const bad = () => (cleanup(), reject(mediaError(video)));
+      const cleanup = () => {
+        video.removeEventListener('loadedmetadata', ok);
+        video.removeEventListener('error', bad);
+      };
+      video.addEventListener('loadedmetadata', ok);
+      video.addEventListener('error', bad);
+    });
+
+    if (hls) {
+      const { default: Hls } = await import('hls.js');
+      if (seq !== this.loadSeq) return;
+      if (Hls.isSupported()) {
+        const h = new Hls({
+          startPosition: at,
+          maxBufferLength: 30,
+          xhrSetup: (xhr) => xhr.setRequestHeader('Authorization', authHeader(s.token)),
+        });
+        h.on(Hls.Events.ERROR, (_e, data) => {
+          if (!data.fatal || this.hls !== h) return;
+          if (data.type === Hls.ErrorTypes.MEDIA_ERROR && !this.recoveredOnce) {
+            this.recoveredOnce = true;
+            h.recoverMediaError();
+          } else if (data.type === Hls.ErrorTypes.NETWORK_ERROR && !this.recoveredOnce) {
+            this.recoveredOnce = true;
+            h.startLoad();
+          } else {
+            this.fail(`The stream stopped (${data.details}).`);
+          }
+        });
+        this.hls = h;
+        h.loadSource(url);
+        h.attachMedia(video);
+      } else if (video.canPlayType('application/vnd.apple.mpegurl')) {
+        // Safari without Media Source Extensions (older iPhones) plays HLS itself; it needs the token in the address.
+        video.src = url + (/[?&](api_key|ApiKey)=/.test(url) ? '' : `${url.includes('?') ? '&' : '?'}api_key=${token}`);
+      } else {
+        throw new Error("This browser can't play streamed video.");
+      }
+    } else {
+      video.src = url;
+    }
+
+    try {
+      await withTimeout(ready, 60_000, 'The server took too long to start the video.');
+    } catch (e) {
+      if (seq !== this.loadSeq) return;
+      // The browser couldn't open the file as is: have the server convert it (Jellyfin's own web app does the same).
+      if (c.method === 'DirectPlay' && !c.forceTranscode) {
+        c.forceTranscode = true;
+        return this.load(c, at);
+      }
+      throw e;
+    }
+    if (seq !== this.loadSeq) return;
+    if (!this.hls && at > 0) video.currentTime = at;
+    this.applyPictureProps();
+    video.volume = Math.min(1, this.state.volume / 100);
+    video.muted = this.state.muted;
+    video.playbackRate = this.state.props.speed || 1;
+    await this.loadSubtitles(c);
+    try {
+      await video.play();
+    } catch {
+      // Autoplay was blocked (no recent click): show the controls paused; Play starts it.
+      this.pushState({ paused: true });
+    }
+    this.pushState({ loading: false, tracks: tracksOf(c), duration: this.duration(video) });
+  }
+
+  /** Fetches the chosen text subtitle as WebVTT (the server converts SRT, ASS and the rest). */
+  private async loadSubtitles(c: Current) {
+    this.cues = [];
+    const idx = c.subtitleIndex ?? -1;
+    const sub = (c.source.MediaStreams || []).find((x: any) => x.Type === 'Subtitle' && x.Index === idx);
+    if (!sub || isImageSub(sub.Codec)) return;
+    const s = c.req.session;
+    try {
+      const res = await fetch(`${s.server}/Videos/${c.item.Id}/${c.source.Id}/Subtitles/${idx}/0/Stream.vtt`, {
+        headers: { Authorization: authHeader(s.token) },
+      });
+      if (!res.ok) throw new Error(`HTTP ${res.status}`);
+      const cues = parseVtt(await res.text());
+      if (this.cur === c && c.subtitleIndex === idx) this.cues = cues;
+    } catch {
+      if (this.cur === c) this.emitError("Couldn't load those subtitles.");
+    }
+  }
+
+  private async loadExtras(c: Current) {
+    const s = c.req.session;
+    try {
+      const seg = await this.api(s, `/MediaSegments/${c.item.Id}`);
+      for (const x of seg?.Items || []) {
+        if (x.Type === 'Intro' && !c.intro) c.intro = { start: x.StartTicks / TICKS, end: x.EndTicks / TICKS };
+        if (x.Type === 'Outro' && c.outroStart == null) c.outroStart = x.StartTicks / TICKS;
+      }
+    } catch {
+      /* server older than 10.10, or no segments */
+    }
+    if (c.item.Type === 'Episode' && c.item.SeriesId) {
+      try {
+        const eps = await this.api(s, `/Shows/${c.item.SeriesId}/Episodes?userId=${s.userId}&startItemId=${c.item.Id}&limit=2&fields=MediaSources`);
+        const next = (eps?.Items || [])[1];
+        if (next && next.Id !== c.item.Id) {
+          c.next = next;
+          if (this.cur === c) this.pushState({ hasNext: true });
+        }
+      } catch {
+        /* no next episode */
+      }
+    }
+  }
+
+  // ---------- Video element ----------
+
+  private wired = new WeakSet<HTMLVideoElement>();
+
+  private wireVideo(v: HTMLVideoElement) {
+    if (this.wired.has(v)) return;
+    this.wired.add(v);
+    const mine = () => this.video === v && !!this.cur;
+    v.addEventListener('timeupdate', () => {
+      if (!mine() || this.state.loading) return;
+      this.state.position = v.currentTime;
+      this.updatePrompt();
+      this.pushState({ bufferedTo: bufferedEnd(v) }, false);
+      const now = performance.now();
+      if (now - this.lastPositionPush > 1000) {
+        this.lastPositionPush = now;
+        this.setPositionState(v);
+      }
+    });
+    v.addEventListener('durationchange', () => mine() && this.pushState({ duration: this.duration(v) }));
+    v.addEventListener('play', () => mine() && this.onPause(false));
+    v.addEventListener('pause', () => mine() && !v.ended && this.onPause(true));
+    v.addEventListener('waiting', () => mine() && this.pushState({ buffering: true }));
+    v.addEventListener('seeking', () => mine() && this.pushState({ buffering: true }));
+    for (const ev of ['playing', 'canplay', 'seeked'])
+      v.addEventListener(ev, () => mine() && this.state.buffering && this.pushState({ buffering: false }));
+    v.addEventListener('seeked', () => {
+      if (!mine()) return;
+      window.clearTimeout(this.seekTimer);
+      this.seekTimer = window.setTimeout(() => {
+        if (this.cur?.started) this.report('/Sessions/Playing/Progress', this.progressBody({ EventName: 'TimeUpdate' }));
+      }, 800);
+    });
+    v.addEventListener('volumechange', () => {
+      if (!mine()) return;
+      const volume = Math.round(v.volume * 100);
+      this.pushState({ volume, muted: v.muted });
+      this.opts.saveVolume({ volume, muted: v.muted });
+    });
+    v.addEventListener('ended', () => mine() && this.onEof());
+    v.addEventListener('error', () => {
+      // Errors while starting are handled by load(); this is for failures mid-video.
+      if (!mine() || this.state.loading || this.hls) return;
+      const c = this.cur!;
+      if (c.method === 'DirectPlay' && !c.forceTranscode) {
+        c.forceTranscode = true;
+        this.reload(this.state.position);
+      } else this.fail(mediaError(v).message);
+    });
+  }
+
+  private duration(v: HTMLVideoElement) {
+    return isFinite(v.duration) && v.duration > 0 ? v.duration : this.state.duration;
+  }
+
+  private onPause(paused: boolean) {
+    if (paused === this.state.paused) return;
+    this.pushState({ paused });
+    if ('mediaSession' in navigator) navigator.mediaSession.playbackState = paused ? 'paused' : 'playing';
+    if (this.cur?.started) this.report('/Sessions/Playing/Progress', this.progressBody({ EventName: paused ? 'Pause' : 'Unpause' }));
+  }
+
+  private teardownStream(v: HTMLVideoElement) {
+    this.hls?.destroy();
+    this.hls = undefined;
+    v.removeAttribute('src');
+    v.load();
+  }
+
+  /** Restart the stream at `at` (a track change that needs the server, or a fallback). Keeps paused/playing. */
+  private async reload(at: number) {
+    const c = this.cur;
+    if (!c) return;
+    const wasPaused = this.state.paused;
+    try {
+      await this.load(c, at);
+      if (wasPaused) this.video?.pause();
+    } catch (e: any) {
+      this.fail(e?.message || String(e));
+    }
+  }
+
+  private async onEof() {
+    await this.reportStopped();
+    if (this.cur?.next) await this.playNext();
+    else this.stop();
+  }
+
+  private fail(message: string) {
+    this.emitError(message);
+    this.stop();
+  }
+
+  private emitError(message: string) {
+    this.emit({ type: 'error', message });
+  }
+
+  private async reportStopped() {
+    const c = this.cur;
+    if (!c?.started) return;
+    c.started = false;
+    window.clearInterval(this.progressTimer);
+    await this.report('/Sessions/Playing/Stopped', this.progressBody());
+    // Free the server's converter for this stream right away rather than when it times out.
+    if (c.method === 'Transcode' && c.playSessionId)
+      this.api(
+        c.req.session,
+        `/Videos/ActiveEncodings?deviceId=${encodeURIComponent(this.opts.deviceId())}&playSessionId=${encodeURIComponent(c.playSessionId)}`,
+        { method: 'DELETE' },
+      ).catch(() => undefined);
+  }
+
+  /** Close the player and go back to the app. */
+  async stop() {
+    this.loadSeq++;
+    const was = this.cur;
+    await this.reportStopped();
+    if (this.cur !== was) return; // something new started meanwhile
+    this.cur = undefined;
+    this.cues = [];
+    window.clearInterval(this.statsTimer);
+    this.statsTimer = undefined;
+    if (this.video) this.teardownStream(this.video);
+    if (document.fullscreenElement) document.exitFullscreen().catch(() => undefined);
+    if ('mediaSession' in navigator) {
+      navigator.mediaSession.metadata = null;
+      navigator.mediaSession.playbackState = 'none';
+    }
+    this.state = { ...blankState(), volume: this.state.volume, muted: this.state.muted };
+    this.setActive(false);
+    if (was) this.emit({ type: 'ended' });
+  }
+
+  // ---------- Commands from the controls ----------
+
+  command(c: OverlayCommand) {
+    if (c.type === 'stop') return void this.stop();
+    const v = this.video;
+    const cur = this.cur;
+    if (!v || !cur) return;
+    switch (c.type) {
+      case 'toggle-pause':
+        if (v.paused) v.play().catch(() => undefined);
+        else v.pause();
+        break;
+      case 'fullscreen':
+        this.toggleFullscreen();
+        break;
+      case 'chapter': {
+        const t = v.currentTime;
+        const ch = this.state.chapters;
+        if (c.by > 0) {
+          const next = ch.find((x) => x > t + 1);
+          if (next != null) v.currentTime = next;
+        } else {
+          const prev = [...ch].reverse().find((x) => x < t - 3);
+          v.currentTime = prev ?? 0;
+        }
+        break;
+      }
+      case 'seek':
+        v.currentTime = Math.max(0, Math.min(c.to, this.duration(v) || c.to));
+        this.pushState({ position: c.to });
+        break;
+      case 'seek-rel':
+        v.currentTime = Math.max(0, Math.min(v.currentTime + c.by, this.duration(v) || Infinity));
+        this.pushState({ position: v.currentTime });
+        break;
+      case 'volume':
+        v.volume = clamp(c.value, 0, 100) / 100;
+        v.muted = false;
+        break;
+      case 'volume-rel':
+        v.volume = clamp(Math.round(v.volume * 100) + c.by, 0, 100) / 100;
+        if (c.by > 0) v.muted = false;
+        break;
+      case 'toggle-mute':
+        v.muted = !v.muted;
+        break;
+      case 'aid':
+        if (c.id !== 'no') this.setAudio(c.id);
+        break;
+      case 'sid':
+        this.setSub(c.id === 'no' ? -1 : c.id);
+        break;
+      case 'cycle': {
+        const list = this.state.tracks.filter((t) => t.type === c.prop);
+        const ids: number[] = c.prop === 'sub' ? [-1, ...list.map((t) => t.id)] : list.map((t) => t.id);
+        if (ids.length < 2) break;
+        const now = c.prop === 'sub' ? (cur.subtitleIndex ?? -1) : cur.audioIndex;
+        const next = ids[(ids.indexOf(now as number) + 1) % ids.length];
+        if (c.prop === 'sub') this.setSub(next);
+        else this.setAudio(next);
+        break;
+      }
+      case 'skip-intro':
+        if (cur.intro && v.currentTime >= cur.intro.start && v.currentTime < cur.intro.end) {
+          v.currentTime = cur.intro.end;
+          this.pushState({ prompt: undefined });
+        }
+        break;
+      case 'next':
+        this.playNext();
+        break;
+      case 'stats':
+        this.toggleStats();
+        break;
+      case 'sub-lift':
+        this.subLift = clamp(c.pct, 0, 60);
+        break;
+      case 'set':
+        if (!(c.prop in PLAYER_DEFAULTS) || UNSUPPORTED.includes(c.prop)) return;
+        this.pushState({ props: { ...this.state.props, [c.prop]: c.value } });
+        this.applyProp(c.prop);
+        if (REMEMBERED_PROPS.includes(c.prop) || c.prop === 'sub-pos') this.opts.savePref(c.prop, c.value);
+        break;
+      case 'reset': {
+        const props = { ...this.state.props } as Record<string, unknown>;
+        for (const p of c.props) if (p in PLAYER_DEFAULTS) props[p] = PLAYER_DEFAULTS[p];
+        this.pushState({ props: props as PlayerProps });
+        for (const p of c.props) {
+          this.applyProp(p);
+          if (REMEMBERED_PROPS.includes(p) || p === 'sub-pos') this.opts.savePref(p, undefined);
+        }
+        break;
+      }
+    }
+  }
+
+  private applyProp(p: PlayerProp) {
+    const v = this.video;
+    if (!v) return;
+    if (p === 'speed') v.playbackRate = Number(this.state.props.speed) || 1;
+    if (p === 'brightness' || p === 'contrast' || p === 'saturation' || p === 'panscan' || p === 'video-zoom') this.applyPictureProps();
+  }
+
+  /** Picture adjustments the browser can do with CSS: brightness, contrast, saturation, fill and zoom. */
+  private applyPictureProps() {
+    const v = this.video;
+    if (!v) return;
+    const p = this.state.props;
+    const f = (n: number) => Math.max(0, 1 + Number(n || 0) / 100);
+    const filter = `brightness(${f(p.brightness)}) contrast(${f(p.contrast)}) saturate(${f(p.saturation)})`;
+    v.style.filter = filter === 'brightness(1) contrast(1) saturate(1)' ? '' : filter;
+    v.style.objectFit = Number(p.panscan) > 0 ? 'cover' : 'contain';
+    const zoom = Math.pow(2, Number(p['video-zoom']) || 0);
+    v.style.transform = zoom === 1 ? '' : `scale(${zoom})`;
+  }
+
+  private setAudio(id: number) {
+    const c = this.cur;
+    if (!c || c.audioIndex === id) return;
+    c.audioIndex = id;
+    this.pushState({ tracks: tracksOf(c) });
+    this.trackChanged(c, 'audio');
+    this.reload(this.video?.currentTime ?? this.state.position);
+  }
+
+  private setSub(id: number) {
+    const c = this.cur;
+    if (!c || (c.subtitleIndex ?? -1) === id) return;
+    const wasBurnedIn = c.burnedIn;
+    c.subtitleIndex = id;
+    const sub = (c.source.MediaStreams || []).find((x: any) => x.Type === 'Subtitle' && x.Index === id);
+    this.pushState({ tracks: tracksOf(c) });
+    this.trackChanged(c, 'sub');
+    // Picture subtitles are burned in by the server, so turning one on or off restarts the stream.
+    if (wasBurnedIn || (sub && isImageSub(sub.Codec))) {
+      this.cues = [];
+      this.reload(this.video?.currentTime ?? this.state.position);
+    } else this.loadSubtitles(c);
+  }
+
+  /** Report a track change, and keep it as the show's choice (a change during playback is the user's pick). */
+  private trackChanged(c: Current, which: 'audio' | 'sub') {
+    if (!c.started) return;
+    this.report('/Sessions/Playing/Progress', this.progressBody({ EventName: which === 'sub' ? 'SubtitleTrackChange' : 'AudioTrackChange' }));
+    this.rememberTracks(c, { audio: which === 'audio', sub: which === 'sub' });
+  }
+
+  private rememberTracks(c: Current, which: { audio?: boolean; sub?: boolean }) {
+    if (c.item.Type !== 'Episode' || !c.item.SeriesId) return;
+    const streams = c.source.MediaStreams || [];
+    const patch = {
+      audio: which.audio ? audioChoice(streams, c.audioIndex) : undefined,
+      sub: which.sub ? subChoice(streams, c.subtitleIndex) : undefined,
+    };
+    if (patch.audio || patch.sub) this.opts.rememberTracks(c.item.SeriesId, patch);
+  }
+
+  // ---------- Fullscreen ----------
+
+  private enterFullscreenSoon() {
+    // The host isn't on screen yet; the root element is, and the player fills it.
+    document.documentElement.requestFullscreen?.().catch(() => undefined);
+  }
+
+  private toggleFullscreen() {
+    if (document.fullscreenElement) {
+      document.exitFullscreen().catch(() => undefined);
+      return;
+    }
+    const el = this.host as (HTMLElement & { webkitRequestFullscreen?: () => void }) | undefined;
+    const v = this.video as (HTMLVideoElement & { webkitEnterFullscreen?: () => void }) | undefined;
+    if (el?.requestFullscreen) el.requestFullscreen().catch(() => undefined);
+    else if (el?.webkitRequestFullscreen) el.webkitRequestFullscreen();
+    // iPhone Safari only lets the video itself go fullscreen (with its own controls).
+    else v?.webkitEnterFullscreen?.();
+  }
+
+  /** Called by the host on fullscreenchange. */
+  setFullscreen(on: boolean) {
+    if (on !== this.state.fullscreen) this.pushState({ fullscreen: on });
+  }
+
+  // ---------- Skip intro / next episode ----------
+
+  private updatePrompt() {
+    const c = this.cur;
+    let prompt: OverlayState['prompt'];
+    if (c?.started) {
+      const t = this.state.position;
+      const d = this.state.duration;
+      if (c.intro && t >= c.intro.start && t < c.intro.end - 1) prompt = { kind: 'intro' };
+      else if (c.next && (c.outroStart != null ? t >= c.outroStart : d > 120 && t >= d - 30)) {
+        const n = c.next;
+        prompt = {
+          kind: 'next',
+          title: n.Name || '',
+          code: n.ParentIndexNumber != null && n.IndexNumber != null ? `S${n.ParentIndexNumber} · E${n.IndexNumber}` : '',
+          image: n.ImageTags?.Primary ? `${c.req.session.server}/Items/${n.Id}/Images/Primary?maxWidth=480&tag=${n.ImageTags.Primary}` : undefined,
+        };
+      }
+    }
+    if (JSON.stringify(prompt) !== JSON.stringify(this.state.prompt)) this.pushState({ prompt });
+  }
+
+  private async playNext() {
+    const c = this.cur;
+    if (!c?.next) return;
+    const next = c.next;
+    try {
+      await this.reportStopped();
+      await this.play({ session: c.req.session, itemId: next.Id, startTicks: next.UserData?.PlaybackPositionTicks || undefined });
+    } catch (e: any) {
+      this.fail(e?.message || String(e));
+    }
+  }
+
+  // ---------- Stats (I key) ----------
+
+  private toggleStats() {
+    if (this.statsTimer) {
+      window.clearInterval(this.statsTimer);
+      this.statsTimer = undefined;
+      this.pushState({ stats: undefined });
+      return;
+    }
+    const tick = () => this.pushState({ stats: this.statsLines() });
+    tick();
+    this.statsTimer = window.setInterval(tick, 1000);
+  }
+
+  private statsLines(): string[] {
+    const v = this.video;
+    const c = this.cur;
+    if (!v || !c) return [];
+    const q = v.getVideoPlaybackQuality?.();
+    const src = c.source || {};
+    const vs = (src.MediaStreams || []).find((x: any) => x.Type === 'Video');
+    const as = (src.MediaStreams || []).find((x: any) => x.Type === 'Audio' && x.Index === c.audioIndex);
+    const ahead = Math.max(0, (bufferedEnd(v) ?? v.currentTime) - v.currentTime);
+    return [
+      `Playback: ${c.method === 'DirectPlay' ? 'direct (the original file)' : 'converted by the server'}${c.burnedIn ? ', subtitles burned in' : ''}`,
+      `Picture: ${v.videoWidth}×${v.videoHeight}${vs?.Codec ? ` · source ${vs.Codec.toUpperCase()} ${vs.Width ?? ''}×${vs.Height ?? ''}` : ''}`,
+      `Audio: ${as ? [as.Codec?.toUpperCase(), as.Channels ? `${as.Channels} ch` : '', as.Language].filter(Boolean).join(' · ') : 'default'}`,
+      `File: ${[src.Container, src.Bitrate ? `${(src.Bitrate / 1e6).toFixed(1)} Mbps` : ''].filter(Boolean).join(' · ') || 'unknown'}`,
+      `Buffered ahead: ${ahead.toFixed(1)} s`,
+      q ? `Dropped frames: ${q.droppedVideoFrames} of ${q.totalVideoFrames}` : '',
+    ].filter(Boolean);
+  }
+
+  // ---------- Media Session (system media keys, lock screen) ----------
+
+  private setMediaSession(c: Current) {
+    if (!('mediaSession' in navigator)) return;
+    const ms = navigator.mediaSession;
+    const it = c.item;
+    const s = c.req.session;
+    const art =
+      it.Type === 'Episode' && it.SeriesId && it.SeriesPrimaryImageTag
+        ? `${s.server}/Items/${it.SeriesId}/Images/Primary?maxWidth=512&tag=${it.SeriesPrimaryImageTag}`
+        : it.ImageTags?.Primary
+          ? `${s.server}/Items/${it.Id}/Images/Primary?maxWidth=512&tag=${it.ImageTags.Primary}`
+          : undefined;
+    try {
+      ms.metadata = new MediaMetadata({ title: this.state.title, artist: this.state.subtitle || '', artwork: art ? [{ src: art }] : [] });
+    } catch {
+      /* MediaMetadata missing */
+    }
+    const on = (a: MediaSessionAction, h: MediaSessionActionHandler | null) => {
+      try {
+        ms.setActionHandler(a, h);
+      } catch {
+        /* action not supported here */
+      }
+    };
+    on('play', () => this.command({ type: 'toggle-pause' }));
+    on('pause', () => this.command({ type: 'toggle-pause' }));
+    on('seekbackward', (d) => this.command({ type: 'seek-rel', by: -(d.seekOffset || 10) }));
+    on('seekforward', (d) => this.command({ type: 'seek-rel', by: d.seekOffset || 10 }));
+    on('seekto', (d) => d.seekTime != null && this.command({ type: 'seek', to: d.seekTime }));
+    on('nexttrack', c.next ? () => this.command({ type: 'next' }) : null);
+    on('stop', () => this.command({ type: 'stop' }));
+  }
+
+  private setPositionState(v: HTMLVideoElement) {
+    const d = this.duration(v);
+    if (!('mediaSession' in navigator) || !(d > 0)) return;
+    try {
+      navigator.mediaSession.setPositionState({ duration: d, position: Math.min(v.currentTime, d), playbackRate: v.playbackRate || 1 });
+    } catch {
+      /* ignore */
+    }
+  }
+}
+
+// ---------- Helpers ----------
+
+function blankState(): OverlayState {
+  return {
+    loading: true,
+    title: '',
+    position: 0,
+    duration: 0,
+    paused: false,
+    buffering: false,
+    volume: 100,
+    muted: false,
+    fullscreen: false,
+    tracks: [],
+    chapters: [],
+    props: { ...PLAYER_DEFAULTS },
+    unsupported: UNSUPPORTED,
+    maxVolume: 100,
+  };
+}
+
+const clamp = (n: number, lo: number, hi: number) => Math.min(hi, Math.max(lo, n));
+
+function bufferedEnd(v: HTMLVideoElement) {
+  const t = v.currentTime;
+  for (let i = 0; i < v.buffered.length; i++) if (v.buffered.start(i) <= t + 0.5 && v.buffered.end(i) >= t) return v.buffered.end(i);
+  return undefined;
+}
+
+function mediaError(v: HTMLVideoElement) {
+  const code = v.error?.code;
+  const text =
+    code === MediaError.MEDIA_ERR_SRC_NOT_SUPPORTED
+      ? "This browser can't play this video's format."
+      : code === MediaError.MEDIA_ERR_DECODE
+        ? "This browser couldn't decode the video."
+        : code === MediaError.MEDIA_ERR_NETWORK
+          ? 'The connection to the server dropped.'
+          : 'The video stopped playing.';
+  return new Error(text);
+}
+
+function withTimeout<T>(p: Promise<T>, ms: number, message: string) {
+  return new Promise<T>((resolve, reject) => {
+    const t = window.setTimeout(() => reject(new Error(message)), ms);
+    p.then(
+      (v) => (window.clearTimeout(t), resolve(v)),
+      (e) => (window.clearTimeout(t), reject(e)),
+    );
+  });
+}
+
+function chaptersOf(item: any): number[] {
+  return (item.Chapters || []).map((c: any) => (c.StartPositionTicks || 0) / TICKS).filter((t: number) => t >= 0);
+}
+
+/** Audio and subtitle tracks for the settings sheet, from Jellyfin's stream list. `id` is the Jellyfin stream index. */
+function tracksOf(c: Current): TrackInfo[] {
+  const streams: any[] = c.source?.MediaStreams || [];
+  const out: TrackInfo[] = [];
+  for (const x of streams) {
+    if (x.Type !== 'Audio' && x.Type !== 'Subtitle') continue;
+    const audio = x.Type === 'Audio';
+    out.push({
+      id: x.Index,
+      type: audio ? 'audio' : 'sub',
+      title: x.Title || undefined,
+      lang: x.Language || undefined,
+      codec: x.Codec || undefined,
+      channels: x.Channels || undefined,
+      external: !!x.IsExternal,
+      forced: !!x.IsForced,
+      selected: audio ? x.Index === c.audioIndex : x.Index === c.subtitleIndex,
+    });
+  }
+  // With no audio choice made yet, the first track is what plays.
+  if (c.audioIndex == null) {
+    const first = out.find((t) => t.type === 'audio');
+    if (first) first.selected = true;
+  }
+  return out;
+}
+
+function titles(item: any): { title: string; subtitle?: string } {
+  if (item.Type === 'Episode') {
+    const code = item.ParentIndexNumber != null && item.IndexNumber != null ? `S${item.ParentIndexNumber} · E${item.IndexNumber}` : '';
+    return { title: item.SeriesName || item.Name, subtitle: [code, item.Name].filter(Boolean).join('  ') };
+  }
+  return { title: item.Name, subtitle: item.ProductionYear ? String(item.ProductionYear) : undefined };
+}
+
+let profileCache: unknown;
+
+/**
+ * What this browser can play, in Jellyfin's DeviceProfile shape, so the server
+ * sends files as they are when it can and converts them (HLS, H.264 + AAC) when it can't.
+ */
+export function browserProfile() {
+  if (profileCache) return profileCache;
+  const v = document.createElement('video');
+  const can = (type: string) => v.canPlayType(type) !== '';
+  const ua = navigator.userAgent;
+  const chromium = /Chrome\//.test(ua) && !/Edge\//.test(ua);
+
+  const mp4Video = [
+    can('video/mp4; codecs="avc1.640029"') && 'h264',
+    (can('video/mp4; codecs="hvc1.1.6.L120.90"') || can('video/mp4; codecs="hev1.1.6.L120.90"')) && 'hevc',
+    can('video/mp4; codecs="av01.0.08M.08"') && 'av1',
+    can('video/mp4; codecs="vp09.00.10.08"') && 'vp9',
+  ].filter(Boolean) as string[];
+  const audio = [
+    can('audio/mp4; codecs="mp4a.40.2"') && 'aac',
+    can('audio/mpeg') && 'mp3',
+    (can('audio/mp4; codecs="opus"') || can('audio/ogg; codecs="opus"')) && 'opus',
+    (can('audio/flac') || can('audio/mp4; codecs="flac"')) && 'flac',
+    can('audio/mp4; codecs="ac-3"') && 'ac3',
+    can('audio/mp4; codecs="ec-3"') && 'eac3',
+    can('audio/mp4; codecs="alac"') && 'alac',
+  ].filter(Boolean) as string[];
+  const webmVideo = [can('video/webm; codecs="vp8"') && 'vp8', can('video/webm; codecs="vp9"') && 'vp9', can('video/webm; codecs="av01.0.08M.08"') && 'av1'].filter(
+    Boolean,
+  ) as string[];
+  const webmAudio = [can('audio/webm; codecs="vorbis"') && 'vorbis', can('audio/webm; codecs="opus"') && 'opus'].filter(Boolean) as string[];
+  // Chromium browsers (and newer Firefox) open Matroska files with the codecs above.
+  const mkv = can('video/x-matroska') || chromium;
+
+  const direct: Record<string, unknown>[] = [];
+  if (mp4Video.length) direct.push({ Container: 'mp4,m4v,mov', Type: 'Video', VideoCodec: mp4Video.join(','), AudioCodec: audio.join(',') });
+  if (webmVideo.length) direct.push({ Container: 'webm', Type: 'Video', VideoCodec: webmVideo.join(','), AudioCodec: webmAudio.join(',') });
+  if (mkv && mp4Video.length)
+    direct.push({ Container: 'mkv', Type: 'Video', VideoCodec: mp4Video.join(','), AudioCodec: audio.filter((a) => a !== 'alac').join(',') });
+
+  const textSubs = ['srt', 'subrip', 'ass', 'ssa', 'vtt', 'webvtt', 'smi', 'ttml', 'mov_text', 'sub'];
+  profileCache = {
+    Name: 'Marquee (browser)',
+    MaxStreamingBitrate: MAX_BITRATE,
+    MaxStaticBitrate: MAX_BITRATE,
+    DirectPlayProfiles: direct,
+    TranscodingProfiles: [
+      {
+        Container: 'ts',
+        Type: 'Video',
+        VideoCodec: 'h264',
+        AudioCodec: ['aac', 'mp3', audio.includes('ac3') && 'ac3'].filter(Boolean).join(','),
+        Context: 'Streaming',
+        Protocol: 'hls',
+        MaxAudioChannels: '6',
+        MinSegments: '1',
+        BreakOnNonKeyFrames: true,
+      },
+    ],
+    ContainerProfiles: [],
+    CodecProfiles: [
+      // Browsers decode 8-bit H.264 only.
+      { Type: 'Video', Codec: 'h264', Conditions: [{ Condition: 'LessThanEqual', Property: 'VideoBitDepth', Value: '8', IsRequired: false }] },
+    ],
+    // Text subtitles come as WebVTT beside the video; picture subtitles get burned in when chosen.
+    SubtitleProfiles: textSubs.map((Format) => ({ Format, Method: 'External' })),
+    ResponseProfiles: [],
+  };
+  return profileCache;
+}

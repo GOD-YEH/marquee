@@ -24,6 +24,7 @@ portable builds also include the following software, under their own licenses.
 | React, React DOM | MIT | https://github.com/facebook/react |
 | koffi | MIT | https://github.com/Koromix/koffi |
 | Fluent System Icons (`@fluentui/svg-icons`) | MIT, © Microsoft Corporation | https://github.com/microsoft/fluentui-system-icons |
+| hls.js (web version only) | Apache-2.0 | https://github.com/video-dev/hls.js |
 
 ## Trademarks
 

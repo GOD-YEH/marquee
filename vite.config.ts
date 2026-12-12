@@ -30,7 +30,7 @@ const csp = (): Plugin => ({
 
 export default defineConfig({
   plugins: [react(), csp()],
-  define: { __APP_VERSION__: JSON.stringify(version) },
+  define: { __APP_VERSION__: JSON.stringify(version), __WEB__: 'false' },
   base: './',
   build: { outDir: 'dist', emptyOutDir: true },
   server: { port: 5173, strictPort: true },

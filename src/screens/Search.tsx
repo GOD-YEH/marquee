@@ -4,6 +4,8 @@ import { useApp } from '../ctx';
 import ErrorBox from '../components/ErrorBox';
 import Row from '../components/Row';
 import { CloseIcon, SearchIcon } from '../components/Icons';
+import { IS_WEB } from '../platform';
+import { searchTermFromUrl, setSearchTermInUrl } from '../web/routes';
 
 const GROUPS: { type: string; title: string; variant: 'poster' | 'landscape' }[] = [
   { type: 'Movie', title: 'Movies', variant: 'poster' },
@@ -17,7 +19,8 @@ let lastTerm = '';
 
 export default function Search() {
   const { jf, refreshKey } = useApp();
-  const [term, setTerm] = useState(lastTerm);
+  // Web: /search?q=… opens with that search; otherwise pick up where the last search left off.
+  const [term, setTerm] = useState(() => (IS_WEB && searchTermFromUrl()) || lastTerm);
   const [results, setResults] = useState<Item[] | null>(null);
   const [loading, setLoading] = useState(false);
   const [failed, setFailed] = useState('');
@@ -27,6 +30,7 @@ export default function Search() {
 
   useEffect(() => {
     lastTerm = term;
+    if (IS_WEB) setSearchTermInUrl(term);
     const q = term.trim();
     if (q.length < 2) {
       setResults(null);

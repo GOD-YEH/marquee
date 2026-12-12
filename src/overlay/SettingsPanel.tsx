@@ -105,11 +105,13 @@ function Subtitles({ s, onFont }: { s: OverlayState; onFont: () => void }) {
         <SliderRow label="Shadow" min={0} max={4} step={0.5} value={p['sub-shadow-offset']} text={(v) => (v === 0 ? 'Off' : v.toFixed(1))} onChange={(v) => set('sub-shadow-offset', v)} onReset={() => reset('sub-shadow-offset')} />
         <SliderRow label="Position" min={50} max={100} step={1} value={p['sub-pos']} text={(v) => (v >= 100 ? 'Bottom' : `${Math.round(100 - v)}% up`)} onChange={(v) => set('sub-pos', v)} onReset={() => reset('sub-pos')} />
       </Section>
-      <Section title="Styled subtitles">
-        <Row label="Use my style" hint="Apply these settings to anime (ASS) subtitles too" wide>
-          <Switch on={p['sub-ass-override'] === 'force'} onChange={(v) => set('sub-ass-override', v ? 'force' : 'scale')} />
-        </Row>
-      </Section>
+      {!hidden(s, 'sub-ass-override') && (
+        <Section title="Styled subtitles">
+          <Row label="Use my style" hint="Apply these settings to anime (ASS) subtitles too" wide>
+            <Switch on={p['sub-ass-override'] === 'force'} onChange={(v) => set('sub-ass-override', v ? 'force' : 'scale')} />
+          </Row>
+        </Section>
+      )}
       <Section title="Timing" onReset={() => reset('sub-delay')}>
         <Stepper label="Delay" value={p['sub-delay']} step={0.1} text={(v) => `${v > 0 ? '+' : ''}${v.toFixed(1)} s`} onChange={(v) => set('sub-delay', v)} />
       </Section>
@@ -155,17 +157,22 @@ function Audio({ s }: { s: OverlayState }) {
         <TrackList tracks={s.tracks.filter((t) => t.type === 'audio')} onPick={(id) => cmd({ type: 'aid', id })} />
       </Section>
       <Section title="Sound">
-        <SliderRow label="Volume" min={0} max={130} step={1} value={s.muted ? 0 : s.volume} text={(v) => `${Math.round(v)}%`} onChange={(v) => cmd({ type: 'volume', value: v })} onReset={() => cmd({ type: 'volume', value: 100 })} />
+        <SliderRow label="Volume" min={0} max={s.maxVolume ?? 130} step={1} value={s.muted ? 0 : s.volume} text={(v) => `${Math.round(v)}%`} onChange={(v) => cmd({ type: 'volume', value: v })} onReset={() => cmd({ type: 'volume', value: 100 })} />
       </Section>
-      <Section title="Timing" onReset={() => reset('audio-delay')}>
-        <Stepper label="Delay" value={p['audio-delay']} step={0.05} text={(v) => `${v > 0 ? '+' : ''}${Math.round(v * 1000)} ms`} onChange={(v) => set('audio-delay', v)} />
-      </Section>
+      {!hidden(s, 'audio-delay') && (
+        <Section title="Timing" onReset={() => reset('audio-delay')}>
+          <Stepper label="Delay" value={p['audio-delay']} step={0.05} text={(v) => `${v > 0 ? '+' : ''}${Math.round(v * 1000)} ms`} onChange={(v) => set('audio-delay', v)} />
+        </Section>
+      )}
       <Section title="Speed" onReset={() => reset('speed')}>
         <Seg value={String(p.speed)} options={[0.5, 0.75, 1, 1.25, 1.5, 2].map((v) => [String(v), `${v}×`])} onChange={(v) => set('speed', Number(v))} stretch />
       </Section>
     </>
   );
 }
+
+/** Settings this player can't change are left out of the sheet (the web player has no deband, for example). */
+const hidden = (s: OverlayState, prop: PlayerProp) => !!s.unsupported?.includes(prop);
 
 const ASPECTS: [string, string, number][] = [
   ['-1', 'Auto', -1],
@@ -186,21 +193,27 @@ function Video({ s }: { s: OverlayState }) {
         <SliderRow label="Brightness" min={-50} max={50} step={1} origin={0} value={p.brightness} text={signed} onChange={(v) => set('brightness', v)} onReset={() => reset('brightness')} />
         <SliderRow label="Contrast" min={-50} max={50} step={1} origin={0} value={p.contrast} text={signed} onChange={(v) => set('contrast', v)} onReset={() => reset('contrast')} />
         <SliderRow label="Saturation" min={-100} max={100} step={1} origin={0} value={p.saturation} text={signed} onChange={(v) => set('saturation', v)} onReset={() => reset('saturation')} />
-        <SliderRow label="Gamma" min={-50} max={50} step={1} origin={0} value={p.gamma} text={signed} onChange={(v) => set('gamma', v)} onReset={() => reset('gamma')} />
+        {!hidden(s, 'gamma') && <SliderRow label="Gamma" min={-50} max={50} step={1} origin={0} value={p.gamma} text={signed} onChange={(v) => set('gamma', v)} onReset={() => reset('gamma')} />}
       </Section>
       <Section title="Frame" onReset={() => reset('video-aspect-override', 'video-zoom', 'panscan')}>
-        <Row label="Aspect">
-          <Seg value={aspect} options={ASPECTS.map(([v, l]) => [v, l])} onChange={(v) => set('video-aspect-override', v)} />
-        </Row>
+        {!hidden(s, 'video-aspect-override') && (
+          <Row label="Aspect">
+            <Seg value={aspect} options={ASPECTS.map(([v, l]) => [v, l])} onChange={(v) => set('video-aspect-override', v)} />
+          </Row>
+        )}
         <SliderRow label="Zoom" min={-0.5} max={1} step={0.05} origin={0} value={p['video-zoom']} text={(v) => `${Math.round(Math.pow(2, v) * 100)}%`} onChange={(v) => set('video-zoom', v)} onReset={() => reset('video-zoom')} />
       </Section>
       <Section title="Processing">
-        <Row label="Deband" hint="Smooths colour banding">
-          <Switch on={!!p.deband} onChange={(v) => set('deband', v)} />
-        </Row>
-        <Row label="Deinterlace" hint="For TV and DVD sources">
-          <Switch on={deint} onChange={(v) => set('deinterlace', v ? 'yes' : 'no')} />
-        </Row>
+        {!hidden(s, 'deband') && (
+          <Row label="Deband" hint="Smooths colour banding">
+            <Switch on={!!p.deband} onChange={(v) => set('deband', v)} />
+          </Row>
+        )}
+        {!hidden(s, 'deinterlace') && (
+          <Row label="Deinterlace" hint="For TV and DVD sources">
+            <Switch on={deint} onChange={(v) => set('deinterlace', v ? 'yes' : 'no')} />
+          </Row>
+        )}
         <Row label="Statistics">
           <button className="chip" onClick={() => cmd({ type: 'stats' })}>
             Show

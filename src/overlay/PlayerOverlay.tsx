@@ -18,6 +18,8 @@ export default function PlayerOverlay() {
   const rootRef = useRef<HTMLDivElement>(null);
   const hideTimer = useRef<number>();
   const clickTimer = useRef<number>();
+  /** Touch: whether the last press was a finger, the controls' visibility when it went down, and the last tap. */
+  const touch = useRef<{ on: boolean; wasVisible: boolean; last?: { t: number; x: number } }>({ on: false, wasVisible: false });
   const stateRef = useRef(s);
   stateRef.current = s;
   const panelRef = useRef(panel);
@@ -71,7 +73,7 @@ export default function PlayerOverlay() {
           break;
         case 'ArrowUp':
           cmd({ type: 'volume-rel', by: 5 });
-          flash(`Volume ${Math.min(130, Math.round((st?.volume ?? 100) + 5))}%`);
+          flash(`Volume ${Math.min(st?.maxVolume ?? 130, Math.round((st?.volume ?? 100) + 5))}%`);
           break;
         case 'ArrowDown':
           cmd({ type: 'volume-rel', by: -5 });
@@ -161,12 +163,44 @@ export default function PlayerOverlay() {
     <div ref={rootRef} className={`ov ${visible ? 'show' : 'idle'} ${s.glass ? 'glass-on' : ''}`} onMouseMove={poke} onMouseDown={poke}>
       <div
         className="ov-surface"
+        onPointerDown={(e) => {
+          touch.current.on = e.pointerType === 'touch';
+          touch.current.wasVisible = visible;
+        }}
+        onPointerUp={(e) => {
+          // Touch (STANDARDS §8): tap shows or hides the controls; double-tap the left or right
+          // third seeks 10 s, the middle toggles fullscreen.
+          if (e.pointerType !== 'touch') return;
+          const now = Date.now();
+          const rect = e.currentTarget.getBoundingClientRect();
+          const third = (e.clientX - rect.left) / rect.width;
+          const last = touch.current.last;
+          window.clearTimeout(clickTimer.current);
+          if (last && now - last.t < 300 && Math.abs(e.clientX - last.x) < 60) {
+            touch.current.last = undefined;
+            if (third < 1 / 3) (cmd({ type: 'seek-rel', by: -10 }), flash('Back 10 s'));
+            else if (third > 2 / 3) (cmd({ type: 'seek-rel', by: 10 }), flash('Forward 10 s'));
+            else cmd({ type: 'fullscreen' });
+            return;
+          }
+          touch.current.last = { t: now, x: e.clientX };
+          const wasVisible = touch.current.wasVisible;
+          clickTimer.current = window.setTimeout(() => {
+            if (panelRef.current) return setPanel(null);
+            if (wasVisible) {
+              window.clearTimeout(hideTimer.current);
+              setActive(false);
+            } else poke();
+          }, 300);
+        }}
         onClick={() => {
+          if (touch.current.on) return; // handled on pointer up
           if (panel) return setPanel(null);
           window.clearTimeout(clickTimer.current);
           clickTimer.current = window.setTimeout(() => cmd({ type: 'toggle-pause' }), 220);
         }}
         onDoubleClick={() => {
+          if (touch.current.on) return;
           window.clearTimeout(clickTimer.current);
           cmd({ type: 'fullscreen' });
         }}
@@ -178,7 +212,7 @@ export default function PlayerOverlay() {
           if (Math.abs(wheelAcc.current) < 40) return;
           const by = wheelAcc.current < 0 ? 2 : -2;
           wheelAcc.current = 0;
-          const v = Math.max(0, Math.min(130, Math.round((stateRef.current?.volume ?? 100) + by)));
+          const v = Math.max(0, Math.min(stateRef.current?.maxVolume ?? 130, Math.round((stateRef.current?.volume ?? 100) + by)));
           cmd({ type: 'volume-rel', by });
           flash(`Volume ${v}%`);
         }}
@@ -274,6 +308,14 @@ export default function PlayerOverlay() {
           <Timeline s={s} onScrub={setScrubbing} />
         </div>
       </div>
+
+      {s.stats && (
+        <div className="g solid ov-stats" role="status" aria-label="Playback stats">
+          {s.stats.map((line) => (
+            <div key={line}>{line}</div>
+          ))}
+        </div>
+      )}
 
       {osd && (
         <div key={osd.key} className="g solid ov-osd">

@@ -2,6 +2,7 @@ import { useEffect, useState, type ReactNode } from 'react';
 import { useApp } from '../ctx';
 import { APP_VERSION } from '../api/jellyfin';
 import { updateText, useUpdateState } from '../components/UpdateBanner';
+import { IS_WEB } from '../platform';
 
 type S = Awaited<ReturnType<typeof window.marquee.settings.get>>;
 
@@ -87,31 +88,39 @@ export default function Settings() {
 
       <section className="panel">
         <h2>Player</h2>
-        <Row label="mpv in use" warn={!s?.mpvFound}>
-          {s?.mpvFound ||
-            (import.meta.env.DEV ? 'Not found. Run “npm run fetch-mpv” or set a path below.' : 'Not found. Reinstall Marquee, or set the path to mpv below.')}
-        </Row>
-        <Row label="Custom mpv path">
-          <form
-            className="field-row"
-            onSubmit={(e) => {
-              e.preventDefault();
-              if (mpvDirty) save({ mpvPath: mpvPath.trim() || undefined });
-            }}
-          >
-            <input
-              value={mpvPath}
-              placeholder={String.raw`C:\Tools\mpv\mpv.exe (optional)`}
-              aria-label="Custom mpv path"
-              spellCheck={false}
-              onChange={(e) => setMpvPath(e.target.value)}
-            />
-            <button className="btn glass" type="submit" disabled={!mpvDirty}>
-              Save
-            </button>
-          </form>
-          {saved === 'mpvPath' && <span className="set-hint">Saved.</span>}
-        </Row>
+        {IS_WEB ? (
+          <Row label="Playback">
+            Videos play in this browser. When it can’t play a file as it is, your server converts it, which can take a moment to start.
+          </Row>
+        ) : (
+          <>
+            <Row label="mpv in use" warn={!s?.mpvFound}>
+              {s?.mpvFound ||
+                (import.meta.env.DEV ? 'Not found. Run “npm run fetch-mpv” or set a path below.' : 'Not found. Reinstall Marquee, or set the path to mpv below.')}
+            </Row>
+            <Row label="Custom mpv path">
+              <form
+                className="field-row"
+                onSubmit={(e) => {
+                  e.preventDefault();
+                  if (mpvDirty) save({ mpvPath: mpvPath.trim() || undefined });
+                }}
+              >
+                <input
+                  value={mpvPath}
+                  placeholder={String.raw`C:\Tools\mpv\mpv.exe (optional)`}
+                  aria-label="Custom mpv path"
+                  spellCheck={false}
+                  onChange={(e) => setMpvPath(e.target.value)}
+                />
+                <button className="btn glass" type="submit" disabled={!mpvDirty}>
+                  Save
+                </button>
+              </form>
+              {saved === 'mpvPath' && <span className="set-hint">Saved.</span>}
+            </Row>
+          </>
+        )}
         <Row label="Fullscreen">
           <input
             type="checkbox"
@@ -127,10 +136,12 @@ export default function Settings() {
 
       <section className="panel">
         <h2>About</h2>
-        <Row label="Version">Marquee {APP_VERSION}</Row>
-        <Row label="Updates" warn={update.status === 'error'}>
-          {updateText(update)}
-        </Row>
+        <Row label="Version">Marquee {APP_VERSION}{IS_WEB ? ' for the web' : ''}</Row>
+        {!IS_WEB && (
+          <Row label="Updates" warn={update.status === 'error'}>
+            {updateText(update)}
+          </Row>
+        )}
         <Row>
           {update.status === 'ready' || update.status === 'available' ? (
             <button className="btn primary" onClick={() => window.marquee.update.install()}>

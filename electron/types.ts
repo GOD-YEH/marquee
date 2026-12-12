@@ -129,6 +129,12 @@ export interface OverlayState {
   prompt?: { kind: 'intro' } | { kind: 'next'; title: string; code: string; image?: string };
   /** Thumbnails for previews while scrubbing, when the server has made them. */
   trickplay?: TrickplayView;
+  /** Settings this player can't change (the web player has no deband, for example); the settings sheet hides them. */
+  unsupported?: PlayerProp[];
+  /** Loudest volume the player allows, in percent (mpv 130, browsers 100). */
+  maxVolume?: number;
+  /** Lines for the playback stats box, when the player draws stats itself (web). Undefined = hidden. */
+  stats?: string[];
 }
 
 /** Where updating Marquee stands (see electron/updater.ts). */
