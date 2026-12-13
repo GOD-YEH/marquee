@@ -1,0 +1,36 @@
+name: Desktop and web
+
+# Android-only changes are checked by android.yml instead.
+on:
+  push:
+    branches: [main]
+    paths-ignore: ['android/**', '.github/workflows/android.yml']
+  pull_request:
+    paths-ignore: ['android/**', '.github/workflows/android.yml']
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+
+      # Skips the dependencies' install scripts: typecheck and bundling need neither
+      # Electron's binary download nor koffi's native module, and esbuild runs from
+      # its platform package. mpv is only fetched for packaging (release.yml).
+      - run: npm ci --ignore-scripts
+
+      # STANDARDS.md §12: the typecheck, the renderer build, the Electron bundle
+      # and the web build must pass.
+      - run: npm run typecheck
+      - run: npx vite build
+      - run: node scripts/build-electron.mjs
+      - run: npm run web:build

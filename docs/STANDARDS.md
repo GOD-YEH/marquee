@@ -211,6 +211,7 @@ Electron 33, React 18, TypeScript, Vite. mpv plays everything directly; the play
 
 - TypeScript strict on desktop and web; Kotlin with explicit nullability on Android.
 - **Before every push:** `npm run typecheck`, `npx vite build`, `node scripts/build-electron.mjs` and `npm run web:build` pass (Android: `./gradlew lint test assembleDebug`).
+- **CI:** GitHub Actions runs these checks on pull requests and on pushes to main: `.github/workflows/ci.yml` for desktop and web, `.github/workflows/android.yml` for changes under `android/`.
 - No raw colours or sizes outside token files. New async UI ships with its loading, empty and error states.
 - One shared API layer per client for Jellyfin; error objects carry `status` so 401 can route to sign-in.
 - Secrets: the access token is encrypted at rest (Electron `safeStorage`, Android `EncryptedSharedPreferences`/Keystore). Never log tokens.
