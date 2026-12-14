@@ -36,11 +36,12 @@
 | | App | Video plays in | Get it |
 |---|---|---|---|
 | 🪟 | **Windows** | **mpv**, so MKV, HEVC, HDR, DTS / TrueHD and PGS / ASS subtitles play directly, without your server transcoding anything | Installer or portable exe from [Releases](https://github.com/GOD-YEH/marquee/releases) |
+| 🍎 | **Mac** | The built-in player, the same one as the web version | Build and install it from this repo with `npm run mac` |
 | 🌐 | **Web** | The browser; anything it can't decode, the server converts | [Build it](#-web-version) and serve it from any static host |
 | 🤖 | **Android** | Media3 (ExoPlayer), with picture-in-picture and lock-screen controls | [Build it](#-android), or download the APK from the latest [Android build](https://github.com/GOD-YEH/marquee/actions/workflows/android.yml) |
 
 > [!NOTE]
-> The desktop app also opens on macOS and Linux, which is handy for working on the interface, but it plays video on Windows only for now: the player is built on Windows window APIs.
+> The mpv player is built on Windows window APIs, so the Mac app uses the browser-style player instead: files your Mac can't decode as they are (HEVC in MKV, TrueHD, picture subtitles) are converted by your server. On Linux the desktop app opens for working on the interface but doesn't play video yet.
 
 <table>
 <tr>
@@ -100,6 +101,13 @@ cd marquee
 npm install
 npm run fetch-mpv     # downloads mpv into resources/mpv (or install mpv yourself and set its path in Settings)
 npm run dev           # run with hot reload
+```
+
+On a Mac, build Marquee and install it in Applications (run it again after pulling or changing anything, to update the installed app):
+
+```bash
+npm install
+npm run mac           # → /Applications/Marquee.app, then opens it
 ```
 
 Build an installer and a portable exe:
@@ -164,7 +172,7 @@ The same on Windows and the web.
 - **Subtitles move up** while the controls are showing, so the bar never covers them. Style choices are remembered.
 - **Icons** — [Fluent System Icons](https://github.com/microsoft/fluentui-system-icons) (MIT), Windows 11's standard set. Only the icons used are inlined.
 
-**Web.** A `<video>` element plays the file as it is when the browser can decode it. Anything else the server converts to HLS, played through [hls.js](https://github.com/video-dev/hls.js) (its light build, loaded only when such a video starts). The controls are the same as on Windows; Marquee draws text subtitles itself so they take your style, and the server burns picture subtitles (PGS, VobSub) into the video.
+**Web and Mac.** A `<video>` element plays the file as it is when the browser can decode it. Anything else the server converts to HLS, played through [hls.js](https://github.com/video-dev/hls.js) (its light build, loaded only when such a video starts). The controls are the same as on Windows; Marquee draws text subtitles itself so they take your style, and the server burns picture subtitles (PGS, VobSub) into the video.
 
 **Android.** Media3 plays what the phone can decode and asks Jellyfin to transcode the rest. Playback runs in a media session service, so it carries on in picture-in-picture and answers the notification, lock screen and headset buttons.
 
@@ -178,6 +186,7 @@ Design, UX and engineering rules shared by the desktop, web and Android clients 
 | `npm run typecheck` | Type-check the project |
 | `npm run mock` | Start a fake Jellyfin on `http://127.0.0.1:8097` (user `tester`, password `test`) with sample movies and shows, a generated video, SRT/ASS subtitles, intro/outro markers, trickplay thumbnails, Quick Connect and progress tracking |
 | `npm run dist` | Build the Windows installer and portable exe |
+| `npm run mac` | Build the Mac app and install it in Applications, replacing the copy there (`-- --no-open` to leave it closed) |
 | `npm run icons` | Redraw the Windows and iPhone icons from `docs/logo.svg` |
 | `npm run web:dev` | Run the web version with hot reload on `http://localhost:5174` |
 | `npm run web:build` | Build the web version into `dist-web/` |
@@ -213,7 +222,7 @@ android/
 ├── core/                Jellyfin client, models and playback rules (plain Kotlin, tested on any JVM)
 └── app/                 the Compose app, its player and the media session service
 resources/mpv/           Marquee's own mpv profile, key bindings and frosted-glass shader
-scripts/                 dev runner, mpv download, Electron build, icon renderer and the fake Jellyfin
+scripts/                 dev runner, mpv download, Electron build, Mac installer, icon renderer and the fake Jellyfin
 docs/STANDARDS.md        design and engineering rules for all three apps
 docs/logo.svg            the logo (STANDARDS §2.7 lists the files made from it)
 ```

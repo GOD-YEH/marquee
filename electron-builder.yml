@@ -6,15 +6,13 @@ files:
   - dist/**
   - dist-electron/**
   - package.json
-  # koffi ships binaries for every OS; keep only Windows x64.
-  - "!node_modules/koffi/build/koffi/!(win32_x64)/**"
   - "!node_modules/koffi/{src,doc,vendor}/**"
+  # koffi ships binaries for every OS; keep only the ones the Windows and Mac builds load. (Not under
+  # win: or mac:, where a list of only exclusions would pack the whole repo.)
+  - "!node_modules/koffi/build/koffi/!(win32_x64|darwin_arm64|darwin_x64)/**"
 asarUnpack:
   - node_modules/koffi/**
 extraResources:
-  - from: resources/mpv
-    to: mpv
-    filter: ["**/*"]
   # License texts ship next to the app.
   - from: LICENSE
     to: LICENSE.txt
@@ -22,6 +20,10 @@ extraResources:
     to: THIRD_PARTY_NOTICES.md
 win:
   icon: build/icon.png
+  extraResources:
+    - from: resources/mpv
+      to: mpv
+      filter: ["**/*"]
   target:
     - nsis
     - portable
@@ -37,3 +39,12 @@ publish:
   provider: github
   owner: GOD-YEH
   repo: marquee
+
+# The Mac app is built from source on the Mac with `npm run mac` (scripts/install-mac.mjs), which
+# installs it in /Applications. It plays video with the web version's player, so it needs no mpv.
+# Not signed with a developer ID: it's for this Mac, not for handing out.
+mac:
+  icon: build/icon.png
+  category: public.app-category.entertainment
+  target: dir
+  identity: null

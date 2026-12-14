@@ -63,4 +63,6 @@ const api = {
 };
 
 export type MarqueeApi = typeof api;
-contextBridge.exposeInMainWorld('marquee', api);
+// On macOS the page plays video itself (src/macPlayer.ts) and builds window.marquee from this
+// with its own player in place, so the API goes out under another name there.
+contextBridge.exposeInMainWorld(process.platform === 'darwin' ? 'marqueeNative' : 'marquee', api);

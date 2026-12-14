@@ -1,20 +1,21 @@
 // Shows the web player over the app while a video plays: the <video> element,
 // the subtitles, and the same player controls the desktop app draws in its
 // overlay window (src/overlay). The app underneath is made inert meanwhile, so
-// keys, clicks and screen readers only reach the player.
+// keys, clicks and screen readers only reach the player. Used by the web version
+// and the Mac app, each with its own engine.
 import { useEffect, useRef, useState } from 'react';
 import type { OverlayState } from '../../electron/types';
 import PlayerOverlay from '../overlay/PlayerOverlay';
-import { engine } from './bridge';
+import type { WebPlayer } from './player';
 import { cuesAt, type Cue } from './vtt';
 
-export default function PlayerHost() {
+export default function PlayerHost({ engine }: { engine: WebPlayer }) {
   const [active, setActive] = useState(engine.active);
-  useEffect(() => engine.onActive(setActive), []);
-  return active ? <Player /> : null;
+  useEffect(() => engine.onActive(setActive), [engine]);
+  return active ? <Player engine={engine} /> : null;
 }
 
-function Player() {
+function Player({ engine }: { engine: WebPlayer }) {
   const hostRef = useRef<HTMLDivElement>(null);
   const videoRef = useRef<HTMLVideoElement>(null);
 
@@ -45,7 +46,7 @@ function Player() {
   return (
     <div ref={hostRef} className="web-player" role="dialog" aria-modal="true" aria-label="Video player" tabIndex={-1}>
       <video ref={videoRef} className="web-video" playsInline preload="auto" />
-      <Subtitles video={videoRef} />
+      <Subtitles engine={engine} video={videoRef} />
       <PlayerOverlay />
     </div>
   );
@@ -62,7 +63,7 @@ const MPV_MARGIN = 22;
  * font, colour, bold/italic, outline, shadow, background, position and delay.
  * Lifts above the controls while they show, like mpv does on desktop.
  */
-function Subtitles({ video }: { video: React.RefObject<HTMLVideoElement> }) {
+function Subtitles({ engine, video }: { engine: WebPlayer; video: React.RefObject<HTMLVideoElement> }) {
   const [s, setS] = useState<OverlayState>(engine.getState());
   const [shown, setShown] = useState<Cue[]>([]);
   const [view, setView] = useState({ w: window.innerWidth, h: window.innerHeight });

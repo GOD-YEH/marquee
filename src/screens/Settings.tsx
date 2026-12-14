@@ -2,7 +2,7 @@ import { useEffect, useState, type ReactNode } from 'react';
 import { useApp } from '../ctx';
 import { APP_VERSION } from '../api/jellyfin';
 import { updateText, useUpdateState } from '../components/UpdateBanner';
-import { IS_WEB } from '../platform';
+import { BUILD_COMMIT, IN_PAGE_PLAYER, IS_MAC_APP, IS_WEB } from '../platform';
 
 type S = Awaited<ReturnType<typeof window.marquee.settings.get>>;
 
@@ -88,9 +88,10 @@ export default function Settings() {
 
       <section className="panel">
         <h2>Player</h2>
-        {IS_WEB ? (
+        {IN_PAGE_PLAYER ? (
           <Row label="Playback">
-            Videos play in this browser. When it can’t play a file as it is, your server converts it, which can take a moment to start.
+            {IS_WEB ? 'Videos play in this browser.' : 'Videos play in Marquee’s built-in player.'} When it can’t play a file as it
+            is, your server converts it, which can take a moment to start.
           </Row>
         ) : (
           <>
@@ -137,7 +138,11 @@ export default function Settings() {
 
       <section className="panel">
         <h2>About</h2>
-        <Row label="Version">Marquee {APP_VERSION}{IS_WEB ? ' for the web' : ''}</Row>
+        <Row label="Version">
+          Marquee {APP_VERSION}
+          {IS_WEB ? ' for the web' : ''}
+          {IS_MAC_APP && BUILD_COMMIT ? ` for Mac, built from ${BUILD_COMMIT}` : ''}
+        </Row>
         {!IS_WEB && (
           <Row label="Updates" warn={update.status === 'error'}>
             {updateText(update)}

@@ -8,6 +8,7 @@ Desktop releases are on [GitHub Releases](https://github.com/GOD-YEH/marquee/rel
 
 ### Added
 
+- **Mac app that plays video.** On macOS the desktop app now plays video with the web version's built-in player instead of needing mpv, which is Windows-only. `npm run mac` builds it from this repo and installs it as Marquee in Applications, replacing the copy there; run it again after any change to update. Settings shows which commit it was built from.
 - **New logo.** An "M" made like a theatre marquee sign, with lit bulbs, in Marquee's amber, on a dark tile. It replaces the purple and blue screen icon on the Windows app and installer, the web version's tab and home-screen icon, and the README. Android's launcher icon is new too, with a themed-icon layer for Android 13 and later.
 - **Web version.** The same app in a browser: `npm run web:build`, then serve `dist-web/` from any static host. Every screen has its own address. The player plays what the browser can decode directly and has the server convert the rest. It also works on phones.
 - **Android app** (Android 8.0 and later): Home, libraries, title pages, search, favourites, people, settings and a player, built with Jetpack Compose and Media3.
@@ -31,10 +32,10 @@ Desktop releases are on [GitHub Releases](https://github.com/GOD-YEH/marquee/rel
 - Closing the player is instant on desktop and web. Continue Watching updates as soon as the server has the new position, and Android now waits for that too.
 - Start-up waits at most 4 seconds for the server to confirm your sign-in, so a server that's stuck no longer holds the app on a spinner.
 - Requests to the server give up after 30 seconds and say "Couldn't reach the server." instead of a technical error.
-- macOS: the desktop app says plainly that playing video needs Windows for now, instead of showing a system error.
 
 ### Fixed
 
+- The fake server (`npm run mock`) now says its sample video can play directly, so the web version and the Mac app play it without a relay.
 - Error messages, warnings, favourite hearts and episode summaries showed in the wrong colour.
 - A hovered card lost its top edge in rows.
 - Windows: the window buttons sat higher than the icons in the header.
