@@ -1,6 +1,7 @@
 // A playback session: resolves the Jellyfin stream, drives mpv (embedded in the
 // player window), reports progress back to the server, feeds the glass overlay,
 // and handles skip-intro / next-episode.
+import { fetchJson, REQUEST_TIMEOUT_MS } from './http';
 import { Mpv } from './mpv';
 import type { PlayerWindows } from './playerWindow';
 import { PLAYER_DEFAULTS, REMEMBERED_PROPS } from './types';
@@ -71,17 +72,11 @@ export class Playback {
   }
 
   private async api(s: Session, path: string, init: RequestInit = {}): Promise<any> {
-    const res = await fetch(s.server + path, {
-      ...init,
-      headers: {
-        Authorization: this.authHeader(s),
-        'Content-Type': 'application/json',
-        ...(init.headers || {}),
-      },
-    });
-    if (!res.ok) throw Object.assign(new Error(`${init.method || 'GET'} ${path} → HTTP ${res.status}`), { status: res.status });
-    const text = await res.text();
-    return text ? JSON.parse(text) : null;
+    return fetchJson(
+      s.server + path,
+      { ...init, headers: { Authorization: this.authHeader(s), 'Content-Type': 'application/json', ...(init.headers || {}) } },
+      (status) => `${init.method || 'GET'} ${path} → HTTP ${status}`,
+    );
   }
 
   private async getItem(s: Session, id: string) {
@@ -622,7 +617,7 @@ export class Playback {
       const s = c.req.session;
       const res = await fetch(
         `${s.server}/Videos/${t.itemId}/TrickPlay/${t.width}/${n}.jpg?mediaSourceId=${encodeURIComponent(t.sourceId)}`,
-        { headers: { Authorization: this.authHeader(s) } },
+        { headers: { Authorization: this.authHeader(s) }, signal: AbortSignal.timeout(REQUEST_TIMEOUT_MS) },
       ).catch(() => undefined);
       if (!res?.ok) return new Response(null, { status: res?.status || 502 });
       sheet = { type: res.headers.get('content-type') || 'image/jpeg', body: await res.arrayBuffer() };

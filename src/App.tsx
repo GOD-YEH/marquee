@@ -4,6 +4,7 @@ import { Ctx, type PlayOptions, type Route } from './ctx';
 import Nav from './components/Nav';
 import UpdateBanner from './components/UpdateBanner';
 import ItemMenu, { type MenuAt } from './components/ItemMenu';
+import ErrorBoundary from './components/ErrorBoundary';
 import Login, { type Relogin } from './screens/Login';
 import Home from './screens/Home';
 import Library from './screens/Library';
@@ -285,7 +286,8 @@ export default function App() {
   );
 
   const signOut = useCallback(async () => {
-    await jf?.logout();
+    // The server is told in the background, so a slow or unreachable server can't hold up signing out.
+    void jf?.logout();
     await window.marquee.session.set(null);
     setRelogin(null);
     setSession(null);
@@ -319,13 +321,15 @@ export default function App() {
       {stack.map((r, i) =>
         i < stack.length - KEEP_ALIVE ? null : (
           <main key={i + ':' + JSON.stringify(r)} className="screen" hidden={i !== stack.length - 1}>
-            {r.name === 'home' && <Home />}
-            {r.name === 'library' && <Library {...r} />}
-            {r.name === 'detail' && <Detail id={r.id} seasonId={r.seasonId} />}
-            {r.name === 'person' && <Person id={r.id} title={r.title} />}
-            {r.name === 'search' && <Search />}
-            {r.name === 'favorites' && <Favorites />}
-            {r.name === 'settings' && <Settings />}
+            <ErrorBoundary title="This screen couldn't be shown." className="page">
+              {r.name === 'home' && <Home />}
+              {r.name === 'library' && <Library {...r} />}
+              {r.name === 'detail' && <Detail id={r.id} seasonId={r.seasonId} />}
+              {r.name === 'person' && <Person id={r.id} title={r.title} />}
+              {r.name === 'search' && <Search />}
+              {r.name === 'favorites' && <Favorites />}
+              {r.name === 'settings' && <Settings />}
+            </ErrorBoundary>
           </main>
         ),
       )}

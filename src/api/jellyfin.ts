@@ -1,5 +1,6 @@
 // Minimal typed Jellyfin REST client used by the renderer.
 import type { Session } from '../../electron/types';
+import { fetchJson } from '../../electron/http';
 
 export type { Session };
 
@@ -135,19 +136,11 @@ export function authHeader(token?: string) {
 }
 
 async function request<T>(server: string, path: string, token?: string, init: RequestInit = {}): Promise<T> {
-  const res = await fetch(server + path, {
-    ...init,
-    headers: { Authorization: authHeader(token), 'Content-Type': 'application/json', ...(init.headers || {}) },
-  });
-  if (!res.ok) {
-    const err = new Error(
-      res.status === 401 && token ? 'You were signed out by the server.' : `Server returned HTTP ${res.status}`,
-    );
-    (err as any).status = res.status;
-    throw err;
-  }
-  const text = await res.text();
-  return (text ? JSON.parse(text) : null) as T;
+  return fetchJson<T>(
+    server + path,
+    { ...init, headers: { Authorization: authHeader(token), 'Content-Type': 'application/json', ...(init.headers || {}) } },
+    (status) => (status === 401 && token ? 'You were signed out by the server.' : `Server returned HTTP ${status}`),
+  );
 }
 
 export async function publicInfo(server: string) {

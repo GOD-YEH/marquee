@@ -20,6 +20,7 @@
 //   all work, and they lift above the controls like on desktop.
 // - Volume tops out at 100%, and a few mpv-only settings are hidden.
 import { authHeader } from '../api/jellyfin';
+import { fetchJson, REQUEST_TIMEOUT_MS } from '../../electron/http';
 import { PLAYER_DEFAULTS, REMEMBERED_PROPS } from '../../electron/types';
 import type { OverlayCommand, OverlayState, PlayRequest, PlayerEvent, PlayerProp, PlayerProps, Session, TrackInfo } from '../../electron/types';
 import { audioChoice, pickAudio, pickSub, subChoice, type AudioChoice, type SubChoice, type TrackMemory } from '../../electron/tracks';
@@ -171,13 +172,11 @@ export class WebPlayer {
   // ---------- Jellyfin HTTP ----------
 
   private async api(s: Session, path: string, init: RequestInit = {}): Promise<any> {
-    const res = await fetch(s.server + path, {
-      ...init,
-      headers: { Authorization: authHeader(s.token), 'Content-Type': 'application/json', ...(init.headers || {}) },
-    });
-    if (!res.ok) throw Object.assign(new Error(res.status === 401 ? 'You were signed out by the server.' : `Server returned HTTP ${res.status}`), { status: res.status });
-    const text = await res.text();
-    return text ? JSON.parse(text) : null;
+    return fetchJson(
+      s.server + path,
+      { ...init, headers: { Authorization: authHeader(s.token), 'Content-Type': 'application/json', ...(init.headers || {}) } },
+      (status) => (status === 401 ? 'You were signed out by the server.' : `Server returned HTTP ${status}`),
+    );
   }
 
   private report(path: string, body: Record<string, unknown>, keepalive = false) {
@@ -432,6 +431,7 @@ export class WebPlayer {
     try {
       const res = await fetch(`${s.server}/Videos/${c.item.Id}/${c.source.Id}/Subtitles/${idx}/0/Stream.vtt`, {
         headers: { Authorization: authHeader(s.token) },
+        signal: AbortSignal.timeout(REQUEST_TIMEOUT_MS),
       });
       if (!res.ok) throw new Error(`HTTP ${res.status}`);
       const cues = parseVtt(await res.text());
