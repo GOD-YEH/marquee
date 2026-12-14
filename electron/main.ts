@@ -121,6 +121,12 @@ const emit = (e: PlayerEvent) => {
 
 /** Loads the renderer (dev server or built files) into a window, at a given #hash route. */
 function loadRenderer(w: BrowserWindow, hash = '') {
+  // A window only ever shows the app. A link or file dropped on it would otherwise replace the app
+  // with that page, and the page would get the preload's API (the saved sign-in included).
+  const page = (url: string) => url.split('#')[0];
+  w.webContents.on('will-navigate', (e, url) => {
+    if (page(url) !== page(w.webContents.getURL())) e.preventDefault();
+  });
   const devUrl = process.env.VITE_DEV_URL;
   if (devUrl) w.loadURL(hash ? `${devUrl}#${hash}` : devUrl);
   else w.loadFile(path.join(__dirname, '..', 'dist', 'index.html'), hash ? { hash } : undefined);
