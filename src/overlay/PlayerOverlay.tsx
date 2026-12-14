@@ -256,10 +256,10 @@ export default function PlayerOverlay() {
         <div className="g bar" data-glass>
           <div className="bar-row">
             <div className="bar-side left">
-              <button className="ib" onClick={() => cmd({ type: 'toggle-mute' })} title="Mute (M)">
+              <button className="ib" onClick={() => cmd({ type: 'toggle-mute' })} title="Mute (M)" aria-pressed={s.muted}>
                 <Ico svg={volIcon} />
               </button>
-              <Slider className="vol" value={vol} min={0} max={100} onChange={(v) => cmd({ type: 'volume', value: v })} />
+              <Slider className="vol" label="Volume" valueText={(v) => `${Math.round(v)}%`} value={vol} min={0} max={100} onChange={(v) => cmd({ type: 'volume', value: v })} />
             </div>
             <div className="bar-center">
               <button className="ib" onClick={() => cmd({ type: 'chapter', by: -1 })} title={hasChapters ? 'Previous chapter' : 'Restart'}>
@@ -284,10 +284,10 @@ export default function PlayerOverlay() {
               </button>
             </div>
             <div className="bar-side right">
-              <button className={`ib ${panel && panel !== 'subtitles' ? 'on' : ''}`} onClick={() => openPanel(panel && panel !== 'subtitles' ? null : lastTab)} title="Audio & video">
+              <button className={`ib ${panel && panel !== 'subtitles' ? 'on' : ''}`} onClick={() => openPanel(panel && panel !== 'subtitles' ? null : lastTab)} title="Audio & video" aria-expanded={!!panel && panel !== 'subtitles'}>
                 <Ico svg={I.settings} />
               </button>
-              <button className={`ib ${panel === 'subtitles' ? 'on' : ''}`} onClick={() => openPanel(panel === 'subtitles' ? null : 'subtitles')} title="Subtitles">
+              <button className={`ib ${panel === 'subtitles' ? 'on' : ''}`} onClick={() => openPanel(panel === 'subtitles' ? null : 'subtitles')} title="Subtitles" aria-expanded={panel === 'subtitles'}>
                 <Ico svg={I.subtitles} />
               </button>
               <button
@@ -296,11 +296,12 @@ export default function PlayerOverlay() {
                   cmd({ type: 'set', prop: 'panscan', value: fill ? 0 : 1 });
                   flash(fill ? 'Fit to screen' : 'Fill screen');
                 }}
-                title={fill ? 'Fit to screen' : 'Fill screen'}
+                title="Fill screen"
+                aria-pressed={fill}
               >
                 <Ico svg={fill ? I.scaleFill : I.scaleFit} />
               </button>
-              <button className="ib" onClick={() => cmd({ type: 'fullscreen' })} title="Fullscreen (F)">
+              <button className="ib" onClick={() => cmd({ type: 'fullscreen' })} title="Fullscreen (F)" aria-pressed={s.fullscreen}>
                 <Ico svg={s.fullscreen ? I.exitFullscreen : I.fullscreen} />
               </button>
             </div>

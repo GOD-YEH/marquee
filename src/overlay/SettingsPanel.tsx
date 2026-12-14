@@ -76,17 +76,17 @@ function Subtitles({ s, onFont }: { s: OverlayState; onFont: () => void }) {
         </button>
         <SliderRow label="Size" min={0.5} max={2} step={0.05} value={p['sub-scale']} text={(v) => `${Math.round(v * 100)}%`} onChange={(v) => set('sub-scale', v)} onReset={() => reset('sub-scale')} />
         <Row label="Bold">
-          <Switch on={!!p['sub-bold']} onChange={(v) => set('sub-bold', v)} />
+          <Switch label="Bold" on={!!p['sub-bold']} onChange={(v) => set('sub-bold', v)} />
         </Row>
         <Row label="Italic">
-          <Switch on={!!p['sub-italic']} onChange={(v) => set('sub-italic', v)} />
+          <Switch label="Italic" on={!!p['sub-italic']} onChange={(v) => set('sub-italic', v)} />
         </Row>
       </Section>
       <Section title="Style" onReset={() => reset('sub-color', 'sub-border-style', 'sub-border-size', 'sub-shadow-offset', 'sub-pos')}>
         <Row label="Color">
           <div className="swatches">
             {['FFFFFF', 'FFE14D', 'A8E6FF', 'BDBDBD'].map((c) => (
-              <button key={c} className={`swatch ${color === c ? 'on' : ''}`} style={{ background: `#${c}` }} onClick={() => set('sub-color', `#${c}`)} aria-label={`#${c}`} />
+              <button key={c} className={`swatch ${color === c ? 'on' : ''}`} style={{ background: `#${c}` }} onClick={() => set('sub-color', `#${c}`)} aria-label={`#${c}`} aria-pressed={color === c} />
             ))}
           </div>
         </Row>
@@ -108,7 +108,7 @@ function Subtitles({ s, onFont }: { s: OverlayState; onFont: () => void }) {
       {!hidden(s, 'sub-ass-override') && (
         <Section title="Styled subtitles">
           <Row label="Use my style" hint="Apply these settings to anime (ASS) subtitles too" wide>
-            <Switch on={p['sub-ass-override'] === 'force'} onChange={(v) => set('sub-ass-override', v ? 'force' : 'scale')} />
+            <Switch label="Use my style" on={p['sub-ass-override'] === 'force'} onChange={(v) => set('sub-ass-override', v ? 'force' : 'scale')} />
           </Row>
         </Section>
       )}
@@ -130,7 +130,7 @@ function FontPicker({ current, onPick }: { current: string; onPick: (f: SubFont)
           <Section key={g} title={g}>
             <div className="opts tall">
               {list.map((sf) => (
-                <button key={sf.family} className={`opt ${current === sf.family ? 'on' : ''}`} onClick={() => onPick(sf)}>
+                <button key={sf.family} className={`opt ${current === sf.family ? 'on' : ''}`} onClick={() => onPick(sf)} aria-pressed={current === sf.family}>
                   <span className="opt-check">{current === sf.family && <Ico svg={I.checkmark} size={16} />}</span>
                   <span className="opt-main font-name" style={sf.css}>
                     {sf.family}
@@ -206,12 +206,12 @@ function Video({ s }: { s: OverlayState }) {
       <Section title="Processing">
         {!hidden(s, 'deband') && (
           <Row label="Deband" hint="Smooths colour banding">
-            <Switch on={!!p.deband} onChange={(v) => set('deband', v)} />
+            <Switch label="Deband" on={!!p.deband} onChange={(v) => set('deband', v)} />
           </Row>
         )}
         {!hidden(s, 'deinterlace') && (
           <Row label="Deinterlace" hint="For TV and DVD sources">
-            <Switch on={deint} onChange={(v) => set('deinterlace', v ? 'yes' : 'no')} />
+            <Switch label="Deinterlace" on={deint} onChange={(v) => set('deinterlace', v ? 'yes' : 'no')} />
           </Row>
         )}
         <Row label="Statistics">
@@ -271,7 +271,7 @@ function SliderRow(props: {
       <div className="row-label">
         <span>{props.label}</span>
       </div>
-      <Slider className="row-slider" value={v} min={props.min} max={props.max} step={props.step} origin={props.origin} onChange={props.onChange} onReset={props.onReset} />
+      <Slider className="row-slider" label={props.label} valueText={props.text} value={v} min={props.min} max={props.max} step={props.step} origin={props.origin} onChange={props.onChange} onReset={props.onReset} />
       <div className="row-val">{props.text(v)}</div>
     </div>
   );
@@ -299,7 +299,7 @@ function Seg({ value, options, onChange, stretch }: { value: string; options: [s
   return (
     <div className={`seg ${stretch ? 'stretch' : ''}`}>
       {options.map(([v, l]) => (
-        <button key={v} className={value === v ? 'on' : ''} onClick={() => onChange(v)}>
+        <button key={v} className={value === v ? 'on' : ''} onClick={() => onChange(v)} aria-pressed={value === v}>
           {l}
         </button>
       ))}
@@ -307,8 +307,8 @@ function Seg({ value, options, onChange, stretch }: { value: string; options: [s
   );
 }
 
-function Switch({ on, onChange }: { on: boolean; onChange: (v: boolean) => void }) {
-  return <button className={`switch ${on ? 'on' : ''}`} onClick={() => onChange(!on)} role="switch" aria-checked={on} />;
+function Switch({ label, on, onChange }: { label: string; on: boolean; onChange: (v: boolean) => void }) {
+  return <button className={`switch ${on ? 'on' : ''}`} onClick={() => onChange(!on)} role="switch" aria-checked={on} aria-label={label} />;
 }
 
 function TrackList({ tracks, onPick, offOption }: { tracks: TrackInfo[]; onPick: (id: number | 'no') => void; offOption?: boolean }) {
@@ -317,7 +317,7 @@ function TrackList({ tracks, onPick, offOption }: { tracks: TrackInfo[]; onPick:
   return (
     <div className="opts">
       {offOption && (
-        <button className={`opt ${none ? 'on' : ''}`} onClick={() => onPick('no')}>
+        <button className={`opt ${none ? 'on' : ''}`} onClick={() => onPick('no')} aria-pressed={none}>
           <span className="opt-check">{none && <Ico svg={I.checkmark} size={16} />}</span>
           <span className="opt-main">Off</span>
         </button>
@@ -325,7 +325,7 @@ function TrackList({ tracks, onPick, offOption }: { tracks: TrackInfo[]; onPick:
       {tracks.map((t) => {
         const l = trackLabel(t);
         return (
-          <button key={t.id} className={`opt ${t.selected ? 'on' : ''}`} onClick={() => onPick(t.id)}>
+          <button key={t.id} className={`opt ${t.selected ? 'on' : ''}`} onClick={() => onPick(t.id)} aria-pressed={!!t.selected}>
             <span className="opt-check">{t.selected && <Ico svg={I.checkmark} size={16} />}</span>
             <span className="opt-main">{l.main}</span>
             {l.extra && <span className="opt-sub">{l.extra}</span>}
