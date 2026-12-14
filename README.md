@@ -170,7 +170,7 @@ The same on Windows and the web.
 
 ## 🧪 Development
 
-Design, UX and engineering rules shared by the desktop, web and Android clients are in [docs/STANDARDS.md](docs/STANDARDS.md). Read it before changing the UI.
+Design, UX and engineering rules shared by the desktop, web and Android clients are in [docs/STANDARDS.md](docs/STANDARDS.md). Read it before changing the UI. Where the work stands (open branches, what still needs testing) is in [HANDOVER.md](HANDOVER.md), and [CHANGELOG.md](CHANGELOG.md) lists every change.
 
 | Command | What it does |
 |---|---|
@@ -178,6 +178,7 @@ Design, UX and engineering rules shared by the desktop, web and Android clients 
 | `npm run typecheck` | Type-check the project |
 | `npm run mock` | Start a fake Jellyfin on `http://127.0.0.1:8097` (user `tester`, password `test`) with sample movies and shows, a generated video, SRT/ASS subtitles, intro/outro markers, trickplay thumbnails, Quick Connect and progress tracking |
 | `npm run dist` | Build the Windows installer and portable exe |
+| `npm run icons` | Redraw the Windows and iPhone icons from `docs/logo.svg` |
 | `npm run web:dev` | Run the web version with hot reload on `http://localhost:5174` |
 | `npm run web:build` | Build the web version into `dist-web/` |
 | `npm run web:preview` | Serve the built web version on `http://localhost:4174` |
@@ -212,8 +213,9 @@ android/
 ├── core/                Jellyfin client, models and playback rules (plain Kotlin, tested on any JVM)
 └── app/                 the Compose app, its player and the media session service
 resources/mpv/           Marquee's own mpv profile, key bindings and frosted-glass shader
-scripts/                 dev runner, mpv download, Electron build and the fake Jellyfin
+scripts/                 dev runner, mpv download, Electron build, icon renderer and the fake Jellyfin
 docs/STANDARDS.md        design and engineering rules for all three apps
+docs/logo.svg            the logo (STANDARDS §2.7 lists the files made from it)
 ```
 
 </details>

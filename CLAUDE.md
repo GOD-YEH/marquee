@@ -1,0 +1,38 @@
+# Marquee
+
+A Jellyfin client with three apps in one repo:
+
+- **Desktop:** Electron, React and mpv. Video plays on Windows only.
+- **Web:** the same React app in a browser.
+- **Android:** Kotlin, Jetpack Compose and Media3.
+
+[README.md](README.md) says how to build and run each. [docs/STANDARDS.md](docs/STANDARDS.md) holds the design and engineering rules.
+
+The work moves between a Mac and a Windows PC. [HANDOVER.md](HANDOVER.md) and [CHANGELOG.md](CHANGELOG.md) are how a session on one computer learns what happened on the other, so they are part of every change.
+
+## Start of a session
+
+1. `git pull`, and check out the branch HANDOVER.md names if you're carrying on that work.
+2. Read HANDOVER.md: where things stand, open branches, what still needs checking, and how to test.
+
+## Every change, every time
+
+- **CHANGELOG.md:** add the change under Unreleased (Added, Changed, Fixed or Removed), in words someone using the app would understand.
+- **HANDOVER.md:** update the table, Open work and Check on Windows, set Last updated, and add a dated line to the session log saying which computer, what you did and what's next.
+- Do both as part of the work, not at the end of the session, which can stop at any time. Commit them with the work (the same commit or the next one).
+
+A Stop hook (`.claude/settings.json`, which runs `.claude/hooks/handover-reminder.mjs`) reminds you once per stop when there are changes, uncommitted or committed on this branch, newer than the last HANDOVER.md update.
+
+## Checks before pushing
+
+- Desktop and web (CI runs these): `npm run typecheck`, `npx vite build`, `node scripts/build-electron.mjs`, `npm run web:build`.
+- Android, in `android/`: `./gradlew lint test assembleDebug`, or `.\gradlew.bat lint test assembleDebug` on Windows. Needs JDK 17+ and the Android SDK.
+
+## Rules
+
+- UI changes follow docs/STANDARDS.md; check them against its review checklist (§13).
+- One branch per piece of work, merged by pull request. Don't commit straight to `main`.
+- Commit messages say in plain words what changes for the person using the app.
+- The repo is public: no personal details, tokens or paths from your own computer in files or commit messages.
+- The logo is `docs/logo.svg` plus the files listed in STANDARDS §2.7. After changing it, run `npm run icons`.
+- Desktop playback works on Windows only. On a Mac, test browsing in the desktop app, plus the web and Android apps.
