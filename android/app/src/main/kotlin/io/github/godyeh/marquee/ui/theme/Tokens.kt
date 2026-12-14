@@ -7,6 +7,7 @@ import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.coerceIn
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import io.github.godyeh.marquee.core.nestedRadius
 
 /*
  * Marquee design tokens (docs/STANDARDS.md §2). Same names and values as src/styles.css and
@@ -125,6 +126,16 @@ object MqShape {
     /** Bottom sheets: the overlay corner (24) on the top edge only. */
     val panelTop = RoundedCornerShape(topStart = MqRadius.panel, topEnd = MqRadius.panel)
     val panel = RoundedCornerShape(MqRadius.panel)
+
+    /**
+     * Trickplay thumbnail inside the player's scrub preview. Its top corners sit in the preview's
+     * `r-sm` corners with `sp-2` between them, so they follow the nesting rule (§3):
+     * R 10, no stroke, padding 8, so d 8 and r 5. The bottom corners aren't nested and stay `r-xs`.
+     */
+    val scrubThumb: RoundedCornerShape by lazy {
+        val top = nestedRadius(MqRadius.sm.value, MqSpace.sp2.value, MqRadius.sm.value).dp
+        RoundedCornerShape(topStart = top, topEnd = top, bottomEnd = MqRadius.xs, bottomStart = MqRadius.xs)
+    }
 }
 
 object MqMotion {

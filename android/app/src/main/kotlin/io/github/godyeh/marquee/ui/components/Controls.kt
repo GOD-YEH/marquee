@@ -42,6 +42,8 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
+import androidx.compose.foundation.shape.CornerBasedShape
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.alpha
@@ -83,7 +85,20 @@ fun Modifier.focusRing(focused: Boolean, shape: Shape): Modifier = drawWithConte
     if (focused) {
         val stroke = 2.dp.toPx()
         val out = 2.dp.toPx() + stroke / 2
-        val outline = shape.createOutline(Size(size.width + out * 2, size.height + out * 2), layoutDirection, this)
+        val ringSize = Size(size.width + out * 2, size.height + out * 2)
+        // The ring sits 2 dp outside the control, close enough to share its corner centres (§3):
+        // each corner grows by the offset, so the gap stays even all the way round.
+        val ring = if (shape is CornerBasedShape) {
+            RoundedCornerShape(
+                topStart = shape.topStart.toPx(size, this) + out,
+                topEnd = shape.topEnd.toPx(size, this) + out,
+                bottomEnd = shape.bottomEnd.toPx(size, this) + out,
+                bottomStart = shape.bottomStart.toPx(size, this) + out,
+            )
+        } else {
+            shape
+        }
+        val outline = ring.createOutline(ringSize, layoutDirection, this)
         translate(-out, -out) { drawOutline(outline, MqColor.focus, style = Stroke(stroke)) }
     }
 }
