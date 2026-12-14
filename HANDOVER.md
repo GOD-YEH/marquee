@@ -16,7 +16,7 @@ Where Marquee stands right now, for whoever picks it up next: you, or a Claude C
 ## Open work
 
 - **`feature/mac-app`:** the Mac desktop app plays video with the web player, and `npm run mac` builds it and installs it in /Applications. Not merged yet.
-- **`feature/player-polish`** (branched from `feature/mac-app`): styled ASS subtitles with the video's fonts (JASSUB, libass in WebAssembly) on web and Mac; editable player keys (`electron/keys.ts`, Settings > Player Keys, a generated mpv input.conf on Windows); the Mac window buttons no longer cover Close; the player's title and top shade. The desktop app now loads from `marquee-app://app/` instead of `file://`. Not merged yet.
+- **`feature/player-polish`** (branched from `feature/mac-app`): styled ASS subtitles with the video's fonts (JASSUB, libass in WebAssembly) on web and Mac; editable player keys (`electron/keys.ts`, Settings > Player Keys, a generated mpv input.conf on Windows); the Mac window buttons no longer cover Close; the player's title and top shade; screen transitions; Skip Intro fixed in place; and on the Mac, the window shaped to the video, Liquid Glass, and no fullscreen by default. The desktop app now loads from `marquee-app://app/` instead of `file://`. Not merged yet.
 - Pull requests #1 to #9 are merged (#9: the new logo, this handover, the changelog and CLAUDE.md).
 
 ## Check on Windows
@@ -57,6 +57,7 @@ npm run dev         # second terminal: the desktop app with hot reload
 - **Web and Mac playback against the fake server** works directly: its PlaybackInfo reply says the sample can direct-play. To test the converted-stream (HLS) path, make an HLS copy of the sample video with `ffmpeg -c copy -f hls`, and put a small relay in front of the fake server that sets `TranscodingUrl` to the playlist and serves its files with CORS headers.
 - **A server that's on but stuck:** `node -e "require('net').createServer(() => {}).listen(8097)"` accepts connections and never answers. Sign in against the fake server, quit the app, stop the fake server, start this on the same port, then start the app again.
 - **The Mac app:** `npm run mac` installs it; `npm run dev` runs it with hot reload and the same player. To drive the installed app from a script, start it with `open -a Marquee --args --remote-debugging-port=9223`.
+- **The Mac app without keychain prompts:** a rebuilt app is a different program to the keychain, so its first launch asks for the password to read the saved sign-in. To test without that, start it with `--use-mock-keychain` and a separate profile (`MARQUEE_USER_DATA`), and sign in again.
 - **Styled subtitles:** the fake server's "Harbor Lights" episodes have an ASS track (index 4) with an attached font (Liberation Sans, served from `/Videos/{id}/{id}/Attachments/0`) and a Chinese line in a font that isn't attached, to check the fallback.
 - **Android emulator:** `adb shell am start` brings back an app that's already running, so for a cold start check that `adb shell pidof io.github.godyeh.marquee` prints nothing first.
 
@@ -102,6 +103,7 @@ Keep this file about the present. Trim the log to the last 10 entries; git histo
 
 Newest first: date, computer, what was done, what's next.
 
+- **2026-12-14, Mac.** Still on `feature/player-polish`: screens slide in, Skip Intro stays in one place, and on the Mac the window fits the video, the player and buttons use Liquid Glass, and videos open in the window. Tested in the installed app against the fake server. Windows should look the same as before apart from the transitions and Skip Intro (check 8 covers the player).
 - **2026-12-14, Mac.** On `feature/player-polish`: styled ASS subtitles with attached fonts (web and Mac), editable player keys in Settings (Mac, web and Windows), the Mac window buttons moved off Close, and the player's title with a top shade. Tested in the installed Mac app and the web version against the fake server. Next: merge #10 and this branch, then Windows checks 7 and 8.
 - **2026-12-14, Mac.** Merged PR #9 (logo and handover). On `feature/mac-app`: the Mac app plays video with the web player, `npm run mac` installs it in /Applications, and the fake server now allows direct play. Installed it on the Mac. Next: merge it, then the Windows checks above (number 6 is new).
 - **2026-12-14, Mac.** Designed a new logo and put it in all three apps; added `npm run icons`, this handover, CHANGELOG.md, CLAUDE.md and the reminder hook. Next: merge `brand/new-logo-and-handover`, then the Windows checks above.

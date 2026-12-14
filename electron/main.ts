@@ -53,7 +53,9 @@ function loadSettings(): Settings {
   }
   const full: Settings = {
     deviceId: s.deviceId || crypto.randomUUID(),
-    fullscreen: s.fullscreen ?? true,
+    // Windows' mpv player opens fullscreen by default; the Mac app opens videos in the window,
+    // fitted to the picture, as Mac players do.
+    fullscreen: s.fullscreen ?? process.platform !== 'darwin',
     mpvPath: s.mpvPath,
     playerPrefs: s.playerPrefs,
     trackMemory: s.trackMemory,
@@ -233,7 +235,8 @@ function savedBounds(): WindowState | null {
 }
 
 function rememberBounds(w: BrowserWindow) {
-  const b = w.getNormalBounds();
+  // Quitting while a video plays: remember the window as it was before it took the picture's shape.
+  const b = boundsBeforeFit ?? w.getNormalBounds();
   saveSettings({ ...loadSettings(), window: { ...b, maximized: w.isMaximized() } });
 }
 
@@ -265,6 +268,13 @@ function createWindow() {
     win?.show();
   });
   win.on('close', () => win && rememberBounds(win));
+  // Fullscreen started before the picture's size was known: fit once back in the window.
+  win.on('leave-full-screen', () => {
+    if (win && fitRatio) {
+      if (!boundsBeforeFit) boundsBeforeFit = win.getBounds();
+      setTimeout(() => win && fitWindow(win), 50);
+    }
+  });
   win.on('closed', () => {
     win = null;
     playback.stop();
@@ -324,6 +334,51 @@ ipcMain.on('update:install', () => updater.install());
 ipcMain.handle('overlay:get-state', () => playback.getState());
 ipcMain.on('overlay:cmd', (_e, c: OverlayCommand) => playback.command(c));
 ipcMain.on('overlay:glass', (_e, layout: GlassLayout) => playback.setGlass(layout));
+// macOS, Infuse-style: while a video plays the window takes the picture's shape, so there are no
+// black bars and the controls float over the video edge to edge. Resizing keeps the shape; closing
+// the player puts the window back as it was.
+let fitRatio = 0;
+let boundsBeforeFit: Electron.Rectangle | null = null;
+function fitWindow(w: BrowserWindow) {
+  if (!fitRatio || w.isFullScreen() || w.isMaximized()) return;
+  const b = w.getBounds();
+  const area = screen.getDisplayMatching(b).workArea;
+  let width = b.width;
+  let height = Math.round(width / fitRatio);
+  if (height > area.height) {
+    height = area.height;
+    width = Math.round(height * fitRatio);
+  }
+  width = Math.min(width, area.width);
+  height = Math.round(width / fitRatio);
+  // Keep it centred where it was, and on screen.
+  const x = Math.max(area.x, Math.min(Math.round(b.x + (b.width - width) / 2), area.x + area.width - width));
+  const y = Math.max(area.y, Math.min(Math.round(b.y + (b.height - height) / 2), area.y + area.height - height));
+  w.setBounds({ x, y, width, height }, true);
+}
+ipcMain.on('window:fit-video', (e, size: { width: number; height: number } | null) => {
+  const w = BrowserWindow.fromWebContents(e.sender);
+  if (process.platform !== 'darwin' || !w) return;
+  if (!size) {
+    fitRatio = 0;
+    w.setAspectRatio(0);
+    w.setMinimumSize(MIN_W, MIN_H);
+    const before = boundsBeforeFit;
+    boundsBeforeFit = null;
+    if (!before) return;
+    // Closing from fullscreen: the window leaves it afterwards, back to the video's shape, so put it back once it has.
+    if (w.isFullScreen()) w.once('leave-full-screen', () => setTimeout(() => w.isDestroyed() || w.setBounds(before, true), 50));
+    else w.setBounds(before, true);
+    return;
+  }
+  if (!(size.width > 0 && size.height > 0)) return;
+  fitRatio = size.width / size.height;
+  if (!boundsBeforeFit && !w.isFullScreen()) boundsBeforeFit = w.getBounds();
+  // A wide film at the usual width is shorter than the app's minimum height.
+  w.setMinimumSize(320, 180);
+  w.setAspectRatio(fitRatio);
+  fitWindow(w);
+});
 ipcMain.on('window:buttons', (e, show: boolean) => {
   if (process.platform === 'darwin') BrowserWindow.fromWebContents(e.sender)?.setWindowButtonVisibility(!!show);
 });

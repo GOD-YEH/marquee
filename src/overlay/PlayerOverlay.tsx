@@ -181,7 +181,7 @@ export default function PlayerOverlay() {
   return (
     <div
       ref={rootRef}
-      className={`ov ${visible ? 'show' : 'idle'} ${s.glass ? 'glass-on' : ''} ${IS_MAC_APP && !s.fullscreen ? 'mac-buttons' : ''}`} onMouseMove={poke} onMouseDown={poke}>
+      className={`ov ${visible ? 'show' : 'idle'} ${s.glass ? 'glass-on' : ''} ${IS_MAC_APP ? 'mac' : ''} ${IS_MAC_APP && !s.fullscreen ? 'mac-buttons' : ''}`} onMouseMove={poke} onMouseDown={poke}>
       <div
         className="ov-surface"
         onPointerDown={(e) => {
@@ -255,7 +255,7 @@ export default function PlayerOverlay() {
       {(s.loading || s.buffering) && <div className="ov-spinner" />}
 
       {s.prompt && (
-        <div className={`ov-prompt ${visible ? 'lift' : ''}`}>
+        <div className="ov-prompt">
           {s.prompt.kind === 'intro' ? (
             <button className="g prompt" data-glass onClick={() => cmd({ type: 'skip-intro' })}>
               Skip Intro

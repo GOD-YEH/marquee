@@ -43,6 +43,8 @@ export async function installMacPlayer(native: MarqueeApi): Promise<WebPlayer> {
       }
     },
     saveVolume: (v) => localStorage.setItem(VOLUME_KEY, JSON.stringify(v)),
+    // Like Infuse, the window takes the shape of the picture while a video plays.
+    videoSize: (size) => native.overlay.fitVideo(size),
   });
 
   const inPage = inPagePlayerApi(engine);
@@ -60,7 +62,7 @@ export async function installMacPlayer(native: MarqueeApi): Promise<WebPlayer> {
         return inPage.player.play(req);
       },
     },
-    overlay: { ...inPage.overlay, windowButtons: native.overlay.windowButtons },
+    overlay: { ...inPage.overlay, windowButtons: native.overlay.windowButtons, fitVideo: native.overlay.fitVideo },
   };
   setDeviceName('Mac');
   return engine;

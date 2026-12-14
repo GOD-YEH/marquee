@@ -80,6 +80,8 @@ export interface EngineOptions {
   rememberTracks: (seriesId: string, patch: { audio?: AudioChoice; sub?: SubChoice }) => void;
   volume: () => { volume: number; muted: boolean };
   saveVolume: (v: { volume: number; muted: boolean }) => void;
+  /** The playing picture's size once known, and null when the player closes (the Mac app fits its window to it). */
+  videoSize?: (size: { width: number; height: number } | null) => void;
 }
 
 type HlsLike = { destroy(): void; recoverMediaError(): void; startLoad(at?: number): void };
@@ -515,6 +517,9 @@ export class WebPlayer {
     if (this.wired.has(v)) return;
     this.wired.add(v);
     const mine = () => this.video === v && !!this.cur;
+    v.addEventListener('loadedmetadata', () => {
+      if (mine() && v.videoWidth && v.videoHeight) this.opts.videoSize?.({ width: v.videoWidth, height: v.videoHeight });
+    });
     v.addEventListener('timeupdate', () => {
       if (!mine() || this.state.loading) return;
       this.state.position = v.currentTime;
@@ -639,6 +644,7 @@ export class WebPlayer {
     }
     this.state = { ...blankState(), volume: this.state.volume, muted: this.state.muted };
     this.setActive(false);
+    if (was) this.opts.videoSize?.(null);
     // Screens refresh on 'ended', so it waits until the server has the new resume point.
     await reported;
     if (was) this.emit({ type: 'ended' });

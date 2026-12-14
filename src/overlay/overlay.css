@@ -671,15 +671,13 @@ html.overlay-mode body {
 }
 
 /* ---------- Skip intro / Up next ---------- */
+/* One fixed place, just above where the control bar sits, whether or not the controls are showing:
+   it used to drop to the corner when they hid and jump back up when the mouse moved. */
 .ov .ov-prompt {
   position: absolute;
   right: 28px;
-  bottom: 28px;
-  transition: bottom 0.3s var(--ease);
-  animation: ov-in 0.25s var(--ease);
-}
-.ov .ov-prompt.lift {
   bottom: calc(clamp(44px, 8vh, 96px) + 110px);
+  animation: ov-in 0.25s var(--ease);
 }
 .ov .prompt {
   height: 40px;
@@ -860,6 +858,94 @@ html.overlay-mode body {
   .ov .sl.vol {
     display: none;
   }
+}
+
+/* ==========================================================================
+   Mac app only (.ov.mac): laid out like a Mac player, with Apple's Liquid
+   Glass look. The window takes the picture's shape (electron/main.ts), so the
+   top row floats over the video: window buttons, Close, and the title centred
+   on the same line. Windows and the web keep the frosted look above.
+   ========================================================================== */
+.ov.mac .ov-close {
+  top: 16px;
+}
+.ov.mac .ov-info {
+  top: 16px;
+  left: 50%;
+  transform: translateX(-50%);
+  max-width: calc(100% - 400px);
+  height: 32px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  white-space: nowrap;
+  font-size: var(--fs-sm);
+}
+.ov.mac .ov-title {
+  font: 600 var(--fs-sm) / 1.2 var(--font);
+  flex: 0 1 auto;
+  min-width: 0;
+}
+.ov.mac .ov-sub {
+  margin: 0;
+  flex: 0 1 auto;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.ov.mac .ov-sub::before {
+  content: '·';
+  margin-right: 8px;
+  color: var(--text-3);
+}
+.ov.mac .ov-top {
+  height: 110px;
+  background: linear-gradient(180deg, rgba(0, 0, 0, 0.42), rgba(0, 0, 0, 0));
+}
+
+/* Liquid Glass: clearer than frosted glass, the picture behind brighter and more saturated, with a
+   bright rim that catches the light at the top-left and bottom-right edges. */
+.ov.mac {
+  --tint: rgba(22, 22, 26, 0.2);
+  --hover: rgba(255, 255, 255, 0.16);
+  --press: rgba(255, 255, 255, 0.24);
+}
+.web-player .ov.mac .g:not(.solid) {
+  -webkit-backdrop-filter: blur(12px) saturate(1.8) brightness(1.06);
+  backdrop-filter: blur(12px) saturate(1.8) brightness(1.06);
+  background:
+    radial-gradient(120% 90% at 50% -20%, rgba(255, 255, 255, 0.16), rgba(255, 255, 255, 0) 60%),
+    linear-gradient(180deg, rgba(255, 255, 255, 0.06), rgba(255, 255, 255, 0) 45%, rgba(255, 255, 255, 0.04)),
+    var(--tint);
+  box-shadow:
+    inset 0 1px 1px rgba(255, 255, 255, 0.32),
+    inset 0 -1px 1px rgba(255, 255, 255, 0.08),
+    inset 0 0 18px rgba(255, 255, 255, 0.05),
+    0 10px 32px rgba(0, 0, 0, 0.28),
+    0 1px 3px rgba(0, 0, 0, 0.18);
+  text-shadow: 0 1px 2px rgba(0, 0, 0, 0.35);
+}
+/* No grain: this glass is clear. */
+.web-player .ov.mac .g:not(.solid)::before {
+  background-image: none;
+  opacity: 1;
+  /* The rim: a 1 px edge, brightest where light would hit it. */
+  padding: 1px;
+  background: linear-gradient(135deg, rgba(255, 255, 255, 0.6), rgba(255, 255, 255, 0.1) 28%, rgba(255, 255, 255, 0) 50%, rgba(255, 255, 255, 0.08) 72%, rgba(255, 255, 255, 0.42));
+  -webkit-mask:
+    linear-gradient(#000 0 0) content-box,
+    linear-gradient(#000 0 0);
+  -webkit-mask-composite: xor;
+  mask-composite: exclude;
+}
+.web-player .ov.mac .g.solid {
+  -webkit-backdrop-filter: blur(16px) saturate(1.6);
+  backdrop-filter: blur(16px) saturate(1.6);
+  background: rgba(24, 24, 28, 0.5);
+  box-shadow:
+    inset 0 1px 1px rgba(255, 255, 255, 0.24),
+    0 8px 24px rgba(0, 0, 0, 0.25);
 }
 
 @media (prefers-reduced-motion: reduce) {

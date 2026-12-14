@@ -98,7 +98,7 @@ Android raises every touch target to at least 48 dp (the visible control may sta
 
 ### 2.6 Motion
 
-Easing `ease` = cubic-bezier(0.2, 0.7, 0.2, 1). Durations: 150 ms press, 200 ms hover and colour, 320 ms fades (overlay). Pressed buttons scale to 0.97. Skeleton shimmer 1.6 s. With reduced motion on: no transforms, no auto-advancing hero, no shimmer movement.
+Easing `ease` = cubic-bezier(0.2, 0.7, 0.2, 1). Durations: 150 ms press, 200 ms hover and colour, 320 ms fades (overlay), 380 ms between screens (a 28 px slide with a fade: from the right going forward, from the left going back). Pressed buttons scale to 0.97. Skeleton shimmer 1.6 s. With reduced motion on: no transforms, no auto-advancing hero, no shimmer movement.
 
 ### 2.7 Logo
 
@@ -217,7 +217,7 @@ Electron 33, React 18, TypeScript, Vite. mpv plays everything directly; the play
 
 ### Web (first version)
 - Reuses the desktop renderer (`src/`) with a web shell in `src/web` and `web/index.html`; `IS_WEB` (`src/platform.ts`) is the only switch inside shared code. `src/web/bridge.ts` replaces `window.marquee`: preferences, per-show track choices and volume in localStorage, the Jellyfin session in **sessionStorage** (gone when the tab closes; never localStorage). A browser `<video>` can't send headers, so direct-play and thumbnail addresses carry the token as `api_key`, as Jellyfin's own web client does.
-- **Playback** (`src/web/player.ts`): asks Jellyfin's PlaybackInfo with a device profile built from what the browser says it can decode. Direct play when it can, otherwise the server's HLS transcode played with hls.js (Safari: native HLS); if direct play fails it retries once as a transcode. Switching audio, or turning on a picture subtitle (PGS, VobSub), restarts the stream at the same moment; text subtitles are fetched as WebVTT and drawn by the page with the player's subtitle style. The overlay UI is reused; the glass blur uses CSS `backdrop-filter`. Volume tops out at 100 %, and settings a browser can't do (audio delay, gamma, aspect override, deband, deinterlace, styled-subtitle override) are hidden through `OverlayState.unsupported`.
+- **Playback** (`src/web/player.ts`): asks Jellyfin's PlaybackInfo with a device profile built from what the browser says it can decode. Direct play when it can, otherwise the server's HLS transcode played with hls.js (Safari: native HLS); if direct play fails it retries once as a transcode. Switching audio, or turning on a picture subtitle (PGS, VobSub), restarts the stream at the same moment; text subtitles are fetched as WebVTT and drawn by the page with the player's subtitle style. The overlay UI is reused; the glass blur uses CSS `backdrop-filter`. The Mac app alone draws its glass (player, glass buttons, actions menu) as Apple's Liquid Glass: clearer, more saturated, with a bright rim; its player lays out like a Mac player, with the window shaped to the picture and the title centred beside the window buttons. Volume tops out at 100 %, and settings a browser can't do (audio delay, gamma, aspect override, deband, deinterlace, styled-subtitle override) are hidden through `OverlayState.unsupported`.
 - **Routing:** each screen has a URL (`/library/:id`, `/item/:id`, `/search?q=`, `/settings`), browser back = app back, deep links work.
 - No window chrome: header has no traffic-light/caption padding.
 - Must work in current Chrome, Edge, Firefox and Safari; compact layout under 720 px.

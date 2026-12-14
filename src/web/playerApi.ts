@@ -26,6 +26,7 @@ export function inPagePlayerApi(engine: WebPlayer): Pick<MarqueeApi, 'player' | 
       glass: () => undefined,
       // A browser tab has no window buttons; the Mac app passes its own in (src/macPlayer.ts).
       windowButtons: () => undefined,
+      fitVideo: () => undefined,
       // Keys reach the controls directly in the page.
       onKey: () => () => undefined,
       onState: (cb) => engine.onState(cb),

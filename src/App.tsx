@@ -326,7 +326,7 @@ export default function App() {
       {/* The last few screens stay mounted (hidden), so going back keeps their list, filters and scroll. */}
       {stack.map((r, i) =>
         i < stack.length - KEEP_ALIVE ? null : (
-          <main key={i + ':' + JSON.stringify(r)} className="screen" hidden={i !== stack.length - 1}>
+          <main key={i + ':' + JSON.stringify(r)} className={wentBack.current ? 'screen nav-back' : 'screen'} hidden={i !== stack.length - 1}>
             <ErrorBoundary title="This screen couldn't be shown." className="page">
               {r.name === 'home' && <Home />}
               {r.name === 'library' && <Library {...r} />}

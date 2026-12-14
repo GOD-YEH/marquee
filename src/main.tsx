@@ -19,6 +19,8 @@ if (isOverlay) {
     ),
   );
 } else if (window.marqueeNative) {
+  // mac-app: the Mac app's Liquid Glass buttons and menus (src/styles.css).
+  document.documentElement.classList.add('mac-app');
   // macOS: video plays in this page with the web version's player (src/macPlayer.ts).
   Promise.all([import('./macPlayer'), import('./App'), import('./web/PlayerHost'), import('./web/web.css')]).then(
     async ([{ installMacPlayer }, { default: App }, { default: PlayerHost }]) => {

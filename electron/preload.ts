@@ -47,6 +47,8 @@ const api = {
     glass: (layout: GlassLayout) => ipcRenderer.send('overlay:glass', layout),
     /** macOS: show or hide the window's close/minimise/zoom buttons, so they come and go with the player's controls. */
     windowButtons: (show: boolean) => ipcRenderer.send('window:buttons', show),
+    /** macOS: shape the window to the video's picture (no black bars), or with null put it back as it was. */
+    fitVideo: (size: { width: number; height: number } | null) => ipcRenderer.send('window:fit-video', size),
     onKey: (cb: (key: string) => void) => {
       const fn = (_: unknown, k: string) => cb(k);
       ipcRenderer.on('overlay:key', fn);
