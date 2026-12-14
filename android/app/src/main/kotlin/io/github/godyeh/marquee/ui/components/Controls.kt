@@ -282,7 +282,8 @@ fun MqTextField(
     password: Boolean = false,
     keyboardType: KeyboardType = KeyboardType.Text,
     imeAction: ImeAction = ImeAction.Next,
-    onIme: () -> Unit = {},
+    /** What the keyboard's action key does. Without one it does the usual: Next moves to the next field, Done closes the keyboard. */
+    onIme: (() -> Unit)? = null,
     enabled: Boolean = true,
     big: Boolean = false,
     trailing: (@Composable () -> Unit)? = null,
@@ -299,7 +300,7 @@ fun MqTextField(
         cursorBrush = SolidColor(MqColor.accent),
         visualTransformation = if (password) PasswordVisualTransformation() else VisualTransformation.None,
         keyboardOptions = KeyboardOptions(keyboardType = if (password) KeyboardType.Password else keyboardType, imeAction = imeAction, autoCorrectEnabled = false),
-        keyboardActions = KeyboardActions(onAny = { onIme() }),
+        keyboardActions = if (onIme != null) KeyboardActions(onAny = { onIme() }) else KeyboardActions.Default,
         modifier = modifier
             .alpha(if (enabled) 1f else 0.5f)
             .focusRing(focused, MqShape.full)

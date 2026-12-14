@@ -1,6 +1,8 @@
 package io.github.godyeh.marquee.core
 
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.suspendCancellableCoroutine
+import kotlinx.coroutines.withContext
 import kotlinx.serialization.DeserializationStrategy
 import kotlinx.serialization.encodeToString
 import kotlinx.serialization.builtins.ListSerializer
@@ -70,22 +72,33 @@ class JellyfinHttp(val ok: OkHttpClient, val client: ClientInfo) {
             .header("Authorization", authorization(token))
             .method(method, if (method == "GET") null else (body ?: "").toRequestBody(JSON_TYPE))
             .build()
+        // Queued from the caller's thread, so requests go out in the order they're made (a playback
+        // Start before its first Progress).
         val res = try {
             ok.newCall(req).await()
         } catch (e: IOException) {
             throw ApiException(0, "Couldn't reach the server.", e)
         }
-        res.use {
-            if (!it.isSuccessful) {
-                val msg = if (it.code == 401 && token != null) "You were signed out by the server." else "The server returned an error (HTTP ${it.code})."
-                throw ApiException(it.code, msg)
-            }
-            val text = it.body?.string().orEmpty()
-            if (reader == null || text.isBlank()) return null
-            return try {
-                MarqueeJson.decodeFromString(reader, text)
-            } catch (e: Exception) {
-                throw ApiException(it.code, "The server sent something unexpected.", e)
+        // OkHttp hands over the reply once its headers arrive; the body still has to come off the
+        // network, which Android forbids on the main thread (NetworkOnMainThreadException for any
+        // reply that hasn't fully arrived yet), so it's read, and parsed, on the IO dispatcher.
+        return res.use { r ->
+            withContext(Dispatchers.IO) {
+                if (!r.isSuccessful) {
+                    val msg = if (r.code == 401 && token != null) "You were signed out by the server." else "The server returned an error (HTTP ${r.code})."
+                    throw ApiException(r.code, msg)
+                }
+                val text = try {
+                    r.body?.string().orEmpty()
+                } catch (e: IOException) {
+                    throw ApiException(0, "Couldn't reach the server.", e)
+                }
+                if (reader == null || text.isBlank()) return@withContext null
+                try {
+                    MarqueeJson.decodeFromString(reader, text)
+                } catch (e: Exception) {
+                    throw ApiException(r.code, "The server sent something unexpected.", e)
+                }
             }
         }
     }

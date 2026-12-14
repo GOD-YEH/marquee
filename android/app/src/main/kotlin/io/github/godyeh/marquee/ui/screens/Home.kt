@@ -110,14 +110,21 @@ fun HomeScreen() {
 
     Page(solidHeader = solid) {
         LazyColumn(state = list, contentPadding = PaddingValues(bottom = bottomInset() + MqSpace.sp12), modifier = Modifier.fillMaxSize()) {
-            item("hero") { Hero(hero.data.orEmpty()) }
+            item("hero") { Hero(hero.data.orEmpty(), loading = hero.loading) }
             if (loading) {
                 item("sk1") { SkeletonRow(landscape = true) }
                 item("sk2") { SkeletonRow() }
             }
             resume.error?.let { e ->
                 item("err") {
-                    ErrorBox("Couldn't load your library.", e, { resume.reload(); nextUp.reload(); latest.reload() }, Modifier.padding(horizontal = layout.pad))
+                    ErrorBox(
+                        "Couldn't load your library.", e,
+                        {
+                            resume.reload(); nextUp.reload(); latest.reload()
+                            if (hero.data.isNullOrEmpty()) hero.reload()
+                        },
+                        Modifier.padding(horizontal = layout.pad),
+                    )
                 }
             }
             item("continue") { CardRow("Continue Watching", continueItems, landscape = true, playOnClick = true) }
@@ -167,7 +174,7 @@ private fun LibraryTiles(libs: List<Item>) {
  * own with reduced motion. Play (primary) and More Info (glass).
  */
 @Composable
-private fun Hero(items: List<Item>) {
+private fun Hero(items: List<Item>, loading: Boolean) {
     val app = LocalApp.current
     val jf = app.jf ?: return
     val nav = LocalNav.current
@@ -177,7 +184,10 @@ private fun Hero(items: List<Item>) {
     val heroH = if (layout.compact) 520.dp else 600.dp
 
     if (items.isEmpty()) {
-        SkeletonBox(Modifier.fillMaxWidth().height(heroH), MqShape.xs)
+        // Loading: a placeholder in its shape. Failed, or nothing to feature: only room for the header
+        // (like desktop's .hero-empty), so the rows move up instead of a grey box staying forever.
+        if (loading) SkeletonBox(Modifier.fillMaxWidth().height(heroH), MqShape.xs)
+        else Spacer(Modifier.height(headerTop() + MqSpace.sp4))
         return
     }
     LaunchedEffect(items.size, reduced) {
