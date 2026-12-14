@@ -121,6 +121,15 @@ const api: MarqueeApi = {
     get: async () => ({ ...loadSettings(), mpvFound: null, mpvUnsupported: null }),
     set: async (patch) => saveSettings(patch),
   },
+  // The Mac app's native controls view; a browser has none.
+  macPlayer: {
+    nativeControls: async () => false,
+    active: () => undefined,
+    state: () => undefined,
+    setFullScreen: () => undefined,
+    onCommand: () => () => undefined,
+    onFullScreen: () => () => undefined,
+  },
   ...inPagePlayerApi(engine),
 };
 

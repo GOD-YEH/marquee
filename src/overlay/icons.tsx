@@ -22,6 +22,14 @@ import dismiss from '@fluentui/svg-icons/icons/dismiss_24_regular.svg?raw';
 import checkmark from '@fluentui/svg-icons/icons/checkmark_20_regular.svg?raw';
 import chevronLeft from '@fluentui/svg-icons/icons/chevron_left_20_regular.svg?raw';
 import chevronRight from '@fluentui/svg-icons/icons/chevron_right_16_regular.svg?raw';
+// The Mac app fills these, as Mac players do (speaker, gear and captions glyphs are solid there).
+import speaker0Mac from '@fluentui/svg-icons/icons/speaker_0_24_filled.svg?raw';
+import speaker1Mac from '@fluentui/svg-icons/icons/speaker_1_24_filled.svg?raw';
+import speaker2Mac from '@fluentui/svg-icons/icons/speaker_2_24_filled.svg?raw';
+import speakerMuteMac from '@fluentui/svg-icons/icons/speaker_mute_24_filled.svg?raw';
+import settingsMac from '@fluentui/svg-icons/icons/settings_24_filled.svg?raw';
+import subtitlesMac from '@fluentui/svg-icons/icons/subtitles_24_filled.svg?raw';
+import { IS_MAC_APP } from '../platform';
 
 export const I = {
   play,
@@ -30,12 +38,12 @@ export const I = {
   next,
   back10,
   forward10,
-  speaker0,
-  speaker1,
-  speaker2,
-  speakerMute,
-  settings,
-  subtitles,
+  speaker0: IS_MAC_APP ? speaker0Mac : speaker0,
+  speaker1: IS_MAC_APP ? speaker1Mac : speaker1,
+  speaker2: IS_MAC_APP ? speaker2Mac : speaker2,
+  speakerMute: IS_MAC_APP ? speakerMuteMac : speakerMute,
+  settings: IS_MAC_APP ? settingsMac : settings,
+  subtitles: IS_MAC_APP ? subtitlesMac : subtitles,
   scaleFit,
   scaleFill,
   fullscreen,

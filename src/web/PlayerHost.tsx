@@ -10,13 +10,14 @@ import type { AssTrack, WebPlayer } from './player';
 import { IS_MAC_APP } from '../platform';
 import { cuesAt, type Cue } from './vtt';
 
-export default function PlayerHost({ engine }: { engine: WebPlayer }) {
+/** `controls` false: the Mac app draws them in their own view over real Liquid Glass (electron/macControls.ts). */
+export default function PlayerHost({ engine, controls = true }: { engine: WebPlayer; controls?: boolean }) {
   const [active, setActive] = useState(engine.active);
   useEffect(() => engine.onActive(setActive), [engine]);
-  return active ? <Player engine={engine} /> : null;
+  return active ? <Player engine={engine} controls={controls} /> : null;
 }
 
-function Player({ engine }: { engine: WebPlayer }) {
+function Player({ engine, controls }: { engine: WebPlayer; controls: boolean }) {
   const hostRef = useRef<HTMLDivElement>(null);
   const videoRef = useRef<HTMLVideoElement>(null);
 
@@ -49,7 +50,7 @@ function Player({ engine }: { engine: WebPlayer }) {
       <video ref={videoRef} className="web-video" playsInline preload="auto" />
       <Subtitles engine={engine} video={videoRef} />
       <AssSubtitles engine={engine} video={videoRef} />
-      <PlayerOverlay />
+      {controls && <PlayerOverlay />}
     </div>
   );
 }

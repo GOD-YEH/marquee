@@ -15,6 +15,7 @@
     "mock": "node scripts/mock-jellyfin.mjs",
     "icons": "electron scripts/render-icons.mjs",
     "mac": "node scripts/install-mac.mjs",
+    "mac:signing": "node scripts/mac-signing.mjs",
     "web:dev": "vite --config vite.web.config.ts",
     "web:build": "tsc --noEmit && vite build --config vite.web.config.ts",
     "web:preview": "vite preview --config vite.web.config.ts"

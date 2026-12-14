@@ -10,7 +10,9 @@ Desktop releases are on [GitHub Releases](https://github.com/GOD-YEH/marquee/rel
 
 - **Moving between screens slides.** A new screen slides in from the right as it fades in; going back, the screen you return to comes from the left.
 - **Mac: the window takes the video's shape.** While a video plays the window fits the picture, so there are no black bars and the controls float over the video edge to edge, as in Infuse. Resizing keeps the shape, and closing the video puts the window back.
-- **Mac: Liquid Glass.** The player's controls, Close, Skip Intro, the glass buttons on title pages and the right-click menu use Apple's clearer, brighter glass. The title sits centred on the window-button line. Windows and the web keep the frosted look.
+- **Mac: real Liquid Glass in the player.** On macOS 26 and later the controls, Close, Skip Intro and the settings panel sit on the system's own Liquid Glass, which bends and blurs the video behind it as it plays, as Apple's apps do. On older macOS, Windows and the web they keep the frosted look.
+- **Mac: the player is laid out like a Mac player.** While a video plays, the window's close, minimise and zoom buttons move to their usual corner and hide with the controls, the title sits centred on their line, and Close is a small glass button just below them. The window drags by its top edge. The volume, settings and subtitle icons are solid, as on the Mac.
+- **Mac: no more password prompt after updates.** `npm run mac:signing` (once) makes a signing certificate in your login keychain, and `npm run mac` signs every build with it. macOS then sees each update as the same app, so it stops asking for your password to read Marquee's saved sign-in. The first launch after setting it up asks once: choose Always Allow.
 - **Subtitles look the way the video's makers styled them.** On the web and the Mac, ASS and SSA subtitles keep their own fonts, colours, positions and signs, using the fonts attached to the video. Text in a language the attached fonts don't cover (Chinese, for example) falls back to a system font instead of showing boxes. Subtitle style set to "Use my style" switches back to plain text in your size and colour.
 - **Change the player's keyboard shortcuts.** Settings > Player Keys: click a key, then press the new one, or "+" for a second key. A key another action had moves over, and Reset to Defaults puts them all back. Works in the Windows player (mpv) too. Esc and the media play/pause key stay as they are.
 - **Mac app that plays video.** On macOS the desktop app now plays video with the web version's built-in player instead of needing mpv, which is Windows-only. `npm run mac` builds it from this repo and installs it as Marquee in Applications, replacing the copy there; run it again after any change to update. Settings shows which commit it was built from.
@@ -29,6 +31,8 @@ Desktop releases are on [GitHub Releases](https://github.com/GOD-YEH/marquee/rel
 ### Changed
 
 - Skip Intro and Up Next stay in one place, above the controls, instead of dropping to the corner when the controls hide.
+- Scrolling is smoother: rows of posters no longer redraw on every scroll step, and the episode-count badge on posters no longer blurs what's behind it (one blur per poster made long lists stutter).
+- Clicking a player button no longer leaves a focus ring around it. Moving through the buttons with Tab still shows it.
 - Mac: videos open in the window rather than fullscreen. Settings > Fullscreen turns it back on.
 - The player shows the title at the top whenever the controls are showing, on a soft shade so it reads over bright scenes.
 - The desktop app loads its screens from its own private address instead of from files, which the styled subtitles need.

@@ -109,8 +109,11 @@ On a Mac, build Marquee and install it in Applications (run it again after pulli
 
 ```bash
 npm install
+npm run mac:signing   # once: a signing certificate in your login keychain
 npm run mac           # → /Applications/Marquee.app, then opens it
 ```
+
+With the certificate, macOS treats each new build as the same app, so it asks for your password to read Marquee's saved sign-in only once (choose Always Allow) instead of after every update. On macOS 26 and later the player's controls sit on the system's Liquid Glass.
 
 Build an installer and a portable exe:
 
@@ -189,6 +192,7 @@ Design, UX and engineering rules shared by the desktop, web and Android clients 
 | `npm run mock` | Start a fake Jellyfin on `http://127.0.0.1:8097` (user `tester`, password `test`) with sample movies and shows, a generated video, SRT/ASS subtitles, intro/outro markers, trickplay thumbnails, Quick Connect and progress tracking |
 | `npm run dist` | Build the Windows installer and portable exe |
 | `npm run mac` | Build the Mac app and install it in Applications, replacing the copy there (`-- --no-open` to leave it closed) |
+| `npm run mac:signing` | Make the "Marquee Local Signing" certificate in your login keychain, once, so `npm run mac` signs builds with it |
 | `npm run icons` | Redraw the Windows and iPhone icons from `docs/logo.svg` |
 | `npm run web:dev` | Run the web version with hot reload on `http://localhost:5174` |
 | `npm run web:build` | Build the web version into `dist-web/` |

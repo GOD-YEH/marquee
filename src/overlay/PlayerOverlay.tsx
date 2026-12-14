@@ -8,6 +8,9 @@ import { IS_MAC_APP } from '../platform';
 import { actionFor, comboOf, playerKeys, type PlayerAction } from '../../electron/keys';
 import './overlay.css';
 
+/** Mac app on macOS 26+: these controls are in their own view over real Liquid Glass (electron/macControls.ts). */
+const NATIVE_GLASS = IS_MAC_APP && typeof document !== 'undefined' && document.documentElement.classList.contains('overlay-mode');
+
 const HIDE_AFTER = 2800;
 
 export default function PlayerOverlay() {
@@ -32,7 +35,7 @@ export default function PlayerOverlay() {
     return window.marquee.overlay.onState(setS);
   }, []);
 
-  useGlassSync(rootRef, !!s?.glass);
+  useGlassSync(rootRef, !!s?.glass || NATIVE_GLASS);
 
   const poke = useCallback(() => {
     setActive(true);
@@ -181,7 +184,15 @@ export default function PlayerOverlay() {
   return (
     <div
       ref={rootRef}
-      className={`ov ${visible ? 'show' : 'idle'} ${s.glass ? 'glass-on' : ''} ${IS_MAC_APP ? 'mac' : ''} ${IS_MAC_APP && !s.fullscreen ? 'mac-buttons' : ''}`} onMouseMove={poke} onMouseDown={poke}>
+      className={`ov ${visible ? 'show' : 'idle'} ${s.glass ? 'glass-on' : ''} ${IS_MAC_APP ? 'mac' : ''} ${NATIVE_GLASS ? 'native-glass' : ''} ${IS_MAC_APP && !s.fullscreen ? 'mac-buttons' : ''}`}
+      onMouseMove={poke}
+      onMouseDown={poke}
+      // A clicked button keeps focus, and its focus ring, until the next click; keyboard users
+      // (Tab) still get the ring.
+      onMouseUp={() => {
+        const el = document.activeElement as HTMLElement | null;
+        if (el?.tagName === 'BUTTON') el.blur();
+      }}>
       <div
         className="ov-surface"
         onPointerDown={(e) => {
@@ -240,6 +251,7 @@ export default function PlayerOverlay() {
       />
 
       <div className="ov-top" />
+      {NATIVE_GLASS && !s.fullscreen && <div className="ov-drag" />}
       <button className="g ov-close" data-glass onClick={() => cmd({ type: 'stop' })} title="Close (Esc)">
         <Ico svg={I.dismiss} size={14} />
         <span>Close</span>

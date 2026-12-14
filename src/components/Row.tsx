@@ -22,7 +22,10 @@ export default function Row({
   const update = useCallback(() => {
     const el = ref.current;
     if (!el) return;
-    setEdges({ left: el.scrollLeft > 4, right: el.scrollLeft + el.clientWidth < el.scrollWidth - 4 });
+    const left = el.scrollLeft > 4;
+    const right = el.scrollLeft + el.clientWidth < el.scrollWidth - 4;
+    // Runs on every scroll frame: re-render the row only when an arrow actually appears or goes.
+    setEdges((e) => (e.left === left && e.right === right ? e : { left, right }));
   }, []);
 
   useEffect(() => {

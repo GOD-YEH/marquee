@@ -181,12 +181,6 @@ html.overlay-mode body {
 .ov .ov-close:hover {
   background-color: rgba(255, 255, 255, 0.06);
 }
-/* Mac app in a window: the close/minimise/zoom buttons sit top-left (trafficLightPosition in
-   electron/main.ts), so Close goes beside them, centred on the same line. */
-.ov.mac-buttons .ov-close {
-  top: 16px;
-  left: 88px;
-}
 .ov .ov-info {
   position: absolute;
   top: 64px;
@@ -861,20 +855,27 @@ html.overlay-mode body {
 }
 
 /* ==========================================================================
-   Mac app only (.ov.mac): laid out like a Mac player, with Apple's Liquid
-   Glass look. The window takes the picture's shape (electron/main.ts), so the
-   top row floats over the video: window buttons, Close, and the title centred
-   on the same line. Windows and the web keep the frosted look above.
+   Mac app only (.ov.mac), laid out like a Mac player. The window takes the
+   picture's shape (electron/main.ts), so everything floats over the video:
+   the window buttons in their usual corner, the title centred on their line,
+   and Close just below them.
    ========================================================================== */
 .ov.mac .ov-close {
   top: 16px;
+  left: 16px;
+  height: 30px;
+}
+/* In a window the close/minimise/zoom buttons sit top-left at (16, 16) while a video plays
+   (macControls in electron/main.ts), so Close goes under them. */
+.ov.mac.mac-buttons .ov-close {
+  top: 44px;
 }
 .ov.mac .ov-info {
-  top: 16px;
+  top: 9px;
   left: 50%;
   transform: translateX(-50%);
-  max-width: calc(100% - 400px);
-  height: 32px;
+  max-width: calc(100% - 280px);
+  height: 28px;
   display: flex;
   align-items: center;
   justify-content: center;
@@ -900,52 +901,35 @@ html.overlay-mode body {
   color: var(--text-3);
 }
 .ov.mac .ov-top {
-  height: 110px;
-  background: linear-gradient(180deg, rgba(0, 0, 0, 0.42), rgba(0, 0, 0, 0));
+  height: 96px;
+  background: linear-gradient(180deg, rgba(0, 0, 0, 0.36), rgba(0, 0, 0, 0));
 }
 
-/* Liquid Glass: clearer than frosted glass, the picture behind brighter and more saturated, with a
-   bright rim that catches the light at the top-left and bottom-right edges. */
-.ov.mac {
-  --tint: rgba(22, 22, 26, 0.2);
-  --hover: rgba(255, 255, 255, 0.16);
-  --press: rgba(255, 255, 255, 0.24);
+/* Real Liquid Glass (macOS 26+): AppKit draws the glass behind each [data-glass] control
+   (electron/macGlass.ts), so the controls themselves are just their contents. */
+.ov.native-glass .g:not(.solid) {
+  background: none;
+  box-shadow: none;
 }
-.web-player .ov.mac .g:not(.solid) {
-  -webkit-backdrop-filter: blur(12px) saturate(1.8) brightness(1.06);
-  backdrop-filter: blur(12px) saturate(1.8) brightness(1.06);
-  background:
-    radial-gradient(120% 90% at 50% -20%, rgba(255, 255, 255, 0.16), rgba(255, 255, 255, 0) 60%),
-    linear-gradient(180deg, rgba(255, 255, 255, 0.06), rgba(255, 255, 255, 0) 45%, rgba(255, 255, 255, 0.04)),
-    var(--tint);
-  box-shadow:
-    inset 0 1px 1px rgba(255, 255, 255, 0.32),
-    inset 0 -1px 1px rgba(255, 255, 255, 0.08),
-    inset 0 0 18px rgba(255, 255, 255, 0.05),
-    0 10px 32px rgba(0, 0, 0, 0.28),
-    0 1px 3px rgba(0, 0, 0, 0.18);
-  text-shadow: 0 1px 2px rgba(0, 0, 0, 0.35);
+.ov.native-glass .g:not(.solid)::before {
+  display: none;
 }
-/* No grain: this glass is clear. */
-.web-player .ov.mac .g:not(.solid)::before {
-  background-image: none;
-  opacity: 1;
-  /* The rim: a 1 px edge, brightest where light would hit it. */
-  padding: 1px;
-  background: linear-gradient(135deg, rgba(255, 255, 255, 0.6), rgba(255, 255, 255, 0.1) 28%, rgba(255, 255, 255, 0) 50%, rgba(255, 255, 255, 0.08) 72%, rgba(255, 255, 255, 0.42));
-  -webkit-mask:
-    linear-gradient(#000 0 0) content-box,
-    linear-gradient(#000 0 0);
-  -webkit-mask-composite: xor;
-  mask-composite: exclude;
+.ov.native-glass .ov-close:hover {
+  background-color: rgba(255, 255, 255, 0.1);
 }
-.web-player .ov.mac .g.solid {
-  -webkit-backdrop-filter: blur(16px) saturate(1.6);
-  backdrop-filter: blur(16px) saturate(1.6);
-  background: rgba(24, 24, 28, 0.5);
-  box-shadow:
-    inset 0 1px 1px rgba(255, 255, 255, 0.24),
-    0 8px 24px rgba(0, 0, 0, 0.25);
+/* Small transient bits that aren't on glass (the OSD, stats) stay dark and readable. */
+.ov.native-glass .g.solid {
+  background: rgba(24, 24, 28, 0.72);
+}
+/* The window drags by its top edge, as a title bar would (Close stays clickable). */
+.ov.mac .ov-drag {
+  position: absolute;
+  inset: 0 0 auto;
+  height: 40px;
+  -webkit-app-region: drag;
+}
+.ov.mac .ov-close {
+  -webkit-app-region: no-drag;
 }
 
 @media (prefers-reduced-motion: reduce) {

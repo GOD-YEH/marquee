@@ -1,0 +1,137 @@
+// macOS 26 and later: real Liquid Glass (AppKit's NSGlassEffectView) behind the player's controls.
+//
+// The Mac app's video plays in the main page. While it plays, the controls are drawn in a second,
+// transparent web view on top (see macControls in main.ts). Between the two sit NSGlassEffectViews,
+// one per glass control, so the system glass bends and blurs the video itself. They're placed
+// inside the main page's own view, above its content, which keeps them below the controls' view
+// whatever order Chromium later gives the window's top-level views.
+//
+// AppKit is reached through the Objective-C runtime with koffi (already used on Windows), so no
+// native module has to be compiled. Everything here runs on the main thread, as AppKit requires.
+import type { BrowserWindow } from 'electron';
+import koffi from 'koffi';
+import type { GlassRect } from './types';
+
+type Ptr = unknown;
+
+interface Runtime {
+  cls: (name: string) => Ptr;
+  sel: (name: string) => Ptr;
+  className: (obj: Ptr) => string;
+  id: (obj: Ptr, sel: Ptr) => Ptr;
+  idAt: (obj: Ptr, sel: Ptr, i: number) => Ptr;
+  count: (obj: Ptr, sel: Ptr) => number | bigint;
+  initRect: (obj: Ptr, sel: Ptr, r: Rect) => Ptr;
+  setRect: (obj: Ptr, sel: Ptr, r: Rect) => void;
+  setDouble: (obj: Ptr, sel: Ptr, v: number) => void;
+  setLong: (obj: Ptr, sel: Ptr, v: number) => void;
+  setBool: (obj: Ptr, sel: Ptr, v: boolean) => void;
+  setObj: (obj: Ptr, sel: Ptr, v: Ptr) => void;
+  send: (obj: Ptr, sel: Ptr) => void;
+}
+interface Rect {
+  x: number;
+  y: number;
+  w: number;
+  h: number;
+}
+
+let rt: Runtime | null | undefined;
+
+/** The Objective-C runtime, or null where there's no NSGlassEffectView (other systems, macOS before 26). */
+function runtime(): Runtime | null {
+  if (rt !== undefined) return rt;
+  rt = null;
+  if (process.platform !== 'darwin') return rt;
+  try {
+    const objc = koffi.load('/usr/lib/libobjc.A.dylib');
+    const NSRect = koffi.struct('MarqueeNSRect', { x: 'double', y: 'double', w: 'double', h: 'double' });
+    // objc_msgSend is called through a prototype matching each method's real signature (arm64 needs that).
+    const msg = (ret: string | koffi.IKoffiCType, args: (string | koffi.IKoffiCType)[]) => objc.func('objc_msgSend', ret, ['void *', 'void *', ...args]);
+    const cls = objc.func('objc_getClass', 'void *', ['str']);
+    if (!cls('NSGlassEffectView')) return rt;
+    rt = {
+      cls,
+      sel: objc.func('sel_registerName', 'void *', ['str']),
+      className: objc.func('object_getClassName', 'str', ['void *']),
+      id: msg('void *', []),
+      idAt: msg('void *', ['uint64']),
+      count: msg('uint64', []),
+      initRect: msg('void *', [NSRect]),
+      setRect: msg('void', [NSRect]),
+      setDouble: msg('void', ['double']),
+      setLong: msg('void', ['int64']),
+      setBool: msg('void', ['bool']),
+      setObj: msg('void', ['void *']),
+      send: msg('void', []),
+    };
+  } catch (e) {
+    console.warn('Liquid Glass unavailable:', e);
+    rt = null;
+  }
+  return rt;
+}
+
+export const glassAvailable = () => !!runtime();
+
+/** NSGlassEffectViewStyle */
+const STYLE_REGULAR = 0;
+
+/** The glass views behind one window's player controls. */
+export class MacGlass {
+  private views: Ptr[] = [];
+  private host: Ptr = null;
+
+  constructor(private win: BrowserWindow) {}
+
+  /** The main page's view: the first web contents view in the window's content view. */
+  private hostView(): Ptr {
+    const r = runtime();
+    if (!r) return null;
+    if (this.host) return this.host;
+    const root = koffi.decode(this.win.getNativeWindowHandle(), 'void *');
+    const content = r.id(r.id(root, r.sel('window')), r.sel('contentView'));
+    const subs = r.id(content, r.sel('subviews'));
+    const n = Number(r.count(subs, r.sel('count')));
+    for (let i = 0; i < n; i++) {
+      const v = r.idAt(subs, r.sel('objectAtIndex:'), i);
+      if (r.className(v).includes('WebContentsView')) return (this.host = v);
+    }
+    return null;
+  }
+
+  /** Puts glass behind each rect (CSS pixels from the window's top-left) and hides the rest. */
+  set(rects: GlassRect[]) {
+    const r = runtime();
+    const host = rects.length ? this.hostView() : this.host;
+    if (!r || !host) return;
+    const height = this.win.getContentBounds().height;
+    rects.forEach((g, i) => {
+      let v = this.views[i];
+      if (!v) {
+        v = r.initRect(r.id(r.cls('NSGlassEffectView'), r.sel('alloc')), r.sel('initWithFrame:'), { x: 0, y: 0, w: 1, h: 1 });
+        r.setLong(v, r.sel('setStyle:'), STYLE_REGULAR);
+        r.setObj(host, r.sel('addSubview:'), v);
+        this.views[i] = v;
+      }
+      // AppKit counts y up from the bottom.
+      r.setRect(v, r.sel('setFrame:'), { x: g.x, y: height - g.y - g.h, w: g.w, h: g.h });
+      r.setDouble(v, r.sel('setCornerRadius:'), g.r);
+      r.setDouble(v, r.sel('setAlphaValue:'), g.a);
+      r.setBool(v, r.sel('setHidden:'), false);
+    });
+    for (let i = rects.length; i < this.views.length; i++) r.setBool(this.views[i], r.sel('setHidden:'), true);
+  }
+
+  /** Takes every glass view out of the window. */
+  dispose() {
+    const r = runtime();
+    if (!r) return;
+    for (const v of this.views) {
+      r.send(v, r.sel('removeFromSuperview'));
+      r.send(v, r.sel('release'));
+    }
+    this.views = [];
+    this.host = null;
+  }
+}

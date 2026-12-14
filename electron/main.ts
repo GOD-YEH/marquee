@@ -6,9 +6,11 @@ import crypto from 'node:crypto';
 import { Playback, THUMBS_SCHEME } from './playback';
 import { PlayerWindows } from './playerWindow';
 import { Updater } from './updater';
-import type { GlassLayout, OverlayCommand, PlayRequest, PlayerEvent, Session, Settings, WindowState } from './types';
+import type { GlassLayout, OverlayCommand, OverlayState, PlayRequest, PlayerEvent, Session, Settings, WindowState } from './types';
 import { withChoice, type AudioChoice, type SubChoice } from './tracks';
 import { mpvInputConf } from './keys';
+import { MacControls } from './macControls';
+import { glassAvailable } from './macGlass';
 
 // Dev/testing: use a separate profile (settings, saved sign-in) when set, so tests never touch the real one.
 if (process.env.MARQUEE_USER_DATA) app.setPath('userData', process.env.MARQUEE_USER_DATA);
@@ -37,6 +39,7 @@ function serveApp(req: Request) {
 }
 
 let win: BrowserWindow | null = null;
+let macControls: MacControls | null = null;
 
 // ---------- Persistent storage ----------
 
@@ -240,6 +243,10 @@ function rememberBounds(w: BrowserWindow) {
   saveSettings({ ...loadSettings(), window: { ...b, maximized: w.isMaximized() } });
 }
 
+/** macOS: the window buttons, centred in the app's 64px header; while a video plays they move up to their usual corner. */
+const MAC_BUTTONS = { x: 20, y: 25 };
+const MAC_BUTTONS_PLAYING = { x: 16, y: 16 };
+
 function createWindow() {
   const saved = savedBounds();
   win = new BrowserWindow({
@@ -253,7 +260,7 @@ function createWindow() {
     // Windows/Linux: draw the window buttons over the header's right edge, the full 64px header height,
     // so their icons sit on the same line as the header's (the nav leaves room there).
     ...(process.platform === 'darwin'
-      ? { trafficLightPosition: { x: 20, y: 25 } }
+      ? { trafficLightPosition: MAC_BUTTONS }
       : { titleBarOverlay: { color: '#00000000', symbolColor: '#e8e8ea', height: 64 } }),
     show: false,
     webPreferences: {
@@ -277,6 +284,7 @@ function createWindow() {
   });
   win.on('closed', () => {
     win = null;
+    macControls = null;
     playback.stop();
   });
 
@@ -287,6 +295,16 @@ function createWindow() {
   });
 
   loadRenderer(win);
+
+  // macOS 26+: the player's controls get their own view with real Liquid Glass behind them.
+  if (process.platform === 'darwin' && glassAvailable()) {
+    const devUrl = process.env.VITE_DEV_URL;
+    macControls = new MacControls(win, path.join(__dirname, 'preload.js'), `${devUrl || APP_URL}#overlay`);
+    const w = win;
+    const tell = () => w.webContents.send('mac-player:fullscreen', w.isFullScreen());
+    w.on('enter-full-screen', tell);
+    w.on('leave-full-screen', tell);
+  }
 }
 
 ipcMain.handle('session:get', () => loadSession());
@@ -331,9 +349,21 @@ ipcMain.handle('update:get', () => updater.get());
 ipcMain.handle('update:check', () => updater.check());
 ipcMain.on('update:install', () => updater.install());
 
-ipcMain.handle('overlay:get-state', () => playback.getState());
-ipcMain.on('overlay:cmd', (_e, c: OverlayCommand) => playback.command(c));
-ipcMain.on('overlay:glass', (_e, layout: GlassLayout) => playback.setGlass(layout));
+// The controls talk to mpv on Windows, and to the page's player through MacControls on a Mac.
+ipcMain.handle('overlay:get-state', (e) => (macControls?.owns(e.sender) ? macControls.getState() : playback.getState()));
+ipcMain.on('overlay:cmd', (e, c: OverlayCommand) => (macControls?.owns(e.sender) ? macControls.command(c) : playback.command(c)));
+ipcMain.on('overlay:glass', (e, layout: GlassLayout) => (macControls?.owns(e.sender) ? macControls.setGlass(layout) : playback.setGlass(layout)));
+// Mac app: the page's player reports to the controls view, and asks for fullscreen (a page can't
+// itself, as the click that asked was in the controls view).
+ipcMain.handle('mac-player:native', () => !!macControls);
+ipcMain.on('mac-player:active', (_e, on: boolean) => {
+  if (!win || process.platform !== 'darwin') return;
+  win.setWindowButtonPosition(on ? MAC_BUTTONS_PLAYING : MAC_BUTTONS);
+  if (!on) win.setWindowButtonVisibility(true);
+  macControls?.setActive(!!on);
+});
+ipcMain.on('mac-player:state', (_e, s: OverlayState) => macControls?.setState(s));
+ipcMain.on('mac-player:set-fullscreen', (_e, on: boolean) => win?.setFullScreen(!!on));
 // macOS, Infuse-style: while a video plays the window takes the picture's shape, so there are no
 // black bars and the controls float over the video edge to edge. Resizing keeps the shape; closing
 // the player puts the window back as it was.
@@ -380,7 +410,7 @@ ipcMain.on('window:fit-video', (e, size: { width: number; height: number } | nul
   fitWindow(w);
 });
 ipcMain.on('window:buttons', (e, show: boolean) => {
-  if (process.platform === 'darwin') BrowserWindow.fromWebContents(e.sender)?.setWindowButtonVisibility(!!show);
+  if (process.platform === 'darwin') (BrowserWindow.fromWebContents(e.sender) ?? win)?.setWindowButtonVisibility(!!show);
 });
 
 app.on('second-instance', showMainWindow);
