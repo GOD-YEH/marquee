@@ -1,6 +1,6 @@
 # Marquee standards
 
-One product, three clients: the **desktop** app (Electron + mpv, shipping today), a **web** app (first version in `src/web`) and an **Android** app (planned). This document is the contract they share. When a client and this document disagree, fix one of them in the same change, never leave them apart.
+One product, three clients: the **desktop** app (Electron + mpv, shipping today), a **web** app (first version in `src/web`) and an **Android** app (first version in `android/`). This document is the contract they share. When a client and this document disagree, fix one of them in the same change, never leave them apart.
 
 - **Same everywhere:** tokens, shapes, wording, screen states, navigation model, player behaviour.
 - **Native where it matters:** window chrome, back gesture, touch targets, menus, file pickers, media sessions. Follow the platform there, using Marquee's tokens.
@@ -200,7 +200,7 @@ Same controls and behaviour on every client; only the engine differs (mpv on des
 ## 11. Platforms
 
 ### Desktop (shipping)
-Electron 33, React 18, TypeScript, Vite. mpv plays everything directly; the player UI is a transparent overlay window. Custom title bar (macOS traffic lights at 20,25; Windows/Linux caption overlay 64 high). Window remembers position, size and maximised state. Release builds have no reload or devtools shortcuts; macOS has App, Edit, View and Window menus.
+Electron 33, React 18, TypeScript, Vite. mpv plays everything directly; the player UI is a transparent overlay window. Custom title bar (macOS traffic lights at 20,25; Windows/Linux caption overlay 64 high). Window remembers position, size and maximised state. Release builds have no reload or devtools shortcuts; macOS has App, File, Edit, View and Window menus. Playback works on Windows only for now (the controls window is tied to mpv's through Windows APIs); elsewhere Play says so.
 
 ### Web (first version)
 - Reuses the desktop renderer (`src/`) with a web shell in `src/web` and `web/index.html`; `IS_WEB` (`src/platform.ts`) is the only switch inside shared code. `src/web/bridge.ts` replaces `window.marquee`: preferences, per-show track choices and volume in localStorage, the Jellyfin session in **sessionStorage** (gone when the tab closes; never localStorage). A browser `<video>` can't send headers, so direct-play and thumbnail addresses carry the token as `api_key`, as Jellyfin's own web client does.
@@ -209,7 +209,7 @@ Electron 33, React 18, TypeScript, Vite. mpv plays everything directly; the play
 - No window chrome: header has no traffic-light/caption padding.
 - Must work in current Chrome, Edge, Firefox and Safari; compact layout under 720 px.
 
-### Android (planned)
+### Android (first version)
 - **Kotlin + Jetpack Compose, Media3 ExoPlayer** (with the FFmpeg extension for audio formats the device can't decode). Material 3 components themed entirely with Marquee tokens — dark, capsule controls, no Material colour roles left at defaults.
 - Same screens and states; bottom-sheet actions menu on long-press; system back; edge-to-edge with insets; 48 dp targets.
 - Player follows §8 including touch gestures, picture-in-picture, background audio off by default, media notification.
