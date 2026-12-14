@@ -62,7 +62,3 @@ export function installedSubFonts(): SubFont[] {
   });
   return cache;
 }
-
-export function subFontLabel(family: string) {
-  return family || 'Default';
-}

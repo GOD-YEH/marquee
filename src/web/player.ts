@@ -23,14 +23,15 @@ import { authHeader } from '../api/jellyfin';
 import { fetchJson, REQUEST_TIMEOUT_MS } from '../../electron/http';
 import { PLAYER_DEFAULTS, REMEMBERED_PROPS } from '../../electron/types';
 import type { OverlayCommand, OverlayState, PlayRequest, PlayerEvent, PlayerProp, PlayerProps, Session, TrackInfo } from '../../electron/types';
+import { blankState as sharedBlankState, TICKS, titles, trickplayFor } from '../../electron/playerInfo';
 import { audioChoice, pickAudio, pickSub, subChoice, type AudioChoice, type SubChoice, type TrackMemory } from '../../electron/tracks';
-import { trickplayFor } from './trickplay';
 import { parseVtt, type Cue } from './vtt';
-
-const TICKS = 10_000_000;
 
 /** mpv settings a browser can't do; the settings sheet hides them. */
 const UNSUPPORTED: PlayerProp[] = ['audio-delay', 'deband', 'deinterlace', 'gamma', 'video-aspect-override', 'sub-ass-override'];
+
+/** The controls' state before a video has loaded, with what a browser can't do. */
+const blankState = () => sharedBlankState({ unsupported: UNSUPPORTED, maxVolume: 100 });
 
 /** Ceiling for what the server may send, in bits per second. High enough that it never limits a home network. */
 const MAX_BITRATE = 120_000_000;
@@ -361,7 +362,9 @@ export class WebPlayer {
     });
 
     if (hls) {
-      const { default: Hls } = await import('hls.js');
+      // The light build: Marquee fetches text subtitles itself and asks for one audio track at a
+      // time, so hls.js's subtitle, alternate-audio and DRM parts would only be dead weight.
+      const { default: Hls } = await import('hls.js/light');
       if (seq !== this.loadSeq) return;
       if (Hls.isSupported()) {
         const h = new Hls({
@@ -898,25 +901,6 @@ export class WebPlayer {
 
 // ---------- Helpers ----------
 
-function blankState(): OverlayState {
-  return {
-    loading: true,
-    title: '',
-    position: 0,
-    duration: 0,
-    paused: false,
-    buffering: false,
-    volume: 100,
-    muted: false,
-    fullscreen: false,
-    tracks: [],
-    chapters: [],
-    props: { ...PLAYER_DEFAULTS },
-    unsupported: UNSUPPORTED,
-    maxVolume: 100,
-  };
-}
-
 const clamp = (n: number, lo: number, hi: number) => Math.min(hi, Math.max(lo, n));
 
 function bufferedEnd(v: HTMLVideoElement) {
@@ -977,14 +961,6 @@ function tracksOf(c: Current): TrackInfo[] {
     if (first) first.selected = true;
   }
   return out;
-}
-
-function titles(item: any): { title: string; subtitle?: string } {
-  if (item.Type === 'Episode') {
-    const code = item.ParentIndexNumber != null && item.IndexNumber != null ? `S${item.ParentIndexNumber} · E${item.IndexNumber}` : '';
-    return { title: item.SeriesName || item.Name, subtitle: [code, item.Name].filter(Boolean).join('  ') };
-  }
-  return { title: item.Name, subtitle: item.ProductionYear ? String(item.ProductionYear) : undefined };
 }
 
 let profileCache: unknown;
