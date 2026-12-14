@@ -13,6 +13,7 @@
     "start": "electron .",
     "dist": "npm run build && electron-builder --config electron-builder.yml",
     "mock": "node scripts/mock-jellyfin.mjs",
+    "icons": "electron scripts/render-icons.mjs",
     "web:dev": "vite --config vite.web.config.ts",
     "web:build": "tsc --noEmit && vite build --config vite.web.config.ts",
     "web:preview": "vite preview --config vite.web.config.ts"

@@ -8,3 +8,7 @@ resources/mpv/*
 !resources/mpv/input.conf
 !resources/mpv/shaders/
 .mock-media/
+
+# Mac Finder files, and Claude Code settings that are personal to one computer
+.DS_Store
+.claude/settings.local.json

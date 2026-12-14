@@ -1,0 +1,96 @@
+# Changelog
+
+What changed in Marquee, newest first. Changes that are on `main` (or about to be) but not in a release yet are under **Unreleased**. The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and versions follow [Semantic Versioning](https://semver.org/).
+
+Desktop releases are on [GitHub Releases](https://github.com/GOD-YEH/marquee/releases). The web and Android apps haven't had a release yet.
+
+## [Unreleased]
+
+### Added
+
+- **New logo.** An "M" made like a theatre marquee sign, with lit bulbs, in Marquee's amber, on a dark tile. It replaces the purple and blue screen icon on the Windows app and installer, the web version's tab and home-screen icon, and the README. Android's launcher icon is new too, with a themed-icon layer for Android 13 and later.
+- **Web version.** The same app in a browser: `npm run web:build`, then serve `dist-web/` from any static host. Every screen has its own address. The player plays what the browser can decode directly and has the server convert the rest. It also works on phones.
+- **Android app** (Android 8.0 and later): Home, libraries, title pages, search, favourites, people, settings and a player, built with Jetpack Compose and Media3.
+- Right-click a card (or press Shift+F10 or the Menu key) for Play or Resume, Play from Start, Open, Go to Show, Mark Watched and Favorite.
+- Ctrl+F (⌘F) opens Search and Ctrl+, (⌘,) opens Settings. Settings lists the app's keyboard shortcuts.
+- The player's seek bar, sliders and toggles work with the keyboard and with screen readers.
+- macOS: the usual app, File, Edit, View and Window menus, so copy and paste work in text fields and ⌘W closes the window.
+- [docs/STANDARDS.md](docs/STANDARDS.md): the design and engineering rules the three apps share.
+- GitHub checks on every pull request: the desktop and web apps are type-checked and built, and the Android app is linted, tested and built.
+- `npm run icons` redraws the Windows and iPhone icons from `docs/logo.svg`.
+- [HANDOVER.md](HANDOVER.md), this changelog and `CLAUDE.md`, so work can move between computers.
+
+### Changed
+
+- One consistent look: one type scale, spacing grid and set of colours, capsule-shaped controls of one height, corners that match when one shape sits inside another, and a visible focus ring for keyboard users.
+- Going back returns to the previous screen as you left it, with its list, filters and scroll position. Clicking the tab you're on scrolls to the top.
+- Loading shows placeholders shaped like the content instead of spinners. Every screen says plainly when it's empty or couldn't load, with Try Again.
+- Settings: every row has the same layout, and "Saved." shows beside the setting you changed.
+- The desktop window reopens where it was, at the same size.
+- Library remembers its sort and Unwatched filter.
+- Closing the player is instant on desktop and web. Continue Watching updates as soon as the server has the new position, and Android now waits for that too.
+- Start-up waits at most 4 seconds for the server to confirm your sign-in, so a server that's stuck no longer holds the app on a spinner.
+- Requests to the server give up after 30 seconds and say "Couldn't reach the server." instead of a technical error.
+- macOS: the desktop app says plainly that playing video needs Windows for now, instead of showing a system error.
+
+### Fixed
+
+- Error messages, warnings, favourite hearts and episode summaries showed in the wrong colour.
+- A hovered card lost its top edge in rows.
+- Windows: the window buttons sat higher than the icons in the header.
+- Libraries stayed empty until a restart if the server was offline when Marquee started. A new sign-in could show the previous account's libraries.
+- A crash while drawing a screen left a blank window. It now says "This screen couldn't be shown." and offers Try Again.
+- Dropping a link or file on a desktop window replaced the app with that page.
+- Scrolling to change the volume jumped to 0 or 130 on trackpads.
+- A show that started and ended in the same year read "2022–2022".
+- A season that couldn't load could leave the previous season's episodes on screen.
+- Library: a page that couldn't load retried endlessly, with its error out of view at the top. Random order could show the same title twice.
+- Search: clearing the box while a search was running could bring its results back.
+- With under half a minute to go, the time left read "0m left".
+- Android: Movies, the home banner and Recently Added could fail with "Something went wrong.", Next on the username field did nothing, the home banner could stay grey for good, and a title whose logo didn't load showed nothing.
+
+### Removed
+
+- Released desktop builds no longer have the reload and developer-tools shortcuts.
+
+## [0.2.0] - 2026-12-10
+
+### Added
+
+- **Favorites.** A page (the heart at the top) lists your favourite movies, shows, episodes, collections and people.
+- **Quick Connect.** Sign in without a password: Marquee shows a 6-digit code, and you approve it in another Jellyfin app where you're signed in. The server needs Quick Connect turned on.
+- **Scrubbing previews.** A thumbnail of the moment you're scrubbing to shows above the timeline, when the server has made trickplay images for the video (Jellyfin 10.9 and newer).
+- **Remembered tracks.** Choose an audio language or subtitles once, and the rest of the show plays the same way.
+- **Automatic updates.** The installed version downloads new releases in the background and installs them when you quit, or straight away with Restart to Update. The portable version tells you when a new version is out. Settings has an About section with Check for Updates.
+
+### Fixed
+
+- Marquee told the server it was version 0.1.0 whatever its real version.
+- Opening Marquee a second time started a second copy instead of bringing the open window forward.
+- When the server ended your session (for example, an admin signed you out), Marquee showed errors. It now goes back to sign-in with your server and username filled in.
+
+## [0.1.1] - 2026-12-10
+
+### Added
+
+- Marquee's own icon on the exe, the installer, the Start menu and the taskbar, in place of Electron's default.
+
+## [0.1.0] - 2026-12-10
+
+The first public release: a Jellyfin player for Windows 10 and 11 that plays video in mpv, so MKV, HEVC, HDR, DTS and TrueHD audio, and PGS and ASS subtitles play directly, without the server converting them. Needs Jellyfin 10.9 or newer (10.10 for Skip Intro).
+
+### Added
+
+- Home with a spotlight, Continue Watching, Next Up and Recently Added.
+- Library grid with sorting, a genre filter, an Unwatched toggle and endless scrolling.
+- Title pages with backdrop and logo art, quality badges, cast and More Like This.
+- Choose the version, audio and subtitles before playing; Resume or Start Over.
+- Direct play in mpv, with progress and watched status sent back to Jellyfin.
+- Frosted-glass player controls, drawn with Marquee's own mpv blur shader.
+- Skip Intro (Enter), Up Next (N) and the next episode playing on its own.
+- Subtitle styling: any installed font (including Chinese, Japanese and Korean), colour, outline, position and delay.
+
+[Unreleased]: https://github.com/GOD-YEH/marquee/compare/v0.2.0...HEAD
+[0.2.0]: https://github.com/GOD-YEH/marquee/compare/v0.1.1...v0.2.0
+[0.1.1]: https://github.com/GOD-YEH/marquee/compare/v0.1.0...v0.1.1
+[0.1.0]: https://github.com/GOD-YEH/marquee/releases/tag/v0.1.0
