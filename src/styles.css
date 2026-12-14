@@ -77,6 +77,10 @@ select {
   font: inherit;
   color: inherit;
 }
+/* Links are styled as buttons (Release Notes), so they take the text colour, not the browser's link blue. */
+a {
+  color: inherit;
+}
 button {
   cursor: pointer;
   background: none;
@@ -590,6 +594,7 @@ select option {
 }
 .filters {
   display: flex;
+  flex-wrap: wrap;
   gap: 12px;
   align-items: center;
 }
@@ -1187,9 +1192,11 @@ select option {
 .season-tabs {
   display: flex;
   gap: 8px;
-  overflow-x: auto;
+  overflow: auto hidden;
   margin-bottom: 20px;
-  border-bottom: 1px solid var(--line);
+  /* The base line is drawn inside the box, under the tabs, so the active tab's line covers it
+     without poking out: a tab hanging 1 px past a scroller gives it a vertical scrollbar. */
+  box-shadow: inset 0 -1px 0 var(--line);
 }
 .season-tabs button {
   display: inline-flex;
@@ -1200,7 +1207,6 @@ select option {
   font-weight: 650;
   white-space: nowrap;
   border-bottom: 2px solid transparent;
-  margin-bottom: -1px;
 }
 .season-tabs button:hover {
   color: var(--text);
@@ -1576,9 +1582,16 @@ kbd {
     height: 72vh;
     min-height: 420px;
   }
+  /* The text spans the width here, so the dots move under the buttons instead of beside them. */
   .hero-body {
     width: auto;
     right: var(--pad);
+    bottom: calc(14% + 28px);
+  }
+  .hero-dots {
+    left: var(--pad);
+    right: auto;
+    bottom: 14%;
   }
   .hero-logo {
     max-width: 70vw;
@@ -1589,6 +1602,54 @@ kbd {
   .detail-head {
     min-height: 64vh;
     padding-top: 96px;
+  }
+  /* A smaller picture with the title beside it, and the overview across the full width under
+     both, instead of a narrow column of text next to a wide picture. */
+  .episode {
+    display: grid;
+    grid-template-columns: clamp(128px, 38vw, 200px) minmax(0, 1fr);
+    grid-template-rows: 1fr auto auto 1fr auto;
+    gap: 0 var(--sp-4);
+  }
+  .episode-art {
+    width: auto;
+    grid-row: 1 / 5;
+  }
+  .episode-info {
+    display: contents;
+  }
+  .episode-title {
+    grid-column: 2;
+    grid-row: 2;
+    font-size: var(--fs-md);
+  }
+  .episode-meta {
+    grid-column: 2;
+    grid-row: 3;
+  }
+  .episode-overview {
+    grid-column: 1 / -1;
+    grid-row: 5;
+    margin-top: var(--sp-3);
+  }
+  /* Settings rows stack, label over value, so neither gets squeezed into a thin column. */
+  .panel {
+    padding: 0 var(--sp-4) var(--sp-2);
+  }
+  .set-row {
+    grid-template-columns: minmax(0, 1fr);
+    align-items: start;
+    gap: var(--sp-2);
+    padding: var(--sp-3) 0;
+  }
+  .set-label:empty {
+    display: none;
+  }
+  .keys {
+    grid-template-columns: minmax(0, 1fr);
+  }
+  kbd {
+    flex-basis: 112px;
   }
   .detail-logo {
     max-width: 80vw;

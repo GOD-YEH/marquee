@@ -53,6 +53,8 @@ function Player() {
 
 // mpv sizes subtitles in pixels of a 720-line picture; these match resources/mpv/mpv.conf.
 const MPV_FONT = 40;
+/** The smallest subtitle size at 100%, in CSS pixels, so a phone held upright stays readable. */
+const MIN_FONT = 16;
 const MPV_MARGIN = 22;
 
 /**
@@ -63,7 +65,7 @@ const MPV_MARGIN = 22;
 function Subtitles({ video }: { video: React.RefObject<HTMLVideoElement> }) {
   const [s, setS] = useState<OverlayState>(engine.getState());
   const [shown, setShown] = useState<Cue[]>([]);
-  const [height, setHeight] = useState(window.innerHeight);
+  const [view, setView] = useState({ w: window.innerWidth, h: window.innerHeight });
   const [lift, setLift] = useState(0);
   const delayRef = useRef(0);
   delayRef.current = Number(s.props['sub-delay']) || 0;
@@ -71,7 +73,7 @@ function Subtitles({ video }: { video: React.RefObject<HTMLVideoElement> }) {
   useEffect(() => engine.onState(setS), []);
 
   useEffect(() => {
-    const onResize = () => setHeight(window.innerHeight);
+    const onResize = () => setView({ w: window.innerWidth, h: window.innerHeight });
     window.addEventListener('resize', onResize);
     let raf = 0;
     let last: Cue[] = [];
@@ -96,8 +98,10 @@ function Subtitles({ video }: { video: React.RefObject<HTMLVideoElement> }) {
 
   if (!shown.length) return null;
   const p = s.props;
-  const unit = height / 720;
-  const size = MPV_FONT * unit * (Number(p['sub-scale']) || 1);
+  // Sizes follow the window height, like mpv's, but no taller than a 16:9 picture: a phone held
+  // upright shows the picture as a short band, and window-sized text would fill the screen.
+  const unit = Math.min(view.h, (view.w * 9) / 16) / 720;
+  const size = Math.max(MPV_FONT * unit, MIN_FONT) * (Number(p['sub-scale']) || 1);
   const outline = Number(p['sub-border-size']) * unit;
   const shadow = Number(p['sub-shadow-offset']) * unit;
   const box = p['sub-border-style'] === 'background-box' ? 'rgba(0, 0, 0, 0.55)' : p['sub-border-style'] === 'opaque-box' ? 'rgba(0, 0, 0, 0.85)' : '';

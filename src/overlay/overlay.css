@@ -814,6 +814,38 @@ html.overlay-mode body {
   outline: none;
 }
 
+/* ---------- Narrow screens (the web app on a phone) ---------- */
+/* One row of controls needs about 540 px. Narrower, the play keys get a row of their own and
+   the other buttons go under them; the volume slider gives way to the phone's own buttons. */
+@media (max-width: 559px) {
+  .ov .bar {
+    padding: 8px 16px 12px;
+  }
+  .ov .bar-row {
+    grid-template-columns: 1fr 1fr;
+    height: auto;
+  }
+  .ov .bar-center {
+    grid-row: 1;
+    grid-column: 1 / -1;
+    justify-content: center;
+    height: 52px;
+  }
+  .ov .bar-side {
+    grid-row: 2;
+    height: 40px;
+  }
+  .ov .bar-side.left {
+    grid-column: 1;
+  }
+  .ov .bar-side.right {
+    grid-column: 2;
+  }
+  .ov .sl.vol {
+    display: none;
+  }
+}
+
 @media (prefers-reduced-motion: reduce) {
   .ov *,
   .ov *::before,
