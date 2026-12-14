@@ -26,7 +26,7 @@ const api = {
     get: (seriesId: string): Promise<TrackMemory | null> => ipcRenderer.invoke('tracks:get', seriesId),
   },
   settings: {
-    get: (): Promise<Settings & { mpvFound: string | null }> => ipcRenderer.invoke('settings:get'),
+    get: (): Promise<Settings & { mpvFound: string | null; mpvUnsupported: string | null }> => ipcRenderer.invoke('settings:get'),
     set: (patch: Partial<Settings>): Promise<Settings> => ipcRenderer.invoke('settings:set', patch),
   },
   player: {

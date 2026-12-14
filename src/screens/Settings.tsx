@@ -96,6 +96,7 @@ export default function Settings() {
           <>
             <Row label="mpv in use" warn={!s?.mpvFound}>
               {s?.mpvFound ||
+                s?.mpvUnsupported ||
                 (import.meta.env.DEV ? 'Not found. Run “npm run fetch-mpv” or set a path below.' : 'Not found. Reinstall Marquee, or set the path to mpv below.')}
             </Row>
             <Row label="Custom mpv path">

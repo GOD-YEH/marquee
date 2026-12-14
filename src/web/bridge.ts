@@ -117,7 +117,7 @@ const api: MarqueeApi = {
     get: async (seriesId) => loadSettings().trackMemory?.[seriesId] ?? null,
   },
   settings: {
-    get: async () => ({ ...loadSettings(), mpvFound: null }),
+    get: async () => ({ ...loadSettings(), mpvFound: null, mpvUnsupported: null }),
     set: async (patch) => saveSettings(patch),
   },
   player: {
