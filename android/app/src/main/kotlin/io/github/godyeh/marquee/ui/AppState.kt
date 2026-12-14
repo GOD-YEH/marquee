@@ -23,6 +23,10 @@ import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withTimeoutOrNull
+
+/** How long the saved sign-in check may hold the app on its start-up screen. */
+private const val BOOT_CHECK_MS = 4_000L
 
 /** Who to sign back in after the server ended the session (§6: server and user already filled in). */
 data class Relogin(val server: String, val serverName: String?, val userName: String)
@@ -56,16 +60,22 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
             val saved = graph.sessions.load()
             if (saved != null) {
                 val client = graph.jellyfin(saved) { expire() }
-                try {
-                    client.me()
-                    start(client)
-                } catch (e: ApiException) {
-                    if (e.status == 401) {
-                        graph.sessions.clear()
-                        relogin = Relogin(saved.server, saved.serverName, saved.userName)
-                    } else {
-                        start(client) // server offline: keep the session; screens show errors and retry
+                // Check the saved sign-in, but give a server that's away or slow a few seconds, not the
+                // full network timeout: then the app opens with the session and its screens show the
+                // errors and retry (a later 401 from any of them still returns to sign-in).
+                val rejected = withTimeoutOrNull(BOOT_CHECK_MS) {
+                    try {
+                        client.me()
+                        false
+                    } catch (e: ApiException) {
+                        e.status == 401
                     }
+                } ?: false
+                if (rejected) {
+                    graph.sessions.clear()
+                    relogin = Relogin(saved.server, saved.serverName, saved.userName)
+                } else {
+                    start(client)
                 }
             }
             booting = false

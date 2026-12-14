@@ -118,7 +118,7 @@ function Header({ item: it, onChanged }: { item: Item; onChanged: () => void }) 
           </span>
         ) : null}
         {it.CriticRating ? <span className="critic">{it.CriticRating}% critics</span> : null}
-        {it.ProductionYear && <span>{it.Type === 'Series' && it.EndDate ? `${it.ProductionYear}–${new Date(it.EndDate).getFullYear()}` : it.ProductionYear}</span>}
+        {it.ProductionYear && <span>{yearSpan(it)}</span>}
         {it.OfficialRating && <span className="pill">{it.OfficialRating}</span>}
         {it.RunTimeTicks && it.Type !== 'Series' ? <span>{formatRuntime(it.RunTimeTicks)}</span> : null}
         {it.Type === 'Series' && it.ChildCount ? <span>{it.ChildCount} Season{it.ChildCount > 1 ? 's' : ''}</span> : null}
@@ -223,6 +223,12 @@ function Header({ item: it, onChanged }: { item: Item; onChanged: () => void }) 
   );
 }
 
+/** "2019–2023" for a show that has ended in a later year; otherwise the year it started. */
+function yearSpan(it: Item) {
+  const end = it.Type === 'Series' && it.EndDate ? new Date(it.EndDate).getFullYear() : NaN;
+  return end > (it.ProductionYear ?? end) ? `${it.ProductionYear}–${end}` : String(it.ProductionYear);
+}
+
 function fileInfo(s: MediaSource) {
   const gb = s.Size ? `${(s.Size / 1e9).toFixed(s.Size > 1e10 ? 0 : 1)} GB` : '';
   const mbps = s.Bitrate ? `${(s.Bitrate / 1e6).toFixed(1)} Mbps` : '';
@@ -273,11 +279,7 @@ function Seasons({ series, initialSeason }: { series: Item; initialSeason?: stri
     setSel(pick.Id);
   }, [list, sel]);
 
-  const eps = useAsync(
-    () => (sel ? jf.episodes(series.Id, sel).then((r) => r.Items) : Promise.resolve([] as Item[])),
-    [jf, series.Id, sel, refreshKey],
-  );
-
+  if (seasons.error) return <ErrorBox title="Couldn't load the seasons." detail={seasons.error} onRetry={seasons.reload} />;
   if (!list.length) return null;
   return (
     <section className="seasons">
@@ -289,13 +291,22 @@ function Seasons({ series, initialSeason }: { series: Item; initialSeason?: stri
           </button>
         ))}
       </div>
-      <div className="episodes">
-        {eps.loading && !eps.data && <SkeletonEpisodes />}
-        {eps.error && <ErrorBox title="Couldn't load the episodes." detail={eps.error} onRetry={eps.reload} />}
-        {eps.data && eps.data.length === 0 && <div className="empty">No episodes in this season yet.</div>}
-        {eps.data?.map((ep) => <EpisodeRow key={ep.Id} ep={ep} />)}
-      </div>
+      {/* Keyed by season, so another season starts from its own loading state instead of showing the last one's episodes. */}
+      {sel && <Episodes key={sel} seriesId={series.Id} seasonId={sel} />}
     </section>
+  );
+}
+
+function Episodes({ seriesId, seasonId }: { seriesId: string; seasonId: string }) {
+  const { jf, refreshKey } = useApp();
+  const eps = useAsync(() => jf.episodes(seriesId, seasonId).then((r) => r.Items), [jf, seriesId, seasonId, refreshKey]);
+  return (
+    <div className="episodes">
+      {eps.loading && !eps.data && <SkeletonEpisodes />}
+      {eps.error && <ErrorBox title="Couldn't load the episodes." detail={eps.error} onRetry={eps.reload} />}
+      {eps.data && eps.data.length === 0 && <div className="empty">No episodes in this season yet.</div>}
+      {eps.data?.map((ep) => <EpisodeRow key={ep.Id} ep={ep} />)}
+    </div>
   );
 }
 
@@ -337,7 +348,7 @@ function EpisodeRow({ ep }: { ep: Item }) {
           <span className="ep-num">{ep.IndexNumber ?? ''}</span>
           {ep.Name}
         </div>
-        <div className="muted small">
+        <div className="episode-meta muted small">
           {[formatRuntime(ep.RunTimeTicks), ep.PremiereDate ? new Date(ep.PremiereDate).toLocaleDateString() : '', pct > 0 && pct < 100 ? remaining(ep) : '']
             .filter(Boolean)
             .join(' · ')}

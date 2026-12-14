@@ -33,8 +33,11 @@ export default function Search() {
     if (IS_WEB) setSearchTermInUrl(term);
     const q = term.trim();
     if (q.length < 2) {
+      // Also retire a search still on its way, so its results can't show up under a shorter term.
+      seq.current++;
       setResults(null);
       setFailed('');
+      setLoading(false);
       return;
     }
     const n = ++seq.current;

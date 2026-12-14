@@ -21,6 +21,8 @@ class FormatTest {
         assertEquals("", formatRuntime(null))
         assertEquals("45m", formatRuntime(45L * 60 * TICKS_PER_SECOND))
         assertEquals("2h 5m", formatRuntime(125L * 60 * TICKS_PER_SECOND))
+        // Under half a minute still reads as a minute, not "0m".
+        assertEquals("1m", formatRuntime(20L * TICKS_PER_SECOND))
     }
 
     @Test fun counts() {

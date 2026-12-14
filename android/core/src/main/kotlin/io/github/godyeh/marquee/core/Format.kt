@@ -7,7 +7,8 @@ import kotlin.math.roundToInt
 
 fun formatRuntime(ticks: Long?): String {
     if (ticks == null || ticks <= 0) return ""
-    val mins = (ticks.toDouble() / TICKS_PER_SECOND / 60).roundToInt()
+    // At least a minute, so under half a minute to go isn't "0m left".
+    val mins = max(1, (ticks.toDouble() / TICKS_PER_SECOND / 60).roundToInt())
     val h = mins / 60
     val m = mins % 60
     return if (h > 0) "${h}h ${m}m" else "${m}m"
