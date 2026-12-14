@@ -14,7 +14,6 @@ import androidx.compose.foundation.layout.aspectRatio
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
-import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
@@ -27,7 +26,6 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
-import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -74,6 +72,7 @@ import io.github.godyeh.marquee.ui.components.MqTab
 import io.github.godyeh.marquee.ui.components.Pill
 import io.github.godyeh.marquee.ui.components.Pressable
 import io.github.godyeh.marquee.ui.components.SkeletonBox
+import io.github.godyeh.marquee.ui.components.TitleLogo
 import io.github.godyeh.marquee.ui.rememberLoad
 import io.github.godyeh.marquee.ui.theme.LocalMqLayout
 import io.github.godyeh.marquee.ui.theme.MqColor
@@ -94,7 +93,7 @@ fun DetailScreen(id: String, seasonId: String?) {
     val item = rememberLoad("detail", id, refresh = app.refreshKey) { jf.item(id) }
     val list = rememberLazyListState()
     ScrollTopOn(Routes.detail(id, seasonId), list)
-    val solid by remember { derivedStateOf { list.firstVisibleItemIndex > 0 } }
+    val solid by rememberSolidHeader(list)
     val it = item.data
 
     Page(solidHeader = solid) {
@@ -176,12 +175,7 @@ private fun DetailHead(it: Item, onChanged: () -> Unit) {
             if (it.type == "Episode" && it.seriesName != null && it.seriesId != null) {
                 MqButton(it.seriesName!!, { nav.go(Routes.detail(it.seriesId!!, it.seasonId)) }, kind = ButtonKind.Link)
             }
-            val logo = jf.logo(it)
-            if (logo != null && it.type != "Episode") {
-                AsyncImage(logo, it.name, Modifier.widthIn(max = 360.dp).heightIn(max = 130.dp), contentScale = ContentScale.Fit, alignment = Alignment.BottomStart)
-            } else {
-                Text(it.name, style = MaterialTheme.typography.displayMedium, color = MqColor.text, modifier = Modifier.semantics { heading() })
-            }
+            TitleLogo(it.name, jf.logo(it).takeIf { _ -> it.type != "Episode" }, MaterialTheme.typography.displayMedium, 360.dp, 130.dp)
             val extra = buildList {
                 if (it.type == "Episode") add(episodeLabel(it))
                 it.criticRating?.takeIf { r -> r > 0 }?.let { r -> add("${r.toInt()}% critics") }
@@ -190,7 +184,7 @@ private fun DetailHead(it: Item, onChanged: () -> Unit) {
                     runCatching { OffsetDateTime.parse(end).year }.getOrNull()?.takeIf { y -> y != it.productionYear }?.let { y -> add("${it.productionYear}–$y") }
                 }
             }
-            MetaLine(if (extra.any { e -> e.contains('–') }) it.copy(productionYear = null) else it, extra)
+            MetaLine(if (extra.any { e -> e.contains('–') }) it.copy(productionYear = null) else it, extra = extra)
             val badges = mediaBadges(source)
             if (badges.isNotEmpty()) FlowRow(horizontalArrangement = Arrangement.spacedBy(MqSpace.sp2), verticalArrangement = Arrangement.spacedBy(MqSpace.sp1)) { badges.forEach { b -> Pill(b) } }
             it.taglines.firstOrNull()?.let { t -> Text(t, color = MqColor.text2, style = MaterialTheme.typography.titleMedium) }
@@ -225,7 +219,7 @@ private fun DetailHead(it: Item, onChanged: () -> Unit) {
             if (playsItself && source != null) {
                 FlowRow(horizontalArrangement = Arrangement.spacedBy(MqSpace.sp2), verticalArrangement = Arrangement.spacedBy(MqSpace.sp2)) {
                     if (sources.size > 1) {
-                        MqSelect("Version", sources.map { s -> s.name ?: s.container.orEmpty() }, sources.indexOf(source), { i -> srcId = sources[i].id })
+                        MqSelect("Version", sources.map { s -> s.name ?: s.container.orEmpty() }, sources.indexOf(source), { i -> srcId = sources[i].id }, showLabel = true)
                     }
                     if (audioList.isNotEmpty()) {
                         MqSelect(
@@ -233,6 +227,7 @@ private fun DetailHead(it: Item, onChanged: () -> Unit) {
                             audioList.map { a -> a.displayTitle ?: a.language ?: "Track ${a.index}" },
                             audioList.indexOfFirst { a -> a.index == audio }.coerceAtLeast(0),
                             { i -> audio = audioList[i].index; touchedAudio = true },
+                            showLabel = true,
                         )
                     }
                     MqSelect(
@@ -243,6 +238,7 @@ private fun DetailHead(it: Item, onChanged: () -> Unit) {
                         },
                         subList.indexOfFirst { s -> s.index == sub } + 1,
                         { i -> sub = if (i == 0) -1 else subList[i - 1].index; touchedSub = true },
+                        showLabel = true,
                     )
                     fileInfo(source).takeIf { f -> f.isNotEmpty() }?.let { f -> Text(f, color = MqColor.muted, style = MaterialTheme.typography.bodySmall) }
                 }

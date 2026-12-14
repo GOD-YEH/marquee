@@ -1,6 +1,6 @@
 # Marquee standards
 
-One product, three clients: the **desktop** app (Electron + mpv, shipping today), a **web** app (first version in `src/web`) and an **Android** app (planned). This document is the contract they share. When a client and this document disagree, fix one of them in the same change, never leave them apart.
+One product, three clients: the **desktop** app (Electron + mpv, shipping today), a **web** app (first version in `src/web`) and an **Android** app (first version in `android/`). This document is the contract they share. When a client and this document disagree, fix one of them in the same change, never leave them apart.
 
 - **Same everywhere:** tokens, shapes, wording, screen states, navigation model, player behaviour.
 - **Native where it matters:** window chrome, back gesture, touch targets, menus, file pickers, media sessions. Follow the platform there, using Marquee's tokens.
@@ -104,7 +104,16 @@ Easing `ease` = cubic-bezier(0.2, 0.7, 0.2, 1). Durations: 150 ms press, 200 ms 
 
 - **Anything you press or type in is a capsule** (`r-full`): buttons, fields, selects, chips, tabs, search box, icon buttons (which become circles).
 - **Anything that holds content is a rounded rectangle**, rounder as it gets bigger: artwork `r-sm`, panels `r-md`, dialogs `r-lg`.
-- **Nested corners are concentric:** outer radius = inner radius + the padding between them (e.g. episode row = `radius + 12px` around its 12 px-inset artwork).
+- **Nested corners follow the gap between them.** This applies where a shape sits in a corner of its container with the same gap on both sides. Change only the inner radius r; keep layout, colours, strokes and sizes.
+  - R is the container's outer radius and B is the inner shape's radius on its own.
+  - d is the distance between the two outer edges along a straight side. With an inside stroke, d = stroke width + padding; if you measured the total, count the stroke once.
+  - d ≤ 0.5R: r = R − d, so the two arcs share a centre.
+  - 0.5R < d ≤ 1.25R: r = 0.5R.
+  - 1.25R < d < 2R: r moves linearly from 0.5R to B.
+  - d ≥ 2R: r = B.
+  - r is never more than half the inner shape's short side. Capsules keep their capsule shape, and corners with uneven gaps keep their own shape.
+  - A focus ring drawn just outside a control is the outer shape: its radius is the control's radius plus the gap.
+  - Example: a thumbnail inside a 10 px panel with 8 px padding has d = 8, so r = 0.5R = 5. Android has this as `nestedRadius()` in `android/core`.
 
 ## 4. Components
 
@@ -191,7 +200,7 @@ Same controls and behaviour on every client; only the engine differs (mpv on des
 ## 11. Platforms
 
 ### Desktop (shipping)
-Electron 33, React 18, TypeScript, Vite. mpv plays everything directly; the player UI is a transparent overlay window. Custom title bar (macOS traffic lights at 20,25; Windows/Linux caption overlay 64 high). Window remembers position, size and maximised state. Release builds have no reload or devtools shortcuts; macOS has App, Edit, View and Window menus.
+Electron 33, React 18, TypeScript, Vite. mpv plays everything directly; the player UI is a transparent overlay window. Custom title bar (macOS traffic lights at 20,25; Windows/Linux caption overlay 64 high). Window remembers position, size and maximised state. Release builds have no reload or devtools shortcuts; macOS has App, File, Edit, View and Window menus. Playback works on Windows only for now (the controls window is tied to mpv's through Windows APIs); elsewhere Play says so.
 
 ### Web (first version)
 - Reuses the desktop renderer (`src/`) with a web shell in `src/web` and `web/index.html`; `IS_WEB` (`src/platform.ts`) is the only switch inside shared code. `src/web/bridge.ts` replaces `window.marquee`: preferences, per-show track choices and volume in localStorage, the Jellyfin session in **sessionStorage** (gone when the tab closes; never localStorage). A browser `<video>` can't send headers, so direct-play and thumbnail addresses carry the token as `api_key`, as Jellyfin's own web client does.
@@ -200,7 +209,7 @@ Electron 33, React 18, TypeScript, Vite. mpv plays everything directly; the play
 - No window chrome: header has no traffic-light/caption padding.
 - Must work in current Chrome, Edge, Firefox and Safari; compact layout under 720 px.
 
-### Android (planned)
+### Android (first version)
 - **Kotlin + Jetpack Compose, Media3 ExoPlayer** (with the FFmpeg extension for audio formats the device can't decode). Material 3 components themed entirely with Marquee tokens — dark, capsule controls, no Material colour roles left at defaults.
 - Same screens and states; bottom-sheet actions menu on long-press; system back; edge-to-edge with insets; 48 dp targets.
 - Player follows §8 including touch gestures, picture-in-picture, background audio off by default, media notification.
@@ -222,7 +231,7 @@ Electron 33, React 18, TypeScript, Vite. mpv plays everything directly; the play
 Copy into a pull request when it touches UI:
 
 - [ ] Uses tokens only (colour, type, spacing, corners, motion)
-- [ ] Controls are capsules; containers are rounded rectangles; nested corners concentric
+- [ ] Controls are capsules; containers are rounded rectangles; nested corners follow the gap rule in §3
 - [ ] Loading, empty and error states present; refresh failures keep content
 - [ ] Back returns to the same place
 - [ ] Keyboard reachable, visible focus, accessible names (touch targets ≥ 48 dp on Android)

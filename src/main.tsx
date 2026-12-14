@@ -1,5 +1,6 @@
 import React from 'react';
 import { createRoot } from 'react-dom/client';
+import ErrorBoundary from './components/ErrorBoundary';
 
 // The player's transparent control window loads this same bundle at #overlay.
 // Each side is loaded on demand so its CSS stays out of the other window.
@@ -21,7 +22,9 @@ if (isOverlay) {
   import('./App').then(({ default: App }) =>
     root.render(
       <React.StrictMode>
-        <App />
+        <ErrorBoundary title="Marquee hit a problem." className="boot" onRetry={() => location.reload()}>
+          <App />
+        </ErrorBoundary>
       </React.StrictMode>,
     ),
   );

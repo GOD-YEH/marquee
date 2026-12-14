@@ -4,6 +4,7 @@
 import React from 'react';
 import { createRoot } from 'react-dom/client';
 import { installBridge } from './bridge';
+import ErrorBoundary from '../components/ErrorBoundary';
 import './web.css';
 
 installBridge();
@@ -15,7 +16,9 @@ html.classList.add('platform-web', /Mac OS X|Macintosh|iPhone|iPad/.test(navigat
 Promise.all([import('../App'), import('./PlayerHost')]).then(([{ default: App }, { default: PlayerHost }]) => {
   createRoot(document.getElementById('root')!).render(
     <React.StrictMode>
-      <App />
+      <ErrorBoundary title="Marquee hit a problem." className="boot" onRetry={() => location.reload()}>
+        <App />
+      </ErrorBoundary>
     </React.StrictMode>,
   );
   createRoot(document.getElementById('player')!).render(

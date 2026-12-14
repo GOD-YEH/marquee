@@ -1,5 +1,6 @@
 // Minimal typed Jellyfin REST client used by the renderer.
 import type { Session } from '../../electron/types';
+import { fetchJson } from '../../electron/http';
 
 export type { Session };
 
@@ -135,19 +136,11 @@ export function authHeader(token?: string) {
 }
 
 async function request<T>(server: string, path: string, token?: string, init: RequestInit = {}): Promise<T> {
-  const res = await fetch(server + path, {
-    ...init,
-    headers: { Authorization: authHeader(token), 'Content-Type': 'application/json', ...(init.headers || {}) },
-  });
-  if (!res.ok) {
-    const err = new Error(
-      res.status === 401 && token ? 'You were signed out by the server.' : `Server returned HTTP ${res.status}`,
-    );
-    (err as any).status = res.status;
-    throw err;
-  }
-  const text = await res.text();
-  return (text ? JSON.parse(text) : null) as T;
+  return fetchJson<T>(
+    server + path,
+    { ...init, headers: { Authorization: authHeader(token), 'Content-Type': 'application/json', ...(init.headers || {}) } },
+    (status) => (status === 401 && token ? 'You were signed out by the server.' : `Server returned HTTP ${status}`),
+  );
 }
 
 export async function publicInfo(server: string) {
@@ -390,8 +383,9 @@ export class Jellyfin {
 // ---- Formatting helpers ----
 
 export function formatRuntime(ticks?: number) {
-  if (!ticks) return '';
-  const mins = Math.round(ticks / TICKS_PER_SECOND / 60);
+  if (!ticks || ticks < 0) return '';
+  // At least a minute, so under half a minute to go isn't "0m left".
+  const mins = Math.max(1, Math.round(ticks / TICKS_PER_SECOND / 60));
   const h = Math.floor(mins / 60);
   const m = mins % 60;
   return h ? `${h}h ${m}m` : `${m}m`;
@@ -434,7 +428,7 @@ export function mediaBadges(src?: MediaSource): string[] {
   if (range.includes('DOVI')) out.push('Dolby Vision');
   else if (range.includes('HDR10PLUS')) out.push('HDR10+');
   else if (range.includes('HDR') || range.includes('HLG') || range.includes('PQ')) out.push('HDR');
-  if (v?.Codec) out.push(v.Codec.toUpperCase().replace('H264', 'H.264').replace('HEVC', 'HEVC'));
+  if (v?.Codec) out.push(v.Codec.toUpperCase().replace('H264', 'H.264'));
   const a = src.MediaStreams.find((s) => s.Type === 'Audio' && (s.IsDefault ?? true)) || src.MediaStreams.find((s) => s.Type === 'Audio');
   if (a) {
     const t = `${a.DisplayTitle || ''} ${a.Profile || ''}`.toLowerCase();

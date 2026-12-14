@@ -131,7 +131,8 @@ export default function Library({ id, title, collectionType }: { id: string; tit
     const g = gen.current;
     setLoading(true);
     query(items.length)
-      .then((r) => g === gen.current && setItems((prev) => [...prev, ...r.Items]))
+      // Random order is new on every request, so a later page can repeat titles already shown.
+      .then((r) => g === gen.current && setItems((prev) => [...prev, ...r.Items.filter((it) => !prev.some((p) => p.Id === it.Id))]))
       .catch((e) => g === gen.current && setError(e.message))
       .finally(() => g === gen.current && setLoading(false));
   }, [loading, total, items.length, query]);
@@ -176,7 +177,7 @@ export default function Library({ id, title, collectionType }: { id: string; tit
           </button>
         </div>
       </div>
-      {error && <ErrorBox title="Couldn't load this library." detail={error} onRetry={() => setAttempt((n) => n + 1)} />}
+      {error && items.length === 0 && <ErrorBox title="Couldn't load this library." detail={error} onRetry={() => setAttempt((n) => n + 1)} />}
       <div className="grid">
         {items.map((it) => (
           <Card key={it.Id} item={it} />
@@ -206,7 +207,18 @@ export default function Library({ id, title, collectionType }: { id: string; tit
       )}
       {loading && items.length === 0 && !error && <SkeletonGrid />}
       {loading && items.length > 0 && <div className="spinner center" />}
-      <div ref={sentinel} style={{ height: 1 }} />
+      {/* A later page that fails says so where you are, at the end of the list, and picks up from there. */}
+      {error && items.length > 0 && (
+        <ErrorBox
+          title="Couldn't load more."
+          detail={error}
+          onRetry={() => {
+            setError('');
+            loadMore();
+          }}
+        />
+      )}
+      {!error && <div ref={sentinel} style={{ height: 1 }} />}
     </div>
   );
 }

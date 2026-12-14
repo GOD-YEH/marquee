@@ -16,7 +16,11 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.State
+import androidx.compose.runtime.derivedStateOf
+import androidx.compose.runtime.remember
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.Dp
@@ -35,6 +39,17 @@ fun headerTop(): Dp = WindowInsets.statusBars.asPaddingValues().calculateTopPadd
 
 @Composable
 fun bottomInset(): Dp = WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding()
+
+/**
+ * Whether the header over [list] should be solid: once the page has scrolled 40 dp, like the
+ * desktop header. A page's first item can be tall (the banner, a title's whole top part), so its
+ * index alone would leave text running under a see-through header.
+ */
+@Composable
+fun rememberSolidHeader(list: LazyListState): State<Boolean> {
+    val threshold = with(LocalDensity.current) { 40.dp.toPx() }
+    return remember(list, threshold) { derivedStateOf { list.firstVisibleItemIndex > 0 || list.firstVisibleItemScrollOffset > threshold } }
+}
 
 /** A page: content scrolls under the translucent header (§5). */
 @Composable

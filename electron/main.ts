@@ -92,6 +92,9 @@ function findOnPath(exe: string) {
 }
 
 function resolveMpv(): string {
+  // The controls window is glued to mpv's window through Windows APIs (win32.ts), and the
+  // bundled mpv is a Windows program; elsewhere, starting it fails with an unreadable error.
+  if (process.platform !== 'win32') throw new Error('Playing video in the desktop app works on Windows only, for now.');
   const s = loadSettings();
   if (s.mpvPath && fs.existsSync(s.mpvPath)) return s.mpvPath;
   const bundled = path.join(bundledMpvDir(), 'mpv.exe');
@@ -118,6 +121,12 @@ const emit = (e: PlayerEvent) => {
 
 /** Loads the renderer (dev server or built files) into a window, at a given #hash route. */
 function loadRenderer(w: BrowserWindow, hash = '') {
+  // A window only ever shows the app. A link or file dropped on it would otherwise replace the app
+  // with that page, and the page would get the preload's API (the saved sign-in included).
+  const page = (url: string) => url.split('#')[0];
+  w.webContents.on('will-navigate', (e, url) => {
+    if (page(url) !== page(w.webContents.getURL())) e.preventDefault();
+  });
   const devUrl = process.env.VITE_DEV_URL;
   if (devUrl) w.loadURL(hash ? `${devUrl}#${hash}` : devUrl);
   else w.loadFile(path.join(__dirname, '..', 'dist', 'index.html'), hash ? { hash } : undefined);
@@ -152,9 +161,10 @@ const playback = new Playback({
 
 /**
  * Electron's default menu ships reload and developer-tools shortcuts in the released app, and a
- * reload mid-playback leaves mpv and its overlay orphaned. macOS gets the standard app, Edit (so
- * copy and paste work in fields), View and Window menus; Windows and Linux hide the menu bar under
- * the custom title bar, so the released app has none. Development builds keep reload and devtools.
+ * reload mid-playback leaves mpv and its overlay orphaned. macOS gets the standard app, File (so
+ * ⌘W closes the window), Edit (so copy and paste work in fields), View and Window menus; Windows
+ * and Linux hide the menu bar under the custom title bar, so the released app has none.
+ * Development builds keep reload and devtools.
  */
 function setAppMenu() {
   const dev = !app.isPackaged;
@@ -168,6 +178,7 @@ function setAppMenu() {
   Menu.setApplicationMenu(
     Menu.buildFromTemplate([
       { role: 'appMenu' },
+      { role: 'fileMenu' },
       { role: 'editMenu' },
       { label: 'View', submenu: [...devItems, { role: 'togglefullscreen' }] },
       { role: 'windowMenu' },
@@ -245,16 +256,19 @@ ipcMain.handle('tracks:get', (_e, seriesId: string) => loadSettings().trackMemor
 ipcMain.handle('settings:get', () => {
   const s = loadSettings();
   let mpvFound: string | null = null;
+  // Set when this computer can't play at all (not Windows), so Settings says so instead of "not found".
+  let mpvUnsupported: string | null = null;
   try {
     mpvFound = resolveMpv();
-  } catch {
-    /* none */
+  } catch (e: any) {
+    if (process.platform !== 'win32') mpvUnsupported = e?.message || String(e);
   }
-  return { ...s, mpvFound };
+  return { ...s, mpvFound, mpvUnsupported };
 });
 ipcMain.handle('settings:set', (_e, patch: Partial<Settings>) => {
   const s = { ...loadSettings(), ...patch };
   delete (s as any).mpvFound;
+  delete (s as any).mpvUnsupported;
   saveSettings(s);
   return s;
 });

@@ -7,6 +7,7 @@
 import { app, shell } from 'electron';
 import type { AppUpdater } from 'electron-updater';
 import type { UpdateState } from './types';
+import { REQUEST_TIMEOUT_MS } from './http';
 
 const REPO = 'GOD-YEH/marquee';
 const FIRST_CHECK_MS = 15_000; // after startup, so the first screen isn't slowed down
@@ -87,6 +88,7 @@ export class Updater {
     try {
       const res = await fetch(`https://api.github.com/repos/${REPO}/releases/latest`, {
         headers: { Accept: 'application/vnd.github+json', 'User-Agent': 'Marquee' },
+        signal: AbortSignal.timeout(REQUEST_TIMEOUT_MS),
       });
       if (!res.ok) throw new Error(`GitHub answered HTTP ${res.status}`);
       const release = await res.json();

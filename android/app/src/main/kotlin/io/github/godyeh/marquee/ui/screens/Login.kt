@@ -207,10 +207,11 @@ fun LoginScreen(relogin: Relogin?) {
                         val focus = remember { FocusRequester() }
                         LaunchedEffect(Unit) { runCatching { focus.requestFocus() } }
                         Title("Connect to Jellyfin")
-                        Muted("Enter your server address.")
+                        // The desktop placeholder holds both examples; a phone-wide field cuts it off, so the hint carries them.
+                        Muted("Enter your server address, like 192.168.1.10:8096 or https://jellyfin.example.com.")
                         MqTextField(
                             server, { server = it }, "Server address",
-                            placeholder = "192.168.1.10:8096 or https://jellyfin.example.com",
+                            placeholder = "192.168.1.10:8096",
                             keyboardType = KeyboardType.Uri, imeAction = ImeAction.Go, onIme = ::connect,
                             modifier = Modifier.fillMaxWidth().focusRequester(focus),
                         )

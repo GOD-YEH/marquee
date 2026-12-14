@@ -20,16 +20,18 @@
 //   all work, and they lift above the controls like on desktop.
 // - Volume tops out at 100%, and a few mpv-only settings are hidden.
 import { authHeader } from '../api/jellyfin';
+import { fetchJson, REQUEST_TIMEOUT_MS } from '../../electron/http';
 import { PLAYER_DEFAULTS, REMEMBERED_PROPS } from '../../electron/types';
 import type { OverlayCommand, OverlayState, PlayRequest, PlayerEvent, PlayerProp, PlayerProps, Session, TrackInfo } from '../../electron/types';
+import { blankState as sharedBlankState, TICKS, titles, trickplayFor } from '../../electron/playerInfo';
 import { audioChoice, pickAudio, pickSub, subChoice, type AudioChoice, type SubChoice, type TrackMemory } from '../../electron/tracks';
-import { trickplayFor } from './trickplay';
 import { parseVtt, type Cue } from './vtt';
-
-const TICKS = 10_000_000;
 
 /** mpv settings a browser can't do; the settings sheet hides them. */
 const UNSUPPORTED: PlayerProp[] = ['audio-delay', 'deband', 'deinterlace', 'gamma', 'video-aspect-override', 'sub-ass-override'];
+
+/** The controls' state before a video has loaded, with what a browser can't do. */
+const blankState = () => sharedBlankState({ unsupported: UNSUPPORTED, maxVolume: 100 });
 
 /** Ceiling for what the server may send, in bits per second. High enough that it never limits a home network. */
 const MAX_BITRATE = 120_000_000;
@@ -171,13 +173,11 @@ export class WebPlayer {
   // ---------- Jellyfin HTTP ----------
 
   private async api(s: Session, path: string, init: RequestInit = {}): Promise<any> {
-    const res = await fetch(s.server + path, {
-      ...init,
-      headers: { Authorization: authHeader(s.token), 'Content-Type': 'application/json', ...(init.headers || {}) },
-    });
-    if (!res.ok) throw Object.assign(new Error(res.status === 401 ? 'You were signed out by the server.' : `Server returned HTTP ${res.status}`), { status: res.status });
-    const text = await res.text();
-    return text ? JSON.parse(text) : null;
+    return fetchJson(
+      s.server + path,
+      { ...init, headers: { Authorization: authHeader(s.token), 'Content-Type': 'application/json', ...(init.headers || {}) } },
+      (status) => (status === 401 ? 'You were signed out by the server.' : `Server returned HTTP ${status}`),
+    );
   }
 
   private report(path: string, body: Record<string, unknown>, keepalive = false) {
@@ -362,7 +362,9 @@ export class WebPlayer {
     });
 
     if (hls) {
-      const { default: Hls } = await import('hls.js');
+      // The light build: Marquee fetches text subtitles itself and asks for one audio track at a
+      // time, so hls.js's subtitle, alternate-audio and DRM parts would only be dead weight.
+      const { default: Hls } = await import('hls.js/light');
       if (seq !== this.loadSeq) return;
       if (Hls.isSupported()) {
         const h = new Hls({
@@ -432,6 +434,7 @@ export class WebPlayer {
     try {
       const res = await fetch(`${s.server}/Videos/${c.item.Id}/${c.source.Id}/Subtitles/${idx}/0/Stream.vtt`, {
         headers: { Authorization: authHeader(s.token) },
+        signal: AbortSignal.timeout(REQUEST_TIMEOUT_MS),
       });
       if (!res.ok) throw new Error(`HTTP ${res.status}`);
       const cues = parseVtt(await res.text());
@@ -582,8 +585,9 @@ export class WebPlayer {
   async stop() {
     this.loadSeq++;
     const was = this.cur;
-    await this.reportStopped();
-    if (this.cur !== was) return; // something new started meanwhile
+    // The player closes at once and the server hears in the background: waiting for its answer
+    // kept the video playing for as long as a slow server took to reply.
+    const reported = this.reportStopped();
     this.cur = undefined;
     this.cues = [];
     window.clearInterval(this.statsTimer);
@@ -596,6 +600,8 @@ export class WebPlayer {
     }
     this.state = { ...blankState(), volume: this.state.volume, muted: this.state.muted };
     this.setActive(false);
+    // Screens refresh on 'ended', so it waits until the server has the new resume point.
+    await reported;
     if (was) this.emit({ type: 'ended' });
   }
 
@@ -895,25 +901,6 @@ export class WebPlayer {
 
 // ---------- Helpers ----------
 
-function blankState(): OverlayState {
-  return {
-    loading: true,
-    title: '',
-    position: 0,
-    duration: 0,
-    paused: false,
-    buffering: false,
-    volume: 100,
-    muted: false,
-    fullscreen: false,
-    tracks: [],
-    chapters: [],
-    props: { ...PLAYER_DEFAULTS },
-    unsupported: UNSUPPORTED,
-    maxVolume: 100,
-  };
-}
-
 const clamp = (n: number, lo: number, hi: number) => Math.min(hi, Math.max(lo, n));
 
 function bufferedEnd(v: HTMLVideoElement) {
@@ -974,14 +961,6 @@ function tracksOf(c: Current): TrackInfo[] {
     if (first) first.selected = true;
   }
   return out;
-}
-
-function titles(item: any): { title: string; subtitle?: string } {
-  if (item.Type === 'Episode') {
-    const code = item.ParentIndexNumber != null && item.IndexNumber != null ? `S${item.ParentIndexNumber} · E${item.IndexNumber}` : '';
-    return { title: item.SeriesName || item.Name, subtitle: [code, item.Name].filter(Boolean).join('  ') };
-  }
-  return { title: item.Name, subtitle: item.ProductionYear ? String(item.ProductionYear) : undefined };
 }
 
 let profileCache: unknown;

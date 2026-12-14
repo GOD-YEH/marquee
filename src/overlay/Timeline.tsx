@@ -154,6 +154,22 @@ export default function Timeline({ s, onScrub }: { s: OverlayState; onScrub: (v:
       <div
         ref={trackRef}
         className={`tl-hit ${drag != null ? 'dragging' : ''}`}
+        role="slider"
+        tabIndex={0}
+        aria-label="Seek"
+        aria-valuemin={0}
+        aria-valuemax={Math.floor(s.duration)}
+        aria-valuenow={Math.floor(s.position)}
+        aria-valuetext={`${fmt(s.position)} of ${fmt(s.duration)}`}
+        // The arrow keys seek through the player's own shortcuts; Home goes back to the start.
+        onKeyDown={(e) => {
+          if (e.key !== 'Home') return;
+          e.preventDefault();
+          e.stopPropagation();
+          seekTo(0);
+        }}
+        // A click doesn't take keyboard focus, like the sliders (bits.tsx).
+        onMouseDown={(e) => e.preventDefault()}
         onPointerMove={(e) => {
           const f = frac(e.clientX);
           setHover(f);

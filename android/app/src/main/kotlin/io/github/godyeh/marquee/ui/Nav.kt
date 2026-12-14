@@ -28,6 +28,9 @@ import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
@@ -140,7 +143,8 @@ fun Header(solid: Boolean) {
     Column(
         Modifier
             .fillMaxWidth()
-            .background(if (solid) MqColor.bg.copy(alpha = 0.92f) else MqColor.bg.copy(alpha = 0.55f))
+            // Over a banner it fades out downwards, like the desktop header, instead of ending in a hard edge.
+            .background(if (solid) SolidColor(MqColor.bg.copy(alpha = 0.92f)) else Brush.verticalGradient(listOf(Color.Black.copy(alpha = 0.6f), Color.Transparent)))
             .windowInsetsPadding(WindowInsets.statusBars),
     ) {
         Row(

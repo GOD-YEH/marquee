@@ -1,13 +1,13 @@
 // A playback session: resolves the Jellyfin stream, drives mpv (embedded in the
 // player window), reports progress back to the server, feeds the glass overlay,
 // and handles skip-intro / next-episode.
+import { fetchJson, REQUEST_TIMEOUT_MS } from './http';
 import { Mpv } from './mpv';
+import { blankState, TICKS, titles, trickplayFor } from './playerInfo';
 import type { PlayerWindows } from './playerWindow';
 import { PLAYER_DEFAULTS, REMEMBERED_PROPS } from './types';
 import { audioChoice, pickAudio, pickSub, subChoice, type AudioChoice, type SubChoice, type TrackMemory } from './tracks';
 import type { GlassLayout, OverlayCommand, OverlayState, PlayRequest, PlayerEvent, PlayerProp, PlayerProps, Session, TrackInfo } from './types';
-
-const TICKS = 10_000_000;
 
 /** Private address the overlay loads scrubbing thumbnails from (see thumbnailSheet). */
 export const THUMBS_SCHEME = 'marquee-thumbs';
@@ -71,17 +71,11 @@ export class Playback {
   }
 
   private async api(s: Session, path: string, init: RequestInit = {}): Promise<any> {
-    const res = await fetch(s.server + path, {
-      ...init,
-      headers: {
-        Authorization: this.authHeader(s),
-        'Content-Type': 'application/json',
-        ...(init.headers || {}),
-      },
-    });
-    if (!res.ok) throw Object.assign(new Error(`${init.method || 'GET'} ${path} → HTTP ${res.status}`), { status: res.status });
-    const text = await res.text();
-    return text ? JSON.parse(text) : null;
+    return fetchJson(
+      s.server + path,
+      { ...init, headers: { Authorization: this.authHeader(s), 'Content-Type': 'application/json', ...(init.headers || {}) } },
+      (status) => `${init.method || 'GET'} ${path} → HTTP ${status}`,
+    );
   }
 
   private async getItem(s: Session, id: string) {
@@ -277,10 +271,14 @@ export class Playback {
     this.lastGlassOpts = '';
     this.glassLayout = undefined;
     clearInterval(this.progressTimer);
-    await this.reportStopped();
+    // The controls close with mpv and the server hears in the background: waiting for its answer
+    // left them on screen for as long as a slow server took to reply.
+    const reported = this.reportStopped();
     this.cur = undefined;
     this.thumbs = undefined;
     this.opts.windows.close();
+    // Screens refresh on 'ended', so it waits until the server has the new resume point.
+    await reported;
     this.opts.emit({ type: 'ended' });
   }
 
@@ -622,7 +620,7 @@ export class Playback {
       const s = c.req.session;
       const res = await fetch(
         `${s.server}/Videos/${t.itemId}/TrickPlay/${t.width}/${n}.jpg?mediaSourceId=${encodeURIComponent(t.sourceId)}`,
-        { headers: { Authorization: this.authHeader(s) } },
+        { headers: { Authorization: this.authHeader(s) }, signal: AbortSignal.timeout(REQUEST_TIMEOUT_MS) },
       ).catch(() => undefined);
       if (!res?.ok) return new Response(null, { status: res?.status || 502 });
       sheet = { type: res.headers.get('content-type') || 'image/jpeg', body: await res.arrayBuffer() };
@@ -761,23 +759,6 @@ export class Playback {
   }
 }
 
-function blankState(): OverlayState {
-  return {
-    loading: true,
-    title: '',
-    position: 0,
-    duration: 0,
-    paused: false,
-    buffering: false,
-    volume: 100,
-    muted: false,
-    fullscreen: false,
-    tracks: [],
-    chapters: [],
-    props: { ...PLAYER_DEFAULTS },
-  };
-}
-
 function toTrack(t: any): TrackInfo {
   return {
     id: t.id,
@@ -793,42 +774,9 @@ function toTrack(t: any): TrackInfo {
   };
 }
 
-/**
- * The trickplay thumbnails for this version of the video (Jellyfin 10.9+): the
- * smallest size at least 320px wide. Undefined when the server hasn't made any.
- */
-export function trickplayFor(item: any, sourceId: string) {
-  const all = item?.Trickplay;
-  if (!all || typeof all !== 'object') return undefined;
-  const plain = (id: string) => id.replace(/-/g, '').toLowerCase();
-  const key = Object.keys(all).find((k) => plain(k) === plain(String(sourceId)));
-  const byWidth = key ? all[key] : undefined;
-  if (!byWidth || typeof byWidth !== 'object') return undefined;
-  const widths = Object.keys(byWidth)
-    .map(Number)
-    .filter((w) => w > 0)
-    .sort((a, b) => a - b);
-  const width = widths.find((w) => w >= 320) ?? widths[widths.length - 1];
-  const t = width ? byWidth[width] : undefined;
-  if (!(t?.ThumbnailCount > 0 && t.Interval > 0 && t.TileWidth > 0 && t.TileHeight > 0 && t.Width > 0 && t.Height > 0)) return undefined;
-  return {
-    sourceId: key!,
-    width,
-    view: { width: t.Width, height: t.Height, cols: t.TileWidth, rows: t.TileHeight, count: t.ThumbnailCount, interval: t.Interval },
-  };
-}
-
 function subtitleExt(codec?: string) {
   const c = (codec || 'srt').toLowerCase();
   if (c === 'subrip') return 'srt';
   if (c === 'webvtt') return 'vtt';
   return c;
-}
-
-function titles(item: any): { title: string; subtitle?: string } {
-  if (item.Type === 'Episode') {
-    const code = item.ParentIndexNumber != null && item.IndexNumber != null ? `S${item.ParentIndexNumber} · E${item.IndexNumber}` : '';
-    return { title: item.SeriesName || item.Name, subtitle: [code, item.Name].filter(Boolean).join('  ') };
-  }
-  return { title: item.Name, subtitle: item.ProductionYear ? String(item.ProductionYear) : undefined };
 }

@@ -26,7 +26,6 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
-import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.remember
@@ -58,6 +57,7 @@ import io.github.godyeh.marquee.ui.components.MqButton
 import io.github.godyeh.marquee.ui.components.Pressable
 import io.github.godyeh.marquee.ui.components.SkeletonBox
 import io.github.godyeh.marquee.ui.components.SkeletonRow
+import io.github.godyeh.marquee.ui.components.TitleLogo
 import io.github.godyeh.marquee.ui.rememberLoad
 import io.github.godyeh.marquee.ui.theme.LocalMqLayout
 import io.github.godyeh.marquee.ui.theme.LocalReducedMotion
@@ -106,18 +106,25 @@ fun HomeScreen() {
 
     val list = rememberLazyListState()
     ScrollTopOn(Routes.HOME, list)
-    val solid by remember { derivedStateOf { list.firstVisibleItemIndex > 0 } }
+    val solid by rememberSolidHeader(list)
 
     Page(solidHeader = solid) {
         LazyColumn(state = list, contentPadding = PaddingValues(bottom = bottomInset() + MqSpace.sp12), modifier = Modifier.fillMaxSize()) {
-            item("hero") { Hero(hero.data.orEmpty()) }
+            item("hero") { Hero(hero.data.orEmpty(), loading = hero.loading) }
             if (loading) {
                 item("sk1") { SkeletonRow(landscape = true) }
                 item("sk2") { SkeletonRow() }
             }
             resume.error?.let { e ->
                 item("err") {
-                    ErrorBox("Couldn't load your library.", e, { resume.reload(); nextUp.reload(); latest.reload() }, Modifier.padding(horizontal = layout.pad))
+                    ErrorBox(
+                        "Couldn't load your library.", e,
+                        {
+                            resume.reload(); nextUp.reload(); latest.reload()
+                            if (hero.data.isNullOrEmpty()) hero.reload()
+                        },
+                        Modifier.padding(horizontal = layout.pad),
+                    )
                 }
             }
             item("continue") { CardRow("Continue Watching", continueItems, landscape = true, playOnClick = true) }
@@ -167,7 +174,7 @@ private fun LibraryTiles(libs: List<Item>) {
  * own with reduced motion. Play (primary) and More Info (glass).
  */
 @Composable
-private fun Hero(items: List<Item>) {
+private fun Hero(items: List<Item>, loading: Boolean) {
     val app = LocalApp.current
     val jf = app.jf ?: return
     val nav = LocalNav.current
@@ -177,7 +184,10 @@ private fun Hero(items: List<Item>) {
     val heroH = if (layout.compact) 520.dp else 600.dp
 
     if (items.isEmpty()) {
-        SkeletonBox(Modifier.fillMaxWidth().height(heroH), MqShape.xs)
+        // Loading: a placeholder in its shape. Failed, or nothing to feature: only room for the header
+        // (like desktop's .hero-empty), so the rows move up instead of a grey box staying forever.
+        if (loading) SkeletonBox(Modifier.fillMaxWidth().height(heroH), MqShape.xs)
+        else Spacer(Modifier.height(headerTop() + MqSpace.sp4))
         return
     }
     LaunchedEffect(items.size, reduced) {
@@ -201,12 +211,7 @@ private fun Hero(items: List<Item>) {
             Modifier.align(Alignment.BottomStart).padding(horizontal = layout.pad).padding(top = headerTop() + MqSpace.sp6, bottom = MqSpace.sp8).widthIn(max = 640.dp),
             verticalArrangement = Arrangement.spacedBy(MqSpace.sp3),
         ) {
-            val logo = jf.logo(it)
-            if (logo != null) {
-                AsyncImage(logo, it.name, Modifier.widthIn(max = 320.dp).heightIn(max = 120.dp), contentScale = ContentScale.Fit, alignment = Alignment.BottomStart)
-            } else {
-                Text(it.name, style = MaterialTheme.typography.displayLarge, color = MqColor.text, modifier = Modifier.semantics { heading() })
-            }
+            TitleLogo(it.name, jf.logo(it), MaterialTheme.typography.displayLarge, 320.dp, 120.dp)
             MetaLine(it)
             it.overview?.let { o ->
                 Text(o, color = MqColor.text2, style = MaterialTheme.typography.bodyLarge, maxLines = 3, overflow = TextOverflow.Ellipsis)

@@ -34,9 +34,18 @@ export function routeToPath(r: Route): string {
   }
 }
 
+/** decodeURIComponent throws on a stray "%" (a mistyped or cut-off link); keep such a part as typed. */
+function decode(part: string) {
+  try {
+    return decodeURIComponent(part);
+  } catch {
+    return part;
+  }
+}
+
 /** The screen a URL points at. Titles that aren't in the URL are filled in once they load. */
 export function pathToRoute(loc: { pathname: string; search: string }): Route {
-  const parts = loc.pathname.split('/').filter(Boolean).map(decodeURIComponent);
+  const parts = loc.pathname.split('/').filter(Boolean).map(decode);
   const q = new URLSearchParams(loc.search);
   const [a, b] = parts;
   if (a === 'library' && b) return { name: 'library', id: b, title: '' };
