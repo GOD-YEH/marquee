@@ -60,7 +60,7 @@ export async function installMacPlayer(native: MarqueeApi): Promise<WebPlayer> {
         return inPage.player.play(req);
       },
     },
-    overlay: inPage.overlay,
+    overlay: { ...inPage.overlay, windowButtons: native.overlay.windowButtons },
   };
   setDeviceName('Mac');
   return engine;

@@ -1482,6 +1482,78 @@ kbd {
   text-align: center;
 }
 
+/* Settings > Player Keys: each key is a capsule button; click it, then press the new key. */
+.panel-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--sp-3);
+}
+.keys-intro {
+  margin: 0 0 var(--sp-3);
+}
+.keys.editable .key-row {
+  align-items: flex-start;
+}
+.key-caps {
+  flex: 0 0 176px;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--sp-1);
+}
+.key-cap,
+.key-add,
+.key-remove {
+  height: 28px;
+  min-width: 28px;
+  padding: 0 var(--sp-3);
+  border-radius: var(--r-full);
+  border: 1px solid var(--line);
+  background: rgba(255, 255, 255, 0.1);
+  color: var(--text);
+  font-family: inherit;
+  font-size: var(--fs-2xs);
+  font-weight: 700;
+  line-height: 1;
+  cursor: pointer;
+  white-space: nowrap;
+}
+.key-cap:hover,
+.key-add:hover,
+.key-remove:hover {
+  background: rgba(255, 255, 255, 0.18);
+}
+.key-cap.recording {
+  border-color: var(--accent);
+  color: var(--accent);
+  background: rgba(246, 184, 75, 0.12);
+}
+.key-add,
+.key-remove {
+  padding: 0;
+  color: var(--muted);
+  font-size: var(--fs-sm);
+}
+/* "+" shows on the row under the pointer or keyboard focus, so twenty of them don't crowd the list. */
+.keys.editable .key-row:not(:hover):not(:focus-within) .key-add {
+  opacity: 0;
+}
+.key-edit {
+  display: inline-flex;
+  gap: var(--sp-1);
+}
+.key-label {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  min-height: 28px;
+  justify-content: center;
+}
+.key-note {
+  font-size: var(--fs-2xs);
+}
+
 .critic {
   color: var(--muted);
 }

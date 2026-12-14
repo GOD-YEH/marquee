@@ -70,11 +70,13 @@ html.overlay-mode body {
 }
 
 /* Show/hide: opacity only (no movement), so the blur behind stays aligned. */
+.ov .ov-top,
 .ov .ov-close,
 .ov .ov-info,
 .ov .ov-dock {
   transition: opacity var(--fade) var(--ease);
 }
+.ov.idle .ov-top,
 .ov.idle .ov-close,
 .ov.idle .ov-info,
 .ov.idle .ov-dock {
@@ -155,6 +157,14 @@ html.overlay-mode body {
 }
 
 /* ---------- Close + title ---------- */
+/* A soft shade behind the top row, so Close, the title and the Mac window buttons read on bright video. */
+.ov .ov-top {
+  position: absolute;
+  inset: 0 0 auto;
+  height: 150px;
+  pointer-events: none;
+  background: linear-gradient(180deg, rgba(0, 0, 0, 0.5), rgba(0, 0, 0, 0.22) 55%, rgba(0, 0, 0, 0));
+}
 .ov .ov-close {
   position: absolute;
   top: 18px;
@@ -170,6 +180,12 @@ html.overlay-mode body {
 }
 .ov .ov-close:hover {
   background-color: rgba(255, 255, 255, 0.06);
+}
+/* Mac app in a window: the close/minimise/zoom buttons sit top-left (trafficLightPosition in
+   electron/main.ts), so Close goes beside them, centred on the same line. */
+.ov.mac-buttons .ov-close {
+  top: 16px;
+  left: 88px;
 }
 .ov .ov-info {
   position: absolute;

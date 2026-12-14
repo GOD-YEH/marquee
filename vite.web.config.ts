@@ -13,7 +13,8 @@ const { version } = JSON.parse(fs.readFileSync(new URL('./package.json', import.
 // runs its worker from a blob. (Build only: the dev server needs inline scripts.)
 const CSP = [
   "default-src 'self'",
-  "script-src 'self'",
+  // 'wasm-unsafe-eval' lets the subtitle renderer (libass, WebAssembly) compile; it allows no JavaScript eval.
+  "script-src 'self' 'wasm-unsafe-eval'",
   "worker-src 'self' blob:",
   "style-src 'self' 'unsafe-inline'",
   'img-src * data: blob:',
@@ -37,6 +38,8 @@ export default defineConfig({
   resolve: { alias: [{ find: /^\/src\//, replacement: fileURLToPath(new URL('./src/', import.meta.url)) }] },
   plugins: [react(), csp()],
   define: { __APP_VERSION__: JSON.stringify(version), __WEB__: 'true', __BUILD_COMMIT__: '""' },
+  // The subtitle renderer's worker is an ES module (it imports its WebAssembly glue).
+  worker: { format: 'es' },
   // Pages live at real paths (/item/…), so assets load from the site root.
   base: '/',
   // hls.js (about 600 kB) loads only when a video needs the server's stream.

@@ -81,6 +81,8 @@ In every app: uses Jellyfin 10.10+ media segments, and the next episode plays au
 | 🖼️ **Scrubbing previews** | A thumbnail of each moment above the timeline while you scrub (when the server has made trickplay images) |
 | 🎧 **Remembered tracks** | Choose Japanese audio or other subtitles once, and the rest of the show plays the same way |
 | 💬 **Subtitles** | Windows and web: pick from your installed fonts (Chinese, Japanese and Korean included, each previewed in its own typeface), size, colour, outline, shadow, position and delay; *Use my style* even overrides ASS |
+| 🎨 **Styled subtitles** | ASS and SSA subtitles keep their own fonts, colours and signs, using the fonts attached to the video: mpv on Windows, libass in the browser on the web and Mac |
+| ⌨️ **Your own keys** | Change any player shortcut in Settings: click it and press the new key |
 | 📱 **On Android** | Picture-in-picture, notification and lock-screen controls, swipe to scrub or change volume and brightness, double-tap to skip 10 s |
 | 🔑 **Sign in** | Password or Quick Connect (approve a 6-digit code in another Jellyfin app) |
 | 🔄 **Updates** | Windows: the installed version updates itself from GitHub releases; the portable one tells you when a new version is out |

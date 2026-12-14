@@ -4,6 +4,8 @@ import SettingsPanel, { type Tab } from './SettingsPanel';
 import Timeline from './Timeline';
 import { cmd, Slider, useGlassSync } from './bits';
 import { I, Ico } from './icons';
+import { IS_MAC_APP } from '../platform';
+import { actionFor, comboOf, playerKeys, type PlayerAction } from '../../electron/keys';
 import './overlay.css';
 
 const HIDE_AFTER = 2800;
@@ -52,83 +54,93 @@ export default function PlayerOverlay() {
     if (tab && tab !== 'subtitles') setLastTab(tab);
   };
 
-  /** One handler for keys pressed in the overlay and keys forwarded from mpv's window. */
-  const handleKey = useCallback(
-    (key: string, shift = false): boolean => {
+  // The player keys, with the user's changes from Settings > Player Keys (electron/keys.ts).
+  const keysRef = useRef(playerKeys());
+  useEffect(() => {
+    window.marquee.settings.get().then((st) => (keysRef.current = playerKeys(st.playerKeys)));
+  }, []);
+
+  /** Runs a player action. Keys pressed in the controls and keys forwarded from mpv's window both end up here. */
+  const run = useCallback(
+    (action: PlayerAction): void => {
       const st = stateRef.current;
-      poke();
-      switch (key) {
-        case ' ':
-        case 'k':
-        case 'MediaPlayPause':
-          cmd({ type: 'toggle-pause' });
-          break;
-        case 'ArrowLeft':
-          cmd({ type: 'seek-rel', by: shift ? -60 : -10 });
-          flash(shift ? 'Back 1 min' : 'Back 10 s');
-          break;
-        case 'ArrowRight':
-          cmd({ type: 'seek-rel', by: shift ? 60 : 10 });
-          flash(shift ? 'Forward 1 min' : 'Forward 10 s');
-          break;
-        case 'ArrowUp':
-          cmd({ type: 'volume-rel', by: 5 });
-          flash(`Volume ${Math.min(st?.maxVolume ?? 130, Math.round((st?.volume ?? 100) + 5))}%`);
-          break;
-        case 'ArrowDown':
-          cmd({ type: 'volume-rel', by: -5 });
-          flash(`Volume ${Math.max(0, Math.round((st?.volume ?? 100) - 5))}%`);
-          break;
-        case 'm':
-          cmd({ type: 'toggle-mute' });
-          flash(st?.muted ? 'Sound on' : 'Muted');
-          break;
-        case 'f':
-          cmd({ type: 'fullscreen' });
-          break;
-        case 'a':
-          cmd({ type: 'cycle', prop: 'audio' });
-          break;
-        case 's':
-          cmd({ type: 'cycle', prop: 'sub' });
-          break;
-        case 'z':
-        case 'x': {
-          const d = Math.round(((st?.props['sub-delay'] ?? 0) + (key === 'z' ? -0.1 : 0.1)) * 10) / 10;
-          cmd({ type: 'set', prop: 'sub-delay', value: d });
-          flash(`Subtitle delay ${d > 0 ? '+' : ''}${d.toFixed(1)} s`);
-          break;
+      switch (action) {
+        case 'play-pause':
+          return cmd({ type: 'toggle-pause' });
+        case 'back':
+        case 'back-long': {
+          const long = action === 'back-long';
+          cmd({ type: 'seek-rel', by: long ? -60 : -10 });
+          return flash(long ? 'Back 1 min' : 'Back 10 s');
         }
-        case 'i':
-          cmd({ type: 'stats' });
-          break;
-        case 'Enter':
+        case 'forward':
+        case 'forward-long': {
+          const long = action === 'forward-long';
+          cmd({ type: 'seek-rel', by: long ? 60 : 10 });
+          return flash(long ? 'Forward 1 min' : 'Forward 10 s');
+        }
+        case 'volume-up':
+          cmd({ type: 'volume-rel', by: 5 });
+          return flash(`Volume ${Math.min(st?.maxVolume ?? 130, Math.round((st?.volume ?? 100) + 5))}%`);
+        case 'volume-down':
+          cmd({ type: 'volume-rel', by: -5 });
+          return flash(`Volume ${Math.max(0, Math.round((st?.volume ?? 100) - 5))}%`);
+        case 'mute':
+          cmd({ type: 'toggle-mute' });
+          return flash(st?.muted ? 'Sound on' : 'Muted');
+        case 'fullscreen':
+          return cmd({ type: 'fullscreen' });
+        case 'audio-next':
+          return cmd({ type: 'cycle', prop: 'audio' });
+        case 'sub-next':
+          return cmd({ type: 'cycle', prop: 'sub' });
+        case 'sub-delay-less':
+        case 'sub-delay-more': {
+          const d = Math.round(((st?.props['sub-delay'] ?? 0) + (action === 'sub-delay-less' ? -0.1 : 0.1)) * 10) / 10;
+          cmd({ type: 'set', prop: 'sub-delay', value: d });
+          return flash(`Subtitle delay ${d > 0 ? '+' : ''}${d.toFixed(1)} s`);
+        }
+        case 'stats':
+          return cmd({ type: 'stats' });
+        case 'confirm':
           if (st?.prompt?.kind === 'intro') cmd({ type: 'skip-intro' });
           else if (st?.prompt?.kind === 'next') cmd({ type: 'next' });
-          break;
-        case 'n':
-          cmd({ type: 'next' });
-          break;
-        case 'Escape':
-          if (panelRef.current) setPanel(null);
-          else if (st?.fullscreen) cmd({ type: 'fullscreen' });
-          else cmd({ type: 'stop' });
-          break;
-        case 'Backspace':
-        case 'q':
-          cmd({ type: 'stop' });
-          break;
-        default:
-          return false;
+          return;
+        case 'next':
+          return cmd({ type: 'next' });
+        case 'close':
+          return cmd({ type: 'stop' });
       }
+    },
+    [flash],
+  );
+
+  /** Handles a key combo (electron/keys.ts). Returns whether it did something. */
+  const handleKey = useCallback(
+    (combo: string): boolean => {
+      poke();
+      if (combo === 'MediaPlayPause') return (cmd({ type: 'toggle-pause' }), true);
+      if (combo === 'Escape') {
+        if (panelRef.current) setPanel(null);
+        else if (stateRef.current?.fullscreen) cmd({ type: 'fullscreen' });
+        else cmd({ type: 'stop' });
+        return true;
+      }
+      const action = actionFor(combo, keysRef.current);
+      if (!action) return false;
+      run(action);
       return true;
     },
-    [poke, flash],
+    [poke, run],
   );
 
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
-      if (handleKey(e.key, e.shiftKey)) e.preventDefault();
+      // Typing in a field of the settings sheet isn't a shortcut.
+      const el = e.target as HTMLElement | null;
+      if (el?.tagName === 'INPUT' && (el as HTMLInputElement).type !== 'range' && (el as HTMLInputElement).type !== 'checkbox') return;
+      const combo = comboOf(e);
+      if (combo && handleKey(combo)) e.preventDefault();
     };
     window.addEventListener('keydown', onKey);
     const off = window.marquee.overlay.onKey((k) => handleKey(k));
@@ -140,6 +152,13 @@ export default function PlayerOverlay() {
 
   // Controls stay up while paused, loading, scrubbing or with the settings sheet open.
   const visible = !!s && (active || s.paused || s.loading || scrubbing || panel !== null);
+
+  // Mac app: the window's buttons come and go with the controls, and come back when the player closes.
+  useEffect(() => {
+    if (!IS_MAC_APP) return;
+    window.marquee.overlay.windowButtons(visible);
+  }, [visible]);
+  useEffect(() => () => void (IS_MAC_APP && window.marquee.overlay.windowButtons(true)), []);
 
   // Lift subtitles above the control bar while it's showing (like Infuse), back down when it hides.
   useEffect(() => {
@@ -160,7 +179,9 @@ export default function PlayerOverlay() {
   const fill = s.props.panscan > 0;
 
   return (
-    <div ref={rootRef} className={`ov ${visible ? 'show' : 'idle'} ${s.glass ? 'glass-on' : ''}`} onMouseMove={poke} onMouseDown={poke}>
+    <div
+      ref={rootRef}
+      className={`ov ${visible ? 'show' : 'idle'} ${s.glass ? 'glass-on' : ''} ${IS_MAC_APP && !s.fullscreen ? 'mac-buttons' : ''}`} onMouseMove={poke} onMouseDown={poke}>
       <div
         className="ov-surface"
         onPointerDown={(e) => {
@@ -218,12 +239,13 @@ export default function PlayerOverlay() {
         }}
       />
 
+      <div className="ov-top" />
       <button className="g ov-close" data-glass onClick={() => cmd({ type: 'stop' })} title="Close (Esc)">
         <Ico svg={I.dismiss} size={14} />
         <span>Close</span>
       </button>
 
-      {s.paused && !s.loading && (
+      {!s.loading && (
         <div className="ov-info">
           <div className="ov-title">{s.title}</div>
           {s.subtitle && <div className="ov-sub">{s.subtitle}</div>}

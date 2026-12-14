@@ -2,7 +2,7 @@
 
 Where Marquee stands right now, for whoever picks it up next: you, or a Claude Code session on the other computer. Work moves between a Mac and a Windows PC, and this file is how each side knows what the other did. Read it first; update it before you stop (see [Keeping this file current](#keeping-this-file-current)).
 
-**Last updated:** 2026-12-14, on the Mac, on branch `feature/mac-app`.
+**Last updated:** 2026-12-14, on the Mac, on branch `feature/player-polish`.
 
 ## Where things stand
 
@@ -16,6 +16,7 @@ Where Marquee stands right now, for whoever picks it up next: you, or a Claude C
 ## Open work
 
 - **`feature/mac-app`:** the Mac desktop app plays video with the web player, and `npm run mac` builds it and installs it in /Applications. Not merged yet.
+- **`feature/player-polish`** (branched from `feature/mac-app`): styled ASS subtitles with the video's fonts (JASSUB, libass in WebAssembly) on web and Mac; editable player keys (`electron/keys.ts`, Settings > Player Keys, a generated mpv input.conf on Windows); the Mac window buttons no longer cover Close; the player's title and top shade. The desktop app now loads from `marquee-app://app/` instead of `file://`. Not merged yet.
 - Pull requests #1 to #9 are merged (#9: the new logo, this handover, the changelog and CLAUDE.md).
 
 ## Check on Windows
@@ -28,7 +29,9 @@ Things changed on the Mac that only Windows can confirm. Tick them off here (del
 4. **A server that stops answering** (see [Testing tricks](#testing-tricks)): the app should appear within about 4 seconds at start-up, and requests should end with "Couldn't reach the server." after 30 seconds instead of hanging.
 5. **The window buttons** at the top right should line up with the header's icons, with nothing under them.
 6. **Windows still uses mpv.** The Mac change touches the shared start-up code (`src/main.tsx`) and the preload, which picks `window.marquee` on Windows. Play something and check it opens in mpv as before, not in the page.
-7. **The handover reminder.** In a Claude Code session opened on the repo folder, change a file and let Claude finish its turn without touching HANDOVER.md: it should get a reminder to update it. The hook runs `node` directly, so Node must be on PATH. Tested on the Mac only.
+7. **The app loads from `marquee-app://`** (`feature/player-polish`). Start it: Home should appear as before, signed in, and the player overlay window should open over mpv as before. If the window is blank, check `serveApp` in `electron/main.ts`.
+8. **Custom player keys in mpv.** Keys now come from `userData/input.conf`, written at each play from Settings > Player Keys, with mpv's own default keys turned off. Check the default keys all still work in the player (Space, arrows, Shift+arrows, M, F, A, S, Z, X, Enter, N, I, Backspace, Q, Esc), then change one in Settings and check the new key works and the old one doesn't. Also check mouse wheel and double-click still behave.
+9. **The handover reminder.** In a Claude Code session opened on the repo folder, change a file and let Claude finish its turn without touching HANDOVER.md: it should get a reminder to update it. The hook runs `node` directly, so Node must be on PATH. Tested on the Mac only.
 
 ## Running it on Windows
 
@@ -54,6 +57,7 @@ npm run dev         # second terminal: the desktop app with hot reload
 - **Web and Mac playback against the fake server** works directly: its PlaybackInfo reply says the sample can direct-play. To test the converted-stream (HLS) path, make an HLS copy of the sample video with `ffmpeg -c copy -f hls`, and put a small relay in front of the fake server that sets `TranscodingUrl` to the playlist and serves its files with CORS headers.
 - **A server that's on but stuck:** `node -e "require('net').createServer(() => {}).listen(8097)"` accepts connections and never answers. Sign in against the fake server, quit the app, stop the fake server, start this on the same port, then start the app again.
 - **The Mac app:** `npm run mac` installs it; `npm run dev` runs it with hot reload and the same player. To drive the installed app from a script, start it with `open -a Marquee --args --remote-debugging-port=9223`.
+- **Styled subtitles:** the fake server's "Harbor Lights" episodes have an ASS track (index 4) with an attached font (Liberation Sans, served from `/Videos/{id}/{id}/Attachments/0`) and a Chinese line in a font that isn't attached, to check the fallback.
 - **Android emulator:** `adb shell am start` brings back an app that's already running, so for a cold start check that `adb shell pidof io.github.godyeh.marquee` prints nothing first.
 
 ## Deliberate choices (not bugs)
@@ -98,6 +102,7 @@ Keep this file about the present. Trim the log to the last 10 entries; git histo
 
 Newest first: date, computer, what was done, what's next.
 
+- **2026-12-14, Mac.** On `feature/player-polish`: styled ASS subtitles with attached fonts (web and Mac), editable player keys in Settings (Mac, web and Windows), the Mac window buttons moved off Close, and the player's title with a top shade. Tested in the installed Mac app and the web version against the fake server. Next: merge #10 and this branch, then Windows checks 7 and 8.
 - **2026-12-14, Mac.** Merged PR #9 (logo and handover). On `feature/mac-app`: the Mac app plays video with the web player, `npm run mac` installs it in /Applications, and the fake server now allows direct play. Installed it on the Mac. Next: merge it, then the Windows checks above (number 6 is new).
 - **2026-12-14, Mac.** Designed a new logo and put it in all three apps; added `npm run icons`, this handover, CHANGELOG.md, CLAUDE.md and the reminder hook. Next: merge `brand/new-logo-and-handover`, then the Windows checks above.
 - **2026-12-14, Mac.** Merged PR #8: fixes from testing all three apps against the fake server (see the changelog's Unreleased section).

@@ -50,6 +50,8 @@ export class Playback {
       version: string;
       mpvExe: () => string;
       configDir: () => string | undefined;
+      /** Writes mpv's key file from the player keys in Settings and returns its path. */
+      inputConf: () => string | undefined;
       deviceId: () => string;
       fullscreen: () => boolean;
       prefs: () => Partial<PlayerProps>;
@@ -149,6 +151,10 @@ export class Playback {
     const cfg = this.opts.configDir();
     // Our config dir also holds the frosted-glass shader (blur behind the controls).
     if (cfg) args.unshift(`--config-dir=${cfg}`, '--config=yes', '--glsl-shaders=~~/shaders/marquee-glass.glsl');
+    // Keys come from Settings > Player Keys; mpv's own default keys stay off, so a key the user
+    // took away from an action (q to close, say) doesn't fall back to mpv quitting itself.
+    const keys = this.opts.inputConf();
+    if (keys) args.push(`--input-conf=${keys}`, '--input-default-bindings=no');
     const mpv = new Mpv(this.opts.mpvExe(), args);
     this.subPosBase = Number(this.opts.prefs()['sub-pos'] ?? PLAYER_DEFAULTS['sub-pos']);
     this.subLift = 0;

@@ -21,11 +21,12 @@ function buildCommit() {
 // (Build only: the dev server needs inline scripts.)
 const CSP = [
   "default-src 'self'",
-  "script-src 'self'",
+  // 'wasm-unsafe-eval' lets the subtitle renderer (libass, WebAssembly) compile; it allows no JavaScript eval.
+  "script-src 'self' 'wasm-unsafe-eval'",
   "style-src 'self' 'unsafe-inline'",
   'img-src * data: blob: marquee-thumbs:',
   'media-src * blob:',
-  // hls.js (the Mac app's player) runs its stream parser in a worker made from a blob.
+  // hls.js runs its stream parser in a worker made from a blob; the subtitle renderer's worker is a file.
   "worker-src 'self' blob:",
   'connect-src *',
   "font-src 'self' data:",
@@ -44,6 +45,8 @@ export default defineConfig({
   plugins: [react(), csp()],
   define: { __APP_VERSION__: JSON.stringify(version), __WEB__: 'false', __BUILD_COMMIT__: JSON.stringify(buildCommit()) },
   base: './',
+  // The subtitle renderer's worker is an ES module (it imports its WebAssembly glue).
+  worker: { format: 'es' },
   build: { outDir: 'dist', emptyOutDir: true },
   server: { port: 5173, strictPort: true },
 });

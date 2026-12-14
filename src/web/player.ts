@@ -28,13 +28,24 @@ import { audioChoice, pickAudio, pickSub, subChoice, type AudioChoice, type SubC
 import { parseVtt, type Cue } from './vtt';
 
 /** mpv settings a browser can't do; the settings sheet hides them. */
-const UNSUPPORTED: PlayerProp[] = ['audio-delay', 'deband', 'deinterlace', 'gamma', 'video-aspect-override', 'sub-ass-override'];
+const UNSUPPORTED: PlayerProp[] = ['audio-delay', 'deband', 'deinterlace', 'gamma', 'video-aspect-override'];
 
 /** The controls' state before a video has loaded, with what a browser can't do. */
 const blankState = () => sharedBlankState({ unsupported: UNSUPPORTED, maxVolume: 100 });
 
 /** Ceiling for what the server may send, in bits per second. High enough that it never limits a home network. */
 const MAX_BITRATE = 120_000_000;
+
+/** Styled subtitle formats drawn by libass (PlayerHost's AssSubtitles) with their own fonts and placement. */
+const ASS_SUBS = new Set(['ass', 'ssa']);
+/** Attachments that are fonts, by codec, MIME type or file name (MKVs label them inconsistently). */
+const isFontAttachment = (a: any) => /ttf|otf|woff|truetype|opentype|font/i.test(`${a?.Codec} ${a?.MimeType} ${a?.FileName}`);
+
+/** An ASS/SSA subtitle as the file has it, and the addresses of the fonts attached to the video. */
+export interface AssTrack {
+  content: string;
+  fonts: string[];
+}
 
 /** Subtitle formats that are pictures, not text: the server has to burn them into the video for a browser. */
 const IMAGE_SUBS = new Set(['pgs', 'pgssub', 'hdmv_pgs_subtitle', 'dvdsub', 'dvd_subtitle', 'dvbsub', 'dvb_subtitle', 'vobsub', 'xsub']);
@@ -75,8 +86,10 @@ type HlsLike = { destroy(): void; recoverMediaError(): void; startLoad(at?: numb
 
 export class WebPlayer {
   active = false;
-  /** The text subtitle cues of the chosen track (empty when off or burned in). */
+  /** The text subtitle cues of the chosen track (empty when off, burned in, or drawn by libass). */
   cues: Cue[] = [];
+  /** The chosen track when it's ASS/SSA shown as styled, for libass to draw; null otherwise. */
+  ass: AssTrack | null = null;
   /** How far subtitles are lifted to clear the controls, in % of the player's height. */
   subLift = 0;
 
@@ -229,6 +242,7 @@ export class WebPlayer {
     };
     this.cur = c;
     this.cues = [];
+    this.ass = null;
 
     const { title, subtitle } = titles(item);
     const vol = this.opts.volume();
@@ -424,13 +438,37 @@ export class WebPlayer {
     this.pushState({ loading: false, tracks: tracksOf(c), duration: this.duration(video) });
   }
 
-  /** Fetches the chosen text subtitle as WebVTT (the server converts SRT, ASS and the rest). */
+  /**
+   * Fetches the chosen text subtitle. ASS/SSA comes as the file has it, for libass to draw with the
+   * video's attached fonts, unless "Use my style" is on; everything else as WebVTT (the server
+   * converts SRT and the rest), drawn with the player's subtitle settings.
+   */
   private async loadSubtitles(c: Current) {
     this.cues = [];
+    this.ass = null;
     const idx = c.subtitleIndex ?? -1;
     const sub = (c.source.MediaStreams || []).find((x: any) => x.Type === 'Subtitle' && x.Index === idx);
     if (!sub || isImageSub(sub.Codec)) return;
     const s = c.req.session;
+    if (ASS_SUBS.has(String(sub.Codec).toLowerCase()) && this.state.props['sub-ass-override'] !== 'force') {
+      try {
+        const res = await fetch(`${s.server}/Videos/${c.item.Id}/${c.source.Id}/Subtitles/${idx}/0/Stream.ass`, {
+          headers: { Authorization: authHeader(s.token) },
+          signal: AbortSignal.timeout(REQUEST_TIMEOUT_MS),
+        });
+        if (!res.ok) throw new Error(`HTTP ${res.status}`);
+        const content = await res.text();
+        // The renderer's worker fetches the fonts itself and can't send headers, so the token rides in the address.
+        const token = encodeURIComponent(s.token);
+        const fonts = ((c.source.MediaAttachments || []) as any[])
+          .filter(isFontAttachment)
+          .map((a) => `${s.server}${a.DeliveryUrl || `/Videos/${c.item.Id}/${c.source.Id}/Attachments/${a.Index}`}${a.DeliveryUrl?.includes('?') ? '&' : '?'}api_key=${token}`);
+        if (this.cur === c && c.subtitleIndex === idx) this.ass = { content, fonts };
+        return;
+      } catch {
+        // Fall through to the plain-text version, which every server can make.
+      }
+    }
     try {
       const res = await fetch(`${s.server}/Videos/${c.item.Id}/${c.source.Id}/Subtitles/${idx}/0/Stream.vtt`, {
         headers: { Authorization: authHeader(s.token) },
@@ -590,6 +628,7 @@ export class WebPlayer {
     const reported = this.reportStopped();
     this.cur = undefined;
     this.cues = [];
+    this.ass = null;
     window.clearInterval(this.statsTimer);
     this.statsTimer = undefined;
     if (this.video) this.teardownStream(this.video);
@@ -702,6 +741,7 @@ export class WebPlayer {
   }
 
   private applyProp(p: PlayerProp) {
+    if (p === 'sub-ass-override' && this.cur) this.loadSubtitles(this.cur);
     const v = this.video;
     if (!v) return;
     if (p === 'speed') v.playbackRate = Number(this.state.props.speed) || 1;
@@ -741,6 +781,8 @@ export class WebPlayer {
     // Picture subtitles are burned in by the server, so turning one on or off restarts the stream.
     if (wasBurnedIn || (sub && isImageSub(sub.Codec))) {
       this.cues = [];
+      this.ass = null;
+    this.ass = null;
       this.reload(this.video?.currentTime ?? this.state.position);
     } else this.loadSubtitles(c);
   }

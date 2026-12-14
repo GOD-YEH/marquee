@@ -45,6 +45,8 @@ const api = {
     getState: (): Promise<OverlayState> => ipcRenderer.invoke('overlay:get-state'),
     cmd: (c: OverlayCommand) => ipcRenderer.send('overlay:cmd', c),
     glass: (layout: GlassLayout) => ipcRenderer.send('overlay:glass', layout),
+    /** macOS: show or hide the window's close/minimise/zoom buttons, so they come and go with the player's controls. */
+    windowButtons: (show: boolean) => ipcRenderer.send('window:buttons', show),
     onKey: (cb: (key: string) => void) => {
       const fn = (_: unknown, k: string) => cb(k);
       ipcRenderer.on('overlay:key', fn);

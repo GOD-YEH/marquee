@@ -3,6 +3,7 @@ import { useApp } from '../ctx';
 import { APP_VERSION } from '../api/jellyfin';
 import { updateText, useUpdateState } from '../components/UpdateBanner';
 import { BUILD_COMMIT, IN_PAGE_PLAYER, IS_MAC_APP, IS_WEB } from '../platform';
+import PlayerKeys from './PlayerKeys';
 
 type S = Awaited<ReturnType<typeof window.marquee.settings.get>>;
 
@@ -25,22 +26,6 @@ const APP_KEYS = [
   ['Shift + F10', 'Actions for the selected title (or right-click)'],
 ];
 
-const KEYS = [
-  ['Space', 'Play / pause'],
-  ['← / →', 'Back / forward 10 s'],
-  ['Shift + ← / →', 'Back / forward 1 min'],
-  ['↑ / ↓', 'Volume up / down'],
-  ['M', 'Mute'],
-  ['A', 'Next audio track'],
-  ['S', 'Next subtitle track'],
-  ['Z / X', 'Subtitle delay −/+ 0.1 s'],
-  ['Enter', 'Skip intro / play next'],
-  ['N', 'Play next episode'],
-  ['F / double-click', 'Toggle fullscreen'],
-  ['I', 'Playback stats'],
-  ['Esc', 'Exit fullscreen, then stop'],
-  ['Q', 'Stop and return'],
-];
 
 export default function Settings() {
   const { jf, signOut } = useApp();
@@ -182,17 +167,7 @@ export default function Settings() {
         </div>
       </section>
 
-      <section className="panel">
-        <h2>Player Keys</h2>
-        <div className="keys">
-          {KEYS.map(([k, v]) => (
-            <div key={k} className="key-row">
-              <kbd>{k}</kbd>
-              <span>{v}</span>
-            </div>
-          ))}
-        </div>
-      </section>
+      <PlayerKeys custom={s?.playerKeys} onSave={(playerKeys) => save({ playerKeys })} />
     </div>
   );
 }

@@ -24,7 +24,10 @@ portable builds also include the following software, under their own licenses.
 | React, React DOM | MIT | https://github.com/facebook/react |
 | koffi | MIT | https://github.com/Koromix/koffi |
 | Fluent System Icons (`@fluentui/svg-icons`) | MIT, © Microsoft Corporation | https://github.com/microsoft/fluentui-system-icons |
-| hls.js (web version only) | Apache-2.0 | https://github.com/video-dev/hls.js |
+| hls.js (web version and Mac app) | Apache-2.0 | https://github.com/video-dev/hls.js |
+| JASSUB, the styled-subtitle renderer (web version and Mac app) | MIT | https://github.com/ThaUnknown/jassub |
+| libass, FreeType, HarfBuzz, FriBidi and their dependencies, compiled to WebAssembly inside JASSUB | ISC (libass); FTL or GPL-2.0-or-later (FreeType); MIT (HarfBuzz); LGPL-2.1-or-later (FriBidi); others listed in the package | https://github.com/libass/libass, https://github.com/ThaUnknown/jassub (build scripts and sources of the exact build) |
+| Liberation Sans, JASSUB's fallback font | SIL Open Font License 1.1 | https://github.com/liberationfonts/liberation-fonts |
 
 ## Trademarks
 

@@ -6,7 +6,8 @@
 import { useEffect, useRef, useState } from 'react';
 import type { OverlayState } from '../../electron/types';
 import PlayerOverlay from '../overlay/PlayerOverlay';
-import type { WebPlayer } from './player';
+import type { AssTrack, WebPlayer } from './player';
+import { IS_MAC_APP } from '../platform';
 import { cuesAt, type Cue } from './vtt';
 
 export default function PlayerHost({ engine }: { engine: WebPlayer }) {
@@ -47,9 +48,67 @@ function Player({ engine }: { engine: WebPlayer }) {
     <div ref={hostRef} className="web-player" role="dialog" aria-modal="true" aria-label="Video player" tabIndex={-1}>
       <video ref={videoRef} className="web-video" playsInline preload="auto" />
       <Subtitles engine={engine} video={videoRef} />
+      <AssSubtitles engine={engine} video={videoRef} />
       <PlayerOverlay />
     </div>
   );
+}
+
+/**
+ * Draws ASS/SSA subtitles with libass (JASSUB, WebAssembly), as mpv does on desktop: the file's own
+ * styles, positions and effects, in the fonts attached to the video. A font that isn't attached
+ * comes from this computer when the browser allows it (the Mac app does), else a built-in fallback.
+ * Loaded only when such a track is chosen, so other videos don't pay for it.
+ */
+function AssSubtitles({ engine, video }: { engine: WebPlayer; video: React.RefObject<HTMLVideoElement> }) {
+  useEffect(() => {
+    let shown: AssTrack | null = null;
+    let renderer: Promise<Jassub | null> = Promise.resolve(null);
+    let raf = 0;
+    const tick = () => {
+      const v = video.current;
+      if (v && engine.ass !== shown) {
+        shown = engine.ass;
+        const next = shown;
+        renderer = renderer.then(async (old) => {
+          await old?.destroy().catch(() => undefined);
+          return next && engine.ass === next ? startAss(v, next) : null;
+        });
+      }
+      const delay = Number(engine.getState().props['sub-delay']) || 0;
+      renderer.then((r) => r && (r.timeOffset = -delay));
+      raf = requestAnimationFrame(tick);
+    };
+    raf = requestAnimationFrame(tick);
+    return () => {
+      cancelAnimationFrame(raf);
+      renderer.then((r) => r?.destroy().catch(() => undefined));
+    };
+  }, [video]);
+  return null;
+}
+
+type Jassub = import('jassub').default;
+
+async function startAss(video: HTMLVideoElement, track: AssTrack): Promise<Jassub | null> {
+  try {
+    const [{ default: JASSUB }, urls] = await Promise.all([import('jassub'), import('./jassubUrls')]);
+    const r = new JASSUB({
+      video,
+      subContent: track.content,
+      fonts: track.fonts,
+      ...urls.default,
+      // Fonts the video doesn't carry: this computer's, when the browser allows it (the Mac app does).
+      queryFonts: 'local',
+      // CJK text in a font that isn't attached would otherwise draw as boxes: on a Mac, use the system's.
+      ...(IS_MAC_APP ? { defaultFont: 'pingfang sc' } : {}),
+    });
+    await r.ready;
+    return r;
+  } catch (e) {
+    console.error("Couldn't start the subtitle renderer", e);
+    return null;
+  }
 }
 
 // mpv sizes subtitles in pixels of a 720-line picture; these match resources/mpv/mpv.conf.

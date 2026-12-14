@@ -1,4 +1,5 @@
 // Types shared between the Electron main process and the renderer.
+import type { KeyMap } from './keys';
 import type { TrackMemory } from './tracks';
 
 export interface Session {
@@ -33,6 +34,8 @@ export interface Settings {
   trackMemory?: Record<string, TrackMemory>;
   /** Where the main window was last, so it reopens in the same place and size. */
   window?: WindowState;
+  /** The player keys the user changed (electron/keys.ts); actions left out keep their defaults. */
+  playerKeys?: KeyMap;
 }
 
 export interface WindowState {

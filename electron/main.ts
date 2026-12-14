@@ -1,12 +1,14 @@
-import { app, BrowserWindow, ipcMain, Menu, protocol, safeStorage, screen, shell } from 'electron';
+import { app, BrowserWindow, ipcMain, Menu, net, protocol, safeStorage, screen, shell } from 'electron';
 import fs from 'node:fs';
 import path from 'node:path';
+import { pathToFileURL } from 'node:url';
 import crypto from 'node:crypto';
 import { Playback, THUMBS_SCHEME } from './playback';
 import { PlayerWindows } from './playerWindow';
 import { Updater } from './updater';
 import type { GlassLayout, OverlayCommand, PlayRequest, PlayerEvent, Session, Settings, WindowState } from './types';
 import { withChoice, type AudioChoice, type SubChoice } from './tracks';
+import { mpvInputConf } from './keys';
 
 // Dev/testing: use a separate profile (settings, saved sign-in) when set, so tests never touch the real one.
 if (process.env.MARQUEE_USER_DATA) app.setPath('userData', process.env.MARQUEE_USER_DATA);
@@ -15,8 +17,24 @@ if (process.env.MARQUEE_USER_DATA) app.setPath('userData', process.env.MARQUEE_U
 const isFirstInstance = app.requestSingleInstanceLock();
 if (!isFirstInstance) app.quit();
 
+// The built app is served from its own scheme rather than file://, because fetch() and module
+// workers don't work on file:// pages, and the subtitle renderer (libass in WebAssembly) needs both.
+const APP_SCHEME = 'marquee-app';
+const APP_URL = `${APP_SCHEME}://app/index.html`;
+const DIST = path.join(__dirname, '..', 'dist');
+
 // Scrubbing thumbnails reach the overlay through a private scheme (see Playback.thumbnailSheet).
-protocol.registerSchemesAsPrivileged([{ scheme: THUMBS_SCHEME, privileges: { standard: true, secure: true } }]);
+protocol.registerSchemesAsPrivileged([
+  { scheme: THUMBS_SCHEME, privileges: { standard: true, secure: true } },
+  { scheme: APP_SCHEME, privileges: { standard: true, secure: true, supportFetchAPI: true } },
+]);
+
+/** Serves a file from dist/ for marquee-app://app/<path>, and nothing outside it. */
+function serveApp(req: Request) {
+  const file = path.normalize(path.join(DIST, decodeURIComponent(new URL(req.url).pathname)));
+  if (!file.startsWith(DIST + path.sep)) return new Response('Not found', { status: 404 });
+  return net.fetch(pathToFileURL(file).toString());
+}
 
 let win: BrowserWindow | null = null;
 
@@ -40,6 +58,7 @@ function loadSettings(): Settings {
     playerPrefs: s.playerPrefs,
     trackMemory: s.trackMemory,
     window: s.window,
+    playerKeys: s.playerKeys,
   };
   if (!s.deviceId) saveSettings(full);
   return full;
@@ -129,7 +148,7 @@ function loadRenderer(w: BrowserWindow, hash = '') {
   });
   const devUrl = process.env.VITE_DEV_URL;
   if (devUrl) w.loadURL(hash ? `${devUrl}#${hash}` : devUrl);
-  else w.loadFile(path.join(__dirname, '..', 'dist', 'index.html'), hash ? { hash } : undefined);
+  else w.loadURL(hash ? `${APP_URL}#${hash}` : APP_URL);
 }
 
 const playerWindows = new PlayerWindows(path.join(__dirname, 'preload.js'), loadRenderer);
@@ -140,6 +159,16 @@ const playback = new Playback({
   configDir: () => {
     const dir = bundledMpvDir();
     return fs.existsSync(path.join(dir, 'mpv.conf')) ? dir : undefined;
+  },
+  inputConf: () => {
+    try {
+      const file = path.join(dataDir(), 'input.conf');
+      fs.mkdirSync(dataDir(), { recursive: true });
+      fs.writeFileSync(file, mpvInputConf(loadSettings().playerKeys));
+      return file;
+    } catch {
+      return undefined; // mpv falls back to the bundled input.conf
+    }
   },
   deviceId: () => loadSettings().deviceId,
   fullscreen: () => loadSettings().fullscreen,
@@ -295,12 +324,16 @@ ipcMain.on('update:install', () => updater.install());
 ipcMain.handle('overlay:get-state', () => playback.getState());
 ipcMain.on('overlay:cmd', (_e, c: OverlayCommand) => playback.command(c));
 ipcMain.on('overlay:glass', (_e, layout: GlassLayout) => playback.setGlass(layout));
+ipcMain.on('window:buttons', (e, show: boolean) => {
+  if (process.platform === 'darwin') BrowserWindow.fromWebContents(e.sender)?.setWindowButtonVisibility(!!show);
+});
 
 app.on('second-instance', showMainWindow);
 
 if (isFirstInstance)
   app.whenReady().then(() => {
     protocol.handle(THUMBS_SCHEME, (req) => playback.thumbnailSheet(req.url));
+    protocol.handle(APP_SCHEME, serveApp);
     setAppMenu();
     createWindow();
     updater.start();
