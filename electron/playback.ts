@@ -272,10 +272,14 @@ export class Playback {
     this.lastGlassOpts = '';
     this.glassLayout = undefined;
     clearInterval(this.progressTimer);
-    await this.reportStopped();
+    // The controls close with mpv and the server hears in the background: waiting for its answer
+    // left them on screen for as long as a slow server took to reply.
+    const reported = this.reportStopped();
     this.cur = undefined;
     this.thumbs = undefined;
     this.opts.windows.close();
+    // Screens refresh on 'ended', so it waits until the server has the new resume point.
+    await reported;
     this.opts.emit({ type: 'ended' });
   }
 

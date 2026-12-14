@@ -444,9 +444,8 @@ class PlayerModel(app: Application) : AndroidViewModel(app) {
 
     fun playNext() {
         val n = next ?: return
-        report(PlaybackEvent.Stopped)
+        endedAfter(report(PlaybackEvent.Stopped))
         started = false
-        PlaybackBus.ended.value++
         segments = Segments()
         next = null
         val req = PlayRequest(n.id)
@@ -512,11 +511,22 @@ class PlayerModel(app: Application) : AndroidViewModel(app) {
 
     /** Stop for good: final report, then the screen closes. */
     fun stop() {
-        if (started) report(PlaybackEvent.Stopped)
+        val stopped = if (started) report(PlaybackEvent.Stopped) else null
         started = false
         player.stop()
         finished = true
-        PlaybackBus.ended.value++
+        endedAfter(stopped)
+    }
+
+    /**
+     * Tells the screens playback ended once [report] has reached the server: they refresh resume
+     * points and watched marks on that, and asking before the stop lands showed the old position.
+     */
+    private fun endedAfter(report: Job?) {
+        graph.appScope.launch {
+            report?.join()
+            PlaybackBus.ended.value++
+        }
     }
 
     // ---- Progress reports (§8): start, every 10 s, pause, seek and stop
@@ -531,10 +541,10 @@ class PlayerModel(app: Application) : AndroidViewModel(app) {
         }
     }
 
-    private fun report(event: PlaybackEvent, eventName: String? = null) {
-        val jf = jf ?: return
-        val it = item ?: return
-        val src = source ?: return
+    private fun report(event: PlaybackEvent, eventName: String? = null): Job? {
+        val jf = jf ?: return null
+        val it = item ?: return null
+        val src = source ?: return null
         val body = PlaybackReport(
             itemId = it.id,
             mediaSourceId = src.id,
@@ -548,7 +558,7 @@ class PlayerModel(app: Application) : AndroidViewModel(app) {
             eventName = eventName,
         )
         // Stop reports must get out even as the screen closes.
-        graph.appScope.launch { jf.report(event, body) }
+        return graph.appScope.launch { jf.report(event, body) }
     }
 
     override fun onCleared() {

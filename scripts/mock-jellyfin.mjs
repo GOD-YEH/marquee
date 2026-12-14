@@ -540,6 +540,8 @@ const server = http.createServer(async (req, res) => {
   }
 
   // ---- media
+  // The player frees the server's converter when a converted stream stops.
+  if (req.method === 'DELETE' && parts[0] === 'Videos' && parts[1] === 'ActiveEncodings') return send(res, 204);
   if (parts[0] === 'Videos' && parts[2] === 'stream') {
     log(`stream   item=${parts[1]} ${req.headers.range || ''}`);
     const size = fs.statSync(VIDEO).size;

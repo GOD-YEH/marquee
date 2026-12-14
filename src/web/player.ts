@@ -582,8 +582,9 @@ export class WebPlayer {
   async stop() {
     this.loadSeq++;
     const was = this.cur;
-    await this.reportStopped();
-    if (this.cur !== was) return; // something new started meanwhile
+    // The player closes at once and the server hears in the background: waiting for its answer
+    // kept the video playing for as long as a slow server took to reply.
+    const reported = this.reportStopped();
     this.cur = undefined;
     this.cues = [];
     window.clearInterval(this.statsTimer);
@@ -596,6 +597,8 @@ export class WebPlayer {
     }
     this.state = { ...blankState(), volume: this.state.volume, muted: this.state.muted };
     this.setActive(false);
+    // Screens refresh on 'ended', so it waits until the server has the new resume point.
+    await reported;
     if (was) this.emit({ type: 'ended' });
   }
 
