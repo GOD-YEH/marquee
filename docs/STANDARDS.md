@@ -100,6 +100,19 @@ Android raises every touch target to at least 48 dp (the visible control may sta
 
 Easing `ease` = cubic-bezier(0.2, 0.7, 0.2, 1). Durations: 150 ms press, 200 ms hover and colour, 320 ms fades (overlay). Pressed buttons scale to 0.97. Skeleton shimmer 1.6 s. With reduced motion on: no transforms, no auto-advancing hero, no shimmer movement.
 
+### 2.7 Logo
+
+The logo is an "M" built like a theatre marquee letter: an amber face (`accent` to `accent-2`) in a darker rim, lit bulbs along its strokes, and a warm glow, on a near-black tile. The glowing dot in the header is one of those bulbs.
+
+| File | Use |
+|---|---|
+| `docs/logo.svg` | The source: README, desktop and web icons |
+| `web/public/favicon.svg` | The same without bulbs or glow, which are lost at 16–32 px |
+| `android/.../drawable/ic_launcher_{background,foreground,monochrome}.xml` | Android's adaptive icon. A vector drawable can't blur, so the glow is a radial gradient. The M fits the 66 dp safe zone. Monochrome is for themed icons. |
+| `build/icon.png`, `web/public/icon.png` | Made by `npm run icons` from `docs/logo.svg`; never edit them by hand |
+
+Change the logo in all of these at once, and run `npm run icons` after editing `docs/logo.svg`.
+
 ## 3. Shape
 
 - **Anything you press or type in is a capsule** (`r-full`): buttons, fields, selects, chips, tabs, search box, icon buttons (which become circles).

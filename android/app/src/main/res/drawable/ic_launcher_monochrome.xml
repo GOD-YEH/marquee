@@ -1,0 +1,9 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- The M alone, for Android 13+ themed icons (the launcher tints it). -->
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="108dp" android:height="108dp"
+    android:viewportWidth="108" android:viewportHeight="108">
+    <path android:pathData="M37.78,68.15 L37.78,39.85 L54,59.74 L70.22,39.85 L70.22,68.15"
+        android:strokeColor="#FFFFFFFF" android:strokeWidth="12.3"
+        android:strokeLineCap="round" android:strokeLineJoin="round" />
+</vector>
