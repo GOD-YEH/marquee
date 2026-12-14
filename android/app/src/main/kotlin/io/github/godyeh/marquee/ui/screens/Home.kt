@@ -26,7 +26,6 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
-import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.remember
@@ -58,6 +57,7 @@ import io.github.godyeh.marquee.ui.components.MqButton
 import io.github.godyeh.marquee.ui.components.Pressable
 import io.github.godyeh.marquee.ui.components.SkeletonBox
 import io.github.godyeh.marquee.ui.components.SkeletonRow
+import io.github.godyeh.marquee.ui.components.TitleLogo
 import io.github.godyeh.marquee.ui.rememberLoad
 import io.github.godyeh.marquee.ui.theme.LocalMqLayout
 import io.github.godyeh.marquee.ui.theme.LocalReducedMotion
@@ -106,7 +106,7 @@ fun HomeScreen() {
 
     val list = rememberLazyListState()
     ScrollTopOn(Routes.HOME, list)
-    val solid by remember { derivedStateOf { list.firstVisibleItemIndex > 0 } }
+    val solid by rememberSolidHeader(list)
 
     Page(solidHeader = solid) {
         LazyColumn(state = list, contentPadding = PaddingValues(bottom = bottomInset() + MqSpace.sp12), modifier = Modifier.fillMaxSize()) {
@@ -211,12 +211,7 @@ private fun Hero(items: List<Item>, loading: Boolean) {
             Modifier.align(Alignment.BottomStart).padding(horizontal = layout.pad).padding(top = headerTop() + MqSpace.sp6, bottom = MqSpace.sp8).widthIn(max = 640.dp),
             verticalArrangement = Arrangement.spacedBy(MqSpace.sp3),
         ) {
-            val logo = jf.logo(it)
-            if (logo != null) {
-                AsyncImage(logo, it.name, Modifier.widthIn(max = 320.dp).heightIn(max = 120.dp), contentScale = ContentScale.Fit, alignment = Alignment.BottomStart)
-            } else {
-                Text(it.name, style = MaterialTheme.typography.displayLarge, color = MqColor.text, modifier = Modifier.semantics { heading() })
-            }
+            TitleLogo(it.name, jf.logo(it), MaterialTheme.typography.displayLarge, 320.dp, 120.dp)
             MetaLine(it)
             it.overview?.let { o ->
                 Text(o, color = MqColor.text2, style = MaterialTheme.typography.bodyLarge, maxLines = 3, overflow = TextOverflow.Ellipsis)

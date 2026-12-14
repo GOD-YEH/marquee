@@ -12,6 +12,7 @@ import androidx.compose.foundation.interaction.collectIsFocusedAsState
 import androidx.compose.foundation.interaction.collectIsPressedAsState
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -49,6 +50,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.drawWithContent
+import androidx.compose.ui.draw.rotate
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Shape
@@ -59,6 +61,7 @@ import androidx.compose.ui.graphics.drawscope.translate
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.semantics.stateDescription
@@ -132,6 +135,8 @@ fun MqButton(
     enabled: Boolean = true,
     @DrawableRes icon: Int? = null,
     sub: String? = null,
+    /** Ends with a down chevron, for a button that opens a menu (a select), like the desktop's. */
+    dropdown: Boolean = false,
 ) {
     val source = remember { MutableInteractionSource() }
     val pressed by source.collectIsPressedAsState()
@@ -164,6 +169,7 @@ fun MqButton(
             if (icon != null) Icon(painterResource(icon), contentDescription = null, tint = fg, modifier = Modifier.size(18.dp))
             Text(text, color = fg, style = if (small) MaterialTheme.typography.labelMedium else MaterialTheme.typography.labelLarge, maxLines = 1)
             if (sub != null) Text(sub, color = fg.copy(alpha = 0.6f), style = MaterialTheme.typography.bodySmall, maxLines = 1)
+            if (dropdown) Icon(painterResource(R.drawable.ic_chevron_right), contentDescription = null, tint = fg.copy(alpha = 0.6f), modifier = Modifier.size(16.dp).rotate(90f))
         }
     }
 }
@@ -326,21 +332,29 @@ fun MqTextField(
     )
 }
 
-/** Select (§4): a capsule showing the current choice; opens a `surface-solid` menu. */
+/**
+ * Select (§4): a capsule showing the current choice; opens a `surface-solid` menu. With
+ * [showLabel], [label] sits above it in small capitals, for choices that don't name themselves
+ * ("English - SRT" could be audio or subtitles).
+ */
 @Composable
-fun MqSelect(label: String, options: List<String>, selected: Int, onSelect: (Int) -> Unit, modifier: Modifier = Modifier) {
+fun MqSelect(label: String, options: List<String>, selected: Int, onSelect: (Int) -> Unit, modifier: Modifier = Modifier, showLabel: Boolean = false) {
     var open by remember { mutableStateOf(false) }
-    Box(modifier) {
-        MqButton(
-            text = options.getOrElse(selected) { label },
-            onClick = { open = true },
-            kind = ButtonKind.Glass,
-            icon = R.drawable.ic_chevron_right,
-            modifier = Modifier.semantics { contentDescription = "$label: ${options.getOrElse(selected) { "" }}" },
-        )
-        MqMenu(open, onDismiss = { open = false }) {
-            options.forEachIndexed { i, o ->
-                MqMenuItem(o, onClick = { open = false; onSelect(i) }, checked = i == selected)
+    Column(modifier, verticalArrangement = Arrangement.spacedBy(MqSpace.sp2)) {
+        // Screen readers get the label with the choice, from the button.
+        if (showLabel) Text(label.uppercase(), color = MqColor.muted, style = MaterialTheme.typography.labelSmall, modifier = Modifier.clearAndSetSemantics {})
+        Box {
+            MqButton(
+                text = options.getOrElse(selected) { label },
+                onClick = { open = true },
+                kind = ButtonKind.Glass,
+                dropdown = true,
+                modifier = Modifier.semantics { contentDescription = "$label: ${options.getOrElse(selected) { "" }}" },
+            )
+            MqMenu(open, onDismiss = { open = false }) {
+                options.forEachIndexed { i, o ->
+                    MqMenuItem(o, onClick = { open = false; onSelect(i) }, checked = i == selected)
+                }
             }
         }
     }
