@@ -150,7 +150,7 @@ export function useGlassSync(root: RefObject<HTMLElement>, enabled: boolean) {
           }
           if (a < 0.02) continue;
           const r = Math.min(parseFloat(getComputedStyle(g).borderTopLeftRadius) || 0, b.width / 2, b.height / 2);
-          rects.push({ x: b.left, y: b.top, w: b.width, h: b.height, r, a: Math.round(a * 50) / 50 });
+          rects.push({ x: b.left, y: b.top, w: b.width, h: b.height, r, a: Math.round(a * 50) / 50, ...(g.dataset.glass === 'panel' ? { panel: true } : {}) });
         }
         const key = JSON.stringify(rects);
         if (key !== last) {

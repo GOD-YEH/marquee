@@ -8,6 +8,14 @@ Desktop releases are on [GitHub Releases](https://github.com/GOD-YEH/marquee/rel
 
 ### Added
 
+- **Moving between screens slides.** A new screen slides in from the right as it fades in; going back, the screen you return to comes from the left.
+- **Mac: the window takes the video's shape.** While a video plays the window fits the picture, so there are no black bars and the controls float over the video edge to edge, as in Infuse. Resizing keeps the shape, and closing the video puts the window back.
+- **Upscaling, like Infuse's.** On the Mac and the web, a video shown larger than its own size is enlarged on the graphics chip with AMD FidelityFX Super Resolution: edges are traced and kept crisp, then detail is sharpened, instead of the soft, blocky look of plain scaling. It's on by default and keeps up at full 4K screen size. The player's Video settings have the switch, which also shows what it's doing (for example "AMD FSR · 720p → 1440p"). HDR videos are shown as they are. It needs the server to let the app read the video's frames, which Jellyfin does unless its CORS setting has been narrowed.
+- **Mac: real Liquid Glass in the player.** On macOS 26 and later the controls sit on the system's own Liquid Glass. The bar, Close and Skip Intro use Apple's clear glass, which barely blurs the video behind it, dimmed slightly so the icons stay readable over bright scenes. The settings panel uses darker frosted glass, so the picture and subtitles behind it don't compete with its text. On older macOS, Windows and the web they keep the frosted look.
+- **Mac: the player is laid out like a Mac player.** While a video plays, the window's close, minimise and zoom buttons move to their usual corner and hide with the controls, the title sits centred on their line, and Close is a small glass button just below them. The window drags by its top edge. The volume, settings and subtitle icons are solid, as on the Mac.
+- **Mac: no more password prompt after updates.** `npm run mac:signing` (once) makes a signing certificate in your login keychain, and `npm run mac` signs every build with it. macOS then sees each update as the same app, so it stops asking for your password to read Marquee's saved sign-in. The first launch after setting it up asks once: choose Always Allow.
+- **Subtitles look the way the video's makers styled them.** On the web and the Mac, ASS and SSA subtitles keep their own fonts, colours, positions and signs, using the fonts attached to the video. Text in a language the attached fonts don't cover (Chinese, for example) falls back to a system font instead of showing boxes. Subtitle style set to "Use my style" switches back to plain text in your size and colour.
+- **Change the player's keyboard shortcuts.** Settings > Player Keys: click a key, then press the new one, or "+" for a second key. A key another action had moves over, and Reset to Defaults puts them all back. Works in the Windows player (mpv) too. Esc and the media play/pause key stay as they are.
 - **Mac app that plays video.** On macOS the desktop app now plays video with the web version's built-in player instead of needing mpv, which is Windows-only. `npm run mac` builds it from this repo and installs it as Marquee in Applications, replacing the copy there; run it again after any change to update. Settings shows which commit it was built from.
 - **New logo.** An "M" made like a theatre marquee sign, with lit bulbs, in Marquee's amber, on a dark tile. It replaces the purple and blue screen icon on the Windows app and installer, the web version's tab and home-screen icon, and the README. Android's launcher icon is new too, with a themed-icon layer for Android 13 and later.
 - **Web version.** The same app in a browser: `npm run web:build`, then serve `dist-web/` from any static host. Every screen has its own address. The player plays what the browser can decode directly and has the server convert the rest. It also works on phones.
@@ -23,6 +31,13 @@ Desktop releases are on [GitHub Releases](https://github.com/GOD-YEH/marquee/rel
 
 ### Changed
 
+- Season and episode cards lead with the show's name, on every screen and in all three apps. When Jellyfin groups new episodes in Recently Added, the card used to say only the season's name ("Season 2"); now it shows the show's name with "Season 2" under it. Episode cards show the show's name over "S1 · E3 · Episode name". Right-click menus and screen readers say both too.
+- Skip Intro and Up Next stay in one place, above the controls, instead of dropping to the corner when the controls hide.
+- Scrolling is smoother: rows of posters no longer redraw on every scroll step, and the episode-count badge on posters no longer blurs what's behind it (one blur per poster made long lists stutter).
+- Clicking a player button no longer leaves a focus ring around it. Moving through the buttons with Tab still shows it.
+- Mac: videos open in the window rather than fullscreen. Settings > Fullscreen turns it back on.
+- The player shows the title at the top whenever the controls are showing, on a soft shade so it reads over bright scenes.
+- The desktop app loads its screens from its own private address instead of from files, which the styled subtitles need.
 - One consistent look: one type scale, spacing grid and set of colours, capsule-shaped controls of one height, corners that match when one shape sits inside another, and a visible focus ring for keyboard users.
 - Going back returns to the previous screen as you left it, with its list, filters and scroll position. Clicking the tab you're on scrolls to the top.
 - Loading shows placeholders shaped like the content instead of spinners. Every screen says plainly when it's empty or couldn't load, with Try Again.
@@ -35,6 +50,7 @@ Desktop releases are on [GitHub Releases](https://github.com/GOD-YEH/marquee/rel
 
 ### Fixed
 
+- Mac: the window's close, minimise and zoom buttons sat on top of the player's Close button. They now hide with the player's controls and Close sits beside them.
 - The fake server (`npm run mock`) now says its sample video can play directly, so the web version and the Mac app play it without a relay.
 - Error messages, warnings, favourite hearts and episode summaries showed in the wrong colour.
 - A hovered card lost its top edge in rows.

@@ -423,8 +423,30 @@ h3 {
   opacity: 0;
 }
 
+/* Moving between screens: a new screen slides in a little from the right as it fades in; going
+   back, the one you return to comes from the left. A screen replays this each time it's shown,
+   because hidden screens are display: none. It moves with "left", not transform: a transform would
+   make the screen the frame for its fixed-position parts (the title page's backdrop, menus), so
+   they'd jump when it ends; with "left" they stay put while the content slides. */
 .screen {
-  animation: fade 0.35s var(--ease);
+  position: relative;
+  left: 0;
+  animation: screen-in 0.38s var(--ease) backwards;
+}
+.screen.nav-back {
+  animation-name: screen-back;
+}
+@keyframes screen-in {
+  from {
+    opacity: 0;
+    left: 28px;
+  }
+}
+@keyframes screen-back {
+  from {
+    opacity: 0;
+    left: -28px;
+  }
 }
 @keyframes fade {
   from {
@@ -972,9 +994,9 @@ select option {
 }
 .badge-count {
   padding: 0 8px;
-  background: rgba(15, 16, 20, 0.85);
+  /* Nearly opaque, so no blur behind it: one blur per poster made scrolling a long list stutter. */
+  background: rgba(15, 16, 20, 0.88);
   color: #fff;
-  backdrop-filter: blur(8px);
 }
 .progress {
   position: absolute;
@@ -1480,6 +1502,78 @@ kbd {
   border: 1px solid var(--line);
   color: var(--text);
   text-align: center;
+}
+
+/* Settings > Player Keys: each key is a capsule button; click it, then press the new key. */
+.panel-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--sp-3);
+}
+.keys-intro {
+  margin: 0 0 var(--sp-3);
+}
+.keys.editable .key-row {
+  align-items: flex-start;
+}
+.key-caps {
+  flex: 0 0 176px;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--sp-1);
+}
+.key-cap,
+.key-add,
+.key-remove {
+  height: 28px;
+  min-width: 28px;
+  padding: 0 var(--sp-3);
+  border-radius: var(--r-full);
+  border: 1px solid var(--line);
+  background: rgba(255, 255, 255, 0.1);
+  color: var(--text);
+  font-family: inherit;
+  font-size: var(--fs-2xs);
+  font-weight: 700;
+  line-height: 1;
+  cursor: pointer;
+  white-space: nowrap;
+}
+.key-cap:hover,
+.key-add:hover,
+.key-remove:hover {
+  background: rgba(255, 255, 255, 0.18);
+}
+.key-cap.recording {
+  border-color: var(--accent);
+  color: var(--accent);
+  background: rgba(246, 184, 75, 0.12);
+}
+.key-add,
+.key-remove {
+  padding: 0;
+  color: var(--muted);
+  font-size: var(--fs-sm);
+}
+/* "+" shows on the row under the pointer or keyboard focus, so twenty of them don't crowd the list. */
+.keys.editable .key-row:not(:hover):not(:focus-within) .key-add {
+  opacity: 0;
+}
+.key-edit {
+  display: inline-flex;
+  gap: var(--sp-1);
+}
+.key-label {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  min-height: 28px;
+  justify-content: center;
+}
+.key-note {
+  font-size: var(--fs-2xs);
 }
 
 .critic {

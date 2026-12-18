@@ -6,6 +6,9 @@ import ErrorBoundary from './components/ErrorBoundary';
 // Each side is loaded on demand so its CSS stays out of the other window.
 const isOverlay = window.location.hash === '#overlay';
 if (isOverlay) document.documentElement.classList.add('overlay-mode');
+// The Mac app's controls view (electron/macControls.ts) gets the preload's API under the Mac name;
+// its controls talk to the main process exactly as the Windows overlay's do.
+if (isOverlay && window.marqueeNative && !window.marquee) window.marquee = window.marqueeNative;
 // Window buttons sit top-left on macOS and top-right elsewhere; the header makes room on the matching side.
 document.documentElement.classList.add(/Mac OS X|Macintosh/.test(navigator.userAgent) ? 'platform-mac' : 'platform-other');
 
@@ -22,7 +25,7 @@ if (isOverlay) {
   // macOS: video plays in this page with the web version's player (src/macPlayer.ts).
   Promise.all([import('./macPlayer'), import('./App'), import('./web/PlayerHost'), import('./web/web.css')]).then(
     async ([{ installMacPlayer }, { default: App }, { default: PlayerHost }]) => {
-      const engine = await installMacPlayer(window.marqueeNative!);
+      const { engine, nativeControls } = await installMacPlayer(window.marqueeNative!);
       const player = document.body.appendChild(document.createElement('div'));
       root.render(
         <React.StrictMode>
@@ -33,7 +36,7 @@ if (isOverlay) {
       );
       createRoot(player).render(
         <React.StrictMode>
-          <PlayerHost engine={engine} />
+          <PlayerHost engine={engine} controls={!nativeControls} />
         </React.StrictMode>,
       );
     },

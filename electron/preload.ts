@@ -41,10 +41,36 @@ const api = {
       };
     },
   },
+  /** Mac app only: its in-page player and the controls view above it (electron/macControls.ts). */
+  macPlayer: {
+    /** Whether the controls are drawn in their own view over real Liquid Glass (macOS 26 and later). */
+    nativeControls: (): Promise<boolean> => ipcRenderer.invoke('mac-player:native'),
+    active: (on: boolean) => ipcRenderer.send('mac-player:active', on),
+    state: (s: OverlayState) => ipcRenderer.send('mac-player:state', s),
+    setFullScreen: (on: boolean) => ipcRenderer.send('mac-player:set-fullscreen', on),
+    onCommand: (cb: (c: OverlayCommand) => void) => {
+      const fn = (_: unknown, c: OverlayCommand) => cb(c);
+      ipcRenderer.on('mac-player:cmd', fn);
+      return () => {
+        ipcRenderer.off('mac-player:cmd', fn);
+      };
+    },
+    onFullScreen: (cb: (on: boolean) => void) => {
+      const fn = (_: unknown, on: boolean) => cb(on);
+      ipcRenderer.on('mac-player:fullscreen', fn);
+      return () => {
+        ipcRenderer.off('mac-player:fullscreen', fn);
+      };
+    },
+  },
   overlay: {
     getState: (): Promise<OverlayState> => ipcRenderer.invoke('overlay:get-state'),
     cmd: (c: OverlayCommand) => ipcRenderer.send('overlay:cmd', c),
     glass: (layout: GlassLayout) => ipcRenderer.send('overlay:glass', layout),
+    /** macOS: show or hide the window's close/minimise/zoom buttons, so they come and go with the player's controls. */
+    windowButtons: (show: boolean) => ipcRenderer.send('window:buttons', show),
+    /** macOS: shape the window to the video's picture (no black bars), or with null put it back as it was. */
+    fitVideo: (size: { width: number; height: number } | null) => ipcRenderer.send('window:fit-video', size),
     onKey: (cb: (key: string) => void) => {
       const fn = (_: unknown, k: string) => cb(k);
       ipcRenderer.on('overlay:key', fn);

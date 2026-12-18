@@ -1,12 +1,16 @@
-import { app, BrowserWindow, ipcMain, Menu, protocol, safeStorage, screen, shell } from 'electron';
+import { app, BrowserWindow, ipcMain, Menu, net, protocol, safeStorage, screen, shell } from 'electron';
 import fs from 'node:fs';
 import path from 'node:path';
+import { pathToFileURL } from 'node:url';
 import crypto from 'node:crypto';
 import { Playback, THUMBS_SCHEME } from './playback';
 import { PlayerWindows } from './playerWindow';
 import { Updater } from './updater';
-import type { GlassLayout, OverlayCommand, PlayRequest, PlayerEvent, Session, Settings, WindowState } from './types';
+import type { GlassLayout, OverlayCommand, OverlayState, PlayRequest, PlayerEvent, Session, Settings, WindowState } from './types';
 import { withChoice, type AudioChoice, type SubChoice } from './tracks';
+import { mpvInputConf } from './keys';
+import { MacControls } from './macControls';
+import { glassAvailable } from './macGlass';
 
 // Dev/testing: use a separate profile (settings, saved sign-in) when set, so tests never touch the real one.
 if (process.env.MARQUEE_USER_DATA) app.setPath('userData', process.env.MARQUEE_USER_DATA);
@@ -15,10 +19,27 @@ if (process.env.MARQUEE_USER_DATA) app.setPath('userData', process.env.MARQUEE_U
 const isFirstInstance = app.requestSingleInstanceLock();
 if (!isFirstInstance) app.quit();
 
+// The built app is served from its own scheme rather than file://, because fetch() and module
+// workers don't work on file:// pages, and the subtitle renderer (libass in WebAssembly) needs both.
+const APP_SCHEME = 'marquee-app';
+const APP_URL = `${APP_SCHEME}://app/index.html`;
+const DIST = path.join(__dirname, '..', 'dist');
+
 // Scrubbing thumbnails reach the overlay through a private scheme (see Playback.thumbnailSheet).
-protocol.registerSchemesAsPrivileged([{ scheme: THUMBS_SCHEME, privileges: { standard: true, secure: true } }]);
+protocol.registerSchemesAsPrivileged([
+  { scheme: THUMBS_SCHEME, privileges: { standard: true, secure: true } },
+  { scheme: APP_SCHEME, privileges: { standard: true, secure: true, supportFetchAPI: true } },
+]);
+
+/** Serves a file from dist/ for marquee-app://app/<path>, and nothing outside it. */
+function serveApp(req: Request) {
+  const file = path.normalize(path.join(DIST, decodeURIComponent(new URL(req.url).pathname)));
+  if (!file.startsWith(DIST + path.sep)) return new Response('Not found', { status: 404 });
+  return net.fetch(pathToFileURL(file).toString());
+}
 
 let win: BrowserWindow | null = null;
+let macControls: MacControls | null = null;
 
 // ---------- Persistent storage ----------
 
@@ -35,11 +56,15 @@ function loadSettings(): Settings {
   }
   const full: Settings = {
     deviceId: s.deviceId || crypto.randomUUID(),
-    fullscreen: s.fullscreen ?? true,
+    // Windows' mpv player opens fullscreen by default; the Mac app opens videos in the window,
+    // fitted to the picture, as Mac players do.
+    fullscreen: s.fullscreen ?? process.platform !== 'darwin',
     mpvPath: s.mpvPath,
     playerPrefs: s.playerPrefs,
     trackMemory: s.trackMemory,
     window: s.window,
+    playerKeys: s.playerKeys,
+    upscaling: s.upscaling,
   };
   if (!s.deviceId) saveSettings(full);
   return full;
@@ -129,7 +154,7 @@ function loadRenderer(w: BrowserWindow, hash = '') {
   });
   const devUrl = process.env.VITE_DEV_URL;
   if (devUrl) w.loadURL(hash ? `${devUrl}#${hash}` : devUrl);
-  else w.loadFile(path.join(__dirname, '..', 'dist', 'index.html'), hash ? { hash } : undefined);
+  else w.loadURL(hash ? `${APP_URL}#${hash}` : APP_URL);
 }
 
 const playerWindows = new PlayerWindows(path.join(__dirname, 'preload.js'), loadRenderer);
@@ -140,6 +165,16 @@ const playback = new Playback({
   configDir: () => {
     const dir = bundledMpvDir();
     return fs.existsSync(path.join(dir, 'mpv.conf')) ? dir : undefined;
+  },
+  inputConf: () => {
+    try {
+      const file = path.join(dataDir(), 'input.conf');
+      fs.mkdirSync(dataDir(), { recursive: true });
+      fs.writeFileSync(file, mpvInputConf(loadSettings().playerKeys));
+      return file;
+    } catch {
+      return undefined; // mpv falls back to the bundled input.conf
+    }
   },
   deviceId: () => loadSettings().deviceId,
   fullscreen: () => loadSettings().fullscreen,
@@ -204,9 +239,14 @@ function savedBounds(): WindowState | null {
 }
 
 function rememberBounds(w: BrowserWindow) {
-  const b = w.getNormalBounds();
+  // Quitting while a video plays: remember the window as it was before it took the picture's shape.
+  const b = boundsBeforeFit ?? w.getNormalBounds();
   saveSettings({ ...loadSettings(), window: { ...b, maximized: w.isMaximized() } });
 }
+
+/** macOS: the window buttons, centred in the app's 64px header; while a video plays they move up to their usual corner. */
+const MAC_BUTTONS = { x: 20, y: 25 };
+const MAC_BUTTONS_PLAYING = { x: 16, y: 16 };
 
 function createWindow() {
   const saved = savedBounds();
@@ -221,7 +261,7 @@ function createWindow() {
     // Windows/Linux: draw the window buttons over the header's right edge, the full 64px header height,
     // so their icons sit on the same line as the header's (the nav leaves room there).
     ...(process.platform === 'darwin'
-      ? { trafficLightPosition: { x: 20, y: 25 } }
+      ? { trafficLightPosition: MAC_BUTTONS }
       : { titleBarOverlay: { color: '#00000000', symbolColor: '#e8e8ea', height: 64 } }),
     show: false,
     webPreferences: {
@@ -236,8 +276,16 @@ function createWindow() {
     win?.show();
   });
   win.on('close', () => win && rememberBounds(win));
+  // Fullscreen started before the picture's size was known: fit once back in the window.
+  win.on('leave-full-screen', () => {
+    if (win && fitRatio) {
+      if (!boundsBeforeFit) boundsBeforeFit = win.getBounds();
+      setTimeout(() => win && fitWindow(win), 50);
+    }
+  });
   win.on('closed', () => {
     win = null;
+    macControls = null;
     playback.stop();
   });
 
@@ -248,6 +296,16 @@ function createWindow() {
   });
 
   loadRenderer(win);
+
+  // macOS 26+: the player's controls get their own view with real Liquid Glass behind them.
+  if (process.platform === 'darwin' && glassAvailable()) {
+    const devUrl = process.env.VITE_DEV_URL;
+    macControls = new MacControls(win, path.join(__dirname, 'preload.js'), `${devUrl || APP_URL}#overlay`);
+    const w = win;
+    const tell = () => w.webContents.send('mac-player:fullscreen', w.isFullScreen());
+    w.on('enter-full-screen', tell);
+    w.on('leave-full-screen', tell);
+  }
 }
 
 ipcMain.handle('session:get', () => loadSession());
@@ -292,15 +350,76 @@ ipcMain.handle('update:get', () => updater.get());
 ipcMain.handle('update:check', () => updater.check());
 ipcMain.on('update:install', () => updater.install());
 
-ipcMain.handle('overlay:get-state', () => playback.getState());
-ipcMain.on('overlay:cmd', (_e, c: OverlayCommand) => playback.command(c));
-ipcMain.on('overlay:glass', (_e, layout: GlassLayout) => playback.setGlass(layout));
+// The controls talk to mpv on Windows, and to the page's player through MacControls on a Mac.
+ipcMain.handle('overlay:get-state', (e) => (macControls?.owns(e.sender) ? macControls.getState() : playback.getState()));
+ipcMain.on('overlay:cmd', (e, c: OverlayCommand) => (macControls?.owns(e.sender) ? macControls.command(c) : playback.command(c)));
+ipcMain.on('overlay:glass', (e, layout: GlassLayout) => (macControls?.owns(e.sender) ? macControls.setGlass(layout) : playback.setGlass(layout)));
+// Mac app: the page's player reports to the controls view, and asks for fullscreen (a page can't
+// itself, as the click that asked was in the controls view).
+ipcMain.handle('mac-player:native', () => !!macControls);
+ipcMain.on('mac-player:active', (_e, on: boolean) => {
+  if (!win || process.platform !== 'darwin') return;
+  win.setWindowButtonPosition(on ? MAC_BUTTONS_PLAYING : MAC_BUTTONS);
+  if (!on) win.setWindowButtonVisibility(true);
+  macControls?.setActive(!!on);
+});
+ipcMain.on('mac-player:state', (_e, s: OverlayState) => macControls?.setState(s));
+ipcMain.on('mac-player:set-fullscreen', (_e, on: boolean) => win?.setFullScreen(!!on));
+// macOS, Infuse-style: while a video plays the window takes the picture's shape, so there are no
+// black bars and the controls float over the video edge to edge. Resizing keeps the shape; closing
+// the player puts the window back as it was.
+let fitRatio = 0;
+let boundsBeforeFit: Electron.Rectangle | null = null;
+function fitWindow(w: BrowserWindow) {
+  if (!fitRatio || w.isFullScreen() || w.isMaximized()) return;
+  const b = w.getBounds();
+  const area = screen.getDisplayMatching(b).workArea;
+  let width = b.width;
+  let height = Math.round(width / fitRatio);
+  if (height > area.height) {
+    height = area.height;
+    width = Math.round(height * fitRatio);
+  }
+  width = Math.min(width, area.width);
+  height = Math.round(width / fitRatio);
+  // Keep it centred where it was, and on screen.
+  const x = Math.max(area.x, Math.min(Math.round(b.x + (b.width - width) / 2), area.x + area.width - width));
+  const y = Math.max(area.y, Math.min(Math.round(b.y + (b.height - height) / 2), area.y + area.height - height));
+  w.setBounds({ x, y, width, height }, true);
+}
+ipcMain.on('window:fit-video', (e, size: { width: number; height: number } | null) => {
+  const w = BrowserWindow.fromWebContents(e.sender);
+  if (process.platform !== 'darwin' || !w) return;
+  if (!size) {
+    fitRatio = 0;
+    w.setAspectRatio(0);
+    w.setMinimumSize(MIN_W, MIN_H);
+    const before = boundsBeforeFit;
+    boundsBeforeFit = null;
+    if (!before) return;
+    // Closing from fullscreen: the window leaves it afterwards, back to the video's shape, so put it back once it has.
+    if (w.isFullScreen()) w.once('leave-full-screen', () => setTimeout(() => w.isDestroyed() || w.setBounds(before, true), 50));
+    else w.setBounds(before, true);
+    return;
+  }
+  if (!(size.width > 0 && size.height > 0)) return;
+  fitRatio = size.width / size.height;
+  if (!boundsBeforeFit && !w.isFullScreen()) boundsBeforeFit = w.getBounds();
+  // A wide film at the usual width is shorter than the app's minimum height.
+  w.setMinimumSize(320, 180);
+  w.setAspectRatio(fitRatio);
+  fitWindow(w);
+});
+ipcMain.on('window:buttons', (e, show: boolean) => {
+  if (process.platform === 'darwin') (BrowserWindow.fromWebContents(e.sender) ?? win)?.setWindowButtonVisibility(!!show);
+});
 
 app.on('second-instance', showMainWindow);
 
 if (isFirstInstance)
   app.whenReady().then(() => {
     protocol.handle(THUMBS_SCHEME, (req) => playback.thumbnailSheet(req.url));
+    protocol.handle(APP_SCHEME, serveApp);
     setAppMenu();
     createWindow();
     updater.start();

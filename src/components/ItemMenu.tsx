@@ -1,5 +1,5 @@
 import { useEffect, useLayoutEffect, useRef, useState } from 'react';
-import { TICKS_PER_SECOND, type Item } from '../api/jellyfin';
+import { TICKS_PER_SECOND, itemLabel, type Item } from '../api/jellyfin';
 import { useApp } from '../ctx';
 import { useOpen } from './Card';
 import { CheckIcon, HeartIcon, PlayIcon, RestartIcon } from './Icons';
@@ -77,7 +77,7 @@ export default function ItemMenu({ at, onClose, onChanged }: { at: MenuAt; onClo
   };
 
   return (
-    <div className="menu" role="menu" aria-label={it.Name} ref={ref} style={pos} onKeyDown={onKeyDown} onContextMenu={(e) => e.preventDefault()}>
+    <div className="menu" role="menu" aria-label={itemLabel(it)} ref={ref} style={pos} onKeyDown={onKeyDown} onContextMenu={(e) => e.preventDefault()}>
       {playable && (
         <button role="menuitem" onClick={run(() => play(it))}>
           <PlayIcon size={16} /> {hasResume ? 'Resume' : 'Play'}

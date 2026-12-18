@@ -1,12 +1,15 @@
 // Builds the Mac app from this checkout and installs it as /Applications/Marquee.app, replacing
 // the one there. Run it again whenever the code changes:  npm run mac  (or  npm run mac -- --no-open)
 //
-// The Mac app plays video with the web version's player (src/macPlayer.ts). It's signed ad hoc,
-// not with a developer ID: it's for this Mac only.
+// The Mac app plays video with the web version's player (src/macPlayer.ts). It's not signed with a
+// developer ID: it's for this Mac only. It's signed with this Mac's own "Marquee Local Signing"
+// certificate if  npm run mac:signing  has made one (so the keychain doesn't ask for your password
+// after every update), and ad hoc otherwise.
 import { execFileSync, spawnSync } from 'node:child_process';
 import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { IDENTITY, signingIdentity } from './mac-signing.mjs';
 
 const root = path.join(path.dirname(fileURLToPath(import.meta.url)), '..');
 const dest = '/Applications/Marquee.app';
@@ -49,10 +52,13 @@ if (isRunning()) {
   }
 }
 
-// 3. Replace the installed app, and sign the copy ad hoc so macOS will run it.
+// 3. Replace the installed app, and sign the copy so macOS will run it.
 fs.rmSync(dest, { recursive: true, force: true });
 execFileSync('ditto', [built, dest]);
-execFileSync('codesign', ['--force', '--deep', '--sign', '-', dest], { stdio: 'ignore' });
+const identity = signingIdentity();
+if (identity) console.log(`\nSigning with "${IDENTITY}"…`);
+else console.log('\nSigning ad hoc. Run  npm run mac:signing  once so updates stop asking for your keychain password.');
+execFileSync('codesign', ['--force', '--deep', '--sign', identity || '-', dest], { stdio: identity ? 'inherit' : 'ignore' });
 
 const version = JSON.parse(fs.readFileSync(path.join(root, 'package.json'), 'utf8')).version;
 let commit = '';

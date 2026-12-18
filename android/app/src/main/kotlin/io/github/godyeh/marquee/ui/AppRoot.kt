@@ -50,6 +50,7 @@ import androidx.navigation.navArgument
 import io.github.godyeh.marquee.R
 import io.github.godyeh.marquee.core.Item
 import io.github.godyeh.marquee.core.TICKS_PER_SECOND
+import io.github.godyeh.marquee.core.itemLabel
 import io.github.godyeh.marquee.player.PlayRequest
 import io.github.godyeh.marquee.ui.components.Pressable
 import io.github.godyeh.marquee.ui.screens.DetailScreen
@@ -200,7 +201,7 @@ fun ActionsSheet(item: Item, onDismiss: () -> Unit) {
     ) {
         Column(Modifier.fillMaxWidth().padding(bottom = MqSpace.sp6)) {
             Text(
-                item.seriesName?.let { "$it · ${item.name}" } ?: item.name,
+                itemLabel(item),
                 color = MqColor.muted,
                 style = MaterialTheme.typography.bodyMedium,
                 maxLines = 1,

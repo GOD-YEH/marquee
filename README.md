@@ -81,6 +81,10 @@ In every app: uses Jellyfin 10.10+ media segments, and the next episode plays au
 | 🖼️ **Scrubbing previews** | A thumbnail of each moment above the timeline while you scrub (when the server has made trickplay images) |
 | 🎧 **Remembered tracks** | Choose Japanese audio or other subtitles once, and the rest of the show plays the same way |
 | 💬 **Subtitles** | Windows and web: pick from your installed fonts (Chinese, Japanese and Korean included, each previewed in its own typeface), size, colour, outline, shadow, position and delay; *Use my style* even overrides ASS |
+| 🎨 **Styled subtitles** | ASS and SSA subtitles keep their own fonts, colours and signs, using the fonts attached to the video: mpv on Windows, libass in the browser on the web and Mac |
+| 🔬 **Upscaling** | Web and Mac: videos smaller than the screen are enlarged with AMD FidelityFX Super Resolution on the graphics chip, so edges stay crisp instead of going soft (switch in the player's Video settings) |
+| 🫧 **Liquid Glass** | Mac (macOS 26+): the player's controls sit on the system's own clear glass over the video |
+| ⌨️ **Your own keys** | Change any player shortcut in Settings: click it and press the new key |
 | 📱 **On Android** | Picture-in-picture, notification and lock-screen controls, swipe to scrub or change volume and brightness, double-tap to skip 10 s |
 | 🔑 **Sign in** | Password or Quick Connect (approve a 6-digit code in another Jellyfin app) |
 | 🔄 **Updates** | Windows: the installed version updates itself from GitHub releases; the portable one tells you when a new version is out |
@@ -107,8 +111,11 @@ On a Mac, build Marquee and install it in Applications (run it again after pulli
 
 ```bash
 npm install
+npm run mac:signing   # once: a signing certificate in your login keychain
 npm run mac           # → /Applications/Marquee.app, then opens it
 ```
+
+With the certificate, macOS treats each new build as the same app, so it asks for your password to read Marquee's saved sign-in only once (choose Always Allow) instead of after every update. On macOS 26 and later the player's controls sit on the system's Liquid Glass.
 
 Build an installer and a portable exe:
 
@@ -136,7 +143,7 @@ npm run web:build     # → dist-web/
 Pages have real addresses (`/item/…`, `/library/…`, `/search?q=…`), so the host must answer unknown paths with `index.html` (the SPA fallback most hosts offer).
 
 - **Same address scheme as your server.** A page served over https can't talk to an `http://` Jellyfin server, so serve both over https, or both over http on your own network.
-- **CORS.** The browser calls your Jellyfin server directly. Jellyfin allows this by default; a reverse proxy in front of it must pass the CORS headers through.
+- **CORS.** The browser calls your Jellyfin server directly. Jellyfin allows this by default; a reverse proxy in front of it must pass the CORS headers through, video included (upscaling reads the video's frames, which a browser allows only with CORS).
 - **Playback.** Files the browser can decode play as they are; anything else (most MKV with DTS or TrueHD audio, 10-bit H.264, picture subtitles) is converted by the server, so its transcoding has to work.
 - **Sign-in** lasts until the tab is closed. Video and thumbnail addresses carry your access token, because a browser video can't send it any other way.
 
@@ -187,6 +194,7 @@ Design, UX and engineering rules shared by the desktop, web and Android clients 
 | `npm run mock` | Start a fake Jellyfin on `http://127.0.0.1:8097` (user `tester`, password `test`) with sample movies and shows, a generated video, SRT/ASS subtitles, intro/outro markers, trickplay thumbnails, Quick Connect and progress tracking |
 | `npm run dist` | Build the Windows installer and portable exe |
 | `npm run mac` | Build the Mac app and install it in Applications, replacing the copy there (`-- --no-open` to leave it closed) |
+| `npm run mac:signing` | Make the "Marquee Local Signing" certificate in your login keychain, once, so `npm run mac` signs builds with it |
 | `npm run icons` | Redraw the Windows and iPhone icons from `docs/logo.svg` |
 | `npm run web:dev` | Run the web version with hot reload on `http://localhost:5174` |
 | `npm run web:build` | Build the web version into `dist-web/` |

@@ -59,14 +59,31 @@ fun formatClock(totalSeconds: Long): String {
     return if (h > 0) "%d:%02d:%02d".format(h, m, sec) else "%d:%02d".format(m, sec)
 }
 
-/** The line under a card title. */
-fun cardMeta(it: Item, landscape: Boolean): String = when {
-    it.type == "Episode" && landscape -> listOf(episodeLabel(it), it.name).filter { s -> s.isNotEmpty() }.joinToString(" · ")
-    it.type == "Episode" -> episodeLabel(it)
-    it.type == "Series" && it.childCount != null && it.childCount > 0 -> seasonsLabel(it.childCount)
-    it.type == "Person" -> ""
-    else -> it.productionYear?.toString().orEmpty()
+/** The show an episode or season belongs to, when the server says. */
+private fun showName(it: Item): String? =
+    it.seriesName?.takeIf { s -> s.isNotEmpty() && (it.type == "Episode" || it.type == "Season") }
+
+/**
+ * A card's title. Episodes and seasons lead with the show's name, so a card never reads only
+ * "Season 2" or an episode's name. Same rule as desktop and web.
+ */
+fun cardTitle(it: Item): String = showName(it) ?: it.name
+
+/** The line under a card title: "S1 · E3 · Fog Bank" or "Season 2 · 2024" under a show's name. */
+fun cardMeta(it: Item): String {
+    val show = showName(it)
+    val year = it.productionYear?.toString().orEmpty()
+    return when {
+        it.type == "Episode" -> listOf(episodeLabel(it), if (show != null) it.name else "").filter { s -> s.isNotEmpty() }.joinToString(" · ")
+        show != null -> listOf(it.name, year).filter { s -> s.isNotEmpty() }.joinToString(" · ")
+        it.type == "Series" && it.childCount != null && it.childCount > 0 -> seasonsLabel(it.childCount)
+        it.type == "Person" -> ""
+        else -> year
+    }
 }
+
+/** An item's full name for menus and read-aloud labels: "Show · Season 2" for seasons and episodes. */
+fun itemLabel(it: Item): String = showName(it)?.let { s -> "$s · ${it.name}" } ?: it.name
 
 /** Quality badges (4K, HDR, Dolby Vision, Atmos, 5.1 …) for a media source. Same rules as desktop. */
 fun mediaBadges(src: MediaSource?): List<String> {

@@ -75,11 +75,15 @@ PlayResY: 1080
 Format: Name, Fontname, Fontsize, PrimaryColour, SecondaryColour, OutlineColour, BackColour, Bold, Italic, Underline, StrikeOut, ScaleX, ScaleY, Spacing, Angle, BorderStyle, Outline, Shadow, Alignment, MarginL, MarginR, MarginV, Encoding
 Style: Default,Georgia,64,&H0000E1FF,&H000000FF,&H00402000,&H80000000,0,1,0,0,100,100,0,0,1,3,1,2,40,40,50,1
 Style: Sign,Trebuchet MS,48,&H00FFFFFF,&H000000FF,&H00804000,&H00000000,1,0,0,0,100,100,2,0,1,2,0,8,40,40,60,1
+Style: Attached,Liberation Sans,44,&H00FFFFFF,&H000000FF,&H00000000,&H00000000,1,0,0,0,100,100,0,0,1,2,0,7,60,40,60,1
+Style: CJK,Mock Missing Font,56,&H00FFFFFF,&H000000FF,&H00000000,&H80000000,0,0,0,0,100,100,0,0,1,3,1,2,40,40,120,1
 
 [Events]
 Format: Layer, Start, End, Style, Name, MarginL, MarginR, MarginV, Effect, Text
 ${Array.from({ length: Math.floor(DURATION / 5) }, (_, i) => `Dialogue: 0,${assTime(i * 5 + 0.5)},${assTime(i * 5 + 4.5)},Default,,0,0,0,,Styled ASS line ${i + 1} (Georgia, italic, amber)`).join('\n')}
 ${Array.from({ length: Math.floor(DURATION / 10) }, (_, i) => `Dialogue: 1,${assTime(i * 10)},${assTime(i * 10 + 8)},Sign,,0,0,0,,{\\fad(300,300)}SIGN: Harbor Station`).join('\n')}
+${Array.from({ length: Math.floor(DURATION / 10) }, (_, i) => `Dialogue: 2,${assTime(i * 10)},${assTime(i * 10 + 8)},Attached,,0,0,0,,In the attached font (Liberation Sans)`).join('\n')}
+${Array.from({ length: Math.floor(DURATION / 5) }, (_, i) => `Dialogue: 0,${assTime(i * 5 + 0.5)},${assTime(i * 5 + 4.5)},CJK,,0,0,0,,${ZH_LINES[i % ZH_LINES.length]}`).join('\n')}
 `,
 );
 
@@ -130,6 +134,8 @@ const source = (id, name = 'Default', hdr = true) => ({
   MediaStreams: streams(hdr),
   DefaultAudioStreamIndex: 1,
   DefaultSubtitleStreamIndex: 2,
+  // A font attached to the file, as MKVs with styled subtitles carry: the styled track's "Attached" style uses it.
+  MediaAttachments: [{ Index: 0, Codec: 'woff2', MimeType: 'font/woff2', FileName: 'LiberationSans.woff2', DeliveryUrl: `/Videos/${id}/${id}/Attachments/0` }],
 });
 
 const items = new Map();
@@ -336,13 +342,15 @@ const log = (line) => {
   fs.appendFileSync(path.join(ROOT, 'requests.log'), `${new Date().toISOString()} ${line}\n`);
   console.log(line);
 };
+// Like Jellyfin, which allows any site by default (its CorsHosts setting is "*"): on every response,
+// video included, so the web player's upscaling can read the frames.
+const CORS = {
+  'Access-Control-Allow-Origin': '*',
+  'Access-Control-Allow-Headers': 'Authorization, Content-Type, Range, X-Emby-Token, X-Emby-Authorization',
+  'Access-Control-Allow-Methods': 'GET, HEAD, POST, DELETE, OPTIONS',
+};
 const send = (res, code, body, type = 'application/json') => {
-  res.writeHead(code, {
-    'Content-Type': type,
-    'Access-Control-Allow-Origin': '*',
-    'Access-Control-Allow-Headers': 'Authorization, Content-Type, X-Emby-Token, X-Emby-Authorization',
-    'Access-Control-Allow-Methods': 'GET, POST, DELETE, OPTIONS',
-  });
+  res.writeHead(code, { 'Content-Type': type, ...CORS });
   res.end(body === undefined ? '' : typeof body === 'string' || Buffer.isBuffer(body) ? body : JSON.stringify(body));
 };
 const authed = (req, q) => {
@@ -467,7 +475,17 @@ const server = http.createServer(async (req, res) => {
   if (p === '/Items/Latest') {
     const parent = q.get('parentId');
     const type = parent === 'v-shows' ? 'Series' : 'Movie';
-    return send(res, 200, sortItems([...items.values()].filter((x) => x.Type === type), 'DateCreated', 'Descending').slice(0, Number(q.get('limit') || 20)).map(withUserData));
+    let list = sortItems([...items.values()].filter((x) => x.Type === type), 'DateCreated', 'Descending');
+    // Like Jellyfin, which groups new episodes: the newest show comes back as the season they
+    // arrived in, the next as its one new episode, so cards for both can be checked.
+    if (type === 'Series')
+      list = list.map((s, i) => {
+        const seasons = [...items.values()].filter((x) => x.Type === 'Season' && x.SeriesId === s.Id);
+        if (i === 0 && seasons.length) return seasons[seasons.length - 1];
+        if (i === 1) return episodesOf(s.Id).at(-1) ?? s;
+        return s;
+      });
+    return send(res, 200, list.slice(0, Number(q.get('limit') || 20)).map(withUserData));
   }
   if (p === '/Items') return send(res, 200, page(queryItems(q), q));
   if (p === '/Genres') {
@@ -552,10 +570,10 @@ const server = http.createServer(async (req, res) => {
     if (m) {
       const start = m[1] ? Number(m[1]) : 0;
       const end = m[2] ? Math.min(Number(m[2]), size - 1) : size - 1;
-      res.writeHead(206, { 'Content-Type': 'video/x-matroska', 'Content-Range': `bytes ${start}-${end}/${size}`, 'Content-Length': end - start + 1, 'Accept-Ranges': 'bytes' });
+      res.writeHead(206, { 'Content-Type': 'video/x-matroska', 'Content-Range': `bytes ${start}-${end}/${size}`, 'Content-Length': end - start + 1, 'Accept-Ranges': 'bytes', ...CORS });
       return fs.createReadStream(VIDEO, { start, end }).pipe(res);
     }
-    res.writeHead(200, { 'Content-Type': 'video/x-matroska', 'Content-Length': size, 'Accept-Ranges': 'bytes' });
+    res.writeHead(200, { 'Content-Type': 'video/x-matroska', 'Content-Length': size, 'Accept-Ranges': 'bytes', ...CORS });
     return fs.createReadStream(VIDEO).pipe(res);
   }
   if (parts[0] === 'Videos' && parts[2]?.toLowerCase() === 'trickplay') {
@@ -563,6 +581,12 @@ const server = http.createServer(async (req, res) => {
     const svg = items.get(parts[1])?.Trickplay && parts[3] === '320' && Number.isInteger(n) ? trickplaySheet(n) : null;
     log(`trickplay item=${parts[1]} sheet=${parts[4]} source=${q.get('mediaSourceId')}${svg ? '' : ' -> 404'}`);
     return svg ? send(res, 200, svg, 'image/svg+xml') : send(res, 404);
+  }
+  if (parts[0] === 'Videos' && parts[3] === 'Attachments') {
+    // Liberation Sans (SIL Open Font License), the fallback font that ships with the subtitle renderer.
+    const font = path.resolve('node_modules/jassub/dist/default.woff2');
+    log(`attachment item=${parts[1]} index=${parts[4]}`);
+    return fs.existsSync(font) && parts[4] === '0' ? send(res, 200, fs.readFileSync(font), 'font/woff2') : send(res, 404);
   }
   if (parts[0] === 'Videos' && parts[3] === 'Subtitles') {
     const file = { 2: 'en.srt', 3: 'zh.srt', 4: 'styled.ass' }[parts[4]];
