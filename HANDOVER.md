@@ -2,7 +2,7 @@
 
 Where Marquee stands right now, for whoever picks it up next: you, or a Claude Code session on the other computer. Work moves between a Mac and a Windows PC, and this file is how each side knows what the other did. Read it first; update it before you stop (see [Keeping this file current](#keeping-this-file-current)).
 
-**Last updated:** 2026-12-14, on the Mac, on branch `feature/player-polish`.
+**Last updated:** 2026-12-18, on the Mac, on branch `feature/player-polish`.
 
 ## Where things stand
 
@@ -54,7 +54,7 @@ npm run dev         # second terminal: the desktop app with hot reload
 
 ## Testing tricks
 
-- **The fake server** (`npm run mock`) has movies and shows, a generated video, SRT and ASS subtitles, intro and outro markers, trickplay thumbnails, Quick Connect and progress tracking. Its pictures are SVG, which the Android app doesn't draw, so Android shows placeholders for artwork. That's not a bug.
+- **The fake server** (`npm run mock`) has movies and shows (its Recently Added in Shows returns a season and an episode first, as Jellyfin does), a generated video, SRT and ASS subtitles, intro and outro markers, trickplay thumbnails, Quick Connect and progress tracking. Its pictures are SVG, which the Android app doesn't draw, so Android shows placeholders for artwork. That's not a bug.
 - **Web and Mac playback against the fake server** works directly: its PlaybackInfo reply says the sample can direct-play. To test the converted-stream (HLS) path, make an HLS copy of the sample video with `ffmpeg -c copy -f hls`, and put a small relay in front of the fake server that sets `TranscodingUrl` to the playlist and serves its files with CORS headers.
 - **A server that's on but stuck:** `node -e "require('net').createServer(() => {}).listen(8097)"` accepts connections and never answers. Sign in against the fake server, quit the app, stop the fake server, start this on the same port, then start the app again.
 - **The Mac app:** `npm run mac` installs it; `npm run dev` runs it with hot reload and the same player. To drive the installed app from a script, start it with `open -a Marquee --args --remote-debugging-port=9223`.
@@ -106,6 +106,7 @@ Keep this file about the present. Trim the log to the last 10 entries; git histo
 
 Newest first: date, computer, what was done, what's next.
 
+- **2026-12-18, Mac.** Still on `feature/player-polish`: season and episode cards lead with the show's name everywhere (one rule per platform: `cardLines`/`itemLabel` in `src/api/jellyfin.ts`, `cardTitle`/`cardMeta`/`itemLabel` in Android's `Format.kt`, with a unit test). The fake server's Recently Added in Shows now returns a season and a single episode, as Jellyfin does when it groups new episodes. Tested in the web version against the fake server; Android lint, tests and build pass. Windows uses the same React cards, so nothing extra to check there beyond a look at Recently Added.
 - **2026-12-14, Mac.** Still on `feature/player-polish`: upscaling like Infuse's on the Mac and web (AMD FSR 1 in WebGL 2, on by default, a switch in the player's Video settings, off for HDR), and clearer Mac glass (clear style, slightly dimmed, for the bar and buttons; darker frosted glass for the settings panel). The fake server now sends CORS headers on video, as Jellyfin does. Tested in a separately named Mac build and the web version against the fake server: FSR on a 640×360 test clip (crisper text and edges), no dropped frames at 2880×1620 or 4096×2304, HDR left alone, the switch, and the glass over bright video. Not tried on a real server yet. Nothing here changes Windows: mpv's state has no upscaling, so the switch stays hidden there.
 - **2026-12-14, Mac.** Still on `feature/player-polish`: real Liquid Glass behind the Mac player's controls (replacing the CSS imitation), a Mac-style player layout (window buttons in the corner, title on their line, Close below, solid icons, no focus ring after a click), smoother scrolling (rows no longer re-render on every scroll step, no blur on poster badges), and builds signed with a local certificate so updates stop asking for the password. Tested in a separately named build against the fake server: glass over the playing video, settings panel, fullscreen in and out, Esc, the window coming back on close, and idle hiding. Next: Windows check 9, then merge #10 and #11.
 - **2026-12-14, Mac.** Still on `feature/player-polish`: screens slide in, Skip Intro stays in one place, and on the Mac the window fits the video, the player and buttons use Liquid Glass, and videos open in the window. Tested in the installed app against the fake server. Windows should look the same as before apart from the transitions and Skip Intro (check 8 covers the player).

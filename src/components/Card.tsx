@@ -1,4 +1,4 @@
-import { episodeLabel, progressPct, remaining, type Item } from '../api/jellyfin';
+import { cardLines, itemLabel, progressPct, type Item } from '../api/jellyfin';
 import { useApp } from '../ctx';
 import Img from './Img';
 import { CheckIcon, PlayIcon } from './Icons';
@@ -39,15 +39,8 @@ export default function Card({ item, variant = 'poster', playOnClick = false }: 
   const img = variant === 'landscape' ? jf.landscape(item, 560) : jf.poster(item, 360);
 
   const activate = () => (playOnClick ? play(item) : open(item));
-  const title = item.Type === 'Episode' && variant === 'landscape' ? item.SeriesName || item.Name : item.Name;
-  const sub =
-    item.Type === 'Episode'
-      ? `${episodeLabel(item)}${variant === 'landscape' ? ` · ${item.Name}` : ''}`
-      : pct > 0 && variant === 'landscape'
-        ? remaining(item)
-        : item.ProductionYear
-          ? String(item.ProductionYear)
-          : '';
+  const { title, sub } = cardLines(item, variant === 'landscape');
+  const label = itemLabel(item);
 
   return (
     <div
@@ -71,10 +64,10 @@ export default function Card({ item, variant = 'poster', playOnClick = false }: 
         openMenu(item, e.clientX, e.clientY);
       }}
       aria-haspopup="menu"
-      title={item.Name}
+      title={label}
     >
       <div className="card-art">
-        <Img src={img} alt={item.Name} />
+        <Img src={img} alt={label} />
         {played && (
           <span className="badge-check">
             <CheckIcon size={14} />
@@ -94,7 +87,7 @@ export default function Card({ item, variant = 'poster', playOnClick = false }: 
               play(item);
             }}
             title="Play"
-            aria-label={`Play ${item.Name}`}
+            aria-label={`Play ${label}`}
             tabIndex={-1}
           >
             <PlayIcon size={22} />

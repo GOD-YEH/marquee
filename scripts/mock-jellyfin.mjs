@@ -475,7 +475,17 @@ const server = http.createServer(async (req, res) => {
   if (p === '/Items/Latest') {
     const parent = q.get('parentId');
     const type = parent === 'v-shows' ? 'Series' : 'Movie';
-    return send(res, 200, sortItems([...items.values()].filter((x) => x.Type === type), 'DateCreated', 'Descending').slice(0, Number(q.get('limit') || 20)).map(withUserData));
+    let list = sortItems([...items.values()].filter((x) => x.Type === type), 'DateCreated', 'Descending');
+    // Like Jellyfin, which groups new episodes: the newest show comes back as the season they
+    // arrived in, the next as its one new episode, so cards for both can be checked.
+    if (type === 'Series')
+      list = list.map((s, i) => {
+        const seasons = [...items.values()].filter((x) => x.Type === 'Season' && x.SeriesId === s.Id);
+        if (i === 0 && seasons.length) return seasons[seasons.length - 1];
+        if (i === 1) return episodesOf(s.Id).at(-1) ?? s;
+        return s;
+      });
+    return send(res, 200, list.slice(0, Number(q.get('limit') || 20)).map(withUserData));
   }
   if (p === '/Items') return send(res, 200, page(queryItems(q), q));
   if (p === '/Genres') {

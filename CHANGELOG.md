@@ -31,6 +31,7 @@ Desktop releases are on [GitHub Releases](https://github.com/GOD-YEH/marquee/rel
 
 ### Changed
 
+- Season and episode cards lead with the show's name, on every screen and in all three apps. When Jellyfin groups new episodes in Recently Added, the card used to say only the season's name ("Season 2"); now it shows the show's name with "Season 2" under it. Episode cards show the show's name over "S1 · E3 · Episode name". Right-click menus and screen readers say both too.
 - Skip Intro and Up Next stay in one place, above the controls, instead of dropping to the corner when the controls hide.
 - Scrolling is smoother: rows of posters no longer redraw on every scroll step, and the episode-count badge on posters no longer blurs what's behind it (one blur per poster made long lists stutter).
 - Clicking a player button no longer leaves a focus ring around it. Moving through the buttons with Tab still shows it.

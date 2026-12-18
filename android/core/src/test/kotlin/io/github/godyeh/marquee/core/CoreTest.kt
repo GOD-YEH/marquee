@@ -39,6 +39,24 @@ class FormatTest {
         assertEquals("1:02:05", formatClock(3725))
     }
 
+    @Test fun cardText() {
+        // Seasons and episodes lead with the show's name.
+        val season = Item(type = "Season", name = "Season 2", seriesName = "Harbor Lights", productionYear = 2024)
+        assertEquals("Harbor Lights", cardTitle(season))
+        assertEquals("Season 2 · 2024", cardMeta(season))
+        assertEquals("Harbor Lights · Season 2", itemLabel(season))
+        val ep = Item(type = "Episode", name = "Fog Bank", seriesName = "Harbor Lights", parentIndexNumber = 1, indexNumber = 3)
+        assertEquals("Harbor Lights", cardTitle(ep))
+        assertEquals("S1 · E3 · Fog Bank", cardMeta(ep))
+        // Without the show's name, the item's own name stays the title and isn't repeated.
+        val lone = Item(type = "Episode", name = "Fog Bank", parentIndexNumber = 1, indexNumber = 3)
+        assertEquals("Fog Bank", cardTitle(lone))
+        assertEquals("S1 · E3", cardMeta(lone))
+        val movie = Item(type = "Movie", name = "Northbound", productionYear = 2023)
+        assertEquals("Northbound", cardTitle(movie))
+        assertEquals("2023", cardMeta(movie))
+    }
+
     @Test fun badges() {
         val src = MediaSource(
             mediaStreams = listOf(

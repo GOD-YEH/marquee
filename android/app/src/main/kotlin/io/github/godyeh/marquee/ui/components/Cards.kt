@@ -46,6 +46,7 @@ import coil3.compose.AsyncImage
 import io.github.godyeh.marquee.R
 import io.github.godyeh.marquee.core.Item
 import io.github.godyeh.marquee.core.cardMeta
+import io.github.godyeh.marquee.core.cardTitle
 import io.github.godyeh.marquee.core.progressPct
 import io.github.godyeh.marquee.ui.LocalApp
 import io.github.godyeh.marquee.ui.LocalNav
@@ -102,8 +103,8 @@ fun ItemCard(item: Item, width: Dp, landscape: Boolean = false, playOnClick: Boo
     val pressed by source.collectIsPressedAsState()
     val focused by source.collectIsFocusedAsState()
     val scale = pressScale(pressed)
-    val title = if (item.type == "Episode" && landscape) item.seriesName ?: item.name else item.name
-    val meta = cardMeta(item, landscape)
+    val title = cardTitle(item)
+    val meta = cardMeta(item)
     val art = if (landscape) jf.landscape(item) else if (item.type == "Person") jf.image(item.id, "Primary", item.imageTags["Primary"], 400) else jf.poster(item)
     val open = { if (playOnClick && item.isPlayable) nav.play(item) else nav.open(item) }
     Column(

@@ -405,6 +405,32 @@ export function episodeLabel(it: Item) {
   return `${s}${s && e ? ' · ' : ''}${e}`;
 }
 
+/** The show an episode or season belongs to, when the server says. */
+function showName(it: Item) {
+  return (it.Type === 'Episode' || it.Type === 'Season') && it.SeriesName ? it.SeriesName : undefined;
+}
+
+/**
+ * A card's two lines. Episodes and seasons lead with the show's name, so a card never reads only
+ * "Season 2" or an episode's name: the show, then "S1 · E3 · Fog Bank" or "Season 2 · 2024".
+ */
+export function cardLines(it: Item, landscape = false): { title: string; sub: string } {
+  const show = showName(it);
+  const year = it.ProductionYear ? String(it.ProductionYear) : '';
+  let sub: string;
+  if (it.Type === 'Episode') sub = [episodeLabel(it), show ? it.Name : ''].filter(Boolean).join(' · ');
+  else if (show) sub = [it.Name, year].filter(Boolean).join(' · ');
+  else if (landscape && progressPct(it) > 0) sub = remaining(it);
+  else sub = year;
+  return { title: show ?? it.Name, sub };
+}
+
+/** An item's full name for menus and tooltips: "Show · Season 2" for seasons and episodes. */
+export function itemLabel(it: Item) {
+  const show = showName(it);
+  return show ? `${show} · ${it.Name}` : it.Name;
+}
+
 export function progressPct(it: Item) {
   const ud = it.UserData;
   if (!ud) return 0;
