@@ -490,6 +490,12 @@ html.overlay-mode body {
   color: var(--text-3);
   white-space: nowrap;
 }
+/* A line of explanation under a row whose control is too wide to leave room beside its label. */
+.ov .row-note {
+  margin: -6px 0 4px;
+  font-size: var(--fs-cap);
+  color: var(--text-3);
+}
 .ov .row-ctl {
   margin-left: auto;
   display: flex;

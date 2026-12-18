@@ -22,8 +22,9 @@
 import { authHeader } from '../api/jellyfin';
 import { fetchJson, REQUEST_TIMEOUT_MS } from '../../electron/http';
 import { PLAYER_DEFAULTS, REMEMBERED_PROPS } from '../../electron/types';
-import type { OverlayCommand, OverlayState, PlayRequest, PlayerEvent, PlayerProp, PlayerProps, Session, TrackInfo, UpscalingState } from '../../electron/types';
-import { blankState as sharedBlankState, TICKS, titles, trickplayFor } from '../../electron/playerInfo';
+import type { OverlayCommand, OverlayState, PictureMode, PictureModeState, PlayRequest, PlayerEvent, PlayerProp, PlayerProps, Session, TrackInfo, UpscalingState } from '../../electron/types';
+// HDR video: a canvas can only show it in standard range, so it isn't upscaled or given a picture mode.
+import { blankState as sharedBlankState, isHdr, TICKS, titles, trickplayFor } from '../../electron/playerInfo';
 import { audioChoice, pickAudio, pickSub, subChoice, type AudioChoice, type SubChoice, type TrackMemory } from '../../electron/tracks';
 import { parseVtt, type Cue } from './vtt';
 import { Upscaler, type UpscaleStatus, type UpscaleView } from './upscaler';
@@ -52,12 +53,6 @@ export interface AssTrack {
 const IMAGE_SUBS = new Set(['pgs', 'pgssub', 'hdmv_pgs_subtitle', 'dvdsub', 'dvd_subtitle', 'dvbsub', 'dvb_subtitle', 'vobsub', 'xsub']);
 const isImageSub = (codec?: string) => IMAGE_SUBS.has((codec || '').toLowerCase());
 
-/** HDR video: a canvas can only show it in standard range, so it isn't upscaled. */
-function isHdr(source: any): boolean {
-  const vs = (source?.MediaStreams || []).find((x: any) => x.Type === 'Video');
-  const sdr = (v?: string) => !v || /^(SDR|Unknown)$/i.test(v);
-  return !!vs && !(sdr(vs.VideoRange) && sdr(vs.VideoRangeType));
-}
 
 type Method = 'DirectPlay' | 'Transcode';
 
@@ -93,6 +88,9 @@ export interface EngineOptions {
   /** Whether to upscale videos smaller than the screen (default on), and saving the choice. */
   upscaling?: () => boolean;
   saveUpscaling?: (on: boolean) => void;
+  /** Picture mode (Standard unless changed), and saving the choice. */
+  pictureMode?: () => PictureMode;
+  savePictureMode?: (mode: PictureMode) => void;
 }
 
 type HlsLike = { destroy(): void; recoverMediaError(): void; startLoad(at?: number): void };
@@ -123,8 +121,8 @@ export class WebPlayer {
   private canvas?: HTMLCanvasElement;
   private upscaler?: Upscaler;
   private upscaleStatus: UpscaleStatus = null;
-  /** Why the playing video can't be upscaled, if it can't. */
-  private upscaleBlocked?: UpscalingState['blocked'];
+  /** Why the playing video can't be drawn on the canvas (upscaled or given a picture mode), if it can't. */
+  private canvasBlocked?: UpscalingState['blocked'];
   /** Servers known to let the page read their video's frames (CORS), which upscaling needs. */
   private corsServers = new Set<string>();
   /** Bumped on every load and stop, so an older load that finishes late is ignored. */
@@ -372,10 +370,11 @@ export class WebPlayer {
       throw new Error("Your server can't convert this video for the browser. Check its transcoding settings.");
     }
 
-    this.upscaleBlocked = isHdr(source) ? 'hdr' : undefined;
+    this.canvasBlocked = isHdr(source) ? 'hdr' : undefined;
     const tp = trickplayFor(c.item, c.source.Id);
     this.pushState({
       upscaling: this.upscalingState(),
+      pictureMode: this.pictureModeState(),
       loading: true,
       tracks: tracksOf(c),
       trickplay: tp && {
@@ -400,12 +399,13 @@ export class WebPlayer {
       video.addEventListener('error', bad);
     });
 
-    // Upscaling reads the video's frames, which a browser allows for another site's file only when
-    // that server permits it (CORS). Jellyfin does by default; the file is asked for that way then.
+    // Upscaling and picture modes read the video's frames, which a browser allows for another site's
+    // file only when that server permits it (CORS). Jellyfin does by default; the file is asked for
+    // that way then.
     video.removeAttribute('crossorigin');
-    if (!hls && this.upscalingOn() && !this.upscaleBlocked) {
+    if (!hls && this.wantsCanvas() && !this.canvasBlocked) {
       if (await this.corsOk(s.server, url)) video.crossOrigin = 'anonymous';
-      else this.upscaleBlocked = 'unavailable';
+      else this.canvasBlocked = 'unavailable';
       if (seq !== this.loadSeq) return;
     }
 
@@ -759,10 +759,12 @@ export class WebPlayer {
         this.toggleStats();
         break;
       case 'upscaling':
-        this.opts.saveUpscaling?.(c.on);
-        // A file opened while it was off wasn't asked for in the way that lets its frames be read.
-        if (c.on && cur.method === 'DirectPlay' && !this.hls && !v.crossOrigin && !this.upscaleBlocked) {
-          this.pushState({ upscaling: this.upscalingState() });
+      case 'picture-mode':
+        if (c.type === 'upscaling') this.opts.saveUpscaling?.(c.on);
+        else this.opts.savePictureMode?.(c.mode);
+        // A file opened while neither was on wasn't asked for in the way that lets its frames be read.
+        if (this.wantsCanvas() && cur.method === 'DirectPlay' && !this.hls && !v.crossOrigin && !this.canvasBlocked) {
+          this.pushState({ upscaling: this.upscalingState(), pictureMode: this.pictureModeState() });
           void this.reload(v.currentTime);
         } else this.syncUpscaler();
         break;
@@ -802,21 +804,35 @@ export class WebPlayer {
     return this.opts.upscaling?.() ?? true;
   }
 
+  private pictureMode(): PictureMode {
+    return this.opts.pictureMode?.() ?? 'standard';
+  }
+
+  /** Whether the frames go through the canvas: upscaling on, or a picture mode other than Standard. */
+  private wantsCanvas() {
+    return this.upscalingOn() || this.pictureMode() !== 'standard';
+  }
+
+  private pictureModeState(): PictureModeState {
+    const mode = this.pictureMode();
+    return { mode, blocked: mode === 'standard' ? undefined : this.canvasBlocked };
+  }
+
   private upscalingState(): UpscalingState {
     const s = this.upscaleStatus;
-    return { on: this.upscalingOn(), blocked: this.upscaleBlocked, active: s ? { from: s.from, to: s.to } : undefined };
+    return { on: this.upscalingOn(), blocked: this.canvasBlocked, active: s ? { from: s.from, to: s.to } : undefined };
   }
 
   private upscaleView(): UpscaleView {
     const p = this.state.props;
-    return { fit: Number(p.panscan) > 0 ? 'cover' : 'contain', zoom: Math.pow(2, Number(p['video-zoom']) || 0) };
+    return { fit: Number(p.panscan) > 0 ? 'cover' : 'contain', zoom: Math.pow(2, Number(p['video-zoom']) || 0), upscale: this.upscalingOn(), mode: this.pictureMode() };
   }
 
-  /** Starts or stops the upscaler to match the setting and the playing video. */
+  /** Starts or stops the upscaler (which also applies the picture mode) to match the settings and the playing video. */
   private syncUpscaler() {
     const v = this.video;
     const canvas = this.canvas;
-    const want = !!this.cur && !!v && !!canvas && this.upscalingOn() && !this.upscaleBlocked;
+    const want = !!this.cur && !!v && !!canvas && this.wantsCanvas() && !this.canvasBlocked;
     if (!want) this.disposeUpscaler();
     else if (this.upscaler) this.upscaler.refresh();
     else {
@@ -831,16 +847,16 @@ export class WebPlayer {
           },
           () => {
             this.upscaler = undefined;
-            this.upscaleBlocked = 'unavailable';
-            this.pushState({ upscaling: this.upscalingState() });
+            this.canvasBlocked = 'unavailable';
+            this.pushState({ upscaling: this.upscalingState(), pictureMode: this.pictureModeState() });
           },
         );
       } catch (e) {
-        console.warn("Upscaling isn't available here:", e);
-        this.upscaleBlocked = 'unavailable';
+        console.warn("Upscaling and picture modes aren't available here:", e);
+        this.canvasBlocked = 'unavailable';
       }
     }
-    this.pushState({ upscaling: this.upscalingState() });
+    this.pushState({ upscaling: this.upscalingState(), pictureMode: this.pictureModeState() });
   }
 
   private disposeUpscaler() {
@@ -1015,7 +1031,16 @@ export class WebPlayer {
       `Buffered ahead: ${ahead.toFixed(1)} s`,
       q ? `Dropped frames: ${q.droppedVideoFrames} of ${q.totalVideoFrames}` : '',
       `Upscaling: ${this.upscalingLine()}`,
+      `Picture mode: ${this.pictureModeLine()}`,
     ].filter(Boolean);
+  }
+
+  private pictureModeLine(): string {
+    const m = this.pictureModeState();
+    const name = { standard: 'Standard', vivid: 'Vivid', cinema: 'Cinema' }[m.mode];
+    if (m.blocked === 'hdr') return `${name}, not used for HDR video`;
+    if (m.blocked) return `${name}, not available for this video`;
+    return name;
   }
 
   private upscalingLine(): string {

@@ -11,6 +11,7 @@ import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
 import androidx.media3.common.AudioAttributes
 import androidx.media3.common.C
+import androidx.media3.common.Effect
 import androidx.media3.common.MediaItem
 import androidx.media3.common.MediaMetadata
 import androidx.media3.common.MimeTypes
@@ -21,13 +22,16 @@ import androidx.media3.common.Tracks
 import androidx.media3.common.util.UnstableApi
 import androidx.media3.datasource.okhttp.OkHttpDataSource
 import androidx.media3.exoplayer.ExoPlayer
+import androidx.media3.effect.SingleColorLut
 import androidx.media3.exoplayer.source.DefaultMediaSourceFactory
+import androidx.media3.exoplayer.source.MediaSource as ExoSource
 import io.github.godyeh.marquee.MarqueeApp
 import io.github.godyeh.marquee.core.ITEM_FIELDS
 import io.github.godyeh.marquee.core.Item
 import io.github.godyeh.marquee.core.Jellyfin
 import io.github.godyeh.marquee.core.MediaSource
 import io.github.godyeh.marquee.core.MediaStream
+import io.github.godyeh.marquee.core.PictureMode
 import io.github.godyeh.marquee.core.PlayMethod
 import io.github.godyeh.marquee.core.PlaybackEvent
 import io.github.godyeh.marquee.core.PlaybackReport
@@ -37,8 +41,10 @@ import io.github.godyeh.marquee.core.StreamPlan
 import io.github.godyeh.marquee.core.TICKS_PER_SECOND
 import io.github.godyeh.marquee.core.Thumbs
 import io.github.godyeh.marquee.core.TrackMemory
+import io.github.godyeh.marquee.core.isHdr
 import io.github.godyeh.marquee.core.pickAudio
 import io.github.godyeh.marquee.core.pickSubtitle
+import io.github.godyeh.marquee.core.pictureModeLut
 import io.github.godyeh.marquee.core.playbackInfoRequest
 import io.github.godyeh.marquee.core.playerTitles
 import io.github.godyeh.marquee.core.promptAt
@@ -65,7 +71,17 @@ class PlayerModel(app: Application) : AndroidViewModel(app) {
     private val graph = (app as MarqueeApp).graph
     private var jf: Jellyfin? = null
 
-    val player: ExoPlayer
+    /**
+     * Rebuilt when a picture mode needs ExoPlayer's video effects and the running player wasn't
+     * set up with them (it only can be before it first plays), so the screen and media session
+     * follow this.
+     */
+    private val playerState = mutableStateOf<ExoPlayer?>(null)
+    val player: ExoPlayer get() = playerState.value!!
+    /** Whether the running player was built with video effects (it applies the picture mode). */
+    private var hasEffects = false
+    /** Makes the playing video's source again, for a rebuilt player to carry on from. */
+    private var makeSource: (() -> ExoSource)? = null
 
     var item by mutableStateOf<Item?>(null)
         private set
@@ -96,6 +112,10 @@ class PlayerModel(app: Application) : AndroidViewModel(app) {
         private set
     var fit by mutableStateOf(graph.prefs.fitToScreen)
         private set
+    var pictureMode by mutableStateOf(PictureMode.from(graph.prefs.pictureMode))
+        private set
+    /** HDR video is shown as it is, whatever the picture mode. */
+    val pictureModeBlocked: Boolean get() = pictureMode != PictureMode.Standard && source?.isHdr() == true
     var feedback by mutableStateOf<Feedback?>(null)
         private set
     var finished by mutableStateOf(false)
@@ -146,14 +166,7 @@ class PlayerModel(app: Application) : AndroidViewModel(app) {
     private var ticker: Job? = null
     private var reporter: Job? = null
 
-    init {
-        player = ExoPlayer.Builder(app)
-            .setAudioAttributes(AudioAttributes.Builder().setUsage(C.USAGE_MEDIA).setContentType(C.AUDIO_CONTENT_TYPE_MOVIE).build(), true)
-            .setHandleAudioBecomingNoisy(true)
-            .setSeekBackIncrementMs(10_000)
-            .setSeekForwardIncrementMs(10_000)
-            .build()
-        player.addListener(object : Player.Listener {
+    private val listener = object : Player.Listener {
             override fun onIsPlayingChanged(isPlaying: Boolean) {
                 playing = isPlaying
                 if (started) report(PlaybackEvent.Progress, eventName = if (isPlaying) "unpause" else "pause")
@@ -176,8 +189,11 @@ class PlayerModel(app: Application) : AndroidViewModel(app) {
             override fun onPlayerError(e: PlaybackException) {
                 onPlaybackError(e)
             }
-        })
-        PlaybackBus.player = player
+        }
+
+    init {
+        playerState.value = buildPlayer(effects = pictureMode != PictureMode.Standard)
+        PlaybackBus.player.value = player
         ticker = viewModelScope.launch {
             while (isActive) {
                 positionMs = player.currentPosition.coerceAtLeast(0)
@@ -269,10 +285,68 @@ class PlayerModel(app: Application) : AndroidViewModel(app) {
         if (p.isHls) builder.setMimeType(MimeTypes.APPLICATION_M3U8)
 
         val data = OkHttpDataSource.Factory(graph.ok).setDefaultRequestProperties(mapOf("Authorization" to jf.authorization))
-        player.setMediaSource(DefaultMediaSourceFactory(data).createMediaSource(builder.build()), startTicks / 10_000)
+        val mediaItem = builder.build()
+        val make = { DefaultMediaSourceFactory(data).createMediaSource(mediaItem) }
+        makeSource = make
+        // The effects go only on SDR video with a picture mode; anything else plays as it always has.
+        if (wantsEffects() != hasEffects) swapPlayer(wantsEffects())
+        else if (hasEffects) player.setVideoEffects(videoEffects())
+        player.setMediaSource(make(), startTicks / 10_000)
         player.prepare()
         player.playWhenReady = true
         loading = false
+    }
+
+    // ---- Picture mode (core/PictureMode.kt), applied as a colour lookup table on the GPU
+
+    private fun buildPlayer(effects: Boolean): ExoPlayer {
+        val p = ExoPlayer.Builder(getApplication())
+            .setAudioAttributes(AudioAttributes.Builder().setUsage(C.USAGE_MEDIA).setContentType(C.AUDIO_CONTENT_TYPE_MOVIE).build(), true)
+            .setHandleAudioBecomingNoisy(true)
+            .setSeekBackIncrementMs(10_000)
+            .setSeekForwardIncrementMs(10_000)
+            .build()
+        p.addListener(listener)
+        // ExoPlayer sets up its video effects only if it has them before it first prepares.
+        if (effects) p.setVideoEffects(videoEffects())
+        hasEffects = effects
+        return p
+    }
+
+    private fun wantsEffects() = pictureMode != PictureMode.Standard && !pictureModeBlocked
+
+    private fun videoEffects(): List<Effect> =
+        if (pictureModeBlocked) emptyList() else listOfNotNull(pictureModeLut(pictureMode)?.let { SingleColorLut.createFromCube(it) })
+
+    /** Replaces the player with one built with or without video effects, keeping its volume and track choices. */
+    private fun swapPlayer(effects: Boolean) {
+        val old = player
+        old.removeListener(listener)
+        val p = buildPlayer(effects)
+        p.volume = old.volume
+        p.trackSelectionParameters = old.trackSelectionParameters
+        playerState.value = p
+        if (PlaybackBus.player.value === old) PlaybackBus.player.value = p
+        old.release()
+    }
+
+    fun choosePictureMode(mode: PictureMode) {
+        if (mode == pictureMode) return
+        pictureMode = mode
+        graph.prefs.pictureMode = mode.name
+        say(if (pictureModeBlocked) "HDR video is shown as it is" else "Picture: ${mode.label}")
+        when {
+            hasEffects -> player.setVideoEffects(videoEffects())
+            wantsEffects() -> makeSource?.let { make ->
+                // This player wasn't built with effects: a new one carries on from the same point.
+                val pos = player.currentPosition
+                val play = player.playWhenReady
+                swapPlayer(true)
+                player.setMediaSource(make(), pos)
+                player.prepare()
+                player.playWhenReady = play
+            }
+        }
     }
 
     private fun playbackError(code: String) = when (code) {
@@ -565,7 +639,7 @@ class PlayerModel(app: Application) : AndroidViewModel(app) {
         if (started) report(PlaybackEvent.Stopped)
         ticker?.cancel()
         reporter?.cancel()
-        if (PlaybackBus.player === player) PlaybackBus.player = null
+        if (PlaybackBus.player.value === player) PlaybackBus.player.value = null
         player.release()
         super.onCleared()
     }

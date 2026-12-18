@@ -2,7 +2,7 @@
 // same few parts as the control bar (Slider, segmented control, switch, icon
 // buttons) so everything shares one look.
 import { useEffect, useMemo, useState, type ReactNode } from 'react';
-import type { OverlayState, PlayerProp, TrackInfo, UpscalingState } from '../../electron/types';
+import type { OverlayState, PictureModeState, PlayerProp, TrackInfo, UpscalingState } from '../../electron/types';
 import { cmd, Slider, trackLabel } from './bits';
 import { installedSubFonts, SUB_FONTS, type SubFont } from './fonts';
 import { I, Ico } from './icons';
@@ -190,6 +190,15 @@ function upscalingHint(u: UpscalingState): string {
   return 'Works when the video is smaller than the screen';
 }
 
+/** Under the picture mode: what the chosen mode does, or why it can't. */
+function pictureModeHint(m: PictureModeState): string {
+  if (m.blocked === 'hdr') return 'HDR video is shown as it is';
+  if (m.blocked) return 'Not available for this video';
+  if (m.mode === 'vivid') return 'Richer colour, like Infuse on a wide-colour screen';
+  if (m.mode === 'cinema') return 'Deeper shadows and midtones, like a TV’s movie mode';
+  return 'The video as it was made';
+}
+
 function Video({ s }: { s: OverlayState }) {
   const p = s.props;
   const n = Number(p['video-aspect-override']);
@@ -198,7 +207,29 @@ function Video({ s }: { s: OverlayState }) {
   const signed = (v: number) => (Math.round(v) === 0 ? '0' : `${v > 0 ? '+' : ''}${Math.round(v)}`);
   return (
     <>
-      <Section title="Picture" onReset={() => reset('brightness', 'contrast', 'saturation', 'gamma')}>
+      <Section
+        title="Picture"
+        onReset={() => {
+          reset('brightness', 'contrast', 'saturation', 'gamma');
+          if (s.pictureMode && s.pictureMode.mode !== 'standard') cmd({ type: 'picture-mode', mode: 'standard' });
+        }}
+      >
+        {s.pictureMode && (
+          <>
+            <Row label="Mode">
+              <Seg
+                value={s.pictureMode.mode}
+                options={[
+                  ['standard', 'Standard'],
+                  ['vivid', 'Vivid'],
+                  ['cinema', 'Cinema'],
+                ]}
+                onChange={(m) => cmd({ type: 'picture-mode', mode: m as PictureModeState['mode'] })}
+              />
+            </Row>
+            <p className="row-note">{pictureModeHint(s.pictureMode)}</p>
+          </>
+        )}
         <SliderRow label="Brightness" min={-50} max={50} step={1} origin={0} value={p.brightness} text={signed} onChange={(v) => set('brightness', v)} onReset={() => reset('brightness')} />
         <SliderRow label="Contrast" min={-50} max={50} step={1} origin={0} value={p.contrast} text={signed} onChange={(v) => set('contrast', v)} onReset={() => reset('contrast')} />
         <SliderRow label="Saturation" min={-100} max={100} step={1} origin={0} value={p.saturation} text={signed} onChange={(v) => set('saturation', v)} onReset={() => reset('saturation')} />

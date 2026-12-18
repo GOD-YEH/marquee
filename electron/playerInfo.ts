@@ -4,6 +4,13 @@
 
 import { PLAYER_DEFAULTS, type OverlayState } from './types';
 
+/** Whether a Jellyfin media source is HDR (or Dolby Vision): picture modes leave it as it is. */
+export function isHdr(source: any): boolean {
+  const vs = (source?.MediaStreams || []).find((x: any) => x.Type === 'Video');
+  const sdr = (v?: string) => !v || /^(SDR|Unknown)$/i.test(v);
+  return !!vs && !(sdr(vs.VideoRange) && sdr(vs.VideoRangeType));
+}
+
 /** Jellyfin counts time in ticks of 100 ns. */
 export const TICKS = 10_000_000;
 

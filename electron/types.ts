@@ -38,6 +38,26 @@ export interface Settings {
   playerKeys?: KeyMap;
   /** The in-page player (web, Mac) enlarges videos smaller than the screen with FSR (src/web/upscaler.ts). On unless turned off. */
   upscaling?: boolean;
+  /** Picture mode, every player (Standard unless changed). */
+  pictureMode?: PictureMode;
+}
+
+/**
+ * Picture mode, the same maths in every player (docs/STANDARDS.md, "Picture modes"):
+ * - standard: the video as it was made.
+ * - vivid: colour stretched about 1.4 times in linear light, up to the edge of what the screen can
+ *   show, like Infuse on a wide-colour screen.
+ * - cinema: film and TV mastering's 2.4 gamma instead of about 2.2, so midtones and shadows are
+ *   deeper, like a TV's movie mode. Black and white stay where they are.
+ * HDR video is always shown as it is.
+ */
+export type PictureMode = 'standard' | 'vivid' | 'cinema';
+export const PICTURE_MODES: PictureMode[] = ['standard', 'vivid', 'cinema'];
+
+export interface PictureModeState {
+  mode: PictureMode;
+  /** Why the mode can't be applied to this video, if it can't. */
+  blocked?: 'hdr' | 'unavailable';
 }
 
 export interface WindowState {
@@ -150,6 +170,8 @@ export interface OverlayState {
   stats?: string[];
   /** Upscaling, for players that have it (the in-page player); undefined hides the setting. */
   upscaling?: UpscalingState;
+  /** Picture mode, for players that can apply it; undefined hides the setting. */
+  pictureMode?: PictureModeState;
 }
 
 /** Where updating Marquee stands (see electron/updater.ts). */
@@ -215,4 +237,5 @@ export type OverlayCommand =
   | { type: 'reset'; props: PlayerProp[] }
   | { type: 'stats' }
   | { type: 'upscaling'; on: boolean }
+  | { type: 'picture-mode'; mode: PictureMode }
   | { type: 'stop' };
