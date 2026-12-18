@@ -2,7 +2,7 @@
 
 A Jellyfin client with three apps in one repo:
 
-- **Desktop:** Electron, React and mpv. Video plays on Windows only.
+- **Desktop:** Electron and React. On Windows video plays in mpv; on macOS it plays in the web version's in-page player (`src/macPlayer.ts`).
 - **Web:** the same React app in a browser.
 - **Android:** Kotlin, Jetpack Compose and Media3.
 
@@ -23,6 +23,10 @@ The work moves between a Mac and a Windows PC. [HANDOVER.md](HANDOVER.md) and [C
 
 A Stop hook (`.claude/settings.json`, which runs `.claude/hooks/handover-reminder.mjs`) reminds you once per stop when there are changes, uncommitted or committed on this branch, newer than the last HANDOVER.md update.
 
+## The installed Mac app
+
+The user runs Marquee from `/Applications/Marquee.app` day to day, built from this repo. After a change that affects the desktop or shared app on the Mac, run `npm run mac` once it passes the checks, so the installed copy is current (it quits the open app, replaces it and reopens it). Say in your reply that it was updated, with the commit it was built from.
+
 ## Checks before pushing
 
 - Desktop and web (CI runs these): `npm run typecheck`, `npx vite build`, `node scripts/build-electron.mjs`, `npm run web:build`.
@@ -35,4 +39,4 @@ A Stop hook (`.claude/settings.json`, which runs `.claude/hooks/handover-reminde
 - Commit messages say in plain words what changes for the person using the app.
 - The repo is public: no personal details, tokens or paths from your own computer in files or commit messages.
 - The logo is `docs/logo.svg` plus the files listed in STANDARDS §2.7. After changing it, run `npm run icons`.
-- Desktop playback works on Windows only. On a Mac, test browsing in the desktop app, plus the web and Android apps.
+- mpv playback works on Windows only. On a Mac, test the Mac app (which uses the web player), the web app and Android.

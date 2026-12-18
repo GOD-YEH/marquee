@@ -3,7 +3,7 @@
 // with the browser player on top when a video plays.
 import React from 'react';
 import { createRoot } from 'react-dom/client';
-import { installBridge } from './bridge';
+import { engine, installBridge } from './bridge';
 import ErrorBoundary from '../components/ErrorBoundary';
 import './web.css';
 
@@ -23,7 +23,7 @@ Promise.all([import('../App'), import('./PlayerHost')]).then(([{ default: App },
   );
   createRoot(document.getElementById('player')!).render(
     <React.StrictMode>
-      <PlayerHost />
+      <PlayerHost engine={engine} />
     </React.StrictMode>,
   );
 });

@@ -18,6 +18,26 @@ if (isOverlay) {
       </React.StrictMode>,
     ),
   );
+} else if (window.marqueeNative) {
+  // macOS: video plays in this page with the web version's player (src/macPlayer.ts).
+  Promise.all([import('./macPlayer'), import('./App'), import('./web/PlayerHost'), import('./web/web.css')]).then(
+    async ([{ installMacPlayer }, { default: App }, { default: PlayerHost }]) => {
+      const engine = await installMacPlayer(window.marqueeNative!);
+      const player = document.body.appendChild(document.createElement('div'));
+      root.render(
+        <React.StrictMode>
+          <ErrorBoundary title="Marquee hit a problem." className="boot" onRetry={() => location.reload()}>
+            <App />
+          </ErrorBoundary>
+        </React.StrictMode>,
+      );
+      createRoot(player).render(
+        <React.StrictMode>
+          <PlayerHost engine={engine} />
+        </React.StrictMode>,
+      );
+    },
+  );
 } else {
   import('./App').then(({ default: App }) =>
     root.render(

@@ -1,9 +1,19 @@
 import fs from 'node:fs';
+import { execSync } from 'node:child_process';
 import { defineConfig, type Plugin } from 'vite';
 import react from '@vitejs/plugin-react';
 
 // The app version shown in Settings and sent to the Jellyfin server.
 const { version } = JSON.parse(fs.readFileSync(new URL('./package.json', import.meta.url), 'utf8'));
+
+// The commit being built, for the Mac app's Settings ("which build do I have?"). Blank outside git.
+function buildCommit() {
+  try {
+    return execSync('git rev-parse --short HEAD', { stdio: ['ignore', 'pipe', 'ignore'] }).toString().trim();
+  } catch {
+    return '';
+  }
+}
 
 // Content-Security-Policy for the packaged app. Scripts only from the app itself;
 // images, video and API calls may go to any server, because the Jellyfin address
@@ -15,6 +25,8 @@ const CSP = [
   "style-src 'self' 'unsafe-inline'",
   'img-src * data: blob: marquee-thumbs:',
   'media-src * blob:',
+  // hls.js (the Mac app's player) runs its stream parser in a worker made from a blob.
+  "worker-src 'self' blob:",
   'connect-src *',
   "font-src 'self' data:",
   "object-src 'none'",
@@ -30,7 +42,7 @@ const csp = (): Plugin => ({
 
 export default defineConfig({
   plugins: [react(), csp()],
-  define: { __APP_VERSION__: JSON.stringify(version), __WEB__: 'false' },
+  define: { __APP_VERSION__: JSON.stringify(version), __WEB__: 'false', __BUILD_COMMIT__: JSON.stringify(buildCommit()) },
   base: './',
   build: { outDir: 'dist', emptyOutDir: true },
   server: { port: 5173, strictPort: true },

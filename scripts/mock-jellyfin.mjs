@@ -499,7 +499,10 @@ const server = http.createServer(async (req, res) => {
   if (parts[0] === 'Items' && parts[2] === 'PlaybackInfo') {
     const it = items.get(parts[1]);
     if (!it?.MediaSources) return send(res, 404);
-    return send(res, 200, { MediaSources: it.MediaSources, PlaySessionId: `ps-${Date.now()}` });
+    // The file actually served (sample.mkv) is H.264 + AAC, which browsers play as is, so say it
+    // can play directly, as a real server does when the player's DeviceProfile allows it.
+    const MediaSources = it.MediaSources.map((m) => ({ ...m, SupportsDirectPlay: true, SupportsDirectStream: true }));
+    return send(res, 200, { MediaSources, PlaySessionId: `ps-${Date.now()}` });
   }
   if (parts[0] === 'Items' && parts.length === 2) {
     const it = items.get(parts[1]);

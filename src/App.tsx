@@ -215,8 +215,8 @@ export default function App() {
 
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
-      // The web player sits on top of the app in the same page and handles its own keys.
-      if (IS_WEB && document.documentElement.classList.contains('player-open')) return;
+      // The in-page player (web, Mac app) sits on top of the app and handles its own keys.
+      if (document.documentElement.classList.contains('player-open')) return;
       const el = e.target as HTMLElement;
       const typing = el?.tagName === 'INPUT' || el?.tagName === 'TEXTAREA' || el?.tagName === 'SELECT' || el?.isContentEditable;
       // Ctrl+F (Cmd+F on Mac) opens Search from anywhere.

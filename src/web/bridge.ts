@@ -11,6 +11,7 @@ import type { MarqueeApi } from '../../electron/preload';
 import type { PlayerProps, Session, Settings } from '../../electron/types';
 import { withChoice } from '../../electron/tracks';
 import { WebPlayer } from './player';
+import { inPagePlayerApi } from './playerApi';
 
 const SESSION_KEY = 'marquee:session';
 const SETTINGS_KEY = 'marquee:settings';
@@ -120,28 +121,7 @@ const api: MarqueeApi = {
     get: async () => ({ ...loadSettings(), mpvFound: null, mpvUnsupported: null }),
     set: async (patch) => saveSettings(patch),
   },
-  player: {
-    play: async (req) => {
-      try {
-        await engine.play(req);
-        return { ok: true };
-      } catch (e: any) {
-        await engine.stop();
-        return { ok: false, error: e?.message || String(e), status: e?.status };
-      }
-    },
-    stop: () => engine.stop(),
-    onEvent: (cb) => engine.onEvent(cb),
-  },
-  overlay: {
-    getState: async () => engine.getState(),
-    cmd: (c) => engine.command(c),
-    // The desktop player blurs the video behind the controls through mpv; the browser does it with CSS.
-    glass: () => undefined,
-    // Keys reach the controls directly in the page.
-    onKey: () => () => undefined,
-    onState: (cb) => engine.onState(cb),
-  },
+  ...inPagePlayerApi(engine),
 };
 
 export function installBridge() {

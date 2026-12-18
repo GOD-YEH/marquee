@@ -2,20 +2,21 @@
 
 Where Marquee stands right now, for whoever picks it up next: you, or a Claude Code session on the other computer. Work moves between a Mac and a Windows PC, and this file is how each side knows what the other did. Read it first; update it before you stop (see [Keeping this file current](#keeping-this-file-current)).
 
-**Last updated:** 2026-12-14, on the Mac, on branch `brand/new-logo-and-handover`.
+**Last updated:** 2026-12-14, on the Mac, on branch `feature/mac-app`.
 
 ## Where things stand
 
 | App | Released | Since the last release | Tested |
 |---|---|---|---|
-| **Desktop** (Electron + mpv) | v0.2.0, 2026-12-10 | A lot: a UI standardisation pass, quick actions, keyboard support, many fixes and the new logo. See [CHANGELOG.md](CHANGELOG.md). | On the Mac, everything but playback. **Playback needs Windows and hasn't been tested since v0.2.0.** |
+| **Desktop, Windows** (Electron + mpv) | v0.2.0, 2026-12-10 | A lot: a UI standardisation pass, quick actions, keyboard support, many fixes and the new logo. See [CHANGELOG.md](CHANGELOG.md). | **mpv playback hasn't been tested since v0.2.0** (see Check on Windows). |
+| **Desktop, Mac** (Electron + the web player) | Not released: built and installed from the repo with `npm run mac` | New on `feature/mac-app`: plays video with the web version's player | On the Mac against the fake server, installed copy: sign-in, Home, direct play with subtitles, seek, pause, fullscreen in and out, progress and Continue Watching, a show's subtitle choice saved. Not yet tried: a real server, or a file the server has to convert |
 | **Web** | Not yet (build it yourself) | The first version, on `main` | In Chromium on the Mac against the fake server: browsing, direct play, converted (HLS) streams, phone layout |
 | **Android** | Not yet (debug APK from CI) | The first version, on `main` | On an emulator (API 37) against the fake server |
 
 ## Open work
 
-- **`brand/new-logo-and-handover`:** the new logo in all three apps, `npm run icons`, these files (HANDOVER.md, CHANGELOG.md, CLAUDE.md), and a Claude Code hook that reminds a session to update them. Not merged yet.
-- No other open branches or pull requests. Pull requests #1 to #8 are merged.
+- **`feature/mac-app`:** the Mac desktop app plays video with the web player, and `npm run mac` builds it and installs it in /Applications. Not merged yet.
+- Pull requests #1 to #9 are merged (#9: the new logo, this handover, the changelog and CLAUDE.md).
 
 ## Check on Windows
 
@@ -26,7 +27,8 @@ Things changed on the Mac that only Windows can confirm. Tick them off here (del
 3. **Dropping a link or a file on the window** should do nothing. It used to replace the app with that page.
 4. **A server that stops answering** (see [Testing tricks](#testing-tricks)): the app should appear within about 4 seconds at start-up, and requests should end with "Couldn't reach the server." after 30 seconds instead of hanging.
 5. **The window buttons** at the top right should line up with the header's icons, with nothing under them.
-6. **The handover reminder.** In a Claude Code session opened on the repo folder, change a file and let Claude finish its turn without touching HANDOVER.md: it should get a reminder to update it. The hook runs `node` directly, so Node must be on PATH. Tested on the Mac only.
+6. **Windows still uses mpv.** The Mac change touches the shared start-up code (`src/main.tsx`) and the preload, which picks `window.marquee` on Windows. Play something and check it opens in mpv as before, not in the page.
+7. **The handover reminder.** In a Claude Code session opened on the repo folder, change a file and let Claude finish its turn without touching HANDOVER.md: it should get a reminder to update it. The hook runs `node` directly, so Node must be on PATH. Tested on the Mac only.
 
 ## Running it on Windows
 
@@ -49,14 +51,14 @@ npm run dev         # second terminal: the desktop app with hot reload
 ## Testing tricks
 
 - **The fake server** (`npm run mock`) has movies and shows, a generated video, SRT and ASS subtitles, intro and outro markers, trickplay thumbnails, Quick Connect and progress tracking. Its pictures are SVG, which the Android app doesn't draw, so Android shows placeholders for artwork. That's not a bug.
-- **Web playback against the fake server** needs a small relay in front of it. The fake server doesn't set `SupportsDirectPlay` on its media sources, and the web player only direct-plays sources that say so. A relay that adds `SupportsDirectPlay: true` to the `/Items/{id}/PlaybackInfo` reply is enough. To test the converted-stream (HLS) path, make an HLS copy of the sample video with `ffmpeg -c copy -f hls`, and have the relay set `TranscodingUrl` to the playlist and serve its files with CORS headers.
+- **Web and Mac playback against the fake server** works directly: its PlaybackInfo reply says the sample can direct-play. To test the converted-stream (HLS) path, make an HLS copy of the sample video with `ffmpeg -c copy -f hls`, and put a small relay in front of the fake server that sets `TranscodingUrl` to the playlist and serves its files with CORS headers.
 - **A server that's on but stuck:** `node -e "require('net').createServer(() => {}).listen(8097)"` accepts connections and never answers. Sign in against the fake server, quit the app, stop the fake server, start this on the same port, then start the app again.
-- **Desktop on a Mac:** browsing works, but playback is Windows-only for now. To drive the app from a script, start it with `--remote-debugging-port=9223`.
+- **The Mac app:** `npm run mac` installs it; `npm run dev` runs it with hot reload and the same player. To drive the installed app from a script, start it with `open -a Marquee --args --remote-debugging-port=9223`.
 - **Android emulator:** `adb shell am start` brings back an app that's already running, so for a cold start check that `adb shell pidof io.github.godyeh.marquee` prints nothing first.
 
 ## Deliberate choices (not bugs)
 
-- Desktop playback works on Windows only; on macOS the app browses and says so when you press Play.
+- mpv playback is Windows-only. The Mac app uses the web player instead, so files the Mac can't decode as they are (HEVC in MKV, TrueHD, picture subtitles) are converted by the server, as on the web. The Mac app has no auto-update: `npm run mac` is the update.
 - A resume point of 30 seconds or less starts from the beginning, in all three apps.
 - The web version keeps the sign-in in `sessionStorage`, so it ends when the tab closes. Video and thumbnail addresses carry the access token, because a browser video can't send it any other way.
 - Android keeps `res/mipmap-anydpi-v26` even though lint calls the `-v26` obsolete: renaming it breaks the build. The other remaining lint warnings (picture-in-picture, data extraction rules, long vector paths) are known and harmless.
@@ -65,9 +67,8 @@ npm run dev         # second terminal: the desktop app with hot reload
 ## Ideas for next
 
 - Release v0.3.0 once the Windows checks pass (see [Releasing](#releasing)).
-- Have the fake server set `SupportsDirectPlay`, so the web player can play its sample without a relay.
 - Android: bundle the FFmpeg audio extension, and a pass for Android TV and D-pad focus.
-- Desktop playback on macOS.
+- Mac: mpv playback (needs a macOS window setup in place of `electron/win32.ts`), or a signed build to hand out.
 
 ## Releasing
 
@@ -97,6 +98,7 @@ Keep this file about the present. Trim the log to the last 10 entries; git histo
 
 Newest first: date, computer, what was done, what's next.
 
+- **2026-12-14, Mac.** Merged PR #9 (logo and handover). On `feature/mac-app`: the Mac app plays video with the web player, `npm run mac` installs it in /Applications, and the fake server now allows direct play. Installed it on the Mac. Next: merge it, then the Windows checks above (number 6 is new).
 - **2026-12-14, Mac.** Designed a new logo and put it in all three apps; added `npm run icons`, this handover, CHANGELOG.md, CLAUDE.md and the reminder hook. Next: merge `brand/new-logo-and-handover`, then the Windows checks above.
 - **2026-12-14, Mac.** Merged PR #8: fixes from testing all three apps against the fake server (see the changelog's Unreleased section).
 - **2026-12-13, Mac.** Merged PR #7: GitHub checks for the desktop and web apps.

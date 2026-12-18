@@ -1,5 +1,6 @@
 import { useEffect, useState } from 'react';
 import type { UpdateState } from '../../electron/types';
+import { IS_MAC_APP } from '../platform';
 
 /** Where updating Marquee stands, kept current. */
 export function useUpdateState() {
@@ -20,7 +21,8 @@ export function useUpdateState() {
 export function updateText(s: UpdateState) {
   switch (s.status) {
     case 'off':
-      return 'Updates are off in development builds.';
+      // The Mac app is built from the repo on this Mac; `npm run mac` rebuilds and reinstalls it.
+      return IS_MAC_APP ? 'To update, run “npm run mac” in the Marquee folder.' : 'Updates are off in development builds.';
     case 'idle':
       return 'Not checked yet.';
     case 'checking':

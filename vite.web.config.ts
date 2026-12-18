@@ -36,7 +36,7 @@ export default defineConfig({
   // The entry and the shared screens live in src/, beside web/ rather than inside it.
   resolve: { alias: [{ find: /^\/src\//, replacement: fileURLToPath(new URL('./src/', import.meta.url)) }] },
   plugins: [react(), csp()],
-  define: { __APP_VERSION__: JSON.stringify(version), __WEB__: 'true' },
+  define: { __APP_VERSION__: JSON.stringify(version), __WEB__: 'true', __BUILD_COMMIT__: '""' },
   // Pages live at real paths (/item/…), so assets load from the site root.
   base: '/',
   // hls.js (about 600 kB) loads only when a video needs the server's stream.

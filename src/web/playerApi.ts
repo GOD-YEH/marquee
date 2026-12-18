@@ -1,0 +1,32 @@
+// window.marquee's player and controls when the player runs in the page instead of in mpv:
+// the web version (bridge.ts) and the desktop app on macOS (src/macPlayer.ts).
+import type { MarqueeApi } from '../../electron/preload';
+import type { WebPlayer } from './player';
+
+/** window.marquee's player and controls for a player that runs in the page: the web version's, and the Mac app's. */
+export function inPagePlayerApi(engine: WebPlayer): Pick<MarqueeApi, 'player' | 'overlay'> {
+  return {
+    player: {
+      play: async (req) => {
+        try {
+          await engine.play(req);
+          return { ok: true };
+        } catch (e: any) {
+          await engine.stop();
+          return { ok: false, error: e?.message || String(e), status: e?.status };
+        }
+      },
+      stop: () => engine.stop(),
+      onEvent: (cb) => engine.onEvent(cb),
+    },
+    overlay: {
+      getState: async () => engine.getState(),
+      cmd: (c) => engine.command(c),
+      // The desktop player blurs the video behind the controls through mpv; in the page CSS does it.
+      glass: () => undefined,
+      // Keys reach the controls directly in the page.
+      onKey: () => () => undefined,
+      onState: (cb) => engine.onState(cb),
+    },
+  };
+}
