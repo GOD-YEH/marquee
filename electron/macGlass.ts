@@ -28,6 +28,7 @@ interface Runtime {
   setBool: (obj: Ptr, sel: Ptr, v: boolean) => void;
   setObj: (obj: Ptr, sel: Ptr, v: Ptr) => void;
   send: (obj: Ptr, sel: Ptr) => void;
+  rgba: (cls: Ptr, sel: Ptr, r: number, g: number, b: number, a: number) => Ptr;
 }
 interface Rect {
   x: number;
@@ -64,6 +65,7 @@ function runtime(): Runtime | null {
       setBool: msg('void', ['bool']),
       setObj: msg('void', ['void *']),
       send: msg('void', []),
+      rgba: msg('void *', ['double', 'double', 'double', 'double']),
     };
   } catch (e) {
     console.warn('Liquid Glass unavailable:', e);
@@ -74,12 +76,22 @@ function runtime(): Runtime | null {
 
 export const glassAvailable = () => !!runtime();
 
-/** NSGlassEffectViewStyle */
-const STYLE_REGULAR = 0;
+/**
+ * How each kind of glass looks, following Apple's advice for media apps:
+ * - Buttons and the control bar: clear glass (NSGlassEffectViewStyle 1), which barely blurs the
+ *   video, dimmed a little so white icons stay readable over bright scenes.
+ * - Panels of text (settings): regular, frosted glass (style 0), dimmed more, so the picture and
+ *   its subtitles don't show through sharply behind the text, as in Infuse.
+ */
+const LOOK = {
+  control: { style: 1, dim: 0.3 },
+  panel: { style: 0, dim: 0.45 },
+};
 
 /** The glass views behind one window's player controls. */
 export class MacGlass {
   private views: Ptr[] = [];
+  private looks: (keyof typeof LOOK)[] = [];
   private host: Ptr = null;
 
   constructor(private win: BrowserWindow) {}
@@ -110,9 +122,15 @@ export class MacGlass {
       let v = this.views[i];
       if (!v) {
         v = r.initRect(r.id(r.cls('NSGlassEffectView'), r.sel('alloc')), r.sel('initWithFrame:'), { x: 0, y: 0, w: 1, h: 1 });
-        r.setLong(v, r.sel('setStyle:'), STYLE_REGULAR);
         r.setObj(host, r.sel('addSubview:'), v);
         this.views[i] = v;
+      }
+      const look = g.panel ? 'panel' : 'control';
+      if (this.looks[i] !== look) {
+        const { style, dim } = LOOK[look];
+        r.setLong(v, r.sel('setStyle:'), style);
+        r.setObj(v, r.sel('setTintColor:'), r.rgba(r.cls('NSColor'), r.sel('colorWithSRGBRed:green:blue:alpha:'), 0, 0, 0, dim));
+        this.looks[i] = look;
       }
       // AppKit counts y up from the bottom.
       r.setRect(v, r.sel('setFrame:'), { x: g.x, y: height - g.y - g.h, w: g.w, h: g.h });
@@ -132,6 +150,7 @@ export class MacGlass {
       r.send(v, r.sel('release'));
     }
     this.views = [];
+    this.looks = [];
     this.host = null;
   }
 }

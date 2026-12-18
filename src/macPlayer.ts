@@ -48,6 +48,8 @@ export async function installMacPlayer(native: MarqueeApi): Promise<{ engine: We
       }
     },
     saveVolume: (v) => localStorage.setItem(VOLUME_KEY, JSON.stringify(v)),
+    upscaling: () => settings.upscaling ?? true,
+    saveUpscaling: (on) => save({ upscaling: on }),
     // Like Infuse, the window takes the shape of the picture while a video plays.
     videoSize: (size) => native.overlay.fitVideo(size),
   });

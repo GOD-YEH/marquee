@@ -82,6 +82,8 @@ In every app: uses Jellyfin 10.10+ media segments, and the next episode plays au
 | 🎧 **Remembered tracks** | Choose Japanese audio or other subtitles once, and the rest of the show plays the same way |
 | 💬 **Subtitles** | Windows and web: pick from your installed fonts (Chinese, Japanese and Korean included, each previewed in its own typeface), size, colour, outline, shadow, position and delay; *Use my style* even overrides ASS |
 | 🎨 **Styled subtitles** | ASS and SSA subtitles keep their own fonts, colours and signs, using the fonts attached to the video: mpv on Windows, libass in the browser on the web and Mac |
+| 🔬 **Upscaling** | Web and Mac: videos smaller than the screen are enlarged with AMD FidelityFX Super Resolution on the graphics chip, so edges stay crisp instead of going soft (switch in the player's Video settings) |
+| 🫧 **Liquid Glass** | Mac (macOS 26+): the player's controls sit on the system's own clear glass over the video |
 | ⌨️ **Your own keys** | Change any player shortcut in Settings: click it and press the new key |
 | 📱 **On Android** | Picture-in-picture, notification and lock-screen controls, swipe to scrub or change volume and brightness, double-tap to skip 10 s |
 | 🔑 **Sign in** | Password or Quick Connect (approve a 6-digit code in another Jellyfin app) |
@@ -141,7 +143,7 @@ npm run web:build     # → dist-web/
 Pages have real addresses (`/item/…`, `/library/…`, `/search?q=…`), so the host must answer unknown paths with `index.html` (the SPA fallback most hosts offer).
 
 - **Same address scheme as your server.** A page served over https can't talk to an `http://` Jellyfin server, so serve both over https, or both over http on your own network.
-- **CORS.** The browser calls your Jellyfin server directly. Jellyfin allows this by default; a reverse proxy in front of it must pass the CORS headers through.
+- **CORS.** The browser calls your Jellyfin server directly. Jellyfin allows this by default; a reverse proxy in front of it must pass the CORS headers through, video included (upscaling reads the video's frames, which a browser allows only with CORS).
 - **Playback.** Files the browser can decode play as they are; anything else (most MKV with DTS or TrueHD audio, 10-bit H.264, picture subtitles) is converted by the server, so its transcoding has to work.
 - **Sign-in** lasts until the tab is closed. Video and thumbnail addresses carry your access token, because a browser video can't send it any other way.
 

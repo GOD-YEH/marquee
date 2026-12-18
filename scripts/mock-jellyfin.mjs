@@ -342,13 +342,15 @@ const log = (line) => {
   fs.appendFileSync(path.join(ROOT, 'requests.log'), `${new Date().toISOString()} ${line}\n`);
   console.log(line);
 };
+// Like Jellyfin, which allows any site by default (its CorsHosts setting is "*"): on every response,
+// video included, so the web player's upscaling can read the frames.
+const CORS = {
+  'Access-Control-Allow-Origin': '*',
+  'Access-Control-Allow-Headers': 'Authorization, Content-Type, Range, X-Emby-Token, X-Emby-Authorization',
+  'Access-Control-Allow-Methods': 'GET, HEAD, POST, DELETE, OPTIONS',
+};
 const send = (res, code, body, type = 'application/json') => {
-  res.writeHead(code, {
-    'Content-Type': type,
-    'Access-Control-Allow-Origin': '*',
-    'Access-Control-Allow-Headers': 'Authorization, Content-Type, X-Emby-Token, X-Emby-Authorization',
-    'Access-Control-Allow-Methods': 'GET, POST, DELETE, OPTIONS',
-  });
+  res.writeHead(code, { 'Content-Type': type, ...CORS });
   res.end(body === undefined ? '' : typeof body === 'string' || Buffer.isBuffer(body) ? body : JSON.stringify(body));
 };
 const authed = (req, q) => {
@@ -558,10 +560,10 @@ const server = http.createServer(async (req, res) => {
     if (m) {
       const start = m[1] ? Number(m[1]) : 0;
       const end = m[2] ? Math.min(Number(m[2]), size - 1) : size - 1;
-      res.writeHead(206, { 'Content-Type': 'video/x-matroska', 'Content-Range': `bytes ${start}-${end}/${size}`, 'Content-Length': end - start + 1, 'Accept-Ranges': 'bytes' });
+      res.writeHead(206, { 'Content-Type': 'video/x-matroska', 'Content-Range': `bytes ${start}-${end}/${size}`, 'Content-Length': end - start + 1, 'Accept-Ranges': 'bytes', ...CORS });
       return fs.createReadStream(VIDEO, { start, end }).pipe(res);
     }
-    res.writeHead(200, { 'Content-Type': 'video/x-matroska', 'Content-Length': size, 'Accept-Ranges': 'bytes' });
+    res.writeHead(200, { 'Content-Type': 'video/x-matroska', 'Content-Length': size, 'Accept-Ranges': 'bytes', ...CORS });
     return fs.createReadStream(VIDEO).pipe(res);
   }
   if (parts[0] === 'Videos' && parts[2]?.toLowerCase() === 'trickplay') {

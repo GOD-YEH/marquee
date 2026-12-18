@@ -64,6 +64,7 @@ function loadSettings(): Settings {
     trackMemory: s.trackMemory,
     window: s.window,
     playerKeys: s.playerKeys,
+    upscaling: s.upscaling,
   };
   if (!s.deviceId) saveSettings(full);
   return full;

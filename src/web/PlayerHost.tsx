@@ -20,6 +20,7 @@ export default function PlayerHost({ engine, controls = true }: { engine: WebPla
 function Player({ engine, controls }: { engine: WebPlayer; controls: boolean }) {
   const hostRef = useRef<HTMLDivElement>(null);
   const videoRef = useRef<HTMLVideoElement>(null);
+  const canvasRef = useRef<HTMLCanvasElement>(null);
 
   useEffect(() => {
     const host = hostRef.current!;
@@ -31,7 +32,7 @@ function Player({ engine, controls }: { engine: WebPlayer; controls: boolean }) 
     app?.setAttribute('inert', '');
     app?.setAttribute('aria-hidden', 'true');
     host.focus();
-    engine.attach(host, video);
+    engine.attach(host, video, canvasRef.current ?? undefined);
     const onFs = () => engine.setFullscreen(!!document.fullscreenElement);
     document.addEventListener('fullscreenchange', onFs);
     onFs();
@@ -48,6 +49,7 @@ function Player({ engine, controls }: { engine: WebPlayer; controls: boolean }) 
   return (
     <div ref={hostRef} className="web-player" role="dialog" aria-modal="true" aria-label="Video player" tabIndex={-1}>
       <video ref={videoRef} className="web-video" playsInline preload="auto" />
+      <canvas ref={canvasRef} className="web-upscale" aria-hidden="true" />
       <Subtitles engine={engine} video={videoRef} />
       <AssSubtitles engine={engine} video={videoRef} />
       {controls && <PlayerOverlay />}

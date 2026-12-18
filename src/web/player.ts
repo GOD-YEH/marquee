@@ -22,10 +22,11 @@
 import { authHeader } from '../api/jellyfin';
 import { fetchJson, REQUEST_TIMEOUT_MS } from '../../electron/http';
 import { PLAYER_DEFAULTS, REMEMBERED_PROPS } from '../../electron/types';
-import type { OverlayCommand, OverlayState, PlayRequest, PlayerEvent, PlayerProp, PlayerProps, Session, TrackInfo } from '../../electron/types';
+import type { OverlayCommand, OverlayState, PlayRequest, PlayerEvent, PlayerProp, PlayerProps, Session, TrackInfo, UpscalingState } from '../../electron/types';
 import { blankState as sharedBlankState, TICKS, titles, trickplayFor } from '../../electron/playerInfo';
 import { audioChoice, pickAudio, pickSub, subChoice, type AudioChoice, type SubChoice, type TrackMemory } from '../../electron/tracks';
 import { parseVtt, type Cue } from './vtt';
+import { Upscaler, type UpscaleStatus, type UpscaleView } from './upscaler';
 
 /** mpv settings a browser can't do; the settings sheet hides them. */
 const UNSUPPORTED: PlayerProp[] = ['audio-delay', 'deband', 'deinterlace', 'gamma', 'video-aspect-override'];
@@ -50,6 +51,13 @@ export interface AssTrack {
 /** Subtitle formats that are pictures, not text: the server has to burn them into the video for a browser. */
 const IMAGE_SUBS = new Set(['pgs', 'pgssub', 'hdmv_pgs_subtitle', 'dvdsub', 'dvd_subtitle', 'dvbsub', 'dvb_subtitle', 'vobsub', 'xsub']);
 const isImageSub = (codec?: string) => IMAGE_SUBS.has((codec || '').toLowerCase());
+
+/** HDR video: a canvas can only show it in standard range, so it isn't upscaled. */
+function isHdr(source: any): boolean {
+  const vs = (source?.MediaStreams || []).find((x: any) => x.Type === 'Video');
+  const sdr = (v?: string) => !v || /^(SDR|Unknown)$/i.test(v);
+  return !!vs && !(sdr(vs.VideoRange) && sdr(vs.VideoRangeType));
+}
 
 type Method = 'DirectPlay' | 'Transcode';
 
@@ -82,6 +90,9 @@ export interface EngineOptions {
   saveVolume: (v: { volume: number; muted: boolean }) => void;
   /** The playing picture's size once known, and null when the player closes (the Mac app fits its window to it). */
   videoSize?: (size: { width: number; height: number } | null) => void;
+  /** Whether to upscale videos smaller than the screen (default on), and saving the choice. */
+  upscaling?: () => boolean;
+  saveUpscaling?: (on: boolean) => void;
 }
 
 type HlsLike = { destroy(): void; recoverMediaError(): void; startLoad(at?: number): void };
@@ -109,6 +120,13 @@ export class WebPlayer {
   private seekTimer?: number;
   private statsTimer?: number;
   private lastPositionPush = 0;
+  private canvas?: HTMLCanvasElement;
+  private upscaler?: Upscaler;
+  private upscaleStatus: UpscaleStatus = null;
+  /** Why the playing video can't be upscaled, if it can't. */
+  private upscaleBlocked?: UpscalingState['blocked'];
+  /** Servers known to let the page read their video's frames (CORS), which upscaling needs. */
+  private corsServers = new Set<string>();
   /** Bumped on every load and stop, so an older load that finishes late is ignored. */
   private loadSeq = 0;
   private recoveredOnce = false;
@@ -166,9 +184,10 @@ export class WebPlayer {
   }
 
   /** The host component hands over its <video> once the player is on screen. */
-  attach(host: HTMLElement, video: HTMLVideoElement) {
+  attach(host: HTMLElement, video: HTMLVideoElement, canvas?: HTMLCanvasElement) {
     this.host = host;
     this.video = video;
+    this.canvas = canvas;
     this.wireVideo(video);
     this.applyPictureProps();
     for (const w of this.waiters.splice(0)) w(video);
@@ -176,8 +195,10 @@ export class WebPlayer {
 
   detach(video: HTMLVideoElement) {
     if (this.video === video) {
+      this.disposeUpscaler();
       this.video = undefined;
       this.host = undefined;
+      this.canvas = undefined;
     }
   }
 
@@ -351,8 +372,10 @@ export class WebPlayer {
       throw new Error("Your server can't convert this video for the browser. Check its transcoding settings.");
     }
 
+    this.upscaleBlocked = isHdr(source) ? 'hdr' : undefined;
     const tp = trickplayFor(c.item, c.source.Id);
     this.pushState({
+      upscaling: this.upscalingState(),
       loading: true,
       tracks: tracksOf(c),
       trickplay: tp && {
@@ -376,6 +399,15 @@ export class WebPlayer {
       video.addEventListener('loadedmetadata', ok);
       video.addEventListener('error', bad);
     });
+
+    // Upscaling reads the video's frames, which a browser allows for another site's file only when
+    // that server permits it (CORS). Jellyfin does by default; the file is asked for that way then.
+    video.removeAttribute('crossorigin');
+    if (!hls && this.upscalingOn() && !this.upscaleBlocked) {
+      if (await this.corsOk(s.server, url)) video.crossOrigin = 'anonymous';
+      else this.upscaleBlocked = 'unavailable';
+      if (seq !== this.loadSeq) return;
+    }
 
     if (hls) {
       // The light build: Marquee fetches text subtitles itself and asks for one audio track at a
@@ -438,6 +470,7 @@ export class WebPlayer {
       this.pushState({ paused: true });
     }
     this.pushState({ loading: false, tracks: tracksOf(c), duration: this.duration(video) });
+    this.syncUpscaler();
   }
 
   /**
@@ -575,6 +608,7 @@ export class WebPlayer {
   }
 
   private teardownStream(v: HTMLVideoElement) {
+    this.disposeUpscaler();
     this.hls?.destroy();
     this.hls = undefined;
     v.removeAttribute('src');
@@ -724,6 +758,14 @@ export class WebPlayer {
       case 'stats':
         this.toggleStats();
         break;
+      case 'upscaling':
+        this.opts.saveUpscaling?.(c.on);
+        // A file opened while it was off wasn't asked for in the way that lets its frames be read.
+        if (c.on && cur.method === 'DirectPlay' && !this.hls && !v.crossOrigin && !this.upscaleBlocked) {
+          this.pushState({ upscaling: this.upscalingState() });
+          void this.reload(v.currentTime);
+        } else this.syncUpscaler();
+        break;
       case 'sub-lift':
         this.subLift = clamp(c.pct, 0, 60);
         break;
@@ -754,6 +796,77 @@ export class WebPlayer {
     if (p === 'brightness' || p === 'contrast' || p === 'saturation' || p === 'panscan' || p === 'video-zoom') this.applyPictureProps();
   }
 
+  // ---------- Upscaling (src/web/upscaler.ts) ----------
+
+  private upscalingOn() {
+    return this.opts.upscaling?.() ?? true;
+  }
+
+  private upscalingState(): UpscalingState {
+    const s = this.upscaleStatus;
+    return { on: this.upscalingOn(), blocked: this.upscaleBlocked, active: s ? { from: s.from, to: s.to } : undefined };
+  }
+
+  private upscaleView(): UpscaleView {
+    const p = this.state.props;
+    return { fit: Number(p.panscan) > 0 ? 'cover' : 'contain', zoom: Math.pow(2, Number(p['video-zoom']) || 0) };
+  }
+
+  /** Starts or stops the upscaler to match the setting and the playing video. */
+  private syncUpscaler() {
+    const v = this.video;
+    const canvas = this.canvas;
+    const want = !!this.cur && !!v && !!canvas && this.upscalingOn() && !this.upscaleBlocked;
+    if (!want) this.disposeUpscaler();
+    else if (this.upscaler) this.upscaler.refresh();
+    else {
+      try {
+        this.upscaler = new Upscaler(
+          canvas!,
+          v!,
+          () => this.upscaleView(),
+          (status) => {
+            this.upscaleStatus = status;
+            this.pushState({ upscaling: this.upscalingState() });
+          },
+          () => {
+            this.upscaler = undefined;
+            this.upscaleBlocked = 'unavailable';
+            this.pushState({ upscaling: this.upscalingState() });
+          },
+        );
+      } catch (e) {
+        console.warn("Upscaling isn't available here:", e);
+        this.upscaleBlocked = 'unavailable';
+      }
+    }
+    this.pushState({ upscaling: this.upscalingState() });
+  }
+
+  private disposeUpscaler() {
+    this.upscaler?.dispose();
+    this.upscaler = undefined;
+    this.upscaleStatus = null;
+  }
+
+  /** Whether the server lets the page read its video (CORS), asked with a 1-byte request until it says yes. */
+  private async corsOk(server: string, url: string): Promise<boolean> {
+    if (this.corsServers.has(server)) return true;
+    const ctrl = new AbortController();
+    const timer = window.setTimeout(() => ctrl.abort(), 5000);
+    let ok = false;
+    try {
+      const r = await fetch(url, { headers: { Range: 'bytes=0-0' }, signal: ctrl.signal, cache: 'no-store' });
+      ok = r.ok;
+      void r.body?.cancel().catch(() => undefined);
+    } catch {
+      ok = false;
+    }
+    window.clearTimeout(timer);
+    if (ok) this.corsServers.add(server);
+    return ok;
+  }
+
   /** Picture adjustments the browser can do with CSS: brightness, contrast, saturation, fill and zoom. */
   private applyPictureProps() {
     const v = this.video;
@@ -762,6 +875,8 @@ export class WebPlayer {
     const f = (n: number) => Math.max(0, 1 + Number(n || 0) / 100);
     const filter = `brightness(${f(p.brightness)}) contrast(${f(p.contrast)}) saturate(${f(p.saturation)})`;
     v.style.filter = filter === 'brightness(1) contrast(1) saturate(1)' ? '' : filter;
+    if (this.canvas) this.canvas.style.filter = v.style.filter;
+    this.upscaler?.refresh();
     v.style.objectFit = Number(p.panscan) > 0 ? 'cover' : 'contain';
     const zoom = Math.pow(2, Number(p['video-zoom']) || 0);
     v.style.transform = zoom === 1 ? '' : `scale(${zoom})`;
@@ -899,7 +1014,16 @@ export class WebPlayer {
       `File: ${[src.Container, src.Bitrate ? `${(src.Bitrate / 1e6).toFixed(1)} Mbps` : ''].filter(Boolean).join(' · ') || 'unknown'}`,
       `Buffered ahead: ${ahead.toFixed(1)} s`,
       q ? `Dropped frames: ${q.droppedVideoFrames} of ${q.totalVideoFrames}` : '',
+      `Upscaling: ${this.upscalingLine()}`,
     ].filter(Boolean);
+  }
+
+  private upscalingLine(): string {
+    const u = this.upscalingState();
+    if (!u.on) return 'off';
+    if (u.blocked === 'hdr') return 'not used for HDR video';
+    if (u.blocked) return 'not available for this video';
+    return u.active ? `AMD FSR 1, ${u.active.from.join('×')} → ${u.active.to.join('×')}` : 'not needed at this size';
   }
 
   // ---------- Media Session (system media keys, lock screen) ----------

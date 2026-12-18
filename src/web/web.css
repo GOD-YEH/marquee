@@ -22,6 +22,25 @@
   transform-origin: center;
 }
 
+/* Upscaling (src/web/upscaler.ts) draws the enlarged picture here, over the <video>. Subtitles
+   (ours and libass's canvas, which it puts straight after the video) and the controls stay above it. */
+.web-upscale {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  z-index: 1;
+  pointer-events: none;
+  visibility: hidden;
+}
+.web-player canvas.JASSUB,
+.web-subs {
+  z-index: 2;
+}
+.web-player .ov {
+  z-index: 3;
+}
+
 /* No mpv underneath to blur the video, so the browser blurs it behind the controls. */
 .web-player .ov {
   --tint: rgba(28, 28, 32, 0.5);

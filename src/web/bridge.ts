@@ -100,6 +100,8 @@ export const engine = new WebPlayer({
   rememberTracks: (seriesId, patch) => saveSettings({ trackMemory: withChoice(loadSettings().trackMemory, seriesId, patch) }),
   volume: () => read<{ volume: number; muted: boolean }>(localStorage, VOLUME_KEY) || { volume: 100, muted: false },
   saveVolume: (v) => write(localStorage, VOLUME_KEY, v),
+  upscaling: () => loadSettings().upscaling ?? true,
+  saveUpscaling: (on) => saveSettings({ upscaling: on }),
 });
 
 const api: MarqueeApi = {

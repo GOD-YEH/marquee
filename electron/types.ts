@@ -36,6 +36,8 @@ export interface Settings {
   window?: WindowState;
   /** The player keys the user changed (electron/keys.ts); actions left out keep their defaults. */
   playerKeys?: KeyMap;
+  /** The in-page player (web, Mac) enlarges videos smaller than the screen with FSR (src/web/upscaler.ts). On unless turned off. */
+  upscaling?: boolean;
 }
 
 export interface WindowState {
@@ -109,6 +111,14 @@ export interface TrackInfo {
   src?: string;
 }
 
+export interface UpscalingState {
+  on: boolean;
+  /** While it's enlarging: the video's size and the size it's drawn at, in device pixels. */
+  active?: { from: [number, number]; to: [number, number] };
+  /** Why it's on but can't be used for this video. */
+  blocked?: 'hdr' | 'unavailable';
+}
+
 export interface OverlayState {
   loading: boolean;
   title: string;
@@ -138,6 +148,8 @@ export interface OverlayState {
   maxVolume?: number;
   /** Lines for the playback stats box, when the player draws stats itself (web). Undefined = hidden. */
   stats?: string[];
+  /** Upscaling, for players that have it (the in-page player); undefined hides the setting. */
+  upscaling?: UpscalingState;
 }
 
 /** Where updating Marquee stands (see electron/updater.ts). */
@@ -174,6 +186,8 @@ export interface GlassRect {
   h: number;
   r: number;
   a: number;
+  /** A panel of text (data-glass="panel"): on the Mac it gets darker, frosted glass instead of clear, so text stays readable. */
+  panel?: boolean;
 }
 
 export interface GlassLayout {
@@ -200,4 +214,5 @@ export type OverlayCommand =
   | { type: 'set'; prop: PlayerProp; value: number | string | boolean }
   | { type: 'reset'; props: PlayerProp[] }
   | { type: 'stats' }
+  | { type: 'upscaling'; on: boolean }
   | { type: 'stop' };

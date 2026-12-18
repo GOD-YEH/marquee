@@ -2,7 +2,7 @@
 // same few parts as the control bar (Slider, segmented control, switch, icon
 // buttons) so everything shares one look.
 import { useEffect, useMemo, useState, type ReactNode } from 'react';
-import type { OverlayState, PlayerProp, TrackInfo } from '../../electron/types';
+import type { OverlayState, PlayerProp, TrackInfo, UpscalingState } from '../../electron/types';
 import { cmd, Slider, trackLabel } from './bits';
 import { installedSubFonts, SUB_FONTS, type SubFont } from './fonts';
 import { I, Ico } from './icons';
@@ -18,7 +18,7 @@ export default function SettingsPanel({ s, tab, setTab, onClose }: { s: OverlayS
   useEffect(() => setPage('main'), [tab]);
 
   return (
-    <div className="g sheet" data-glass onClick={(e) => e.stopPropagation()}>
+    <div className="g sheet" data-glass="panel" onClick={(e) => e.stopPropagation()}>
       <div className="sheet-head">
         {page === 'font' ? (
           <>
@@ -181,6 +181,15 @@ const ASPECTS: [string, string, number][] = [
   ['2.35:1', '2.35', 2.35],
 ];
 
+/** What upscaling is doing, under its switch: "AMD FSR · 720p → 1440p" while it works. */
+function upscalingHint(u: UpscalingState): string {
+  if (!u.on) return 'Sharper picture when the video is smaller than the screen';
+  if (u.blocked === 'hdr') return 'Not used for HDR video';
+  if (u.blocked) return 'Not available for this video';
+  if (u.active) return `AMD FSR · ${u.active.from[1]}p → ${u.active.to[1]}p`;
+  return 'Works when the video is smaller than the screen';
+}
+
 function Video({ s }: { s: OverlayState }) {
   const p = s.props;
   const n = Number(p['video-aspect-override']);
@@ -212,6 +221,11 @@ function Video({ s }: { s: OverlayState }) {
         {!hidden(s, 'deinterlace') && (
           <Row label="Deinterlace" hint="For TV and DVD sources">
             <Switch label="Deinterlace" on={deint} onChange={(v) => set('deinterlace', v ? 'yes' : 'no')} />
+          </Row>
+        )}
+        {s.upscaling && (
+          <Row label="Upscaling" hint={upscalingHint(s.upscaling)}>
+            <Switch label="Upscaling" on={s.upscaling.on} onChange={(v) => cmd({ type: 'upscaling', on: v })} />
           </Row>
         )}
         <Row label="Statistics">
