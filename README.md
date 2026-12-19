@@ -82,6 +82,7 @@ In every app: uses Jellyfin 10.10+ media segments, and the next episode plays au
 | 🎧 **Remembered tracks** | Choose Japanese audio or other subtitles once, and the rest of the show plays the same way |
 | 💬 **Subtitles** | Windows and web: pick from your installed fonts (Chinese, Japanese and Korean included, each previewed in its own typeface), size, colour, outline, shadow, position and delay; *Use my style* even overrides ASS |
 | 🎨 **Styled subtitles** | ASS and SSA subtitles keep their own fonts, colours and signs, using the fonts attached to the video: mpv on Windows, libass in the browser on the web and Mac |
+| 🌈 **Picture modes** | Standard, Vivid (richer colour, as Infuse shows it on a wide-colour screen) or Cinema (deeper midtones, like a TV's movie mode), in every player; HDR is left as it is |
 | 🔬 **Upscaling** | Web and Mac: videos smaller than the screen are enlarged with AMD FidelityFX Super Resolution on the graphics chip, so edges stay crisp instead of going soft (switch in the player's Video settings) |
 | 🫧 **Liquid Glass** | Mac (macOS 26+): the player's controls sit on the system's own clear glass over the video |
 | ⌨️ **Your own keys** | Change any player shortcut in Settings: click it and press the new key |
@@ -176,6 +177,7 @@ The same on Windows and the web.
 **Windows.** mpv plays in its own window. The controls are drawn in a transparent window pinned above it (an *owned* window, set up with a couple of Win32 calls through [`koffi`](https://koffi.dev)), and they follow mpv as it moves, resizes and goes fullscreen.
 
 - **Frosted glass** — a window can't blur what's underneath it, so mpv does it. [`marquee-glass.glsl`](resources/mpv/shaders/marquee-glass.glsl) is a two-pass Gaussian blur that runs only inside the controls' rounded rectangles. The overlay reports those rectangles, with their current opacity, every frame through `glsl-shader-opts`. If the shader can't load, the controls fall back to a near-solid tint.
+- **Picture modes** — [`marquee-colour.glsl`](resources/mpv/shaders/marquee-colour.glsl) applies Vivid or Cinema to the decoded picture before it's scaled; the app switches it through the same `glsl-shader-opts` as the glass.
 - **Subtitles move up** while the controls are showing, so the bar never covers them. Style choices are remembered.
 - **Icons** — [Fluent System Icons](https://github.com/microsoft/fluentui-system-icons) (MIT), Windows 11's standard set. Only the icons used are inlined.
 

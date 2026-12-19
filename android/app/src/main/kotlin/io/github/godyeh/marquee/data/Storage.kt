@@ -123,6 +123,11 @@ class Prefs(context: Context) {
     var fitToScreen: Boolean
         get() = prefs.getBoolean("player.fit", true)
         set(v) = prefs.edit { putBoolean("player.fit", v) }
+
+    /** Picture mode, by its name in core's PictureMode (Standard unless changed). */
+    var pictureMode: String?
+        get() = prefs.getString("player.pictureMode", null)
+        set(v) = prefs.edit { putString("player.pictureMode", v) }
 }
 
 /** What this phone decodes in hardware or software, mapped to Jellyfin codec names. */

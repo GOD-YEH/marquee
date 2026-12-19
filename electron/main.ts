@@ -6,7 +6,7 @@ import crypto from 'node:crypto';
 import { Playback, THUMBS_SCHEME } from './playback';
 import { PlayerWindows } from './playerWindow';
 import { Updater } from './updater';
-import type { GlassLayout, OverlayCommand, OverlayState, PlayRequest, PlayerEvent, Session, Settings, WindowState } from './types';
+import { PICTURE_MODES, type GlassLayout, type OverlayCommand, type OverlayState, type PlayRequest, type PlayerEvent, type PictureMode, type Session, type Settings, type WindowState } from './types';
 import { withChoice, type AudioChoice, type SubChoice } from './tracks';
 import { mpvInputConf } from './keys';
 import { MacControls } from './macControls';
@@ -65,6 +65,7 @@ function loadSettings(): Settings {
     window: s.window,
     playerKeys: s.playerKeys,
     upscaling: s.upscaling,
+    pictureMode: PICTURE_MODES.includes(s.pictureMode as PictureMode) ? s.pictureMode : undefined,
   };
   if (!s.deviceId) saveSettings(full);
   return full;
@@ -188,6 +189,8 @@ const playback = new Playback({
   },
   trackMemory: (seriesId) => loadSettings().trackMemory?.[seriesId],
   rememberTracks,
+  pictureMode: () => loadSettings().pictureMode ?? 'standard',
+  savePictureMode: (mode) => saveSettings({ ...loadSettings(), pictureMode: mode }),
   windows: playerWindows,
   emit,
 });

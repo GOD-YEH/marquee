@@ -71,6 +71,8 @@ dependencies {
     debugImplementation(libs.compose.ui.tooling)
 
     implementation(libs.media3.exoplayer)
+    // Picture modes: a colour lookup table applied to each frame on the GPU.
+    implementation(libs.media3.effect)
     implementation(libs.media3.exoplayer.hls)
     implementation(libs.media3.datasource.okhttp)
     implementation(libs.media3.session)

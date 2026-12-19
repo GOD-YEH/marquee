@@ -102,6 +102,8 @@ export const engine = new WebPlayer({
   saveVolume: (v) => write(localStorage, VOLUME_KEY, v),
   upscaling: () => loadSettings().upscaling ?? true,
   saveUpscaling: (on) => saveSettings({ upscaling: on }),
+  pictureMode: () => loadSettings().pictureMode ?? 'standard',
+  savePictureMode: (mode) => saveSettings({ pictureMode: mode }),
 });
 
 const api: MarqueeApi = {

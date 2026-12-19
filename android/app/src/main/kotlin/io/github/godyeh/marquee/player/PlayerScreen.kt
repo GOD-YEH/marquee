@@ -20,6 +20,7 @@ import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.requiredSize
@@ -71,6 +72,7 @@ import androidx.media3.ui.AspectRatioFrameLayout
 import androidx.media3.ui.PlayerView
 import coil3.compose.AsyncImage
 import io.github.godyeh.marquee.R
+import io.github.godyeh.marquee.core.PictureMode
 import io.github.godyeh.marquee.core.Prompt
 import io.github.godyeh.marquee.core.episodeLabel
 import io.github.godyeh.marquee.core.formatClock
@@ -134,6 +136,7 @@ fun PlayerScreen(
                 }
             },
             update = { v ->
+                if (v.player !== model.player) v.player = model.player
                 v.resizeMode = if (model.fit) AspectRatioFrameLayout.RESIZE_MODE_FIT else AspectRatioFrameLayout.RESIZE_MODE_ZOOM
                 v.keepScreenOn = model.playing
             },
@@ -333,7 +336,7 @@ private fun Controls(model: PlayerModel, onClose: () -> Unit, onPip: () -> Unit,
                     })
                 }
                 Row(Modifier.weight(1f), horizontalArrangement = Arrangement.End, verticalAlignment = Alignment.CenterVertically) {
-                    MqIconButton(R.drawable.ic_player_settings, "Audio", { onSheet(Sheet.Audio) })
+                    MqIconButton(R.drawable.ic_player_settings, "Audio and picture", { onSheet(Sheet.Audio) })
                     MqIconButton(R.drawable.ic_subtitles, "Subtitles", { onSheet(Sheet.Subtitles) }, on = model.subtitleIndex >= 0, onColor = MqColor.text)
                     MqIconButton(if (model.fit) R.drawable.ic_scale_fill else R.drawable.ic_scale_fit, if (model.fit) "Fill screen" else "Fit to screen", { model.toggleFit(); model.poke() })
                     MqIconButton(R.drawable.ic_pip, "Picture in picture", onPip)
@@ -461,26 +464,54 @@ private fun TrackSheet(model: PlayerModel, sheet: Sheet, onDismiss: () -> Unit) 
         }
         LazyColumn(Modifier.padding(bottom = MqSpace.sp6)) {
             items(rows, key = { it.first }) { (index, label) ->
-                Pressable(
-                    onClick = {
-                        if (sheet == Sheet.Audio) model.setAudio(index) else model.setSubtitle(index)
-                        onDismiss()
-                    },
-                    label = null,
-                    shape = MqShape.xs,
-                    modifier = Modifier.fillMaxWidth().semantics { stateDescription = if (index == selected) "Selected" else "" },
-                ) {
-                    Row(
-                        Modifier.fillMaxWidth().height(52.dp).padding(horizontal = MqSpace.sp6),
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(MqSpace.sp4),
-                    ) {
-                        Box(Modifier.width(20.dp)) {
-                            if (index == selected) Icon(painterResource(R.drawable.ic_checkmark), null, tint = MqColor.accent, modifier = Modifier.size(20.dp))
-                        }
-                        Text(label, color = MqColor.text, style = MaterialTheme.typography.bodyLarge, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                SheetRow(label, selected = index == selected) {
+                    if (sheet == Sheet.Audio) model.setAudio(index) else model.setSubtitle(index)
+                    onDismiss()
+                }
+            }
+            // The gear's sheet also holds the picture mode, the same three as the desktop players.
+            if (sheet == Sheet.Audio) {
+                item(key = "picture") {
+                    Text(
+                        "Picture",
+                        style = MaterialTheme.typography.titleMedium,
+                        color = MqColor.text,
+                        modifier = Modifier.padding(start = MqSpace.sp6, end = MqSpace.sp6, top = MqSpace.sp4, bottom = MqSpace.sp2),
+                    )
+                    if (model.pictureModeBlocked) {
+                        Text("HDR video is shown as it is.", color = MqColor.muted, style = MaterialTheme.typography.bodyMedium, modifier = Modifier.padding(horizontal = MqSpace.sp6))
                     }
                 }
+                items(PictureMode.entries, key = { "picture-${it.name}" }) { mode ->
+                    SheetRow(mode.label, hint = mode.hint, selected = mode == model.pictureMode) {
+                        model.choosePictureMode(mode)
+                        onDismiss()
+                    }
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun SheetRow(label: String, selected: Boolean, hint: String? = null, onClick: () -> Unit) {
+    Pressable(
+        onClick = onClick,
+        label = null,
+        shape = MqShape.xs,
+        modifier = Modifier.fillMaxWidth().semantics { stateDescription = if (selected) "Selected" else "" },
+    ) {
+        Row(
+            Modifier.fillMaxWidth().heightIn(min = 52.dp).padding(horizontal = MqSpace.sp6, vertical = MqSpace.sp2),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(MqSpace.sp4),
+        ) {
+            Box(Modifier.width(20.dp)) {
+                if (selected) Icon(painterResource(R.drawable.ic_checkmark), null, tint = MqColor.accent, modifier = Modifier.size(20.dp))
+            }
+            Column {
+                Text(label, color = MqColor.text, style = MaterialTheme.typography.bodyLarge, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                if (hint != null) Text(hint, color = MqColor.muted, style = MaterialTheme.typography.bodyMedium)
             }
         }
     }

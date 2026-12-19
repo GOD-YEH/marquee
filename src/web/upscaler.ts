@@ -10,6 +10,11 @@
 // Ported to WebGL 2 from AMD's ffx_fsr1.h (see THIRD_PARTY_NOTICES.md). The frames are drawn into a
 // canvas laid over the <video>, which keeps playing underneath as the clock and sound.
 //
+// The same canvas applies the picture mode (Vivid, Cinema; electron/types.ts PictureMode) as the
+// last step, so it also draws when no upscaling is needed: then the frame is just scaled to fit.
+// Vivid draws into a Display P3 canvas, so on a wide-colour screen its colours can go past
+// standard (sRGB) colour, as Infuse's do.
+//
 // The EASU and RCAS shaders below are derived from AMD FidelityFX Super Resolution 1:
 //   Copyright (c) 2021 Advanced Micro Devices, Inc. All rights reserved.
 //   Permission is hereby granted, free of charge, to any person obtaining a copy of this software
@@ -25,10 +30,16 @@
 //   DAMAGES OR OTHER LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
 //   OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.
 
+import type { PictureMode } from '../../electron/types';
+
 /** How much RCAS sharpens, in AMD's stops: 0 is the most, each +1 halves it. */
 const SHARPNESS_STOPS = 0.4;
 /** Below this enlargement the browser's own scaling looks the same, so the video is left alone. */
 const MIN_SCALE = 1.05;
+const MODES: Record<PictureMode, number> = { standard: 0, vivid: 1, cinema: 2 };
+/** Linear BT.709/sRGB to linear Display P3 (same white), column by column for WebGL. */
+const SRGB_TO_P3 = [0.8224621, 0.0331941, 0.0170827, 0.177538, 0.9668058, 0.0723974, 0, 0, 0.9105199];
+const IDENTITY = [1, 0, 0, 0, 1, 0, 0, 0, 1];
 
 const VERTEX = `#version 300 es
 void main() {
@@ -42,6 +53,29 @@ precision highp int;
 out vec4 outColor;
 // Luma times 2, as FSR uses it.
 float luma(vec3 c) { return c.b * 0.5 + (c.r * 0.5 + c.g); }
+`;
+
+// The picture mode, applied to a gamma-encoded colour. Same maths as the Windows (mpv) shader and
+// Android's lookup table; see docs/STANDARDS.md, "Picture modes".
+const PICTURE = `
+uniform int mode;   // 0 Standard, 1 Vivid, 2 Cinema
+uniform mat3 toOut; // linear BT.709 to the canvas's colour space (Display P3 for Vivid)
+const vec3 LUMA = vec3(0.2126, 0.7152, 0.0722);
+const float VIVID = 1.4;
+vec3 picture(vec3 e) {
+  if (mode == 0) return e;
+  e = clamp(e, 0.0, 1.0);
+  if (mode == 2) return pow(e, vec3(2.4 / 2.2));
+  vec3 lin = pow(e, vec3(2.2));
+  float y = dot(lin, LUMA);
+  vec3 d = toOut * (lin - vec3(y)); // the colour's distance from grey, in the output space
+  // Stretch it, but no further than the output's edge, so the strongest colours keep their hue.
+  vec3 up = (1.0 - y) / max(d, vec3(1e-6));
+  vec3 dn = y / max(-d, vec3(1e-6));
+  vec3 room = mix(up, dn, vec3(lessThan(d, vec3(0.0))));
+  float s = min(VIVID, max(1.0, min(room.r, min(room.g, room.b))));
+  return pow(max(vec3(y) + s * d, 0.0), vec3(1.0 / 2.2));
+}
 `;
 
 const EASU = `${COMMON}
@@ -143,7 +177,7 @@ void main() {
   outColor = vec4(min(mx, max(mn, aC / aW)), 1.0);
 }`;
 
-const RCAS = `${COMMON}
+const RCAS = `${COMMON}${PICTURE}
 uniform sampler2D src;
 uniform vec4 area; // x, y: drawn area's top-left on the canvas; z: canvas height; w: sharpening
 vec3 tap(ivec2 p, ivec2 hi) { return texelFetch(src, clamp(p, ivec2(0), hi), 0).rgb; }
@@ -169,7 +203,18 @@ void main() {
   vec3 lobeRGB = max(-hitMin, hitMax);
   float lobe = max(-(0.25 - 1.0 / 16.0), min(max(lobeRGB.r, max(lobeRGB.g, lobeRGB.b)), 0.0)) * area.w;
   lobe *= nz;
-  outColor = vec4((lobe * (b + d + f + h) + e) / (4.0 * lobe + 1.0), 1.0);
+  outColor = vec4(picture((lobe * (b + d + f + h) + e) / (4.0 * lobe + 1.0)), 1.0);
+}`;
+
+// No upscaling (the picture fits, or upscaling is off) but a picture mode: the frame scaled to fit,
+// smoothly, as the <video> would draw it.
+const COPY = `${COMMON}${PICTURE}
+uniform sampler2D src;
+uniform vec4 place; // the picture's top-left and size on the canvas, counted from the top
+uniform float canvasH;
+void main() {
+  vec2 p = vec2(gl_FragCoord.x, canvasH - gl_FragCoord.y);
+  outColor = vec4(picture(texture(src, (p - place.xy) / place.zw).rgb), 1.0);
 }`;
 
 export interface UpscaleView {
@@ -177,6 +222,9 @@ export interface UpscaleView {
   fit: 'contain' | 'cover';
   /** Extra zoom, 1 = none. */
   zoom: number;
+  /** Whether to upscale when the picture is shown larger than the video. */
+  upscale: boolean;
+  mode: PictureMode;
 }
 
 /** What the upscaler is doing, for the settings panel and stats: null when the video is shown as is. */
@@ -186,6 +234,7 @@ export class Upscaler {
   private gl: WebGL2RenderingContext;
   private easu: WebGLProgram;
   private rcas: WebGLProgram;
+  private copy: WebGLProgram;
   private srcTex: WebGLTexture;
   private midTex: WebGLTexture;
   private fbo: WebGLFramebuffer;
@@ -194,7 +243,11 @@ export class Upscaler {
   private frameHandle = 0;
   private resize: ResizeObserver;
   private status: UpscaleStatus = null;
+  private shown = false;
   private hasFrame = false;
+  /** Whether the frame in the texture has its smaller copies, for drawing it smaller than it is. */
+  private mipped = false;
+  private space: PredefinedColorSpace = 'srgb';
   private dead = false;
   private listeners = new AbortController();
 
@@ -213,6 +266,7 @@ export class Upscaler {
     this.gl = gl;
     this.easu = program(gl, EASU);
     this.rcas = program(gl, RCAS);
+    this.copy = program(gl, COPY);
     this.srcTex = texture(gl);
     this.midTex = texture(gl);
     this.fbo = gl.createFramebuffer()!;
@@ -240,6 +294,7 @@ export class Upscaler {
     const { gl } = this;
     gl.deleteProgram(this.easu);
     gl.deleteProgram(this.rcas);
+    gl.deleteProgram(this.copy);
     gl.deleteTexture(this.srcTex);
     gl.deleteTexture(this.midTex);
     gl.deleteFramebuffer(this.fbo);
@@ -259,12 +314,37 @@ export class Upscaler {
     });
   }
 
-  private setStatus(s: UpscaleStatus) {
+  /** `s`: what upscaling is doing; `shown`: whether the canvas covers the video (upscaling or a picture mode). */
+  private setStatus(s: UpscaleStatus, shown = !!s) {
+    if (shown !== this.shown) {
+      this.shown = shown;
+      this.canvas.style.visibility = shown ? 'visible' : 'hidden';
+    }
     const same = s === this.status || (!!s && !!this.status && s.from.join() === this.status.from.join() && s.to.join() === this.status.to.join());
     if (same) return;
     this.status = s;
-    this.canvas.style.visibility = s ? 'visible' : 'hidden';
     this.onStatus(s);
+  }
+
+  /** Vivid draws in Display P3, where the browser can (the strongest colours of a wide-colour screen). */
+  private useSpace(mode: PictureMode): number[] {
+    const gl = this.gl as WebGL2RenderingContext & { drawingBufferColorSpace?: PredefinedColorSpace };
+    const want: PredefinedColorSpace = mode === 'vivid' && 'drawingBufferColorSpace' in gl ? 'display-p3' : 'srgb';
+    if (want !== this.space) {
+      try {
+        gl.drawingBufferColorSpace = want;
+        this.space = want;
+      } catch {
+        /* the browser only draws sRGB */
+      }
+    }
+    return this.space === 'display-p3' ? SRGB_TO_P3 : IDENTITY;
+  }
+
+  private setPicture(p: WebGLProgram, mode: PictureMode) {
+    const { gl } = this;
+    gl.uniform1i(gl.getUniformLocation(p, 'mode'), MODES[mode]);
+    gl.uniformMatrix3fv(gl.getUniformLocation(p, 'toOut'), false, this.useSpace(mode));
   }
 
   /** `upload`: a new frame is showing, so read it from the video first. */
@@ -281,11 +361,12 @@ export class Upscaler {
     if (!vw || !vh || !cw || !ch) return this.setStatus(null);
 
     // Where the picture goes on the canvas, as the <video> would place it.
-    const { fit, zoom } = this.view();
+    const { fit, zoom, upscale, mode } = this.view();
     const s = (fit === 'cover' ? Math.max(cw / vw, ch / vh) : Math.min(cw / vw, ch / vh)) * zoom;
     const dw = Math.round(vw * s);
     const dh = Math.round(vh * s);
-    if (s < MIN_SCALE) return this.setStatus(null);
+    const enlarge = upscale && s >= MIN_SCALE;
+    if (!enlarge && mode === 'standard') return this.setStatus(null);
     const dx = Math.round((cw - dw) / 2);
     const dy = Math.round((ch - dh) / 2);
     // Only the part that's on screen is enlarged (Fill and zoom crop the rest).
@@ -297,6 +378,7 @@ export class Upscaler {
 
     if (!this.hasFrame) {
       if (video.readyState < 2) return;
+      this.mipped = false;
       gl.bindTexture(gl.TEXTURE_2D, this.srcTex);
       try {
         if (this.srcSize[0] !== vw || this.srcSize[1] !== vh) {
@@ -313,6 +395,7 @@ export class Upscaler {
       canvas.width = cw;
       canvas.height = ch;
     }
+    if (!enlarge) return this.drawPlain(mode, dx, dy, dw, dh, s);
     if (this.midSize[0] !== rw || this.midSize[1] !== rh) {
       gl.bindTexture(gl.TEXTURE_2D, this.midTex);
       gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA8, rw, rh, 0, gl.RGBA, gl.UNSIGNED_BYTE, null);
@@ -327,6 +410,9 @@ export class Upscaler {
     gl.useProgram(this.easu);
     gl.activeTexture(gl.TEXTURE0);
     gl.bindTexture(gl.TEXTURE_2D, this.srcTex);
+    // The plain pass may have asked for smaller copies, which a new frame doesn't have yet; a
+    // texture missing them reads as black, even through texelFetch.
+    gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, gl.LINEAR);
     gl.uniform1i(gl.getUniformLocation(this.easu, 'src'), 0);
     gl.uniform4f(gl.getUniformLocation(this.easu, 'con0'), vw / dw, vh / dh, (0.5 * vw) / dw - 0.5, (0.5 * vh) / dh - 0.5);
     gl.uniform2f(gl.getUniformLocation(this.easu, 'origin'), rx - dx, ry - dy);
@@ -342,9 +428,38 @@ export class Upscaler {
     gl.bindTexture(gl.TEXTURE_2D, this.midTex);
     gl.uniform1i(gl.getUniformLocation(this.rcas, 'src'), 0);
     gl.uniform4f(gl.getUniformLocation(this.rcas, 'area'), rx, ry, ch, Math.pow(2, -SHARPNESS_STOPS));
+    this.setPicture(this.rcas, mode);
     gl.drawArrays(gl.TRIANGLES, 0, 3);
 
     this.setStatus({ from: [vw, vh], to: [dw, dh] });
+  }
+
+  /** The frame scaled to fit with only the picture mode applied (no upscaling). */
+  private drawPlain(mode: PictureMode, dx: number, dy: number, dw: number, dh: number, s: number) {
+    const { gl, canvas } = this;
+    const cw = canvas.width;
+    const ch = canvas.height;
+    gl.bindTexture(gl.TEXTURE_2D, this.srcTex);
+    // Drawn smaller than it is (a 4K video in a small window): from its smaller copies, so fine
+    // detail doesn't shimmer.
+    const small = s < 0.99;
+    if (small && !this.mipped) {
+      gl.generateMipmap(gl.TEXTURE_2D);
+      this.mipped = true;
+    }
+    gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, small ? gl.LINEAR_MIPMAP_LINEAR : gl.LINEAR);
+    gl.bindFramebuffer(gl.FRAMEBUFFER, null);
+    gl.viewport(0, 0, cw, ch);
+    gl.clearColor(0, 0, 0, 1);
+    gl.clear(gl.COLOR_BUFFER_BIT);
+    gl.useProgram(this.copy);
+    gl.activeTexture(gl.TEXTURE0);
+    gl.uniform1i(gl.getUniformLocation(this.copy, 'src'), 0);
+    gl.uniform4f(gl.getUniformLocation(this.copy, 'place'), dx, dy, dw, dh);
+    gl.uniform1f(gl.getUniformLocation(this.copy, 'canvasH'), ch);
+    this.setPicture(this.copy, mode);
+    gl.drawArrays(gl.TRIANGLES, 0, 3);
+    this.setStatus(null, true);
   }
 }
 
@@ -368,9 +483,9 @@ function program(gl: WebGL2RenderingContext, fragment: string): WebGLProgram {
 function texture(gl: WebGL2RenderingContext): WebGLTexture {
   const t = gl.createTexture()!;
   gl.bindTexture(gl.TEXTURE_2D, t);
-  // Every read is texelFetch, so no filtering or mipmaps.
-  gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, gl.NEAREST);
-  gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MAG_FILTER, gl.NEAREST);
+  // FSR reads with texelFetch, which ignores filtering; the plain picture-mode pass samples smoothly.
+  gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, gl.LINEAR);
+  gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MAG_FILTER, gl.LINEAR);
   gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_S, gl.CLAMP_TO_EDGE);
   gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_T, gl.CLAMP_TO_EDGE);
   return t;
