@@ -37,8 +37,8 @@
 |---|---|---|---|
 | 🪟 | **Windows** | **mpv**, so MKV, HEVC, HDR, DTS / TrueHD and PGS / ASS subtitles play directly, without your server transcoding anything | Installer or portable exe from [Releases](https://github.com/GOD-YEH/marquee/releases) |
 | 🍎 | **Mac** | The built-in player, the same one as the web version | Build and install it from this repo with `npm run mac` |
-| 🌐 | **Web** | The browser; anything it can't decode, the server converts | [Build it](#-web-version) and serve it from any static host |
-| 🤖 | **Android** | Media3 (ExoPlayer), with picture-in-picture and lock-screen controls | [Build it](#-android), or download the APK from the latest [Android build](https://github.com/GOD-YEH/marquee/actions/workflows/android.yml) |
+| 🌐 | **Web** | The browser; anything it can't decode, the server converts | `Marquee-Web-<version>.zip` from [Releases](https://github.com/GOD-YEH/marquee/releases), or [build it](#-web-version); serve it from any static host |
+| 🤖 | **Android** | Media3 (ExoPlayer), with picture-in-picture and lock-screen controls | `Marquee-Android-<version>.apk` from [Releases](https://github.com/GOD-YEH/marquee/releases), or [build it](#-android) |
 
 > [!NOTE]
 > The mpv player is built on Windows window APIs, so the Mac app uses the browser-style player instead: files your Mac can't decode as they are (HEVC in MKV, TrueHD, picture subtitles) are converted by your server. On Linux the desktop app opens for working on the interface but doesn't play video yet.
@@ -134,7 +134,7 @@ npm run dist          # → release/Marquee-Setup-<ver>.exe and release/Marquee-
 
 ### 🌐 Web version
 
-The same app runs in a browser. Build it, then serve `dist-web/` from any static host:
+The same app runs in a browser. Download `Marquee-Web-<version>.zip` from [Releases](https://github.com/GOD-YEH/marquee/releases) and unzip it, or build it yourself; then serve the files from any static host:
 
 ```bash
 npm install
@@ -157,7 +157,7 @@ cd android
 ./gradlew assembleDebug   # → app/build/outputs/apk/debug/app-debug.apk
 ```
 
-Every change to `android/` is also built on GitHub: open the latest [Android build](https://github.com/GOD-YEH/marquee/actions/workflows/android.yml) and download `marquee-debug-apk` from its artifacts. Installing it needs *Install unknown apps* allowed for your browser or file manager. See [android/README.md](android/README.md) for how the app is put together and what isn't done yet.
+Each release has the app as `Marquee-Android-<version>.apk` on [Releases](https://github.com/GOD-YEH/marquee/releases). It's a debug-signed build, so if Android says it can't update an earlier copy, uninstall that first. Every change to `android/` is also built on GitHub: open the latest [Android build](https://github.com/GOD-YEH/marquee/actions/workflows/android.yml) and download `marquee-debug-apk` from its artifacts. Installing it needs *Install unknown apps* allowed for your browser or file manager. See [android/README.md](android/README.md) for how the app is put together and what isn't done yet.
 
 ## ⌨️ Player shortcuts
 

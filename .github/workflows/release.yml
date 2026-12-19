@@ -37,5 +37,62 @@ jobs:
       - name: Attach installers to the release
         shell: bash
         run: |
-          gh release view "$TAG" >/dev/null 2>&1 || gh release create "$TAG" --title "Marquee $TAG" --generate-notes
+          gh release view "$TAG" >/dev/null 2>&1 || gh release create "$TAG" --title "Marquee $TAG" --generate-notes || gh release view "$TAG" >/dev/null
           gh release upload "$TAG" release/Marquee-Setup-*.exe release/Marquee-Setup-*.exe.blockmap release/latest.yml release/Marquee-Portable-*.exe --clobber
+
+  # The Android app, as a debug-signed APK (there's no release signing key yet), so it installs on
+  # any phone with "Install unknown apps" allowed.
+  android:
+    runs-on: ubuntu-latest
+    env:
+      TAG: ${{ github.event.inputs.tag || github.ref_name }}
+      GH_TOKEN: ${{ github.token }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ env.TAG }}
+
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: 17
+
+      - uses: gradle/actions/setup-gradle@v4
+
+      - name: Build
+        working-directory: android
+        run: ./gradlew --no-daemon assembleDebug
+
+      # Each job makes the release if it isn't there yet; another job may have made it a moment before.
+      - name: Attach the APK to the release
+        shell: bash
+        run: |
+          gh release view "$TAG" >/dev/null 2>&1 || gh release create "$TAG" --title "Marquee $TAG" --generate-notes || gh release view "$TAG" >/dev/null
+          cp android/app/build/outputs/apk/debug/app-debug.apk "Marquee-Android-${TAG#v}.apk"
+          gh release upload "$TAG" "Marquee-Android-${TAG#v}.apk" --clobber
+
+  # The web version, ready to serve from any static host.
+  web:
+    runs-on: ubuntu-latest
+    env:
+      TAG: ${{ github.event.inputs.tag || github.ref_name }}
+      GH_TOKEN: ${{ github.token }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ env.TAG }}
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+
+      - run: npm ci
+      - run: npm run web:build
+
+      - name: Attach the web build to the release
+        shell: bash
+        run: |
+          gh release view "$TAG" >/dev/null 2>&1 || gh release create "$TAG" --title "Marquee $TAG" --generate-notes || gh release view "$TAG" >/dev/null
+          (cd dist-web && zip -qr "../Marquee-Web-${TAG#v}.zip" .)
+          gh release upload "$TAG" "Marquee-Web-${TAG#v}.zip" --clobber
