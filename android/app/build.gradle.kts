@@ -1,24 +1,52 @@
 plugins {
+    // AGP 9 compiles Kotlin itself, so there's no separate Kotlin Android plugin.
     alias(libs.plugins.android.application)
-    alias(libs.plugins.kotlin.android)
     alias(libs.plugins.kotlin.compose)
     alias(libs.plugins.kotlin.serialization)
 }
 
+// Release signing. The key never lives in this repo: CI passes it in environment variables (from the
+// repo's secrets, see .github/workflows/release.yml), and a computer that builds releases keeps the
+// same four values in ~/.gradle/gradle.properties. Without them a release build is left unsigned.
+val signingValues = listOf("MARQUEE_KEYSTORE", "MARQUEE_KEYSTORE_PASSWORD", "MARQUEE_KEY_ALIAS", "MARQUEE_KEY_PASSWORD")
+    .associateWith { providers.environmentVariable(it).orElse(providers.gradleProperty(it)).orNull?.takeIf(String::isNotBlank) }
+
 android {
     namespace = "io.github.godyeh.marquee"
-    compileSdk = 35
+    // Today's Compose and Coil need the Android 17 SDK with its first minor update (API 37.1).
+    compileSdk {
+        version = release(37) { minorApiLevel = 1 }
+    }
 
     defaultConfig {
         applicationId = "io.github.godyeh.marquee"
         minSdk = 26
-        targetSdk = 35
-        versionCode = 2
-        versionName = "0.3.0"
+        // Google Play takes new apps and updates only if they target Android 16 (API 36) or newer.
+        targetSdk = 36
+        // libass is native code: phones (64- and 32-bit ARM) and the x86_64 emulator. 32-bit x86 is left out.
+        ndk { abiFilters += listOf("arm64-v8a", "armeabi-v7a", "x86_64") }
+        versionCode = 3
+        versionName = "0.3.1"
+        // Where the updater looks for new versions. A test can point it at its own copy of GitHub's answer
+        // with -PmarqueeUpdateFeed=<url> (HANDOVER, Testing tricks).
+        val feed = providers.gradleProperty("marqueeUpdateFeed").getOrElse("https://api.github.com/repos/GOD-YEH/marquee/releases/latest")
+        buildConfigField("String", "UPDATE_FEED", "\"$feed\"")
+    }
+
+    signingConfigs {
+        if (signingValues.values.all { it != null }) {
+            create("release") {
+                storeFile = file(signingValues.getValue("MARQUEE_KEYSTORE")!!)
+                storePassword = signingValues["MARQUEE_KEYSTORE_PASSWORD"]
+                keyAlias = signingValues["MARQUEE_KEY_ALIAS"]
+                keyPassword = signingValues["MARQUEE_KEY_PASSWORD"]
+            }
+        }
     }
 
     buildTypes {
         release {
+            signingConfig = signingConfigs.findByName("release")
             isMinifyEnabled = true
             isShrinkResources = true
             proguardFiles(getDefaultProguardFile("proguard-android-optimize.txt"), "proguard-rules.pro")
@@ -77,6 +105,12 @@ dependencies {
     implementation(libs.media3.datasource.okhttp)
     implementation(libs.media3.session)
     implementation(libs.media3.ui)
+    // ASS/SSA subtitles drawn by libass, as the makers styled them (§11).
+    implementation(libs.ass.media)
+
+    // Installs the precompiled code profiles (Compose's own and baseline-prof.txt) on phones that
+    // didn't get the app from Google Play, so scrolling is smooth from the first launch.
+    implementation(libs.androidx.profileinstaller)
 
     implementation(libs.coil.compose)
     implementation(libs.coil.network.okhttp)

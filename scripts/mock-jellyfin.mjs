@@ -519,7 +519,17 @@ const server = http.createServer(async (req, res) => {
     if (!it?.MediaSources) return send(res, 404);
     // The file actually served (sample.mkv) is H.264 + AAC, which browsers play as is, so say it
     // can play directly, as a real server does when the player's DeviceProfile allows it.
-    const MediaSources = it.MediaSources.map((m) => ({ ...m, SupportsDirectPlay: true, SupportsDirectStream: true }));
+    // External subtitles get the address to fetch them from, as Jellyfin gives them (the Android app uses it).
+    const MediaSources = it.MediaSources.map((m) => ({
+      ...m,
+      SupportsDirectPlay: true,
+      SupportsDirectStream: true,
+      MediaStreams: m.MediaStreams.map((st) =>
+        st.Type === 'Subtitle' && st.IsExternal
+          ? { ...st, DeliveryMethod: 'External', IsTextSubtitleStream: true, DeliveryUrl: `/Videos/${it.Id}/${m.Id}/Subtitles/${st.Index}/0/Stream.${st.Codec === 'ass' ? 'ass' : 'srt'}` }
+          : st,
+      ),
+    }));
     return send(res, 200, { MediaSources, PlaySessionId: `ps-${Date.now()}` });
   }
   if (parts[0] === 'Items' && parts.length === 2) {

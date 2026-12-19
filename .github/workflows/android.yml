@@ -22,16 +22,17 @@ jobs:
       - uses: actions/setup-java@v4
         with:
           distribution: temurin
-          java-version: 17
+          java-version: 21
 
-      # Uses the Android SDK already installed on GitHub's Ubuntu runners (ANDROID_HOME).
-      # The workflow doesn't install SDK packages or accept SDK licences itself.
+      # Uses the Android SDK already installed on GitHub's Ubuntu runners (ANDROID_HOME). A platform
+      # it lacks (the app compiles against API 37.1) is downloaded by the Android Gradle Plugin.
 
       - uses: gradle/actions/setup-gradle@v4
 
-      # STANDARDS.md §12: lint, unit tests and a debug build must pass.
+      # STANDARDS.md §12: lint, unit tests and a debug build must pass. The release build (unsigned
+      # here) checks that the minified app still builds; R8 can strip code the app needs.
       - name: Lint, test and build
-        run: ./gradlew --no-daemon --stacktrace lint test assembleDebug
+        run: ./gradlew --no-daemon --stacktrace lint test assembleDebug assembleRelease
 
       - name: Upload debug APK
         if: success()

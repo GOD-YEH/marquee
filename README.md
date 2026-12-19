@@ -86,7 +86,7 @@ In every app: uses Jellyfin 10.10+ media segments, and the next episode plays au
 | 🔬 **Upscaling** | Web and Mac: videos smaller than the screen are enlarged with AMD FidelityFX Super Resolution on the graphics chip, so edges stay crisp instead of going soft (switch in the player's Video settings) |
 | 🫧 **Liquid Glass** | Mac (macOS 26+): the player's controls sit on the system's own clear glass over the video |
 | ⌨️ **Your own keys** | Change any player shortcut in Settings: click it and press the new key |
-| 📱 **On Android** | Picture-in-picture, notification and lock-screen controls, swipe to scrub or change volume and brightness, double-tap to skip 10 s |
+| 📱 **On Android** | Picture-in-picture, notification and lock-screen controls, swipe to scrub or change volume and brightness, double-tap to skip 10 s, updates itself from GitHub releases |
 | 🔑 **Sign in** | Password or Quick Connect (approve a 6-digit code in another Jellyfin app) |
 | 🔄 **Updates** | Windows: the installed version updates itself from GitHub releases; the portable one tells you when a new version is out |
 
@@ -157,7 +157,7 @@ cd android
 ./gradlew assembleDebug   # → app/build/outputs/apk/debug/app-debug.apk
 ```
 
-Each release has the app as `Marquee-Android-<version>.apk` on [Releases](https://github.com/GOD-YEH/marquee/releases). It's a debug-signed build, so if Android says it can't update an earlier copy, uninstall that first. Every change to `android/` is also built on GitHub: open the latest [Android build](https://github.com/GOD-YEH/marquee/actions/workflows/android.yml) and download `marquee-debug-apk` from its artifacts. Installing it needs *Install unknown apps* allowed for your browser or file manager. See [android/README.md](android/README.md) for how the app is put together and what isn't done yet.
+Each release has the app as `Marquee-Android-<version>.apk` on [Releases](https://github.com/GOD-YEH/marquee/releases), signed with Marquee's own key. Once installed, Marquee updates itself from those releases: it downloads a new version on Wi-Fi and asks before installing it. 0.3.0 was signed with a debug key, so Android won't install a later version over it: uninstall 0.3.0 once first. Releases also carry `Marquee-Android-<version>.aab`, the bundle Google Play takes; [docs/GOOGLE_PLAY.md](docs/GOOGLE_PLAY.md) says how to publish it, and [android/README.md](android/README.md#release-signing) how release builds are signed. Every change to `android/` is also built on GitHub: open the latest [Android build](https://github.com/GOD-YEH/marquee/actions/workflows/android.yml) and download `marquee-debug-apk` from its artifacts. Installing it needs *Install unknown apps* allowed for your browser or file manager. See [android/README.md](android/README.md) for how the app is put together and what isn't done yet.
 
 ## ⌨️ Player shortcuts
 
@@ -238,6 +238,10 @@ docs/logo.svg            the logo (STANDARDS §2.7 lists the files made from it)
 ```
 
 </details>
+
+## 🔒 Privacy
+
+Marquee collects nothing: no analytics, no crash reports, no ads. It talks only to the Jellyfin server you sign in to (and the Windows and Android apps ask GitHub for updates). The details are in the [privacy policy](docs/PRIVACY.md).
 
 ## 📄 License
 

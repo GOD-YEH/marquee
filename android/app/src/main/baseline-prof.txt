@@ -1,0 +1,8 @@
+# Marquee's own code (and Coil's), compiled ahead of time when the app is installed, so Home's rows
+# and the player run as compiled code from the first launch instead of warming up while you scroll.
+# Google Play applies it on install; androidx.profileinstaller does it for an APK installed by hand.
+# Compose and the other AndroidX libraries bring their own profiles.
+HSPLio/github/godyeh/marquee/**->**(**)**
+Lio/github/godyeh/marquee/**;
+HSPLcoil3/**->**(**)**
+Lcoil3/**;

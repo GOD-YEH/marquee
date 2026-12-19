@@ -110,10 +110,11 @@ fun HomeScreen() {
 
     Page(solidHeader = solid) {
         LazyColumn(state = list, contentPadding = PaddingValues(bottom = bottomInset() + MqSpace.sp12), modifier = Modifier.fillMaxSize()) {
-            item("hero") { Hero(hero.data.orEmpty(), loading = hero.loading) }
+            // Content types let a row scrolling in reuse the composition of one that scrolled out.
+            item("hero", contentType = "hero") { Hero(hero.data.orEmpty(), loading = hero.loading) }
             if (loading) {
-                item("sk1") { SkeletonRow(landscape = true) }
-                item("sk2") { SkeletonRow() }
+                item("sk1", contentType = "skeleton") { SkeletonRow(landscape = true) }
+                item("sk2", contentType = "skeleton") { SkeletonRow() }
             }
             resume.error?.let { e ->
                 item("err") {
@@ -127,15 +128,15 @@ fun HomeScreen() {
                     )
                 }
             }
-            item("continue") { CardRow("Continue Watching", continueItems, landscape = true, playOnClick = true) }
+            item("continue", contentType = "landscape-row") { CardRow("Continue Watching", continueItems, landscape = true, playOnClick = true) }
             latest.data?.let { rows ->
-                items(rows, key = { "latest-" + it.first.id }) { (v, items) ->
+                items(rows, key = { "latest-" + it.first.id }, contentType = { "poster-row" }) { (v, items) ->
                     CardRow("Recently Added in ${v.name}", items) {
                         MqButton("See All", { nav.go(Routes.library(v.id, v.name, v.collectionType)) }, kind = ButtonKind.Link)
                     }
                 }
             }
-            if (libs.isNotEmpty()) item("tiles") { LibraryTiles(app.views.filter { it.collectionType in SUPPORTED_LIBRARIES }) }
+            if (libs.isNotEmpty()) item("tiles", contentType = "tiles") { LibraryTiles(app.views.filter { it.collectionType in SUPPORTED_LIBRARIES }) }
         }
     }
 }

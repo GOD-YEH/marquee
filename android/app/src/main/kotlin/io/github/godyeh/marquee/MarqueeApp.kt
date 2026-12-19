@@ -16,6 +16,7 @@ import io.github.godyeh.marquee.core.Session
 import io.github.godyeh.marquee.data.DeviceCapsProbe
 import io.github.godyeh.marquee.data.Prefs
 import io.github.godyeh.marquee.data.SessionStore
+import io.github.godyeh.marquee.update.Updater
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
@@ -62,6 +63,9 @@ class AppGraph(context: Context) {
     val appScope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
 
     fun jellyfin(session: Session, onUnauthorized: () -> Unit = {}) = Jellyfin(session, http, onUnauthorized)
+
+    /** Updates from GitHub releases, for copies installed from the APK. */
+    val updater = Updater(context.applicationContext, ok, appScope)
 }
 
 val Context.graph: AppGraph get() = (applicationContext as MarqueeApp).graph

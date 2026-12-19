@@ -6,6 +6,27 @@ Releases are on [GitHub Releases](https://github.com/GOD-YEH/marquee/releases): 
 
 ## [Unreleased]
 
+## [0.3.1] - 2026-12-19
+
+Android only: Windows and the web are the same as 0.3.0.
+
+### Added
+
+- **Android: Marquee updates itself.** It checks GitHub for a new version shortly after it opens and every few hours, downloads it in the background on Wi-Fi (on mobile data it asks first), and shows a note at the bottom when it's ready: Update, or Not now. The first time, Android asks you to allow installs from Marquee; from Android 12 on, later updates install without Android's confirmation. Google Play Protect may still ask to scan a new version it hasn't seen yet. Settings > About shows where updating stands, with Check for Updates and Release Notes, as on Windows. Copies installed from Google Play leave updating to Play.
+- **Android: ready for Google Play.** Releases are now signed with Marquee's own key and come with an Android App Bundle (`.aab`), the format Google Play takes. [docs/GOOGLE_PLAY.md](docs/GOOGLE_PLAY.md) walks through publishing it, step by step.
+- **A privacy policy** ([docs/PRIVACY.md](docs/PRIVACY.md)): Marquee collects nothing and talks only to your Jellyfin server.
+
+### Changed
+
+- **Android: the player's controls sit in a glass dock**, like the desktop players: one floating panel at the bottom with sound on the left, play and skip in the middle, and settings, subtitles, fit and picture-in-picture on the right, over a thin timeline that also shows how much has loaded. The title and Close show at the top whenever the controls do, and Skip Intro sits just above the dock's right end.
+- **Android: Home and every list scroll smoothly.** The app on GitHub was a debug build, which runs unoptimised. Releases are now optimised builds that Android compiles ahead of time when they're installed, and the rows reuse their layout as they scroll. On the emulator the app's own work per frame at the slowest 10 % went from 5.1 ms to 0.9 ms.
+- **Android: install once more.** 0.3.0 was signed with a temporary key, so Android won't update it with the new signed app. Uninstall 0.3.0 first (your sign-in and settings go with it), then install 0.3.1. From then on, Marquee updates itself.
+
+### Fixed
+
+- **Android: subtitles no longer pile on top of each other.** Subtitles with two lines on screen at once, such as Chinese and Japanese together, drew both in the same spot. ASS and SSA subtitles are now drawn by libass, as on the Mac and the web, with the file's own fonts, colours and positions, including fonts attached to the video. Other subtitles stack lines that share a spot instead of overlapping them.
+- **Android: subtitles move out of the way of the controls.** While the controls show, subtitles rise above them, and they drop back when the controls hide.
+
 ## [0.3.0] - 2026-12-19
 
 ### Added
@@ -114,7 +135,8 @@ The first public release: a Jellyfin player for Windows 10 and 11 that plays vid
 - Skip Intro (Enter), Up Next (N) and the next episode playing on its own.
 - Subtitle styling: any installed font (including Chinese, Japanese and Korean), colour, outline, position and delay.
 
-[Unreleased]: https://github.com/GOD-YEH/marquee/compare/v0.3.0...HEAD
+[Unreleased]: https://github.com/GOD-YEH/marquee/compare/v0.3.1...HEAD
+[0.3.1]: https://github.com/GOD-YEH/marquee/compare/v0.3.0...v0.3.1
 [0.3.0]: https://github.com/GOD-YEH/marquee/compare/v0.2.0...v0.3.0
 [0.2.0]: https://github.com/GOD-YEH/marquee/compare/v0.1.1...v0.2.0
 [0.1.1]: https://github.com/GOD-YEH/marquee/compare/v0.1.0...v0.1.1

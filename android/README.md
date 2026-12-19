@@ -5,14 +5,39 @@ screens, states and wording as the desktop app, built with Kotlin, Jetpack Compo
 
 ## Build
 
-Needs JDK 17 and the Android SDK (compile SDK 35).
+Needs JDK 17 or newer (CI uses 21) and the Android SDK. The build compiles against Android 37.1,
+which the Android Gradle plugin downloads by itself, and targets Android 16 (API 36).
 
 ```
 ./gradlew lint test assembleDebug
 ```
 
-The debug APK lands in `app/build/outputs/apk/debug/`. CI runs the same command on every push
-that touches `android/` (`.github/workflows/android.yml`) and keeps the APK as a download.
+The debug APK lands in `app/build/outputs/apk/debug/`. CI runs the same command, plus a release
+build to catch R8 problems, on every push that touches `android/` (`.github/workflows/android.yml`)
+and keeps the debug APK as a download. Debug builds aren't optimised and scroll noticeably worse;
+judge speed on a release build.
+
+## Release signing
+
+Release builds (`./gradlew assembleRelease bundleRelease`) are signed with Marquee's key, which is
+never in the repo. The build reads four values from environment variables, or else from
+`~/.gradle/gradle.properties`:
+
+| Name | What |
+| --- | --- |
+| `MARQUEE_KEYSTORE` | Path to the keystore (on the Mac that makes releases: `~/.android/marquee-release.jks`) |
+| `MARQUEE_KEYSTORE_PASSWORD` | Its password |
+| `MARQUEE_KEY_ALIAS` | `marquee` |
+| `MARQUEE_KEY_PASSWORD` | The key's password (the same as the keystore's) |
+
+Without them a release build still works but is unsigned. The release workflow gets the same values
+from the repository's secrets, with the keystore itself as `MARQUEE_KEYSTORE_BASE64`, and attaches
+the signed APK and the `.aab` for Google Play to the release. If those secrets are missing it falls
+back to a debug build and says so in a warning.
+
+Keep a copy of the keystore and its password somewhere safe besides that Mac. Every update must be
+signed with the same key, or Android refuses to install it over the copy people have.
+[docs/GOOGLE_PLAY.md](../docs/GOOGLE_PLAY.md) covers publishing on Google Play.
 
 ## Layout
 
@@ -38,7 +63,16 @@ that touches `android/` (`.github/workflows/android.yml`) and keeps the APK as a
 - The player direct-plays what ExoPlayer can handle and asks Jellyfin to transcode the rest.
   It reports progress, remembers audio and subtitle choices per show, offers Skip Intro and
   Up Next, shows trickplay thumbnails while scrubbing, and supports picture-in-picture and the
-  media notification. Swipe sideways to scrub, up and down on the right for volume and on the
+  media notification. The controls sit in a glass dock at the bottom, as on the desktop.
+- ASS and SSA subtitles are drawn by libass with their own fonts, colours and positions; other
+  subtitles by Media3, with lines at the same spot stacked instead of overlapping. Subtitles move
+  up above the dock while it shows.
+- Copies installed from the APK update themselves from GitHub releases (`update/Updater.kt`):
+  a check 5 s after opening and then at most every 6 hours, the download on Wi-Fi (mobile data
+  asks first), a note to install it, and an Updates row in Settings. Android checks the signature,
+  so only an APK signed with Marquee's key installs. From Android 12, once Marquee has installed
+  itself, updates need no confirmation (`UPDATE_PACKAGES_WITHOUT_USER_ACTION`). Debug builds and
+  copies from Google Play don't update themselves. Swipe sideways to scrub, up and down on the right for volume and on the
   left for brightness; double-tap a side to skip 10 seconds.
 - Background audio is off by default (Settings > Player).
 
