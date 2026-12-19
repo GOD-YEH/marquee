@@ -2,9 +2,11 @@
 
 What changed in Marquee, newest first. Changes that are on `main` (or about to be) but not in a release yet are under **Unreleased**. The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and versions follow [Semantic Versioning](https://semver.org/).
 
-Desktop releases are on [GitHub Releases](https://github.com/GOD-YEH/marquee/releases). The web and Android apps haven't had a release yet.
+Releases are on [GitHub Releases](https://github.com/GOD-YEH/marquee/releases): the Windows installer and portable exe, and from 0.3.0 the Android app and the web version too. The Mac app is built from the repo with `npm run mac`.
 
 ## [Unreleased]
+
+## [0.3.0] - 2026-12-19
 
 ### Added
 
@@ -112,7 +114,8 @@ The first public release: a Jellyfin player for Windows 10 and 11 that plays vid
 - Skip Intro (Enter), Up Next (N) and the next episode playing on its own.
 - Subtitle styling: any installed font (including Chinese, Japanese and Korean), colour, outline, position and delay.
 
-[Unreleased]: https://github.com/GOD-YEH/marquee/compare/v0.2.0...HEAD
+[Unreleased]: https://github.com/GOD-YEH/marquee/compare/v0.3.0...HEAD
+[0.3.0]: https://github.com/GOD-YEH/marquee/compare/v0.2.0...v0.3.0
 [0.2.0]: https://github.com/GOD-YEH/marquee/compare/v0.1.1...v0.2.0
 [0.1.1]: https://github.com/GOD-YEH/marquee/compare/v0.1.0...v0.1.1
 [0.1.0]: https://github.com/GOD-YEH/marquee/releases/tag/v0.1.0
