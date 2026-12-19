@@ -2,13 +2,18 @@ package io.github.godyeh.marquee.player
 
 import androidx.annotation.OptIn
 import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.core.animateDpAsState
+import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.tween
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.ui.draw.clipToBounds
+import androidx.compose.foundation.gestures.awaitEachGesture
+import androidx.compose.foundation.gestures.awaitFirstDown
 import androidx.compose.foundation.gestures.detectDragGestures
+import androidx.compose.foundation.gestures.drag
 import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -38,20 +43,24 @@ import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.ModalBottomSheet
-import androidx.compose.material3.Slider
-import androidx.compose.material3.SliderDefaults
 import androidx.compose.material3.Text
 import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.drawBehind
+import androidx.compose.ui.geometry.CornerRadius
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Size
+import androidx.compose.ui.layout.onGloballyPositioned
+import androidx.compose.ui.layout.positionInRoot
+import androidx.compose.ui.layout.findRootCoordinates
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.input.pointer.pointerInput
@@ -59,11 +68,15 @@ import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.semantics.LiveRegionMode
+import androidx.compose.ui.semantics.ProgressBarRangeInfo
+import androidx.compose.ui.semantics.progressBarRangeInfo
+import androidx.compose.ui.semantics.setProgress
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.liveRegion
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.dp
@@ -71,6 +84,8 @@ import androidx.compose.ui.viewinterop.AndroidView
 import androidx.media3.common.util.UnstableApi
 import androidx.media3.ui.AspectRatioFrameLayout
 import androidx.media3.ui.PlayerView
+import io.github.peerless2012.ass.media.kt.withAssSupport
+import io.github.peerless2012.ass.media.widget.AssSubtitleView
 import coil3.compose.AsyncImage
 import io.github.godyeh.marquee.R
 import io.github.godyeh.marquee.core.PictureMode
@@ -109,6 +124,15 @@ fun PlayerScreen(
     val reduced = LocalReducedMotion.current
     var sheet by remember { mutableStateOf<Sheet?>(null) }
     var scrubMs by remember { mutableStateOf<Long?>(null) }
+    // Where the dock is, so subtitles and Skip Intro clear it.
+    var dock by remember { mutableStateOf(DockSpot()) }
+    val controlsShown = (model.controlsVisible || !model.playing) && sheet == null
+    // Subtitles lift above the dock while it shows and drop back when it hides, like the desktop players.
+    val subLift by animateFloatAsState(
+        if (controlsShown && !inPip) dock.reach else 0f,
+        tween(if (reduced) 0 else MqMotion.fade, easing = MqMotion.ease),
+        label = "subLift",
+    )
 
     LaunchedEffect(model.finished) { if (model.finished) onFinished() }
 
@@ -138,6 +162,18 @@ fun PlayerScreen(
             },
             update = { v ->
                 if (v.player !== model.player) v.player = model.player
+                // libass draws ASS subtitles in its own view inside the subtitle layer; a new player
+                // (picture modes can bring one) brings a new libass, so its view is swapped too.
+                val ass = model.ass
+                val subs = v.subtitleView
+                if (subs != null && subs.tag !== ass) {
+                    for (i in subs.childCount - 1 downTo 0) if (subs.getChildAt(i) is AssSubtitleView) subs.removeViewAt(i)
+                    ass?.let { subs.withAssSupport(it) }
+                    subs.tag = ass
+                }
+                // Lifting the whole layer also lifts a sign at the very top while the controls show, where
+                // the title covers it anyway; libass here has no way to lift only the bottom lines.
+                subs?.translationY = -subLift
                 v.resizeMode = if (model.fit) AspectRatioFrameLayout.RESIZE_MODE_FIT else AspectRatioFrameLayout.RESIZE_MODE_ZOOM
                 v.keepScreenOn = model.playing
             },
@@ -183,15 +219,15 @@ fun PlayerScreen(
         // The sheet covers the control bar, and through its glass the two would overlap: the controls
         // step aside while it's open and come back when it closes.
         AnimatedVisibility(
-            visible = (model.controlsVisible || !model.playing) && sheet == null,
+            visible = controlsShown,
             enter = fadeIn(tween(if (reduced) 0 else MqMotion.hover, easing = MqMotion.ease)),
             exit = fadeOut(tween(if (reduced) 0 else MqMotion.fade, easing = MqMotion.ease)),
             modifier = Modifier.fillMaxSize(),
         ) {
-            Controls(model, onClose, onPip, onSheet = { sheet = it; model.poke() }, onScrub = { scrubMs = it })
+            Controls(model, onClose, onPip, onSheet = { sheet = it; model.poke() }, onScrub = { scrubMs = it }, onDock = { dock = it })
         }
 
-        PromptButton(model, lifted = model.controlsVisible || !model.playing, modifier = Modifier.align(Alignment.BottomEnd))
+        PromptButton(model, dock.takeIf { controlsShown }, modifier = Modifier.align(Alignment.BottomEnd))
 
         sheet?.let { s -> TrackSheet(model, s) { sheet = null } }
     }
@@ -284,22 +320,29 @@ private fun Gestures(
 }
 
 @Composable
-private fun Controls(model: PlayerModel, onClose: () -> Unit, onPip: () -> Unit, onSheet: (Sheet) -> Unit, onScrub: (Long?) -> Unit) {
+private fun Controls(
+    model: PlayerModel,
+    onClose: () -> Unit,
+    onPip: () -> Unit,
+    onSheet: (Sheet) -> Unit,
+    onScrub: (Long?) -> Unit,
+    onDock: (DockSpot) -> Unit,
+) {
     val (title, sub) = model.titles
-    val hasChapters = model.item?.chapters.orEmpty().isNotEmpty()
+    val gap = with(LocalDensity.current) { MqSpace.sp2.toPx() }
     Box(Modifier.fillMaxSize()) {
-        // Top: Close, and the title while paused.
+        // Top: Close and the title, on a soft shade so they read over bright scenes (as on desktop).
         Box(
             Modifier.fillMaxWidth().align(Alignment.TopCenter)
-                .background(Brush.verticalGradient(listOf(Color.Black.copy(alpha = 0.6f), Color.Transparent))),
+                .background(Brush.verticalGradient(listOf(Color.Black.copy(alpha = 0.55f), Color.Transparent))),
         ) {
             Row(
                 Modifier.windowInsetsPadding(WindowInsets.safeDrawing).padding(MqSpace.sp4).fillMaxWidth(),
-                verticalAlignment = Alignment.Top,
+                verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.spacedBy(MqSpace.sp4),
             ) {
                 MqButton("Close", onClose, small = true, icon = R.drawable.ic_dismiss)
-                if (!model.playing && !model.loading) {
+                if (!model.loading && title.isNotEmpty()) {
                     Column(Modifier.weight(1f)) {
                         Text(title, color = MqColor.text, fontSize = MqType.Overlay.lg, fontWeight = FontWeight.SemiBold, maxLines = 1, overflow = TextOverflow.Ellipsis)
                         if (sub.isNotEmpty()) Text(sub, color = MqColor.text3, fontSize = MqType.Overlay.sm, maxLines = 1, overflow = TextOverflow.Ellipsis)
@@ -308,81 +351,158 @@ private fun Controls(model: PlayerModel, onClose: () -> Unit, onPip: () -> Unit,
             }
         }
 
-        // Bottom bar: timeline, then mute · chapter, −10, play, +10, next · audio, subtitles, fit/fill, PiP.
-        Column(
+        Dock(
+            model, onPip, onSheet, onScrub,
             Modifier
                 .align(Alignment.BottomCenter)
-                .fillMaxWidth()
-                .background(Brush.verticalGradient(listOf(Color.Transparent, Color.Black.copy(alpha = 0.7f))))
                 .windowInsetsPadding(WindowInsets.safeDrawing)
-                .padding(horizontal = MqSpace.sp4, vertical = MqSpace.sp3),
+                .padding(MqSpace.sp4)
+                .onGloballyPositioned { c ->
+                    val root = c.findRootCoordinates().size
+                    val at = c.positionInRoot()
+                    onDock(DockSpot(reach = root.height - at.y + gap, endInset = root.width - at.x - c.size.width))
+                },
+        )
+    }
+}
+
+/** The dock's place on screen, in px: how far up it reaches (plus a gap) and how far its end is from the screen's edge. */
+private data class DockSpot(val reach: Float = 0f, val endInset: Float = 0f)
+
+/**
+ * The control bar (§8), the same as the desktop players' dock: a glass panel with the buttons
+ * (mute · chapter, −10, play, +10, next · audio and picture, subtitles, fit/fill, PiP) over a thin
+ * white timeline. Where the screen is too narrow for three groups, the buttons share one row.
+ */
+@Composable
+private fun Dock(model: PlayerModel, onPip: () -> Unit, onSheet: (Sheet) -> Unit, onScrub: (Long?) -> Unit, modifier: Modifier) {
+    val hasChapters = model.item?.chapters.orEmpty().isNotEmpty()
+    val white = MqColor.text
+    BoxWithConstraints(modifier.widthIn(max = 720.dp).fillMaxWidth()) {
+        val roomy = maxWidth >= 600.dp
+        Column(
+            Modifier
+                .fillMaxWidth()
+                .clip(MqShape.panel)
+                .background(MqColor.glassTint)
+                .background(MqColor.glassSheen)
+                .border(0.5.dp, MqColor.hair, MqShape.panel)
+                // A tap on the glass between buttons keeps the controls up instead of hiding them.
+                .pointerInput(Unit) { detectTapGestures { model.poke() } }
+                .padding(start = MqSpace.sp3, end = MqSpace.sp3, top = MqSpace.sp1, bottom = MqSpace.sp3),
         ) {
-            Timeline(model, onScrub)
-            Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-                Row(Modifier.weight(1f), verticalAlignment = Alignment.CenterVertically) {
-                    val muted = model.muted
-                    MqIconButton(if (muted) R.drawable.ic_speaker_mute else R.drawable.ic_speaker_2, "Mute", { model.toggleMute(); model.poke() }, on = muted, onColor = MqColor.text)
-                }
-                Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(MqSpace.sp1)) {
-                    MqIconButton(R.drawable.ic_previous, if (hasChapters) "Previous chapter" else "Restart", { model.chapter(false); model.poke() })
-                    MqIconButton(R.drawable.ic_back_10, "Back 10 s", { model.seekBy(-10); model.poke() })
-                    MqIconButton(
-                        if (model.playing) R.drawable.ic_pause else R.drawable.ic_play,
-                        if (model.playing) "Pause" else "Play",
-                        { model.togglePlay(); model.poke() },
-                        round = true, size = 56.dp, iconSize = 28.dp,
-                    )
-                    MqIconButton(R.drawable.ic_forward_10, "Forward 10 s", { model.seekBy(10); model.poke() })
-                    MqIconButton(R.drawable.ic_next, if (model.next != null) "Next episode" else "Next chapter", {
-                        if (model.next != null) model.playNext() else model.chapter(true)
-                        model.poke()
-                    })
-                }
-                Row(Modifier.weight(1f), horizontalArrangement = Arrangement.End, verticalAlignment = Alignment.CenterVertically) {
-                    MqIconButton(R.drawable.ic_player_settings, "Audio and picture", { onSheet(Sheet.Audio) })
-                    MqIconButton(R.drawable.ic_subtitles, "Subtitles", { onSheet(Sheet.Subtitles) }, on = model.subtitleIndex >= 0, onColor = MqColor.text)
-                    MqIconButton(if (model.fit) R.drawable.ic_scale_fill else R.drawable.ic_scale_fit, if (model.fit) "Fill screen" else "Fit to screen", { model.toggleFit(); model.poke() })
-                    MqIconButton(R.drawable.ic_pip, "Picture in picture", onPip)
+            val mute: @Composable () -> Unit = {
+                MqIconButton(if (model.muted) R.drawable.ic_speaker_mute else R.drawable.ic_speaker_2, "Mute", { model.toggleMute(); model.poke() }, on = model.muted, onColor = white, restTint = white)
+            }
+            val transport: @Composable () -> Unit = {
+                MqIconButton(R.drawable.ic_previous, if (hasChapters) "Previous chapter" else "Restart", { model.chapter(false); model.poke() }, restTint = white)
+                MqIconButton(R.drawable.ic_back_10, "Back 10 s", { model.seekBy(-10); model.poke() }, restTint = white, iconSize = 22.dp)
+                MqIconButton(
+                    if (model.playing) R.drawable.ic_pause else R.drawable.ic_play,
+                    if (model.playing) "Pause" else "Play",
+                    { model.togglePlay(); model.poke() },
+                    round = true, size = 52.dp, iconSize = 26.dp,
+                )
+                MqIconButton(R.drawable.ic_forward_10, "Forward 10 s", { model.seekBy(10); model.poke() }, restTint = white, iconSize = 22.dp)
+                MqIconButton(R.drawable.ic_next, if (model.next != null) "Next episode" else "Next chapter", {
+                    if (model.next != null) model.playNext() else model.chapter(true)
+                    model.poke()
+                }, restTint = white)
+            }
+            val tools: @Composable () -> Unit = {
+                MqIconButton(R.drawable.ic_player_settings, "Audio and picture", { onSheet(Sheet.Audio) }, restTint = white)
+                MqIconButton(R.drawable.ic_subtitles, "Subtitles", { onSheet(Sheet.Subtitles) }, on = model.subtitleIndex >= 0, onColor = white, restTint = white)
+                MqIconButton(if (model.fit) R.drawable.ic_scale_fill else R.drawable.ic_scale_fit, if (model.fit) "Fill screen" else "Fit to screen", { model.toggleFit(); model.poke() }, restTint = white)
+                MqIconButton(R.drawable.ic_pip, "Picture in picture", onPip, restTint = white)
+            }
+            Row(Modifier.fillMaxWidth().heightIn(min = 56.dp), verticalAlignment = Alignment.CenterVertically) {
+                if (roomy) {
+                    Row(Modifier.weight(1f), verticalAlignment = Alignment.CenterVertically) { mute() }
+                    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(MqSpace.sp1)) { transport() }
+                    Row(Modifier.weight(1f), horizontalArrangement = Arrangement.End, verticalAlignment = Alignment.CenterVertically) { tools() }
+                } else {
+                    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
+                        mute(); transport(); tools()
+                    }
                 }
             }
+            Timeline(model, onScrub, Modifier.padding(horizontal = MqSpace.sp2))
         }
     }
 }
 
-@kotlin.OptIn(ExperimentalMaterial3Api::class)
+/**
+ * Timeline (§8), drawn like the desktop's: a thin track that thickens while you drag, the loaded
+ * part, chapter marks, a white played part and a round knob. Tap or drag anywhere on it to seek;
+ * the scrub preview shows while dragging.
+ */
 @Composable
-private fun Timeline(model: PlayerModel, onScrub: (Long?) -> Unit) {
-    var dragging by remember { mutableStateOf(false) }
-    var value by remember { mutableFloatStateOf(0f) }
+private fun Timeline(model: PlayerModel, onScrub: (Long?) -> Unit, modifier: Modifier = Modifier) {
+    var dragAt by remember { mutableStateOf<Float?>(null) }
     val dur = model.durationMs.coerceAtLeast(1)
-    val shown = if (dragging) value else (model.positionMs.toFloat() / dur).coerceIn(0f, 1f)
+    val shown = dragAt ?: (model.positionMs.toFloat() / dur).coerceIn(0f, 1f)
+    val loaded = (model.bufferedMs.toFloat() / dur).coerceIn(0f, 1f)
     val posMs = (shown * dur).toLong()
-    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(MqSpace.sp3)) {
-        Text(formatClock(posMs / 1000), color = MqColor.text, fontSize = MqType.Overlay.sm)
-        Slider(
-            value = shown,
-            onValueChange = { v ->
-                dragging = true
-                value = v
-                onScrub((v * dur).toLong())
-                model.poke()
-            },
-            onValueChangeFinished = {
-                model.seekTo((value * dur).toLong())
-                dragging = false
-                onScrub(null)
-            },
-            colors = SliderDefaults.colors(
-                thumbColor = MqColor.text,
-                activeTrackColor = MqColor.accent,
-                inactiveTrackColor = MqColor.text.copy(alpha = 0.25f),
-            ),
-            modifier = Modifier.weight(1f).semantics {
-                contentDescription = "Timeline"
-                stateDescription = "${formatClock(posMs / 1000)} of ${formatClock(dur / 1000)}"
-            },
+    val marks = model.item?.chapters.orEmpty().map { it.startPositionTicks / 10_000f / dur }.filter { it in 0.005f..0.995f }
+    val trackH by animateDpAsState(if (dragAt != null) 6.dp else 4.dp, tween(150, easing = MqMotion.ease), label = "track")
+    val knob by animateFloatAsState(if (dragAt != null) 1.2f else 1f, tween(120, easing = MqMotion.ease), label = "knob")
+    val timeStyle = Modifier.widthIn(min = 44.dp)
+    Row(modifier, verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(MqSpace.sp3)) {
+        Text(formatClock(posMs / 1000), color = MqColor.text.copy(alpha = 0.72f), fontSize = MqType.Overlay.xs, fontWeight = FontWeight.SemiBold, modifier = timeStyle)
+        Box(
+            Modifier
+                .weight(1f)
+                .height(32.dp)
+                .pointerInput(dur) {
+                    awaitEachGesture {
+                        val down = awaitFirstDown()
+                        fun at(x: Float) = (x / size.width).coerceIn(0f, 1f)
+                        var v = at(down.position.x)
+                        down.consume()
+                        dragAt = v
+                        onScrub((v * dur).toLong())
+                        model.poke()
+                        drag(down.id) { ch ->
+                            v = at(ch.position.x)
+                            ch.consume()
+                            dragAt = v
+                            onScrub((v * dur).toLong())
+                            model.poke()
+                        }
+                        model.seekTo((v * dur).toLong())
+                        dragAt = null
+                        onScrub(null)
+                    }
+                }
+                .semantics {
+                    contentDescription = "Timeline"
+                    stateDescription = "${formatClock(posMs / 1000)} of ${formatClock(dur / 1000)}"
+                    progressBarRangeInfo = ProgressBarRangeInfo(shown, 0f..1f)
+                    setProgress { t -> model.seekTo((t.coerceIn(0f, 1f) * dur).toLong()); true }
+                }
+                .drawBehind {
+                    val h = trackH.toPx()
+                    val top = size.height / 2 - h / 2
+                    val r = CornerRadius(h / 2)
+                    drawRoundRect(Color.White.copy(alpha = 0.26f), Offset(0f, top), Size(size.width, h), r)
+                    if (loaded > shown) drawRoundRect(Color.White.copy(alpha = 0.18f), Offset(0f, top), Size(size.width * loaded, h), r)
+                    drawRoundRect(Color.White, Offset(0f, top), Size(size.width * shown, h), r)
+                    val tick = 2.dp.toPx()
+                    marks.forEach { m -> drawRect(Color.Black.copy(alpha = 0.45f), Offset(size.width * m - tick / 2, top), Size(tick, h)) }
+                    val c = Offset(size.width * shown, size.height / 2)
+                    val rad = 6.dp.toPx() * knob
+                    drawCircle(Color.Black.copy(alpha = 0.3f), rad + 1.dp.toPx(), c + Offset(0f, 1.dp.toPx()))
+                    drawCircle(Color.White, rad, c)
+                },
         )
-        Text("−" + formatClock((dur - posMs).coerceAtLeast(0) / 1000), color = MqColor.text, fontSize = MqType.Overlay.sm)
+        Text(
+            "−" + formatClock((dur - posMs).coerceAtLeast(0) / 1000),
+            color = MqColor.text.copy(alpha = 0.72f),
+            fontSize = MqType.Overlay.xs,
+            fontWeight = FontWeight.SemiBold,
+            textAlign = TextAlign.End,
+            modifier = timeStyle,
+        )
     }
 }
 
@@ -415,12 +535,19 @@ private fun ScrubPreview(model: PlayerModel, ms: Long, modifier: Modifier) {
     }
 }
 
-/** Skip Intro and Up Next (§8). Sits above the bar while the controls show. */
+/** Skip Intro and Up Next (§8). Sits above the dock while the controls show. */
 @Composable
-private fun PromptButton(model: PlayerModel, lifted: Boolean, modifier: Modifier) {
+private fun PromptButton(model: PlayerModel, dock: DockSpot?, modifier: Modifier) {
     val prompt = model.prompt
     if (prompt == Prompt.None) return
-    Box(modifier.windowInsetsPadding(WindowInsets.safeDrawing).padding(end = MqSpace.sp6, bottom = if (lifted) 132.dp else MqSpace.sp6)) {
+    val density = LocalDensity.current
+    // Over the dock's right end while the controls show, in the corner when they're hidden.
+    val placed = if (dock != null && dock.reach > 0f) {
+        with(density) { modifier.padding(end = dock.endInset.toDp(), bottom = dock.reach.toDp()) }
+    } else {
+        modifier.windowInsetsPadding(WindowInsets.safeDrawing).padding(end = MqSpace.sp6, bottom = MqSpace.sp6)
+    }
+    Box(placed) {
         when (prompt) {
             Prompt.SkipIntro -> MqButton("Skip Intro", { model.skipIntro() })
             Prompt.UpNext -> {
@@ -463,7 +590,7 @@ private fun TrackSheet(model: PlayerModel, sheet: Sheet, onDismiss: () -> Unit) 
             Modifier.fillMaxWidth()
                 .background(MqColor.glassSheen)
                 .border(0.5.dp, MqColor.hair, MqShape.panelTop)
-                .windowInsetsPadding(BottomSheetDefaults.windowInsets),
+                .windowInsetsPadding(BottomSheetDefaults.modalWindowInsets),
         ) {
             BottomSheetDefaults.DragHandle(Modifier.align(Alignment.CenterHorizontally))
             val rows: List<Pair<Int, String>> = when (sheet) {

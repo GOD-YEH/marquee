@@ -164,7 +164,7 @@ fun CardRow(
             contentPadding = PaddingValues(horizontal = layout.pad),
             horizontalArrangement = Arrangement.spacedBy(MqSpace.sp3),
         ) {
-            items(items, key = { it.id }) { ItemCard(it, if (landscape) layout.landW else layout.posterW, landscape, playOnClick) }
+            items(items, key = { it.id }, contentType = { "card" }) { ItemCard(it, if (landscape) layout.landW else layout.posterW, landscape, playOnClick) }
         }
     }
 }

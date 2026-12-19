@@ -192,6 +192,8 @@ fun MqIconButton(
     onColor: Color = MqColor.accent,
     size: Dp = if (round) MqSize.ctlH else MqSize.ctlHSm,
     iconSize: Dp = 20.dp,
+    /** The icon's colour at rest: muted on pages, white over video (the player's controls). */
+    restTint: Color = MqColor.muted,
 ) {
     val source = remember { MutableInteractionSource() }
     val pressed by source.collectIsPressedAsState()
@@ -200,7 +202,7 @@ fun MqIconButton(
     val tint = when {
         on == true -> onColor
         active || pressed || round -> MqColor.text
-        else -> MqColor.muted
+        else -> restTint
     }
     val fill = when {
         round -> if (pressed) MqColor.glassPressed else MqColor.glass

@@ -4,6 +4,7 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -23,9 +24,13 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.platform.LocalUriHandler
 import io.github.godyeh.marquee.BuildConfig
+import io.github.godyeh.marquee.update.UpdateState
+import io.github.godyeh.marquee.update.updateText
 import io.github.godyeh.marquee.ui.LocalApp
 import io.github.godyeh.marquee.ui.Routes
+import io.github.godyeh.marquee.ui.components.ButtonKind
 import io.github.godyeh.marquee.ui.components.MqButton
 import io.github.godyeh.marquee.ui.components.MqSwitchRow
 import io.github.godyeh.marquee.ui.theme.LocalMqLayout
@@ -60,8 +65,26 @@ fun SettingsScreen() {
                 }
             }
             item("about") {
+                val updater = app.graph.updater
+                val update = updater.state
+                val links = LocalUriHandler.current
                 Panel("About") {
                     SetRow("Version", "Marquee ${BuildConfig.VERSION_NAME}")
+                    SetRow("Updates", updateText(update), warn = update is UpdateState.Error)
+                    // Wraps on a narrow phone instead of pushing the second button off the panel.
+                    FlowRow(horizontalArrangement = Arrangement.spacedBy(MqSpace.sp3), verticalArrangement = Arrangement.spacedBy(MqSpace.sp3)) {
+                        when (update) {
+                            is UpdateState.Ready -> MqButton("Install ${update.version}", { updater.install() }, kind = ButtonKind.Primary)
+                            is UpdateState.Available -> MqButton("Download ${update.version}", { updater.downloadNow() }, kind = ButtonKind.Primary)
+                            is UpdateState.Off -> Unit
+                            else -> MqButton(
+                                "Check for Updates",
+                                { updater.checkNow() },
+                                enabled = update !is UpdateState.Checking && update !is UpdateState.Downloading && update !is UpdateState.Installing,
+                            )
+                        }
+                        MqButton("Release Notes", { links.openUri("https://github.com/GOD-YEH/marquee/releases") })
+                    }
                 }
             }
         }
@@ -89,9 +112,9 @@ private fun Panel(title: String, content: @Composable () -> Unit) {
 
 /** A label column and a value column, the same widths in every panel. */
 @Composable
-private fun SetRow(label: String, value: String) {
+private fun SetRow(label: String, value: String, warn: Boolean = false) {
     Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(MqSpace.sp4)) {
         Text(label, color = MqColor.muted, style = MaterialTheme.typography.bodyMedium, modifier = Modifier.weight(0.35f))
-        Text(value, color = MqColor.text, style = MaterialTheme.typography.bodyMedium, modifier = Modifier.weight(0.65f))
+        Text(value, color = if (warn) MqColor.warn else MqColor.text, style = MaterialTheme.typography.bodyMedium, modifier = Modifier.weight(0.65f))
     }
 }

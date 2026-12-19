@@ -1,11 +1,11 @@
 package io.github.godyeh.marquee.player
 
 import android.app.Application
-import android.net.Uri
 import androidx.annotation.OptIn
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.runtime.mutableStateOf
+import androidx.core.net.toUri
 import androidx.compose.runtime.setValue
 import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
@@ -23,7 +23,14 @@ import androidx.media3.common.util.UnstableApi
 import androidx.media3.datasource.okhttp.OkHttpDataSource
 import androidx.media3.exoplayer.ExoPlayer
 import androidx.media3.effect.SingleColorLut
+import androidx.media3.datasource.DataSource
 import androidx.media3.exoplayer.source.DefaultMediaSourceFactory
+import androidx.media3.extractor.DefaultExtractorsFactory
+import io.github.peerless2012.ass.media.AssHandler
+import io.github.peerless2012.ass.media.kt.withAssMkvSupport
+import io.github.peerless2012.ass.media.kt.withAssSupport
+import io.github.peerless2012.ass.media.parser.AssSubtitleParserFactory
+import io.github.peerless2012.ass.media.type.AssRenderType
 import androidx.media3.exoplayer.source.MediaSource as ExoSource
 import io.github.godyeh.marquee.MarqueeApp
 import io.github.godyeh.marquee.core.ITEM_FIELDS
@@ -78,6 +85,13 @@ class PlayerModel(app: Application) : AndroidViewModel(app) {
      */
     private val playerState = mutableStateOf<ExoPlayer?>(null)
     val player: ExoPlayer get() = playerState.value!!
+
+    /**
+     * Draws ASS and SSA subtitles with libass, the way their makers styled and placed them, like the
+     * desktop and web players (§11). Each player has its own; the screen puts its view over the video.
+     */
+    private val assState = mutableStateOf<AssHandler?>(null)
+    val ass: AssHandler? get() = assState.value
     /** Whether the running player was built with video effects (it applies the picture mode). */
     private var hasEffects = false
     /** Makes the playing video's source again, for a rebuilt player to carry on from. */
@@ -105,6 +119,9 @@ class PlayerModel(app: Application) : AndroidViewModel(app) {
     var positionMs by mutableLongStateOf(0L)
         private set
     var durationMs by mutableLongStateOf(0L)
+        private set
+    /** How far the player has loaded, for the timeline. */
+    var bufferedMs by mutableLongStateOf(0L)
         private set
     var playing by mutableStateOf(false)
         private set
@@ -197,6 +214,7 @@ class PlayerModel(app: Application) : AndroidViewModel(app) {
         ticker = viewModelScope.launch {
             while (isActive) {
                 positionMs = player.currentPosition.coerceAtLeast(0)
+                bufferedMs = player.bufferedPosition.coerceAtLeast(0)
                 durationMs = player.duration.takeIf { it != C.TIME_UNSET } ?: ((source?.runTimeTicks ?: item?.runTimeTicks ?: 0L) / 10_000)
                 delay(250)
             }
@@ -279,14 +297,14 @@ class PlayerModel(app: Application) : AndroidViewModel(app) {
             .setMediaId(it.id)
             .setMediaMetadata(
                 MediaMetadata.Builder().setTitle(title).setSubtitle(sub).setArtist(sub)
-                    .setArtworkUri(jf.backdrop(it, 960)?.let(Uri::parse)).build(),
+                    .setArtworkUri(jf.backdrop(it, 960)?.toUri()).build(),
             )
             .setSubtitleConfigurations(externalSubtitles(jf, src))
         if (p.isHls) builder.setMimeType(MimeTypes.APPLICATION_M3U8)
 
         val data = OkHttpDataSource.Factory(graph.ok).setDefaultRequestProperties(mapOf("Authorization" to jf.authorization))
         val mediaItem = builder.build()
-        val make = { DefaultMediaSourceFactory(data).createMediaSource(mediaItem) }
+        val make = { sourceFactory(data).createMediaSource(mediaItem) }
         makeSource = make
         // The effects go only on SDR video with a picture mode; anything else plays as it always has.
         if (wantsEffects() != hasEffects) swapPlayer(wantsEffects())
@@ -299,13 +317,25 @@ class PlayerModel(app: Application) : AndroidViewModel(app) {
 
     // ---- Picture mode (core/PictureMode.kt), applied as a colour lookup table on the GPU
 
+    /** Reads the media with libass's extractor and parser, so ASS tracks reach the current player's libass. */
+    private fun sourceFactory(data: DataSource.Factory): DefaultMediaSourceFactory {
+        val ass = assState.value!!
+        val parsers = AssSubtitleParserFactory(ass)
+        return DefaultMediaSourceFactory(data, DefaultExtractorsFactory().withAssMkvSupport(parsers, ass))
+            .setSubtitleParserFactory(parsers)
+    }
+
     private fun buildPlayer(effects: Boolean): ExoPlayer {
-        val p = ExoPlayer.Builder(getApplication())
+        // Drawn on its own thread into a view over the video, which keeps HDR and the picture modes' effects.
+        val ass = AssHandler(AssRenderType.OVERLAY_OPEN_GL)
+        val p = ExoPlayer.Builder(getApplication(), StackingRenderersFactory(getApplication()).withAssSupport(ass))
             .setAudioAttributes(AudioAttributes.Builder().setUsage(C.USAGE_MEDIA).setContentType(C.AUDIO_CONTENT_TYPE_MOVIE).build(), true)
             .setHandleAudioBecomingNoisy(true)
             .setSeekBackIncrementMs(10_000)
             .setSeekForwardIncrementMs(10_000)
             .build()
+        ass.init(p)
+        assState.value = ass
         p.addListener(listener)
         // ExoPlayer sets up its video effects only if it has them before it first prepares.
         if (effects) p.setVideoEffects(videoEffects())
@@ -321,6 +351,7 @@ class PlayerModel(app: Application) : AndroidViewModel(app) {
     /** Replaces the player with one built with or without video effects, keeping its volume and track choices. */
     private fun swapPlayer(effects: Boolean) {
         val old = player
+        val oldAss = assState.value
         old.removeListener(listener)
         val p = buildPlayer(effects)
         p.volume = old.volume
@@ -328,6 +359,7 @@ class PlayerModel(app: Application) : AndroidViewModel(app) {
         playerState.value = p
         if (PlaybackBus.player.value === old) PlaybackBus.player.value = p
         old.release()
+        oldAss?.release()
     }
 
     fun choosePictureMode(mode: PictureMode) {
@@ -360,7 +392,7 @@ class PlayerModel(app: Application) : AndroidViewModel(app) {
     private fun externalSubtitles(jf: Jellyfin, src: MediaSource): List<MediaItem.SubtitleConfiguration> =
         src.subtitleStreams.mapNotNull { s ->
             val url = s.deliveryUrl?.takeIf { s.deliveryMethod == "External" } ?: return@mapNotNull null
-            val ext = Uri.parse(url).lastPathSegment?.substringAfterLast('.', "")?.lowercase().orEmpty()
+            val ext = url.toUri().lastPathSegment?.substringAfterLast('.', "")?.lowercase().orEmpty()
             val mime = when (ext.ifEmpty { s.codec?.lowercase().orEmpty() }) {
                 "srt", "subrip" -> MimeTypes.APPLICATION_SUBRIP
                 "vtt", "webvtt" -> MimeTypes.TEXT_VTT
@@ -368,7 +400,7 @@ class PlayerModel(app: Application) : AndroidViewModel(app) {
                 "ttml" -> MimeTypes.APPLICATION_TTML
                 else -> return@mapNotNull null
             }
-            MediaItem.SubtitleConfiguration.Builder(Uri.parse(jf.absolute(url)))
+            MediaItem.SubtitleConfiguration.Builder(jf.absolute(url).toUri())
                 .setId("jf:${s.index}")
                 .setMimeType(mime)
                 .setLanguage(s.language)
@@ -641,6 +673,6 @@ class PlayerModel(app: Application) : AndroidViewModel(app) {
         reporter?.cancel()
         if (PlaybackBus.player.value === player) PlaybackBus.player.value = null
         player.release()
-        super.onCleared()
+        assState.value?.release()
     }
 }

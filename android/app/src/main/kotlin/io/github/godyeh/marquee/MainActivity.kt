@@ -28,4 +28,9 @@ class MainActivity : ComponentActivity() {
             }
         }
     }
+
+    override fun onStart() {
+        super.onStart()
+        graph.updater.checkIfDue()
+    }
 }

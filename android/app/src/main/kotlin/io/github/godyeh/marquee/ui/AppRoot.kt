@@ -65,6 +65,7 @@ import io.github.godyeh.marquee.ui.theme.MqColor
 import io.github.godyeh.marquee.ui.theme.MqMotion
 import io.github.godyeh.marquee.ui.theme.MqShape
 import io.github.godyeh.marquee.ui.theme.MqSpace
+import io.github.godyeh.marquee.update.UpdateNote
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 
@@ -77,6 +78,7 @@ fun AppRoot() {
             app.jf == null -> LoginScreen(app.relogin)
             else -> Signed()
         }
+        if (!app.booting) UpdateNote(Modifier.align(Alignment.BottomCenter))
         ToastHost(Modifier.align(Alignment.BottomCenter))
     }
 }

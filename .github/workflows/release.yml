@@ -40,8 +40,9 @@ jobs:
           gh release view "$TAG" >/dev/null 2>&1 || gh release create "$TAG" --title "Marquee $TAG" --generate-notes || gh release view "$TAG" >/dev/null
           gh release upload "$TAG" release/Marquee-Setup-*.exe release/Marquee-Setup-*.exe.blockmap release/latest.yml release/Marquee-Portable-*.exe --clobber
 
-  # The Android app, as a debug-signed APK (there's no release signing key yet), so it installs on
-  # any phone with "Install unknown apps" allowed.
+  # The Android app: a signed release APK for anyone to install, and the bundle (AAB) for Google Play.
+  # The signing key comes from the repo's secrets (android/README.md, "Release signing"). Without them
+  # it attaches a debug build instead, which can't update a signed copy.
   android:
     runs-on: ubuntu-latest
     env:
@@ -55,21 +56,47 @@ jobs:
       - uses: actions/setup-java@v4
         with:
           distribution: temurin
-          java-version: 17
+          java-version: 21
 
       - uses: gradle/actions/setup-gradle@v4
 
       - name: Build
         working-directory: android
-        run: ./gradlew --no-daemon assembleDebug
+        shell: bash
+        env:
+          KEYSTORE_BASE64: ${{ secrets.MARQUEE_KEYSTORE_BASE64 }}
+          MARQUEE_KEYSTORE_PASSWORD: ${{ secrets.MARQUEE_KEYSTORE_PASSWORD }}
+          MARQUEE_KEY_ALIAS: ${{ secrets.MARQUEE_KEY_ALIAS }}
+          MARQUEE_KEY_PASSWORD: ${{ secrets.MARQUEE_KEY_PASSWORD }}
+        run: |
+          V="${TAG#v}"
+          # Installed copies update themselves to the release's APK, comparing its tag with their own version,
+          # so the app's versionName must be the tag's, and the APK must be signed with Marquee's key.
+          NAME=$(sed -nE 's/^ *versionName = "([^"]+)".*/\1/p' app/build.gradle.kts)
+          if [ "$NAME" != "$V" ]; then
+            echo "::error::versionName in android/app/build.gradle.kts is $NAME, not $V. Bump it before tagging."
+            exit 1
+          fi
+          if [ -n "$KEYSTORE_BASE64" ]; then
+            echo "$KEYSTORE_BASE64" | base64 -d > "$RUNNER_TEMP/release.jks"
+            export MARQUEE_KEYSTORE="$RUNNER_TEMP/release.jks"
+            ./gradlew --no-daemon assembleRelease bundleRelease
+            # app-release.apk exists only when it was signed (unsigned builds get "-unsigned").
+            cp app/build/outputs/apk/release/app-release.apk "../Marquee-Android-$V.apk"
+            cp app/build/outputs/bundle/release/app-release.aab "../Marquee-Android-$V.aab"
+            rm -f "$RUNNER_TEMP/release.jks"
+          else
+            # A debug build here would be offered to every installed copy as an update that can't install.
+            echo "::error::The repo has no Android signing key in its secrets (MARQUEE_KEYSTORE_BASE64 and the rest; android/README.md), so no APK is attached."
+            exit 1
+          fi
 
       # Each job makes the release if it isn't there yet; another job may have made it a moment before.
-      - name: Attach the APK to the release
+      - name: Attach the APK and bundle to the release
         shell: bash
         run: |
           gh release view "$TAG" >/dev/null 2>&1 || gh release create "$TAG" --title "Marquee $TAG" --generate-notes || gh release view "$TAG" >/dev/null
-          cp android/app/build/outputs/apk/debug/app-debug.apk "Marquee-Android-${TAG#v}.apk"
-          gh release upload "$TAG" "Marquee-Android-${TAG#v}.apk" --clobber
+          gh release upload "$TAG" Marquee-Android-*.apk Marquee-Android-*.aab --clobber
 
   # The web version, ready to serve from any static host.
   web:
