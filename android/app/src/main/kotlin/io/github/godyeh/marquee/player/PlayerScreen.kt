@@ -32,6 +32,7 @@ import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.foundation.layout.wrapContentSize
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
+import androidx.compose.material3.BottomSheetDefaults
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
@@ -179,8 +180,10 @@ fun PlayerScreen(
 
         scrubMs?.let { ms -> ScrubPreview(model, ms, Modifier.align(Alignment.Center)) }
 
+        // The sheet covers the control bar, and through its glass the two would overlap: the controls
+        // step aside while it's open and come back when it closes.
         AnimatedVisibility(
-            visible = model.controlsVisible || !model.playing,
+            visible = (model.controlsVisible || !model.playing) && sheet == null,
             enter = fadeIn(tween(if (reduced) 0 else MqMotion.hover, easing = MqMotion.ease)),
             exit = fadeOut(tween(if (reduced) 0 else MqMotion.fade, easing = MqMotion.ease)),
             modifier = Modifier.fillMaxSize(),
@@ -445,47 +448,65 @@ private fun PromptButton(model: PlayerModel, lifted: Boolean, modifier: Modifier
 @Composable
 private fun TrackSheet(model: PlayerModel, sheet: Sheet, onDismiss: () -> Unit) {
     val state = rememberModalBottomSheetState(skipPartiallyExpanded = true)
-    ModalBottomSheet(onDismissRequest = onDismiss, sheetState = state, containerColor = MqColor.surfaceSolid, shape = MqShape.panelTop) {
-        val rows: List<Pair<Int, String>> = when (sheet) {
-            Sheet.Audio -> model.audioList.map { it.index to it.label }
-            Sheet.Subtitles -> listOf(-1 to "Off") + model.subtitleList.map { s ->
-                s.index to (s.label + if (s.isExternal == true && !s.label.contains("external", ignoreCase = true)) " (external)" else "")
-            }
-        }
-        val selected = if (sheet == Sheet.Audio) model.audioIndex else model.subtitleIndex
-        Text(
-            if (sheet == Sheet.Audio) "Audio" else "Subtitles",
-            style = MaterialTheme.typography.titleMedium,
-            color = MqColor.text,
-            modifier = Modifier.padding(horizontal = MqSpace.sp6, vertical = MqSpace.sp2),
-        )
-        if (rows.isEmpty()) {
-            Text("This video has no other tracks.", color = MqColor.muted, modifier = Modifier.padding(MqSpace.sp6))
-        }
-        LazyColumn(Modifier.padding(bottom = MqSpace.sp6)) {
-            items(rows, key = { it.first }) { (index, label) ->
-                SheetRow(label, selected = index == selected) {
-                    if (sheet == Sheet.Audio) model.setAudio(index) else model.setSubtitle(index)
-                    onDismiss()
+    // The same glass as the desktop players' panels where nothing can blur behind them: their tint,
+    // a light sheen from the top and a hairline edge (src/overlay/overlay.css, .g).
+    ModalBottomSheet(
+        onDismissRequest = onDismiss,
+        sheetState = state,
+        containerColor = MqColor.glassTint,
+        shape = MqShape.panelTop,
+        dragHandle = null,
+        // The glass runs down behind the navigation bar; only the rows keep clear of it.
+        contentWindowInsets = { WindowInsets(0) },
+    ) {
+        Column(
+            Modifier.fillMaxWidth()
+                .background(MqColor.glassSheen)
+                .border(0.5.dp, MqColor.hair, MqShape.panelTop)
+                .windowInsetsPadding(BottomSheetDefaults.windowInsets),
+        ) {
+            BottomSheetDefaults.DragHandle(Modifier.align(Alignment.CenterHorizontally))
+            val rows: List<Pair<Int, String>> = when (sheet) {
+                Sheet.Audio -> model.audioList.map { it.index to it.label }
+                Sheet.Subtitles -> listOf(-1 to "Off") + model.subtitleList.map { s ->
+                    s.index to (s.label + if (s.isExternal == true && !s.label.contains("external", ignoreCase = true)) " (external)" else "")
                 }
             }
-            // The gear's sheet also holds the picture mode, the same three as the desktop players.
-            if (sheet == Sheet.Audio) {
-                item(key = "picture") {
-                    Text(
-                        "Picture",
-                        style = MaterialTheme.typography.titleMedium,
-                        color = MqColor.text,
-                        modifier = Modifier.padding(start = MqSpace.sp6, end = MqSpace.sp6, top = MqSpace.sp4, bottom = MqSpace.sp2),
-                    )
-                    if (model.pictureModeBlocked) {
-                        Text("HDR video is shown as it is.", color = MqColor.muted, style = MaterialTheme.typography.bodyMedium, modifier = Modifier.padding(horizontal = MqSpace.sp6))
+            val selected = if (sheet == Sheet.Audio) model.audioIndex else model.subtitleIndex
+            Text(
+                if (sheet == Sheet.Audio) "Audio" else "Subtitles",
+                style = MaterialTheme.typography.titleMedium,
+                color = MqColor.text,
+                modifier = Modifier.padding(horizontal = MqSpace.sp6, vertical = MqSpace.sp2),
+            )
+            if (rows.isEmpty()) {
+                Text("This video has no other tracks.", color = MqColor.muted, modifier = Modifier.padding(MqSpace.sp6))
+            }
+            LazyColumn(Modifier.padding(bottom = MqSpace.sp6)) {
+                items(rows, key = { it.first }) { (index, label) ->
+                    SheetRow(label, selected = index == selected) {
+                        if (sheet == Sheet.Audio) model.setAudio(index) else model.setSubtitle(index)
+                        onDismiss()
                     }
                 }
-                items(PictureMode.entries, key = { "picture-${it.name}" }) { mode ->
-                    SheetRow(mode.label, hint = mode.hint, selected = mode == model.pictureMode) {
-                        model.choosePictureMode(mode)
-                        onDismiss()
+                // The gear's sheet also holds the picture mode, the same three as the desktop players.
+                if (sheet == Sheet.Audio) {
+                    item(key = "picture") {
+                        Text(
+                            "Picture",
+                            style = MaterialTheme.typography.titleMedium,
+                            color = MqColor.text,
+                            modifier = Modifier.padding(start = MqSpace.sp6, end = MqSpace.sp6, top = MqSpace.sp4, bottom = MqSpace.sp2),
+                        )
+                        if (model.pictureModeBlocked) {
+                            Text("HDR video is shown as it is.", color = MqColor.muted, style = MaterialTheme.typography.bodyMedium, modifier = Modifier.padding(horizontal = MqSpace.sp6))
+                        }
+                    }
+                    items(PictureMode.entries, key = { "picture-${it.name}" }) { mode ->
+                        SheetRow(mode.label, selected = mode == model.pictureMode) {
+                            model.choosePictureMode(mode)
+                            onDismiss()
+                        }
                     }
                 }
             }
@@ -494,7 +515,7 @@ private fun TrackSheet(model: PlayerModel, sheet: Sheet, onDismiss: () -> Unit) 
 }
 
 @Composable
-private fun SheetRow(label: String, selected: Boolean, hint: String? = null, onClick: () -> Unit) {
+private fun SheetRow(label: String, selected: Boolean, onClick: () -> Unit) {
     Pressable(
         onClick = onClick,
         label = null,
@@ -509,10 +530,7 @@ private fun SheetRow(label: String, selected: Boolean, hint: String? = null, onC
             Box(Modifier.width(20.dp)) {
                 if (selected) Icon(painterResource(R.drawable.ic_checkmark), null, tint = MqColor.accent, modifier = Modifier.size(20.dp))
             }
-            Column {
-                Text(label, color = MqColor.text, style = MaterialTheme.typography.bodyLarge, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                if (hint != null) Text(hint, color = MqColor.muted, style = MaterialTheme.typography.bodyMedium)
-            }
+            Text(label, color = MqColor.text, style = MaterialTheme.typography.bodyLarge, maxLines = 1, overflow = TextOverflow.Ellipsis)
         }
     }
 }

@@ -2,6 +2,7 @@ package io.github.godyeh.marquee.ui.theme
 
 import androidx.compose.animation.core.CubicBezierEasing
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.coerceIn
@@ -52,6 +53,16 @@ object MqColor {
     val toastErrorLine = Color(0x73FF6363)
     /** Shade over artwork so text on top stays readable. */
     val scrim = bg.copy(alpha = 0.6f)
+
+    /** The player's glass panels where nothing blurs behind them (overlay.css --tint without blur, --hair). */
+    val glassTint = Color(0xDB1C1C20)
+    val hair = Color.White.copy(alpha = 0.16f)
+    /** The light sheen from the top of a glass panel (overlay.css .g). */
+    val glassSheen = Brush.verticalGradient(
+        0f to Color.White.copy(alpha = 0.1f),
+        0.55f to Color.White.copy(alpha = 0.025f),
+        1f to Color.Transparent,
+    )
 }
 
 object MqType {

@@ -9,15 +9,15 @@ import kotlin.math.pow
  * the web and Mac player (src/web/upscaler.ts), Windows (resources/mpv/shaders/marquee-colour.glsl)
  * and this app, which applies it as a colour lookup table.
  */
-enum class PictureMode(val label: String, val hint: String) {
+enum class PictureMode(val label: String) {
     /** The video as it was made. */
-    Standard("Standard", "The video as it was made"),
+    Standard("Standard"),
 
     /** Colour stretched about 1.4 times in linear light, up to the edge of what can be shown. */
-    Vivid("Vivid", "Richer colour, like Infuse on a wide-colour screen"),
+    Vivid("Vivid"),
 
     /** Film and TV mastering's 2.4 gamma instead of about 2.2: deeper midtones and shadows. */
-    Cinema("Cinema", "Deeper shadows and midtones, like a TV’s movie mode"),
+    Cinema("Cinema"),
     ;
 
     companion object {
