@@ -181,7 +181,7 @@ const ASPECTS: [string, string, number][] = [
   ['2.35:1', '2.35', 2.35],
 ];
 
-/** What upscaling is doing, under its switch: "AMD FSR · 720p → 1440p" while it works. */
+/** What upscaling is doing, on hover: "AMD FSR · 720p → 1440p" while it works. */
 function upscalingHint(u: UpscalingState): string {
   if (!u.on) return 'Sharper picture when the video is smaller than the screen';
   if (u.blocked === 'hdr') return 'Not used for HDR video';
@@ -190,7 +190,7 @@ function upscalingHint(u: UpscalingState): string {
   return 'Works when the video is smaller than the screen';
 }
 
-/** Under the picture mode: what the chosen mode does, or why it can't. */
+/** On hover over the picture mode: what the chosen mode does, or why it can't. */
 function pictureModeHint(m: PictureModeState): string {
   if (m.blocked === 'hdr') return 'HDR video is shown as it is';
   if (m.blocked) return 'Not available for this video';
@@ -216,7 +216,7 @@ function Video({ s }: { s: OverlayState }) {
       >
         {s.pictureMode && (
           <>
-            <Row label="Mode">
+            <Row label="Mode" hint={pictureModeHint(s.pictureMode)}>
               <Seg
                 value={s.pictureMode.mode}
                 options={[
@@ -227,7 +227,6 @@ function Video({ s }: { s: OverlayState }) {
                 onChange={(m) => cmd({ type: 'picture-mode', mode: m as PictureModeState['mode'] })}
               />
             </Row>
-            <p className="row-note">{pictureModeHint(s.pictureMode)}</p>
           </>
         )}
         <SliderRow label="Brightness" min={-50} max={50} step={1} origin={0} value={p.brightness} text={signed} onChange={(v) => set('brightness', v)} onReset={() => reset('brightness')} />
@@ -287,12 +286,14 @@ function Section({ title, onReset, children }: { title: string; onReset?: () => 
   );
 }
 
+/** A setting. A wide row shows its hint under the label; a narrow one has no room beside its control
+ *  (the hint would run under it), so there the hint shows on hover instead. */
 function Row({ label, hint, wide, children }: { label: string; hint?: string; wide?: boolean; children: ReactNode }) {
   return (
-    <div className="row">
+    <div className="row" title={hint && !wide ? hint : undefined}>
       <div className={`row-label ${wide ? 'wide' : ''}`}>
         <span>{label}</span>
-        {hint && <small>{hint}</small>}
+        {hint && wide && <small>{hint}</small>}
       </div>
       <div className="row-ctl">{children}</div>
     </div>

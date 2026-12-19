@@ -250,6 +250,14 @@ function rememberBounds(w: BrowserWindow) {
 /** macOS: the window buttons, centred in the app's 64px header; while a video plays they move up to their usual corner. */
 const MAC_BUTTONS = { x: 20, y: 25 };
 const MAC_BUTTONS_PLAYING = { x: 16, y: 16 };
+let macButtonsAt = MAC_BUTTONS;
+/** Puts the window buttons where they belong now. macOS drops the position the window was made with the
+ *  first time it comes back from the Dock (they jump to the top-left corner, off the header's line), so
+ *  this runs again whenever the window is shown, restored or leaves fullscreen. */
+function placeMacButtons(w: BrowserWindow, at = macButtonsAt) {
+  macButtonsAt = at;
+  if (!w.isDestroyed()) w.setWindowButtonPosition(at);
+}
 
 function createWindow() {
   const saved = savedBounds();
@@ -279,6 +287,12 @@ function createWindow() {
     win?.show();
   });
   win.on('close', () => win && rememberBounds(win));
+  if (process.platform === 'darwin') {
+    const w = win;
+    w.on('restore', () => placeMacButtons(w));
+    w.on('show', () => placeMacButtons(w));
+    w.on('leave-full-screen', () => placeMacButtons(w));
+  }
   // Fullscreen started before the picture's size was known: fit once back in the window.
   win.on('leave-full-screen', () => {
     if (win && fitRatio) {
@@ -362,7 +376,7 @@ ipcMain.on('overlay:glass', (e, layout: GlassLayout) => (macControls?.owns(e.sen
 ipcMain.handle('mac-player:native', () => !!macControls);
 ipcMain.on('mac-player:active', (_e, on: boolean) => {
   if (!win || process.platform !== 'darwin') return;
-  win.setWindowButtonPosition(on ? MAC_BUTTONS_PLAYING : MAC_BUTTONS);
+  placeMacButtons(win, on ? MAC_BUTTONS_PLAYING : MAC_BUTTONS);
   if (!on) win.setWindowButtonVisibility(true);
   macControls?.setActive(!!on);
 });

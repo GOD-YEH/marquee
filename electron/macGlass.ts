@@ -80,12 +80,14 @@ export const glassAvailable = () => !!runtime();
  * How each kind of glass looks, following Apple's advice for media apps:
  * - Buttons and the control bar: clear glass (NSGlassEffectViewStyle 1), which barely blurs the
  *   video, dimmed a little so white icons stay readable over bright scenes.
- * - Panels of text (settings): regular, frosted glass (style 0), dimmed more, so the picture and
- *   its subtitles don't show through sharply behind the text, as in Infuse.
+ * - Panels of text (settings): regular, frosted glass (style 0), so the picture and its subtitles
+ *   don't show through sharply behind the text (clear glass would let a subtitle collide with the
+ *   rows). Only lightly dimmed: a heavier tint smothers the glass's own brightness, colour and rim,
+ *   and the panel reads as a dark box beside the clear control bar.
  */
 const LOOK = {
   control: { style: 1, dim: 0.3 },
-  panel: { style: 0, dim: 0.45 },
+  panel: { style: 0, dim: 0.2 },
 };
 
 /** The glass views behind one window's player controls. */
