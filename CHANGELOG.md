@@ -6,6 +6,10 @@ Releases are on [GitHub Releases](https://github.com/GOD-YEH/marquee/releases): 
 
 ## [Unreleased]
 
+### Fixed
+
+- **The play button on cards is centred.** The triangle in the round Play button sat a little to the right on the Mac, Windows and the web, and a hair to the left on Android. It now looks centred everywhere.
+
 ## [0.4.0] - 2026-12-21
 
 Android only: Windows and the web are the same as 0.3.1 apart from the version number.

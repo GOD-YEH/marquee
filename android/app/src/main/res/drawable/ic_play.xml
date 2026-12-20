@@ -1,7 +1,11 @@
 <?xml version="1.0" encoding="utf-8"?>
-<!-- Microsoft Fluent System Icons (MIT), same set as the desktop player overlay. -->
+<!-- Microsoft Fluent System Icons (MIT), same set as the desktop player overlay. Moved 0.56 to the
+     right so the triangle's centre of mass is the icon's centre, and it looks centred in a round
+     button (the same rule as the desktop's PlayIcon). -->
 <vector xmlns:android="http://schemas.android.com/apk/res/android"
     android:width="24dp" android:height="24dp"
     android:viewportWidth="24" android:viewportHeight="24">
-    <path android:fillColor="#FFFFFFFF" android:pathData="M5 5.27c0-1.7 1.83-2.79 3.33-1.97l12.36 6.72a2.25 2.25 0 0 1 0 3.96L8.33 20.7A2.25 2.25 0 0 1 5 18.73z"/>
+    <group android:translateX="0.56">
+        <path android:fillColor="#FFFFFFFF" android:pathData="M5 5.27c0-1.7 1.83-2.79 3.33-1.97l12.36 6.72a2.25 2.25 0 0 1 0 3.96L8.33 20.7A2.25 2.25 0 0 1 5 18.73z"/>
+    </group>
 </vector>

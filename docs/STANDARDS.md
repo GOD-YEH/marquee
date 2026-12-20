@@ -139,6 +139,7 @@ Each exists once per client and is reused, never restyled locally.
 | Chip / toggle chip | Capsule, `aria-pressed` for on/off. |
 | Switch | For settings that apply immediately. Label beside it, clickable. |
 | Icon button | 36 circle, `muted` icon, white on hover/active. Always has a label (tooltip + accessible name). |
+| Play in a circle | The triangle's centre of mass sits on the circle's centre, which puts its outline slightly right of centre and makes it look centred. That offset is drawn into the icon itself (`PlayIcon` in `src/components/Icons.tsx`, `ic_play.xml` on Android), so never nudge it again with padding or margins. |
 | Card | Poster 2:3 or landscape 16:9, `r-sm` artwork, title + one meta line. Play button shows on hover and focus. Watched tick and progress bar on the art. Opens with click/Enter/Space; actions menu on right-click / Shift+F10 / long-press. |
 | Row | Heading + horizontal scroller with arrow buttons on hover/focus (desktop/web) or swipe (Android). |
 | Panel | `panel` fill, `line` border, `r-md`. Settings rows are a two-column grid: 180 px label, value. |

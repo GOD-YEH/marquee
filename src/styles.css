@@ -961,7 +961,7 @@ select option {
   border-radius: 50%;
   display: grid;
   place-items: center;
-  padding-left: 3px;
+  /* No nudge: PlayIcon is already drawn so its triangle's centre of mass is the icon's centre. */
   background: rgba(255, 255, 255, 0.92);
   color: var(--on-accent);
   transform: scale(0.85);
