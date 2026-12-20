@@ -6,6 +6,8 @@ Releases are on [GitHub Releases](https://github.com/GOD-YEH/marquee/releases): 
 
 ## [Unreleased]
 
+## [0.5.0] - 2026-12-21
+
 ### Changed
 
 - **On a phone, the places you switch between are at the bottom.** Android, and the web on a phone, have a tab bar at the bottom in reach of your thumb: Home, Libraries, Search, Favorites and (Android) Downloads, in a floating glass pill. The top keeps only Back, the Marquee name and Settings. Tapping the tab you're in takes you back to its first page, or to the top of it. Libraries is a new page with a tile for each of your libraries. Tablets, the Mac, Windows and wide browser windows keep the tabs at the top as before.
@@ -160,7 +162,8 @@ The first public release: a Jellyfin player for Windows 10 and 11 that plays vid
 - Skip Intro (Enter), Up Next (N) and the next episode playing on its own.
 - Subtitle styling: any installed font (including Chinese, Japanese and Korean), colour, outline, position and delay.
 
-[Unreleased]: https://github.com/GOD-YEH/marquee/compare/v0.4.0...HEAD
+[Unreleased]: https://github.com/GOD-YEH/marquee/compare/v0.5.0...HEAD
+[0.5.0]: https://github.com/GOD-YEH/marquee/compare/v0.4.0...v0.5.0
 [0.4.0]: https://github.com/GOD-YEH/marquee/compare/v0.3.1...v0.4.0
 [0.3.1]: https://github.com/GOD-YEH/marquee/compare/v0.3.0...v0.3.1
 [0.3.0]: https://github.com/GOD-YEH/marquee/compare/v0.2.0...v0.3.0
