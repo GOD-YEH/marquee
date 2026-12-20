@@ -5,6 +5,10 @@
     <uses-permission android:name="android.permission.INTERNET" />
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE" />
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE_MEDIA_PLAYBACK" />
+    <!-- Downloads (download/DownloadService.kt): kept going in the background, with a notification
+         that shows their progress (asked for when the first download starts, Android 13+). -->
+    <uses-permission android:name="android.permission.FOREGROUND_SERVICE_DATA_SYNC" />
+    <uses-permission android:name="android.permission.POST_NOTIFICATIONS" />
     <!-- Updating itself from GitHub releases (update/Updater.kt), without asking each time once it has
          installed itself (Android 12+), and waiting for Wi-Fi to download. -->
     <uses-permission android:name="android.permission.REQUEST_INSTALL_PACKAGES" />
@@ -50,6 +54,10 @@
             android:name=".update.InstallResult"
             android:exported="false" />
 
+        <service
+            android:name=".download.DownloadService"
+            android:exported="false"
+            android:foregroundServiceType="dataSync" />
         <service
             android:name=".player.PlaybackService"
             android:exported="true"

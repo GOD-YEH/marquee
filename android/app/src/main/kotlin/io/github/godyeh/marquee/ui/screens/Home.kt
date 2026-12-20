@@ -112,20 +112,24 @@ fun HomeScreen() {
         LazyColumn(state = list, contentPadding = PaddingValues(bottom = bottomInset() + MqSpace.sp12), modifier = Modifier.fillMaxSize()) {
             // Content types let a row scrolling in reuse the composition of one that scrolled out.
             item("hero", contentType = "hero") { Hero(hero.data.orEmpty(), loading = hero.loading) }
+            if (app.graph.connection.offline && resume.error == null) item("offline") { OfflineNote(Modifier.padding(horizontal = layout.pad, vertical = MqSpace.sp3)) }
             if (loading) {
                 item("sk1", contentType = "skeleton") { SkeletonRow(landscape = true) }
                 item("sk2", contentType = "skeleton") { SkeletonRow() }
             }
             resume.error?.let { e ->
                 item("err") {
-                    ErrorBox(
-                        "Couldn't load your library.", e,
-                        {
-                            resume.reload(); nextUp.reload(); latest.reload()
-                            if (hero.data.isNullOrEmpty()) hero.reload()
-                        },
-                        Modifier.padding(horizontal = layout.pad),
-                    )
+                    Column(Modifier.padding(horizontal = layout.pad), verticalArrangement = Arrangement.spacedBy(MqSpace.sp3)) {
+                        ErrorBox(
+                            "Couldn't load your library.", e,
+                            {
+                                resume.reload(); nextUp.reload(); latest.reload()
+                                if (hero.data.isNullOrEmpty()) hero.reload()
+                            },
+                        )
+                        // Without a connection, what's on the phone still plays.
+                        GoToDownloads()
+                    }
                 }
             }
             item("continue", contentType = "landscape-row") { CardRow("Continue Watching", continueItems, landscape = true, playOnClick = true) }

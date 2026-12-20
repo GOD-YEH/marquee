@@ -47,9 +47,13 @@ signed with the same key, or Android refuses to install it over the copy people 
 - `app/` is the Android app:
   - `ui/theme` holds the tokens from STANDARDS §2 (colours, type, spacing, sizes, radii, motion).
   - `ui/components` holds the shared controls, cards and loading, empty and error states.
-  - `ui/screens` holds Home, Library, Detail, Search, Favorites, Person, Settings and Sign-in.
+  - `ui/screens` holds Home, Library, Detail, Search, Favorites, Person, Downloads, Settings and
+    Sign-in.
   - `player/` holds the player screen, its view model and the media session service.
-  - `data/` keeps the session (token encrypted with the Android Keystore) and preferences.
+  - `download/` holds downloads: the list and the downloader (`Downloads.kt`) and the foreground
+    service that keeps them going with a notification (`DownloadService.kt`).
+  - `data/` keeps the session (token encrypted with the Android Keystore), preferences, and the
+    cache of server answers that lets the app open offline (`Offline.kt`).
 
 ## What it does
 
@@ -75,6 +79,16 @@ signed with the same key, or Android refuses to install it over the copy people 
   copies from Google Play don't update themselves. Swipe sideways to scrub, up and down on the right for volume and on the
   left for brightness; double-tap a side to skip 10 seconds.
 - Background audio is off by default (Settings > Player).
+- Downloads: Download on a movie or episode, Download Season on a season. Marquee fetches the
+  original file itself, one at a time, in a foreground service with a progress notification, and
+  picks up from where it stopped; it waits for Wi-Fi unless Settings > Downloads allows mobile
+  data. Subtitles and a picture are saved too. Downloads has its own screen, and each account
+  sees only its own. Android's DownloadManager isn't used: from Android 17 it can't reach a
+  server on the home network.
+- Offline: the server's answers are cached (30 MB), so the app opens without a connection and
+  shows what it showed last time, and downloads play from the phone. Where you stop in a
+  download is kept and sent to the server when it answers again; a newer place from another
+  device wins.
 
 ## Not done yet
 

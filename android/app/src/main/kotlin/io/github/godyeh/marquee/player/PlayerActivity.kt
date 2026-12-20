@@ -41,6 +41,13 @@ class PlayerActivity : ComponentActivity() {
         window.attributes = window.attributes.apply {
             if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) layoutInDisplayCutoutMode = WindowManager.LayoutParams.LAYOUT_IN_DISPLAY_CUTOUT_MODE_SHORT_EDGES
         }
+        // Opened from the media notification or the system's media controls after the player had
+        // closed: there's nothing to play, so go to the app instead of a spinner that never ends.
+        if (PlayRequest.from(intent) == null) {
+            startActivity(Intent(this, io.github.godyeh.marquee.MainActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
+            finish()
+            return
+        }
         handle(intent)
         // Binding a controller starts the media-session service, which shows the media notification.
         controller = MediaController.Builder(this, SessionToken(this, ComponentName(this, PlaybackService::class.java))).buildAsync()
@@ -110,8 +117,14 @@ class PlayerActivity : ComponentActivity() {
         inPip.value = isInPictureInPictureMode
     }
 
+    override fun onStart() {
+        super.onStart()
+        model.onScreen = true
+    }
+
     override fun onStop() {
         super.onStop()
+        model.onScreen = false
         // Background audio is off unless turned on in Settings (§11, Android). Closing the
         // picture-in-picture window also lands here.
         if (!graph.prefs.backgroundAudio || isFinishing) model.player.pause()

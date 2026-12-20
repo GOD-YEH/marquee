@@ -23,6 +23,13 @@ import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.material3.MaterialTheme
+import io.github.godyeh.marquee.ui.theme.MqSize
+import io.github.godyeh.marquee.core.isDownloadable
+import io.github.godyeh.marquee.core.formatBytes
+import io.github.godyeh.marquee.core.downloadLine
+import io.github.godyeh.marquee.core.DownloadState
+import androidx.compose.ui.graphics.Color
+import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
@@ -133,7 +140,11 @@ private fun DetailHead(it: Item, onChanged: () -> Unit) {
     val scope = rememberCoroutineScope()
     val playsItself = it.type in PLAYS_ITSELF
     val sources = it.mediaSources
-    var srcId by rememberSaveable(it.id) { mutableStateOf(sources.firstOrNull()?.id) }
+    // A downloaded version is the one picked first: it plays from the phone.
+    val downloads = app.graph.downloads
+    var srcId by rememberSaveable(it.id) {
+        mutableStateOf(downloads.entry(it.id)?.sourceId?.takeIf { d -> sources.any { s -> s.id == d } } ?: sources.firstOrNull()?.id)
+    }
     val source = sources.firstOrNull { s -> s.id == srcId } ?: sources.firstOrNull()
 
     // Episodes start with the tracks chosen earlier in the same show.
@@ -210,6 +221,14 @@ private fun DetailHead(it: Item, onChanged: () -> Unit) {
                     { toggle("Favorites") { jf.setFavorite(it.id, !it.isFavorite) } },
                     round = true, on = it.isFavorite, onColor = MqColor.danger,
                 )
+                if (playsItself && isDownloadable(it)) DownloadButton(it, source?.id)
+            }
+            downloads.entry(it.id)?.let { e ->
+                Text(
+                    if (e.done) "Downloaded to this phone · ${formatBytes(e.total)}" else downloadLine(e),
+                    color = if (e.state == DownloadState.Failed) MqColor.warn else MqColor.muted,
+                    style = MaterialTheme.typography.bodySmall,
+                )
             }
             if (playsItself && pct > 0 && pct < 100) {
                 Box(Modifier.width(320.dp).height(4.dp).clip(MqShape.full).background(MqColor.text.copy(alpha = 0.2f))) {
@@ -248,6 +267,40 @@ private fun DetailHead(it: Item, onChanged: () -> Unit) {
     }
 }
 
+/**
+ * Download (§11, Android): starts it; while it downloads, a ring shows how far it is; once it's on
+ * the phone, it's lit. Either of those opens Downloads.
+ */
+@Composable
+private fun DownloadButton(it: Item, sourceId: String?) {
+    val app = LocalApp.current
+    val jf = app.jf ?: return
+    val nav = LocalNav.current
+    val scope = rememberCoroutineScope()
+    val e = app.graph.downloads.entry(it.id)
+    when {
+        e == null || e.state == DownloadState.Failed -> MqIconButton(
+            R.drawable.ic_download, "Download",
+            {
+                scope.launch {
+                    val why = app.graph.downloads.start(jf, it, sourceId)
+                    app.notify(why ?: "Downloading ${it.name}", error = why != null)
+                }
+            },
+            round = true,
+        )
+        e.done -> MqIconButton(R.drawable.ic_downloaded, "Downloaded, open Downloads", { nav.go(Routes.DOWNLOADS) }, round = true, on = true)
+        else -> Box(contentAlignment = Alignment.Center) {
+            MqIconButton(R.drawable.ic_download, "${downloadLine(e)}, open Downloads", { nav.go(Routes.DOWNLOADS) }, round = true, on = true)
+            val f = e.fraction
+            if (f != null) CircularProgressIndicator(
+                progress = { f }, color = MqColor.accent, trackColor = Color.Transparent, strokeWidth = 2.dp,
+                modifier = Modifier.size(MqSize.ctlH).clearAndSetSemantics {},
+            ) else CircularProgressIndicator(color = MqColor.accent, strokeWidth = 2.dp, modifier = Modifier.size(MqSize.ctlH).clearAndSetSemantics {})
+        }
+    }
+}
+
 private fun fileInfo(s: MediaSource): String {
     val size = s.size ?: return ""
     val gb = if (size > 1e10) "%.0f GB".format(size / 1e9) else "%.1f GB".format(size / 1e9)
@@ -280,11 +333,54 @@ private fun Seasons(series: Item, initialSeason: String?) {
         }
         Spacer(Modifier.height(MqSpace.sp3))
         Column(Modifier.padding(horizontal = layout.pad), verticalArrangement = Arrangement.spacedBy(MqSpace.sp2)) {
+            eps.data?.let { list -> SeasonDownload(list) }
             if (eps.loading && eps.data == null) repeat(3) { SkeletonBox(Modifier.fillMaxWidth().height(96.dp), MqShape.sm) }
             eps.error?.let { e -> ErrorBox("Couldn't load the episodes.", e, { eps.reload() }) }
             if (eps.data?.isEmpty() == true) EmptyState("No episodes in this season yet.")
             eps.data?.forEach { ep -> EpisodeRow(ep) }
         }
+    }
+}
+
+/** "Download Season" for the episodes not on the phone yet; once they all are, says so. */
+@Composable
+private fun SeasonDownload(episodes: List<Item>) {
+    val app = LocalApp.current
+    val jf = app.jf ?: return
+    val downloads = app.graph.downloads
+    val scope = rememberCoroutineScope()
+    val can = episodes.filter { e -> e.type == "Episode" && e.canDownload != false && e.mediaSources.any { s -> s.isRemote != true } }
+    if (can.isEmpty()) return
+    val missing = can.filter { e -> downloads.entry(e.id).let { d -> d == null || d.state == DownloadState.Failed } }
+    val going = can.count { e -> downloads.entry(e.id)?.active == true }
+    var starting by remember { mutableStateOf(false) }
+    when {
+        missing.isNotEmpty() -> MqButton(
+            "Download Season",
+            {
+                starting = true
+                scope.launch {
+                    var started = 0
+                    var why: String? = null
+                    for (e in missing) {
+                        val r = downloads.start(jf, e)
+                        if (r == null) started++ else if (why == null) why = r
+                    }
+                    starting = false
+                    when {
+                        why != null -> app.notify(if (started > 0) "Downloading $started episodes. $why" else why, error = true)
+                        else -> app.notify(if (started == 1) "Downloading 1 episode" else "Downloading $started episodes")
+                    }
+                }
+            },
+            kind = ButtonKind.Glass, small = true, icon = R.drawable.ic_download, enabled = !starting,
+            sub = listOfNotNull(
+                if (missing.size == 1) "1 episode" else "${missing.size} episodes",
+                missing.sumOf { e -> e.mediaSources.firstOrNull()?.size ?: 0L }.takeIf { b -> b > 0 }?.let { b -> formatBytes(b) },
+            ).joinToString(" · "),
+        )
+        going > 0 -> Text(if (going == 1) "Downloading 1 episode" else "Downloading $going episodes", color = MqColor.muted, style = MaterialTheme.typography.bodySmall)
+        else -> Text("This season is on your phone", color = MqColor.muted, style = MaterialTheme.typography.bodySmall)
     }
 }
 
@@ -296,7 +392,16 @@ private fun EpisodeRow(ep: Item) {
     val layout = LocalMqLayout.current
     val pct = progressPct(ep)
     val date = ep.premiereDate?.let { d -> runCatching { DateFormat.getDateInstance(DateFormat.MEDIUM).format(Date.from(OffsetDateTime.parse(d).toInstant())) }.getOrNull() }
-    val line = listOfNotNull(formatRuntime(ep.runTimeTicks).ifEmpty { null }, date, if (pct > 0 && pct < 100) remaining(ep) else null).joinToString(" · ")
+    val saved = app.graph.downloads.entry(ep.id)
+    val savedText = saved?.let { d ->
+        when {
+            d.done -> "Downloaded"
+            d.state == DownloadState.Downloading -> d.fraction?.let { f -> "Downloading ${(f * 100).toInt()}%" } ?: "Downloading"
+            d.state == DownloadState.Failed -> null
+            else -> "Waiting to download"
+        }
+    }
+    val line = listOfNotNull(formatRuntime(ep.runTimeTicks).ifEmpty { null }, date, if (pct > 0 && pct < 100) remaining(ep) else null, savedText).joinToString(" · ")
     Pressable(
         onClick = { nav.go(Routes.detail(ep.id)) },
         label = "${episodeLabel(ep)}, ${ep.name}",

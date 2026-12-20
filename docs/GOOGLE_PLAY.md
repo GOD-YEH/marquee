@@ -64,7 +64,7 @@ Sizes and rules: [preview assets](https://support.google.com/googleplay/android-
 | Target audience | 18 and over. It can play anything on the server you sign in to, and choosing a younger audience brings in the Families rules. |
 | Data safety | No data collected, no data shared ([Google's definitions](https://support.google.com/googleplay/android-developer/answer/10787469)). Marquee sends data only to the Jellyfin server the person signs in to, never to you or anyone else. |
 | Advertising ID | No. The app doesn't use it. |
-| Foreground service | The manifest asks for **media playback**. Tick it and give a link to a short video (an unlisted YouTube link is fine) that shows someone starting a video and the playback notification with its controls ([requirements](https://support.google.com/googleplay/android-developer/answer/13392821)). |
+| Foreground service | The manifest asks for **media playback** and **data sync**. Tick both. For media playback, give a link to a short video (an unlisted YouTube link is fine) that shows someone starting a video and the playback notification with its controls. For data sync, say it's for downloads the user starts, and show someone tapping Download and the download's progress notification ([requirements](https://support.google.com/googleplay/android-developer/answer/13392821)). |
 | News, health, financial features, government | No, for each |
 
 ## 6. Upload the first bundle, and choose how Play signs it

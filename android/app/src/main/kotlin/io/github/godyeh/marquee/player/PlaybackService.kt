@@ -2,6 +2,7 @@ package io.github.godyeh.marquee.player
 
 import android.app.PendingIntent
 import android.content.Intent
+import androidx.media3.common.Player
 import androidx.media3.session.MediaSession
 import androidx.media3.session.MediaSessionService
 import kotlinx.coroutines.MainScope
@@ -18,17 +19,35 @@ class PlaybackService : MediaSessionService() {
 
     override fun onCreate() {
         super.onCreate()
-        val player = PlaybackBus.player.value ?: return
+        PlaybackBus.player.value?.let { session = newSession(it) }
+        scope.launch {
+            PlaybackBus.player.collect { p ->
+                val s = session
+                when {
+                    // The player screen closed: drop the session, so the notification and the system's
+                    // media controls don't keep offering a player that's gone.
+                    p == null -> if (s != null) {
+                        removeSession(s)
+                        s.release()
+                        session = null
+                        stopSelf()
+                    }
+                    // A player opened while this service was still running.
+                    s == null -> session = newSession(p).also { addSession(it) }
+                    // The player was rebuilt (picture modes, or picking up after a stall).
+                    s.player !== p -> s.player = p
+                }
+            }
+        }
+    }
+
+    private fun newSession(player: Player): MediaSession {
         val open = PendingIntent.getActivity(
             this, 0,
             Intent(this, PlayerActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_SINGLE_TOP),
             PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT,
         )
-        session = MediaSession.Builder(this, player).setSessionActivity(open).build()
-        // Follow the player when it's rebuilt (picture modes).
-        scope.launch {
-            PlaybackBus.player.collect { p -> if (p != null && session?.player !== p) session?.player = p }
-        }
+        return MediaSession.Builder(this, player).setSessionActivity(open).build()
     }
 
     override fun onGetSession(controllerInfo: MediaSession.ControllerInfo): MediaSession? = session

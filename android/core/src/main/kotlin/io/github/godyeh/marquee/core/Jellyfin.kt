@@ -158,7 +158,7 @@ class JellyfinAuth(private val http: JellyfinHttp) {
 }
 
 /** Fields the title page needs. */
-const val ITEM_FIELDS: String = "Overview,PrimaryImageAspectRatio,Genres,Taglines,Studios,ChildCount,MediaSources,MediaStreams,People,ParentId"
+const val ITEM_FIELDS: String = "Overview,PrimaryImageAspectRatio,Genres,Taglines,Studios,ChildCount,MediaSources,MediaStreams,People,ParentId,CanDownload"
 private const val LIST_FIELDS = "Overview,PrimaryImageAspectRatio,ChildCount,Genres"
 
 /** The one shared API layer for signed-in calls (STANDARDS §12). */
@@ -218,7 +218,7 @@ class Jellyfin(
     suspend fun seasons(seriesId: String) = items("Shows/$seriesId/Seasons", mapOf("userId" to uid, "fields" to LIST_FIELDS))
 
     suspend fun episodes(seriesId: String, seasonId: String) =
-        items("Shows/$seriesId/Episodes", mapOf("userId" to uid, "seasonId" to seasonId, "fields" to "$LIST_FIELDS,MediaSources"))
+        items("Shows/$seriesId/Episodes", mapOf("userId" to uid, "seasonId" to seasonId, "fields" to "$LIST_FIELDS,MediaSources,CanDownload"))
 
     /** The episode after [episode] in the show, if there is one. */
     suspend fun nextEpisode(episode: Item): Item? {
@@ -270,13 +270,25 @@ class Jellyfin(
     suspend fun segments(itemId: String): List<MediaSegment> =
         call("MediaSegments/$itemId", reader = MediaSegmentsResult.serializer())?.items.orEmpty()
 
-    /** Progress reports never throw: a failed report must not stop playback. */
-    suspend fun report(event: PlaybackEvent, body: PlaybackReport) {
-        runCatching { call<Unit>(event.path, method = "POST", body = MarqueeJson.encodeToString(PlaybackReport.serializer(), body), reader = null) }
-    }
+    /**
+     * Progress reports never throw: a failed report must not stop playback. Says whether the server
+     * got it, so a download watched without a connection can tell it later.
+     */
+    suspend fun report(event: PlaybackEvent, body: PlaybackReport): Boolean =
+        runCatching { call<Unit>(event.path, method = "POST", body = MarqueeJson.encodeToString(PlaybackReport.serializer(), body), reader = null) }.isSuccess
 
     fun streamUrl(itemId: String, sourceId: String, playSessionId: String?): String =
         http.url(server, "Videos/$itemId/stream", mapOf("static" to true, "mediaSourceId" to sourceId, "deviceId" to http.client.deviceId, "playSessionId" to playSessionId)).toString()
+
+    /**
+     * The original file of one version, for a download. A version's media source id is the id of
+     * the item that holds its file, and the server checks the account may download.
+     */
+    fun downloadUrl(sourceId: String): String = http.url(server, "Items/$sourceId/Download").toString()
+
+    /** An external subtitle file in [format] (ass, srt, vtt), for a download. */
+    fun subtitleUrl(itemId: String, sourceId: String, index: Int, format: String): String =
+        http.url(server, "Videos/$itemId/$sourceId/Subtitles/$index/0/Stream.$format").toString()
 
     /** Jellyfin gives transcoding and subtitle URLs relative to the server. */
     fun absolute(relative: String): String = if (relative.startsWith("http", ignoreCase = true)) relative else server.trimEnd('/') + "/" + relative.trimStart('/')

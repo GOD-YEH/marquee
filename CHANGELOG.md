@@ -6,6 +6,23 @@ Releases are on [GitHub Releases](https://github.com/GOD-YEH/marquee/releases): 
 
 ## [Unreleased]
 
+## [0.4.0] - 2026-12-21
+
+Android only: Windows and the web are the same as 0.3.1 apart from the version number.
+
+### Added
+
+- **Android: downloads.** Movies and episodes have a Download button on their page (and in a card's long-press menu), and a season has Download Season. Downloads come down one at a time in the background with a notification showing how far along they are, wait for Wi-Fi unless you allow mobile data (Settings > Downloads), and pick up where they stopped after a dropped connection or a restart. Subtitles and artwork are saved with the video. Downloads has its own screen (Libraries menu on a phone, a tab on a tablet) with how much room they take, and each title's menu has Resume, Play from Start, Try Again and Remove Download. The server has to allow downloads for your account, as Jellyfin does by default. Each person signed in on the phone sees only their own downloads.
+- **Android: Marquee opens without a connection.** Home and the pages you visited show what they showed last time, with a note that you're offline and a way to Downloads, and downloaded titles play as usual. When the phone is back online the screens reload by themselves.
+- **Android: where you stop in a download is kept.** Watching a download carries on where you left it, on or off line. Where you stopped offline goes to the server when the phone is back online, so other devices continue from there too; if you watched the same title somewhere else in the meantime, the newer place wins.
+
+### Fixed
+
+- **Android: the picture no longer freezes when you change the picture mode.** Going from Standard to Vivid or Cinema (or back) could leave the picture stuck while the sound went on. The old player now lets go of the screen before the new one takes it, and if the picture stops moving while the video plays, the player restarts it at the same spot by itself.
+- **Android: reopening the player plays.** Opening the same title again after leaving the player (for example Home, then Resume) showed a paused, frozen picture. It now carries on playing.
+- **Android: nothing left behind after Close.** The media notification and lock-screen controls go away when you close the player.
+- **Android: rows start at their first title.** A row on Home could open slightly scrolled, with its first card cut off, when a new title had moved to its front.
+
 ## [0.3.1] - 2026-12-19
 
 Android only: Windows and the web are the same as 0.3.0.
@@ -135,7 +152,8 @@ The first public release: a Jellyfin player for Windows 10 and 11 that plays vid
 - Skip Intro (Enter), Up Next (N) and the next episode playing on its own.
 - Subtitle styling: any installed font (including Chinese, Japanese and Korean), colour, outline, position and delay.
 
-[Unreleased]: https://github.com/GOD-YEH/marquee/compare/v0.3.1...HEAD
+[Unreleased]: https://github.com/GOD-YEH/marquee/compare/v0.4.0...HEAD
+[0.4.0]: https://github.com/GOD-YEH/marquee/compare/v0.3.1...v0.4.0
 [0.3.1]: https://github.com/GOD-YEH/marquee/compare/v0.3.0...v0.3.1
 [0.3.0]: https://github.com/GOD-YEH/marquee/compare/v0.2.0...v0.3.0
 [0.2.0]: https://github.com/GOD-YEH/marquee/compare/v0.1.1...v0.2.0

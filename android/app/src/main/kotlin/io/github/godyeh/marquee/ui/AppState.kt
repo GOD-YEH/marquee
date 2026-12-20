@@ -52,6 +52,9 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
 
     var toast by mutableStateOf<Toast?>(null)
         private set
+
+    /** Set by the downloads notification: the signed-in app opens its Downloads screen. */
+    var openDownloads by mutableStateOf(false)
     private var toastId = 0L
     private var viewsJob: Job? = null
 
@@ -81,22 +84,34 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
             booting = false
         }
         viewModelScope.launch { PlaybackBus.ended.collect { if (it > 0) refreshKey++ } }
+        // The phone has a network again: screens reload from the server, and offline watching syncs.
+        viewModelScope.launch {
+            graph.connection.back.collect {
+                val client = jf ?: return@collect
+                loadViews(client, keep = true)
+                refreshKey++
+            }
+        }
     }
 
     private fun start(client: Jellyfin) {
         jf = client
+        graph.downloads.signedIn(client.session.server, client.session.userId)
         loadViews(client)
     }
 
     /** Libraries drive the header and Home. If the server is offline, retry on a 5 s backoff doubling to 60 s (§6). */
-    private fun loadViews(client: Jellyfin) {
+    private fun loadViews(client: Jellyfin, keep: Boolean = false) {
         viewsJob?.cancel()
-        views = emptyList()
+        if (!keep) views = emptyList()
         viewsJob = viewModelScope.launch {
             var wait = 5_000L
             while (jf === client) {
                 try {
                     views = client.views().items
+                    // The server answers: positions from downloads watched without a connection go to
+                    // it, and Continue Watching reloads to show them.
+                    if (graph.downloads.sync(client)) refreshKey++
                     return@launch
                 } catch (e: CancellationException) {
                     throw e
@@ -118,6 +133,8 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
         val client = jf ?: return
         viewModelScope.launch { client.logout() }
         graph.sessions.clear()
+        graph.clearOfflineCache()
+        graph.downloads.signedOut()
         jf = null
         views = emptyList()
         relogin = null
@@ -126,6 +143,7 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
     /** The server rejected the token: back to sign-in with the server and user filled in. */
     fun expire() {
         val cur = jf ?: return
+        graph.downloads.signedOut()
         jf = null
         views = emptyList()
         graph.sessions.clear()

@@ -124,6 +124,16 @@ class Prefs(context: Context) {
         get() = prefs.getBoolean("player.fit", true)
         set(v) = prefs.edit { putBoolean("player.fit", v) }
 
+    /** Let downloads use mobile data; otherwise they wait for Wi-Fi (§11, Android). Off by default. */
+    var downloadOnMobileData: Boolean
+        get() = prefs.getBoolean("downloads.mobileData", false)
+        set(v) = prefs.edit { putBoolean("downloads.mobileData", v) }
+
+    /** Whether Marquee has asked to show download notifications (Android 13+); asked once. */
+    var askedNotifications: Boolean
+        get() = prefs.getBoolean("downloads.askedNotifications", false)
+        set(v) = prefs.edit { putBoolean("downloads.askedNotifications", v) }
+
     /** Picture mode, by its name in core's PictureMode (Standard unless changed). */
     var pictureMode: String?
         get() = prefs.getString("player.pictureMode", null)
