@@ -1,6 +1,7 @@
 import { useApp, useAsync } from '../ctx';
 import type { Item } from '../api/jellyfin';
 import Hero from '../components/Hero';
+import LibraryTiles from '../components/LibraryTiles';
 import Row from '../components/Row';
 import ErrorBox from '../components/ErrorBox';
 import { SkeletonRow } from '../components/Skeleton';
@@ -86,31 +87,15 @@ export default function Home() {
             }
           />
         ))}
-        {libs.length > 0 && <LibraryTiles libs={views} />}
+        {libs.length > 0 && (
+          <section className="row">
+            <div className="row-head">
+              <h2>Libraries</h2>
+            </div>
+            <LibraryTiles libs={views} />
+          </section>
+        )}
       </div>
     </div>
-  );
-}
-
-function LibraryTiles({ libs }: { libs: Item[] }) {
-  const { jf, go } = useApp();
-  return (
-    <section className="row">
-      <div className="row-head">
-        <h2>Libraries</h2>
-      </div>
-      <div className="tiles">
-        {libs.map((v) => (
-          <button
-            key={v.Id}
-            className="tile"
-            onClick={() => go({ name: 'library', id: v.Id, title: v.Name, collectionType: v.CollectionType })}
-            style={{ backgroundImage: `url("${jf.image(v.Id, 'Primary', v.ImageTags?.Primary, { maxWidth: 600 }) || ''}")` }}
-          >
-            <span>{v.Name}</span>
-          </button>
-        ))}
-      </div>
-    </section>
   );
 }

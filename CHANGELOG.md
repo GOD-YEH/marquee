@@ -6,6 +6,10 @@ Releases are on [GitHub Releases](https://github.com/GOD-YEH/marquee/releases): 
 
 ## [Unreleased]
 
+### Changed
+
+- **On a phone, the places you switch between are at the bottom.** Android, and the web on a phone, have a tab bar at the bottom in reach of your thumb: Home, Libraries, Search, Favorites and (Android) Downloads, in a floating glass pill. The top keeps only Back, the Marquee name and Settings. Tapping the tab you're in takes you back to its first page, or to the top of it. Libraries is a new page with a tile for each of your libraries. Tablets, the Mac, Windows and wide browser windows keep the tabs at the top as before.
+
 ### Fixed
 
 - **The play button on cards is centred.** The triangle in the round Play button sat a little to the right on the Mac, Windows and the web, and a hair to the left on Android. It now looks centred everywhere.

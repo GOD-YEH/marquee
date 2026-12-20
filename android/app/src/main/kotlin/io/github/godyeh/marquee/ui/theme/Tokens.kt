@@ -56,6 +56,9 @@ object MqColor {
 
     /** The player's glass panels where nothing blurs behind them (overlay.css --tint without blur, --hair). */
     val glassTint = Color(0xDB1C1C20)
+    /** The same glass for the tab bar, fuller: over a page, text behind it would read through, and
+     *  Android can't blur what's behind (the web's bar blurs instead). */
+    val barTint = Color(0xF51C1C20)
     val hair = Color.White.copy(alpha = 0.16f)
     /** The light sheen from the top of a glass panel (overlay.css .g). */
     val glassSheen = Brush.verticalGradient(

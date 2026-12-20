@@ -66,6 +66,7 @@ object Routes {
     const val FAVORITES = "favorites"
     const val SETTINGS = "settings"
     const val DOWNLOADS = "downloads"
+    const val LIBRARIES = "libraries"
 
     fun library(id: String, title: String, type: String?) = "library/$id?title=${Uri.encode(title)}&type=${type.orEmpty()}"
     fun detail(id: String, season: String? = null) = "detail/$id?season=${season.orEmpty()}"
@@ -74,7 +75,8 @@ object Routes {
 
 /**
  * Stack navigation (§7): opening a screen pushes, Back pops (system back gesture), and opening
- * the screen you're already on scrolls it to the top instead of stacking a duplicate.
+ * the screen you're already on scrolls it to the top instead of stacking a duplicate. The phone's
+ * tab bar switches with [tab]: a place opens over Home, so Back from it returns Home.
  */
 class Navigator(private val context: Context, val controller: NavHostController) {
     /** Screens listen for this to scroll to the top. */
@@ -86,6 +88,9 @@ class Navigator(private val context: Context, val controller: NavHostController)
     fun currentTarget(): String =
         controller.currentBackStackEntry?.savedStateHandle?.get<String>("target") ?: Routes.HOME
 
+    /** The tab the screen on top belongs to; the tab bar lights it. */
+    fun currentTab(): Tab = Tab.of(controller.currentBackStackEntry)
+
     fun go(target: String) {
         if (currentTarget() == target) {
             scrollTop.tryEmit(target)
@@ -95,12 +100,36 @@ class Navigator(private val context: Context, val controller: NavHostController)
             controller.popBackStack(Routes.HOME, inclusive = false)
             return
         }
+        // A tab's own screen starts that tab; anything else stays in the tab it was opened from.
+        val tab = Tab.of(target) ?: currentTab()
         controller.navigate(target)
-        controller.currentBackStackEntry?.savedStateHandle?.set("target", target)
+        controller.currentBackStackEntry?.savedStateHandle?.apply {
+            set("target", target)
+            set(Tab.KEY, tab.route)
+        }
     }
 
     fun back() {
         controller.popBackStack()
+    }
+
+    /**
+     * Switches to [t]. The tab you're already in goes back to its first screen, or scrolls that
+     * to the top once there.
+     */
+    fun tab(t: Tab) {
+        if (currentTab() == t) {
+            if (controller.currentDestination?.route == t.route) scrollTop.tryEmit(t.route)
+            else controller.popBackStack(t.route, inclusive = false)
+            return
+        }
+        controller.popBackStack(Routes.HOME, inclusive = false)
+        if (t == Tab.Home) return
+        controller.navigate(t.route)
+        controller.currentBackStackEntry?.savedStateHandle?.apply {
+            set("target", t.route)
+            set(Tab.KEY, t.route)
+        }
     }
 
     fun canGoBack(): Boolean = controller.previousBackStackEntry != null
@@ -129,7 +158,8 @@ val LocalNav = staticCompositionLocalOf<Navigator> { error("No Navigator") }
 
 /**
  * Header (§5): 64 high, translucent over content, under the status bar. The back button keeps its
- * slot even when hidden so nothing shifts. Phones put libraries in a menu; tablets show them as tabs.
+ * slot even when hidden so nothing shifts. Tablets show the libraries as tabs, with Favorites,
+ * Search and Settings at the right; phones keep only Settings here, the rest is on the tab bar.
  */
 @Composable
 fun Header(solid: Boolean) {
@@ -140,7 +170,6 @@ fun Header(solid: Boolean) {
     val target = entry?.savedStateHandle?.get<String>("target") ?: Routes.HOME
     val canGoBack = entry != null && nav.controller.previousBackStackEntry != null
     val libs = app.views.filter { it.collectionType in SUPPORTED_LIBRARIES }
-    var libsOpen by remember { mutableStateOf(false) }
     // Downloads joins the places once something has been downloaded (it also opens from Settings and title pages).
     val hasDownloads = app.graph.downloads.entries.isNotEmpty()
 
@@ -171,25 +200,11 @@ fun Header(solid: Boolean) {
                     }
                     if (hasDownloads) MqTab("Downloads", target == Routes.DOWNLOADS, { nav.go(Routes.DOWNLOADS) })
                 }
+                MqIconButton(R.drawable.ic_heart, "Favorites", { nav.go(Routes.FAVORITES) }, active = target == Routes.FAVORITES)
+                MqIconButton(R.drawable.ic_search, "Search", { nav.go(Routes.SEARCH) }, active = target == Routes.SEARCH)
             } else {
                 Spacer(Modifier.weight(1f))
-                Box {
-                    MqIconButton(R.drawable.ic_libraries, "Libraries", { libsOpen = true }, active = target.startsWith("library/") || target == Routes.DOWNLOADS)
-                    MqMenu(libsOpen, { libsOpen = false }) {
-                        MqMenuItem("Home", { libsOpen = false; nav.go(Routes.HOME) }, checked = target == Routes.HOME)
-                        libs.forEach { v ->
-                            val t = Routes.library(v.id, v.name, v.collectionType)
-                            MqMenuItem(v.name, { libsOpen = false; nav.go(t) }, checked = target == t)
-                        }
-                        if (hasDownloads) {
-                            HorizontalDivider(color = MqColor.line, modifier = Modifier.padding(vertical = MqSpace.sp1))
-                            MqMenuItem("Downloads", { libsOpen = false; nav.go(Routes.DOWNLOADS) }, icon = R.drawable.ic_download, checked = target == Routes.DOWNLOADS)
-                        }
-                    }
-                }
             }
-            MqIconButton(R.drawable.ic_heart, "Favorites", { nav.go(Routes.FAVORITES) }, active = target == Routes.FAVORITES)
-            MqIconButton(R.drawable.ic_search, "Search", { nav.go(Routes.SEARCH) }, active = target == Routes.SEARCH)
             MqIconButton(R.drawable.ic_gear, "Settings", { nav.go(Routes.SETTINGS) }, active = target == Routes.SETTINGS)
         }
     }

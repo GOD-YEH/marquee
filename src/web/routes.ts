@@ -29,6 +29,8 @@ export function routeToPath(r: Route): string {
       return '/search';
     case 'favorites':
       return '/favorites';
+    case 'libraries':
+      return '/libraries';
     case 'settings':
       return '/settings';
   }
@@ -53,6 +55,7 @@ export function pathToRoute(loc: { pathname: string; search: string }): Route {
   if (a === 'person' && b) return { name: 'person', id: b, title: '' };
   if (a === 'search') return { name: 'search' };
   if (a === 'favorites') return { name: 'favorites' };
+  if (a === 'libraries') return { name: 'libraries' };
   if (a === 'settings') return { name: 'settings' };
   return { name: 'home' };
 }
