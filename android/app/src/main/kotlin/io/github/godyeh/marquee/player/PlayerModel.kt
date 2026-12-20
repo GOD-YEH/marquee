@@ -1,6 +1,13 @@
 package io.github.godyeh.marquee.player
 
 import android.app.Application
+import android.os.SystemClock
+import kotlinx.coroutines.withTimeoutOrNull
+import java.io.File
+import io.github.godyeh.marquee.core.nextDownloadedEpisode
+import io.github.godyeh.marquee.core.DownloadEntry
+import androidx.media3.datasource.DefaultDataSource
+import android.net.Uri
 import androidx.annotation.OptIn
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableLongStateOf
@@ -182,6 +189,9 @@ class PlayerModel(app: Application) : AndroidViewModel(app) {
     private var feedbackId = 0L
     private var ticker: Job? = null
     private var reporter: Job? = null
+    private var loader: Job? = null
+    /** The download playing, when it plays from the phone. */
+    private var local: DownloadEntry? = null
 
     private val listener = object : Player.Listener {
             override fun onIsPlayingChanged(isPlaying: Boolean) {
@@ -216,6 +226,7 @@ class PlayerModel(app: Application) : AndroidViewModel(app) {
                 positionMs = player.currentPosition.coerceAtLeast(0)
                 bufferedMs = player.bufferedPosition.coerceAtLeast(0)
                 durationMs = player.duration.takeIf { it != C.TIME_UNSET } ?: ((source?.runTimeTicks ?: item?.runTimeTicks ?: 0L) / 10_000)
+                watchForStall()
                 delay(250)
             }
         }
@@ -224,7 +235,21 @@ class PlayerModel(app: Application) : AndroidViewModel(app) {
     // ---- Starting
 
     fun start(req: PlayRequest) {
-        if (request == req && item != null) return
+        if (req == request && loading && error == null) return
+        // Opened again for what's already here (Resume on its page): carry on instead of ignoring it.
+        if (req == request && item != null && !finished && error == null && !loading) {
+            if (player.playbackState == Player.STATE_IDLE) retry() else player.play()
+            poke()
+            return
+        }
+        // Something else replaces what was playing: that one stops properly first.
+        if (started) endedAfter(report(PlaybackEvent.Stopped))
+        started = false
+        finished = false
+        triedTranscode = false
+        recoveries = 0
+        segments = Segments()
+        next = null
         request = req
         val session = graph.sessions.load() ?: run { error = "You're not signed in."; return }
         jf = graph.jellyfin(session)
@@ -235,18 +260,31 @@ class PlayerModel(app: Application) : AndroidViewModel(app) {
         val jf = jf ?: return
         loading = true
         error = null
-        viewModelScope.launch {
+        // One load at a time: a newer request wins over one still asking the server.
+        loader?.cancel()
+        loader = viewModelScope.launch {
             try {
-                var it = jf.item(req.itemId, "$ITEM_FIELDS,Chapters,Trickplay")
+                // A download plays from the phone, with or without a connection; the server, if it
+                // answers in time, brings the latest details (resume point, watched).
+                val wanted = { e: DownloadEntry -> req.mediaSourceId == null || req.mediaSourceId == e.sourceId }
+                val saved = graph.downloads.playable(req.itemId)?.takeIf { (e, _) -> wanted(e) }
+                var it = if (saved != null) fresh(jf, req.itemId) ?: saved.first.item else jf.item(req.itemId, "$ITEM_FIELDS,Chapters,Trickplay")
+                // A kept answer (see data/Offline.kt) means the server didn't reply.
+                val online = !graph.connection.offline && (saved == null || it !== saved.first.item)
                 it = resolvePlayable(jf, it)
+                val local = saved ?: graph.downloads.playable(it.id)?.takeIf { (e, _) -> wanted(e) }
                 val memory = it.seriesId?.let { s -> graph.prefs.tracks(s) }
+                // Where it was left on this phone counts when the server hasn't heard about it yet.
+                val localTicks = local?.first?.takeIf { e -> e.unsynced || !online }?.positionTicks
+                val resumeTicks = localTicks ?: it.resumeTicks
                 val startTicks = when {
                     keepPositionMs != null -> keepPositionMs * 10_000
                     req.fromStart -> 0L
-                    it.resumeTicks > 30 * TICKS_PER_SECOND -> it.resumeTicks
+                    resumeTicks > 30 * TICKS_PER_SECOND -> resumeTicks
                     else -> 0L
                 }
-                val firstSource = it.mediaSources.firstOrNull { s -> s.id == req.mediaSourceId } ?: it.mediaSources.firstOrNull()
+                val firstSource = local?.first?.source
+                    ?: it.mediaSources.firstOrNull { s -> s.id == req.mediaSourceId } ?: it.mediaSources.firstOrNull()
                 val streams = firstSource?.mediaStreams.orEmpty()
                 val audio = req.audioIndex ?: pickAudio(streams, memory) ?: firstSource?.defaultAudioStreamIndex
                 val sub = req.subtitleIndex ?: pickSubtitle(streams, memory) ?: firstSource?.defaultSubtitleStreamIndex ?: -1
@@ -255,15 +293,34 @@ class PlayerModel(app: Application) : AndroidViewModel(app) {
                 item = it
                 audioIndex = audio
                 subtitleIndex = sub
-                prepare(jf, it, req.mediaSourceId ?: firstSource?.id, startTicks, forceTranscode = false)
+                if (local != null) playLocal(jf, it, local.first, local.second, startTicks, online)
+                else prepare(jf, it, req.mediaSourceId ?: firstSource?.id, startTicks, forceTranscode = false)
                 launch { segments = runCatching { segmentsFrom(jf.segments(it.id)) }.getOrDefault(Segments()) }
-                launch { next = if (it.type == "Episode") runCatching { jf.nextEpisode(it) }.getOrNull() else null }
+                launch {
+                    next = when {
+                        it.type != "Episode" -> null
+                        // Without a connection, Up Next is the next episode on the phone.
+                        !online && local != null -> nextDownloadedEpisode(graph.downloads.entries, it)
+                        else -> runCatching { jf.nextEpisode(it) }.getOrNull() ?: nextDownloadedEpisode(graph.downloads.entries, it)
+                    }
+                }
             } catch (e: CancellationException) {
                 throw e
             } catch (e: Exception) {
                 error = e.message ?: "Couldn't play this title."
                 loading = false
             }
+        }
+    }
+
+    /** The title's details from the server, or null if it doesn't answer within 4 s. */
+    private suspend fun fresh(jf: Jellyfin, id: String): Item? = withTimeoutOrNull(4_000) {
+        try {
+            jf.item(id, "$ITEM_FIELDS,Chapters,Trickplay")
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            null
         }
     }
 
@@ -303,13 +360,39 @@ class PlayerModel(app: Application) : AndroidViewModel(app) {
         if (p.isHls) builder.setMimeType(MimeTypes.APPLICATION_M3U8)
 
         val data = OkHttpDataSource.Factory(graph.ok).setDefaultRequestProperties(mapOf("Authorization" to jf.authorization))
-        val mediaItem = builder.build()
+        local = null
+        play(builder.build(), data, startTicks / 10_000)
+    }
+
+    /** Plays a download from the phone's storage, with the subtitles saved beside it. */
+    private fun playLocal(jf: Jellyfin, it: Item, e: DownloadEntry, file: File, startTicks: Long, online: Boolean) {
+        val src = e.source ?: throw IllegalStateException("This download has no video.")
+        source = src
+        plan = StreamPlan(file.toUri().toString(), PlayMethod.DirectPlay, false)
+        playSessionId = null
+        // Trickplay pictures come from the server.
+        thumbs = if (online) thumbsFor(it, src.id) else null
+        local = e
+        val (title, sub) = playerTitles(it)
+        val mediaItem = MediaItem.Builder()
+            .setUri(file.toUri())
+            .setMediaId(it.id)
+            .setMediaMetadata(
+                MediaMetadata.Builder().setTitle(title).setSubtitle(sub).setArtist(sub)
+                    .setArtworkUri(graph.downloads.artFile(e)?.toUri() ?: jf.backdrop(it, 960)?.toUri()).build(),
+            )
+            .setSubtitleConfigurations(savedSubtitles(e, src))
+            .build()
+        play(mediaItem, DefaultDataSource.Factory(getApplication()), startTicks / 10_000)
+    }
+
+    private fun play(mediaItem: MediaItem, data: DataSource.Factory, startMs: Long) {
         val make = { sourceFactory(data).createMediaSource(mediaItem) }
         makeSource = make
         // The effects go only on SDR video with a picture mode; anything else plays as it always has.
         if (wantsEffects() != hasEffects) swapPlayer(wantsEffects())
         else if (hasEffects) player.setVideoEffects(videoEffects())
-        player.setMediaSource(make(), startTicks / 10_000)
+        player.setMediaSource(make(), startMs)
         player.prepare()
         player.playWhenReady = true
         loading = false
@@ -348,11 +431,19 @@ class PlayerModel(app: Application) : AndroidViewModel(app) {
     private fun videoEffects(): List<Effect> =
         if (pictureModeBlocked) emptyList() else listOfNotNull(pictureModeLut(pictureMode)?.let { SingleColorLut.createFromCube(it) })
 
-    /** Replaces the player with one built with or without video effects, keeping its volume and track choices. */
+    /**
+     * Replaces the player with one built with or without video effects, keeping its volume and track
+     * choices. The old one stops and lets go of the screen before it's released: released straight
+     * away, a phone's hardware decoder can still hold the screen when the new player wants it, and
+     * the picture freezes while the sound carries on.
+     */
     private fun swapPlayer(effects: Boolean) {
         val old = player
         val oldAss = assState.value
         old.removeListener(listener)
+        old.stop()
+        // Waits (up to 2 s) until the decoder has let go of the screen.
+        runCatching { old.clearVideoSurface() }
         val p = buildPlayer(effects)
         p.volume = old.volume
         p.trackSelectionParameters = old.trackSelectionParameters
@@ -360,6 +451,59 @@ class PlayerModel(app: Application) : AndroidViewModel(app) {
         if (PlaybackBus.player.value === old) PlaybackBus.player.value = p
         old.release()
         oldAss?.release()
+    }
+
+    // ---- Stalls: a picture or position that stops moving while the player says it's playing
+
+    /** Whether the player screen is on show (also in picture-in-picture); set by the activity. */
+    var onScreen = false
+
+    private var lastProgress = -1L
+    private var stalledSince = 0L
+    private var lastRecovery = 0L
+    private var recoveries = 0
+
+    /**
+     * A phone's decoder, or the video effects behind the picture modes, can stop delivering frames
+     * without an error: the picture freezes while the sound carries on. While the screen shows a
+     * playing video, the decoder's frame count should keep climbing; if it stands still for 5 s
+     * (the position, for sound only), a fresh player picks up from the same point. At most every
+     * 30 s, and three times a title, so a video that really is that still isn't restarted forever.
+     */
+    private fun watchForStall() {
+        val p = player
+        val now = SystemClock.elapsedRealtime()
+        if (!onScreen || !p.isPlaying || loading || error != null) {
+            stalledSince = now
+            lastProgress = -1L
+            return
+        }
+        val counters = if (p.videoFormat != null) p.videoDecoderCounters else null
+        val progress = counters?.let { c ->
+            c.ensureUpdated()
+            c.renderedOutputBufferCount.toLong() + c.skippedOutputBufferCount + c.droppedBufferCount
+        } ?: (p.currentPosition / 500)
+        if (progress != lastProgress) {
+            lastProgress = progress
+            stalledSince = now
+            return
+        }
+        if (now - stalledSince > 5_000 && now - lastRecovery > 30_000 && recoveries < 3) {
+            lastRecovery = now
+            stalledSince = now
+            recoveries++
+            recoverFromStall()
+        }
+    }
+
+    private fun recoverFromStall() {
+        val make = makeSource ?: return
+        val pos = player.currentPosition
+        android.util.Log.w("MarqueePlayer", "Playback stalled at $pos ms; restarting the player there")
+        swapPlayer(hasEffects)
+        player.setMediaSource(make(), pos)
+        player.prepare()
+        player.playWhenReady = true
     }
 
     fun choosePictureMode(mode: PictureMode) {
@@ -393,21 +537,33 @@ class PlayerModel(app: Application) : AndroidViewModel(app) {
         src.subtitleStreams.mapNotNull { s ->
             val url = s.deliveryUrl?.takeIf { s.deliveryMethod == "External" } ?: return@mapNotNull null
             val ext = url.toUri().lastPathSegment?.substringAfterLast('.', "")?.lowercase().orEmpty()
-            val mime = when (ext.ifEmpty { s.codec?.lowercase().orEmpty() }) {
-                "srt", "subrip" -> MimeTypes.APPLICATION_SUBRIP
-                "vtt", "webvtt" -> MimeTypes.TEXT_VTT
-                "ass", "ssa" -> MimeTypes.TEXT_SSA
-                "ttml" -> MimeTypes.APPLICATION_TTML
-                else -> return@mapNotNull null
-            }
-            MediaItem.SubtitleConfiguration.Builder(jf.absolute(url).toUri())
-                .setId("jf:${s.index}")
-                .setMimeType(mime)
-                .setLanguage(s.language)
-                .setLabel(s.label)
-                .setSelectionFlags(if (s.isForced == true) C.SELECTION_FLAG_FORCED else 0)
-                .build()
+            subtitleConfig(jf.absolute(url).toUri(), ext.ifEmpty { s.codec?.lowercase().orEmpty() }, s)
         }
+
+    /** The subtitle files saved with a download; the same ids as from the server, so track choices match. */
+    private fun savedSubtitles(e: DownloadEntry, src: MediaSource): List<MediaItem.SubtitleConfiguration> =
+        e.subtitles.mapNotNull { saved ->
+            val s = src.subtitleStreams.firstOrNull { it.index == saved.index } ?: return@mapNotNull null
+            val f = File(e.folder, saved.file).takeIf { it.isFile } ?: return@mapNotNull null
+            subtitleConfig(f.toUri(), saved.file.substringAfterLast('.').lowercase(), s)
+        }
+
+    private fun subtitleConfig(uri: Uri, format: String, s: MediaStream): MediaItem.SubtitleConfiguration? {
+        val mime = when (format) {
+            "srt", "subrip" -> MimeTypes.APPLICATION_SUBRIP
+            "vtt", "webvtt" -> MimeTypes.TEXT_VTT
+            "ass", "ssa" -> MimeTypes.TEXT_SSA
+            "ttml" -> MimeTypes.APPLICATION_TTML
+            else -> return null
+        }
+        return MediaItem.SubtitleConfiguration.Builder(uri)
+            .setId("jf:${s.index}")
+            .setMimeType(mime)
+            .setLanguage(s.language)
+            .setLabel(s.label)
+            .setSelectionFlags(if (s.isForced == true) C.SELECTION_FLAG_FORCED else 0)
+            .build()
+    }
 
     // ---- Tracks
 
@@ -550,13 +706,7 @@ class PlayerModel(app: Application) : AndroidViewModel(app) {
 
     fun playNext() {
         val n = next ?: return
-        endedAfter(report(PlaybackEvent.Stopped))
-        started = false
-        segments = Segments()
-        next = null
-        val req = PlayRequest(n.id)
-        request = req
-        load(req)
+        start(PlayRequest(n.id))
     }
 
     fun toggleFit() {
@@ -589,15 +739,17 @@ class PlayerModel(app: Application) : AndroidViewModel(app) {
         // Direct play failed on this phone: ask the server to convert it, once.
         if (it != null && !triedTranscode && plan?.method == PlayMethod.DirectPlay) {
             triedTranscode = true
+            val wasLocal = local != null
             val pos = player.currentPosition
             val jf = jf ?: return
-            viewModelScope.launch {
+            loader?.cancel()
+            loader = viewModelScope.launch {
                 try {
                     prepare(jf, it, source?.id, pos * 10_000, forceTranscode = true)
                 } catch (x: CancellationException) {
                     throw x
                 } catch (x: Exception) {
-                    error = x.message ?: "Couldn't play this title."
+                    error = if (wasLocal) "This phone couldn't play the downloaded file (${e.errorCodeName})." else x.message ?: "Couldn't play this title."
                 }
             }
             return
@@ -663,12 +815,19 @@ class PlayerModel(app: Application) : AndroidViewModel(app) {
             subtitleStreamIndex = subtitleIndex,
             eventName = eventName,
         )
+        // A download also keeps its place on the phone, for watching without a connection.
+        val saved = graph.downloads.entry(it.id) != null
+        if (saved) graph.downloads.savePosition(it.id, body.positionTicks, synced = false)
         // Stop reports must get out even as the screen closes.
-        return graph.appScope.launch { jf.report(event, body) }
+        return graph.appScope.launch {
+            val ok = jf.report(event, body)
+            if (saved && ok) graph.downloads.markSynced(it.id)
+        }
     }
 
     override fun onCleared() {
-        if (started) report(PlaybackEvent.Stopped)
+        // Closed some other way than stop() (Back, the system): the screens still refresh.
+        if (!finished) endedAfter(if (started) report(PlaybackEvent.Stopped) else null)
         ticker?.cancel()
         reporter?.cancel()
         if (PlaybackBus.player.value === player) PlaybackBus.player.value = null

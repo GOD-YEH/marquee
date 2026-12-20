@@ -31,6 +31,7 @@ data class UserData(
     @SerialName("Played") val played: Boolean? = null,
     @SerialName("IsFavorite") val isFavorite: Boolean? = null,
     @SerialName("UnplayedItemCount") val unplayedItemCount: Int? = null,
+    @SerialName("LastPlayedDate") val lastPlayedDate: String? = null,
 )
 
 @Serializable
@@ -152,6 +153,8 @@ data class Item(
     @SerialName("Status") val status: String? = null,
     @SerialName("Chapters") val chapters: List<Chapter> = emptyList(),
     @SerialName("Trickplay") val trickplay: Map<String, Map<String, TrickplayInfo>> = emptyMap(),
+    /** Whether the server lets this account download the file (Jellyfin's download permission). */
+    @SerialName("CanDownload") val canDownload: Boolean? = null,
 ) {
     val played: Boolean get() = userData?.played == true
     val isFavorite: Boolean get() = userData?.isFavorite == true

@@ -13,13 +13,18 @@ import io.github.godyeh.marquee.core.Jellyfin
 import io.github.godyeh.marquee.core.JellyfinAuth
 import io.github.godyeh.marquee.core.JellyfinHttp
 import io.github.godyeh.marquee.core.Session
+import io.github.godyeh.marquee.data.Connection
 import io.github.godyeh.marquee.data.DeviceCapsProbe
+import io.github.godyeh.marquee.data.offlineApiClient
 import io.github.godyeh.marquee.data.Prefs
 import io.github.godyeh.marquee.data.SessionStore
+import io.github.godyeh.marquee.download.Downloads
 import io.github.godyeh.marquee.update.Updater
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.launch
+import java.io.File
 import okhttp3.OkHttpClient
 import java.util.concurrent.TimeUnit
 
@@ -55,7 +60,16 @@ class AppGraph(context: Context) {
         version = BuildConfig.VERSION_NAME,
     )
 
-    val http = JellyfinHttp(ok, client)
+    /** Whether the server answers; the API keeps its last answers for when it doesn't. */
+    val connection = Connection(context)
+    private val api = offlineApiClient(ok, File(context.cacheDir, "api"), connection)
+
+    /** Forgets the kept answers (on sign-out, so the next account doesn't see them offline). */
+    fun clearOfflineCache() {
+        appScope.launch(Dispatchers.IO) { runCatching { api.cache?.evictAll() } }
+    }
+
+    val http = JellyfinHttp(api, client)
     val auth = JellyfinAuth(http)
     val caps by lazy { DeviceCapsProbe.probe() }
 
@@ -63,6 +77,9 @@ class AppGraph(context: Context) {
     val appScope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
 
     fun jellyfin(session: Session, onUnauthorized: () -> Unit = {}) = Jellyfin(session, http, onUnauthorized)
+
+    /** Titles saved on the phone to watch without a connection. */
+    val downloads = Downloads(context.applicationContext, ok, prefs, appScope, connection) { sessions.load()?.let { jellyfin(it) } }
 
     /** Updates from GitHub releases, for copies installed from the APK. */
     val updater = Updater(context.applicationContext, ok, appScope)

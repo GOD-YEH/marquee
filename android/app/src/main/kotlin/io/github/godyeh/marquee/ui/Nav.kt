@@ -18,6 +18,7 @@ import androidx.compose.foundation.layout.statusBars
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
@@ -64,6 +65,7 @@ object Routes {
     const val SEARCH = "search"
     const val FAVORITES = "favorites"
     const val SETTINGS = "settings"
+    const val DOWNLOADS = "downloads"
 
     fun library(id: String, title: String, type: String?) = "library/$id?title=${Uri.encode(title)}&type=${type.orEmpty()}"
     fun detail(id: String, season: String? = null) = "detail/$id?season=${season.orEmpty()}"
@@ -139,6 +141,8 @@ fun Header(solid: Boolean) {
     val canGoBack = entry != null && nav.controller.previousBackStackEntry != null
     val libs = app.views.filter { it.collectionType in SUPPORTED_LIBRARIES }
     var libsOpen by remember { mutableStateOf(false) }
+    // Downloads joins the places once something has been downloaded (it also opens from Settings and title pages).
+    val hasDownloads = app.graph.downloads.entries.isNotEmpty()
 
     Column(
         Modifier
@@ -165,16 +169,21 @@ fun Header(solid: Boolean) {
                         val t = Routes.library(v.id, v.name, v.collectionType)
                         MqTab(v.name, target == t, { nav.go(t) })
                     }
+                    if (hasDownloads) MqTab("Downloads", target == Routes.DOWNLOADS, { nav.go(Routes.DOWNLOADS) })
                 }
             } else {
                 Spacer(Modifier.weight(1f))
                 Box {
-                    MqIconButton(R.drawable.ic_libraries, "Libraries", { libsOpen = true }, active = target.startsWith("library/"))
+                    MqIconButton(R.drawable.ic_libraries, "Libraries", { libsOpen = true }, active = target.startsWith("library/") || target == Routes.DOWNLOADS)
                     MqMenu(libsOpen, { libsOpen = false }) {
                         MqMenuItem("Home", { libsOpen = false; nav.go(Routes.HOME) }, checked = target == Routes.HOME)
                         libs.forEach { v ->
                             val t = Routes.library(v.id, v.name, v.collectionType)
                             MqMenuItem(v.name, { libsOpen = false; nav.go(t) }, checked = target == t)
+                        }
+                        if (hasDownloads) {
+                            HorizontalDivider(color = MqColor.line, modifier = Modifier.padding(vertical = MqSpace.sp1))
+                            MqMenuItem("Downloads", { libsOpen = false; nav.go(Routes.DOWNLOADS) }, icon = R.drawable.ic_download, checked = target == Routes.DOWNLOADS)
                         }
                     }
                 }

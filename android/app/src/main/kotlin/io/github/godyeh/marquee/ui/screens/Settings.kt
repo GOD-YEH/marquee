@@ -28,7 +28,9 @@ import androidx.compose.ui.platform.LocalUriHandler
 import io.github.godyeh.marquee.BuildConfig
 import io.github.godyeh.marquee.update.UpdateState
 import io.github.godyeh.marquee.update.updateText
+import io.github.godyeh.marquee.core.formatBytes
 import io.github.godyeh.marquee.ui.LocalApp
+import io.github.godyeh.marquee.ui.LocalNav
 import io.github.godyeh.marquee.ui.Routes
 import io.github.godyeh.marquee.ui.components.ButtonKind
 import io.github.godyeh.marquee.ui.components.MqButton
@@ -45,6 +47,7 @@ fun SettingsScreen() {
     val layout = LocalMqLayout.current
     val prefs = app.graph.prefs
     var background by remember { mutableStateOf(prefs.backgroundAudio) }
+    var mobileData by remember { mutableStateOf(prefs.downloadOnMobileData) }
     val s = jf.session
     val list = rememberLazyListState()
     ScrollTopOn(Routes.SETTINGS, list)
@@ -62,6 +65,27 @@ fun SettingsScreen() {
             item("player") {
                 Panel("Player") {
                     MqSwitchRow("Keep playing audio when you leave the player", background, { background = it; prefs.backgroundAudio = it })
+                }
+            }
+            item("downloads") {
+                val nav = LocalNav.current
+                val downloads = app.graph.downloads
+                val done = downloads.entries.count { it.done }
+                Panel("Downloads") {
+                    MqSwitchRow("Download on mobile data", mobileData, { mobileData = it; prefs.downloadOnMobileData = it; downloads.resume() })
+                    Text(
+                        "Off: downloads wait for Wi-Fi.",
+                        color = MqColor.muted, style = MaterialTheme.typography.bodySmall,
+                    )
+                    SetRow(
+                        "On this phone",
+                        listOf(
+                            if (done == 1) "1 title" else "$done titles",
+                            formatBytes(downloads.usedBytes()),
+                            "${formatBytes(downloads.freeBytes())} free",
+                        ).joinToString(" · "),
+                    )
+                    MqButton("Open Downloads", { nav.go(Routes.DOWNLOADS) })
                 }
             }
             item("about") {

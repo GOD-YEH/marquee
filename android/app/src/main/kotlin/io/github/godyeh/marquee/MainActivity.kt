@@ -1,5 +1,6 @@
 package io.github.godyeh.marquee
 
+import android.content.Intent
 import android.os.Bundle
 import androidx.activity.ComponentActivity
 import androidx.activity.SystemBarStyle
@@ -22,6 +23,7 @@ class MainActivity : ComponentActivity() {
             navigationBarStyle = SystemBarStyle.dark(android.graphics.Color.TRANSPARENT),
         )
         super.onCreate(savedInstanceState)
+        if (savedInstanceState == null) handle(intent)
         setContent {
             MarqueeTheme {
                 CompositionLocalProvider(LocalApp provides app) { AppRoot() }
@@ -29,8 +31,25 @@ class MainActivity : ComponentActivity() {
         }
     }
 
+    override fun onNewIntent(intent: Intent) {
+        super.onNewIntent(intent)
+        handle(intent)
+    }
+
+    /** The downloads notification opens the Downloads screen. */
+    private fun handle(intent: Intent) {
+        if (intent.getStringExtra(OPEN) == OPEN_DOWNLOADS) app.openDownloads = true
+    }
+
     override fun onStart() {
         super.onStart()
         graph.updater.checkIfDue()
+        // Downloads that were waiting (or paused by Android) carry on.
+        graph.downloads.resume()
+    }
+
+    companion object {
+        const val OPEN = "open"
+        const val OPEN_DOWNLOADS = "downloads"
     }
 }

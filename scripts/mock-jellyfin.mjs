@@ -23,6 +23,12 @@ const DURATION = 180; // seconds of the sample video
 const USER = { Id: 'u-tester', Name: 'tester' };
 const PASSWORD = 'test';
 const TOKEN = process.env.MOCK_TOKEN || 'mock-token-0123456789'; // start with another MOCK_TOKEN to test an expired sign-in
+// Downloads: MOCK_NO_DOWNLOADS=1 refuses them (as for an account without the download permission);
+// MOCK_DOWNLOAD_KBPS slows them, to watch progress.
+const NO_DOWNLOADS = process.env.MOCK_NO_DOWNLOADS === '1';
+const DOWNLOAD_KBPS = Number(process.env.MOCK_DOWNLOAD_KBPS || 0);
+// MOCK_REAL_SIZES=1 reports the sample file's real size, so a phone with little room can download it.
+const REAL_SIZES = process.env.MOCK_REAL_SIZES === '1';
 
 // ---------------------------------------------------------------- media
 fs.mkdirSync(ROOT, { recursive: true });
@@ -129,7 +135,7 @@ const source = (id, name = 'Default', hdr = true) => ({
   Id: id,
   Name: name,
   Container: 'mkv',
-  Size: hdr ? 48_300_000_000 : 9_800_000_000,
+  Size: REAL_SIZES ? fs.statSync(VIDEO).size : hdr ? 48_300_000_000 : 9_800_000_000,
   Bitrate: hdr ? 58_000_000 : 12_000_000,
   MediaStreams: streams(hdr),
   DefaultAudioStreamIndex: 1,
@@ -297,6 +303,7 @@ function withUserData(it) {
   delete out._palette;
   if (['Movie', 'Episode'].includes(it.Type)) {
     const u = ud(it.Id);
+    out.CanDownload = !NO_DOWNLOADS;
     out.UserData = { ...u, PlayedPercentage: u.PlaybackPositionTicks && it.RunTimeTicks ? (u.PlaybackPositionTicks / it.RunTimeTicks) * 100 : undefined };
   } else if (it.Type === 'Series' || it.Type === 'Season') {
     const eps = it.Type === 'Series' ? episodesOf(it.Id) : episodesOf(it.SeriesId).filter((e) => e.SeasonId === it.Id);
@@ -585,6 +592,29 @@ const server = http.createServer(async (req, res) => {
     }
     res.writeHead(200, { 'Content-Type': 'video/x-matroska', 'Content-Length': size, 'Accept-Ranges': 'bytes', ...CORS });
     return fs.createReadStream(VIDEO).pipe(res);
+  }
+  // The original file, for downloads (the server checks the account may download).
+  if (parts[0] === 'Items' && parts[2] === 'Download') {
+    log(`download item=${parts[1]} ${req.headers.range || ''}${NO_DOWNLOADS ? ' -> 403' : ''}`);
+    if (NO_DOWNLOADS) return send(res, 403);
+    const size = fs.statSync(VIDEO).size;
+    const m = /bytes=(\d*)-/.exec(req.headers.range || '');
+    const start = m?.[1] ? Number(m[1]) : 0;
+    const head = { 'Content-Type': 'video/x-matroska', 'Content-Length': size - start, 'Accept-Ranges': 'bytes', 'Content-Disposition': `attachment; filename="${parts[1]}.mkv"`, ...CORS };
+    res.writeHead(start ? 206 : 200, start ? { ...head, 'Content-Range': `bytes ${start}-${size - 1}/${size}` } : head);
+    const stream = fs.createReadStream(VIDEO, { start });
+    if (!DOWNLOAD_KBPS) return stream.pipe(res);
+    // Sends a slice every 100 ms at the set speed.
+    stream.pause();
+    const slice = Math.max(1, Math.round((DOWNLOAD_KBPS * 1024) / 10));
+    const timer = setInterval(() => {
+      const chunk = stream.read(slice) ?? stream.read();
+      if (chunk) res.write(chunk);
+      else if (stream.readableEnded || stream.destroyed) { clearInterval(timer); res.end(); }
+    }, 100);
+    stream.on('end', () => { clearInterval(timer); res.end(); });
+    res.on('close', () => { clearInterval(timer); stream.destroy(); });
+    return;
   }
   if (parts[0] === 'Videos' && parts[2]?.toLowerCase() === 'trickplay') {
     const n = Number(/^(\d+)\.jpg$/.exec(parts[4] || '')?.[1]);

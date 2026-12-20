@@ -1,5 +1,11 @@
 package io.github.godyeh.marquee.ui
 
+import android.Manifest
+import android.content.pm.PackageManager
+import android.os.Build
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
+import androidx.core.content.ContextCompat
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.core.tween
 import androidx.compose.animation.fadeIn
@@ -48,6 +54,7 @@ import androidx.navigation.compose.composable
 import androidx.navigation.compose.rememberNavController
 import androidx.navigation.navArgument
 import io.github.godyeh.marquee.R
+import io.github.godyeh.marquee.core.DownloadState
 import io.github.godyeh.marquee.core.Item
 import io.github.godyeh.marquee.core.TICKS_PER_SECOND
 import io.github.godyeh.marquee.core.itemLabel
@@ -61,6 +68,7 @@ import io.github.godyeh.marquee.ui.screens.LoginScreen
 import io.github.godyeh.marquee.ui.screens.PersonScreen
 import io.github.godyeh.marquee.ui.screens.SearchScreen
 import io.github.godyeh.marquee.ui.screens.SettingsScreen
+import io.github.godyeh.marquee.ui.screens.DownloadsScreen
 import io.github.godyeh.marquee.ui.theme.MqColor
 import io.github.godyeh.marquee.ui.theme.MqMotion
 import io.github.godyeh.marquee.ui.theme.MqShape
@@ -125,8 +133,39 @@ private fun Signed() {
             composable(Routes.SEARCH) { SearchScreen() }
             composable(Routes.FAVORITES) { FavoritesScreen() }
             composable(Routes.SETTINGS) { SettingsScreen() }
+            composable(Routes.DOWNLOADS) { DownloadsScreen() }
         }
         nav.actionsFor?.let { ActionsSheet(it) { nav.actionsFor = null } }
+        val app = LocalApp.current
+        LaunchedEffect(app.openDownloads) {
+            if (app.openDownloads) {
+                app.openDownloads = false
+                nav.go(Routes.DOWNLOADS)
+            }
+        }
+        AskForDownloadNotifications()
+    }
+}
+
+/**
+ * Android 13+: the first time something downloads, asks to show notifications, so its progress and
+ * "Downloaded" show in the shade. Asked once; downloads work either way.
+ */
+@Composable
+private fun AskForDownloadNotifications() {
+    if (Build.VERSION.SDK_INT < Build.VERSION_CODES.TIRAMISU) return
+    val app = LocalApp.current
+    val context = LocalContext.current
+    val ask = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { }
+    val downloading = app.graph.downloads.entries.any { it.active }
+    LaunchedEffect(downloading) {
+        val prefs = app.graph.prefs
+        if (downloading && !prefs.askedNotifications &&
+            ContextCompat.checkSelfPermission(context, Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED
+        ) {
+            prefs.askedNotifications = true
+            ask.launch(Manifest.permission.POST_NOTIFICATIONS)
+        }
     }
 }
 
@@ -168,7 +207,7 @@ private fun ToastHost(modifier: Modifier) {
 
 /**
  * Actions menu (§4), as a bottom sheet on a phone. Same items in the same order everywhere:
- * Play/Resume · Play from Start · Open · Go to Show · Mark as Watched · Add to Favorites.
+ * Play/Resume · Play from Start · Open · Go to Show · Mark as Watched · Add to Favorites · Download.
  */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -229,6 +268,25 @@ fun ActionsSheet(item: Item, onDismiss: () -> Unit) {
             val fav = item.isFavorite
             SheetItem(if (fav) "Remove from Favorites" else "Add to Favorites", if (fav) R.drawable.ic_heart_filled else R.drawable.ic_heart) {
                 change("Favorites") { jf.setFavorite(item.id, !fav) }
+            }
+            if (item.type in Item.DIRECT_PLAY_TYPES && item.canDownload != false) {
+                val downloads = app.graph.downloads
+                val saved = downloads.entry(item.id)
+                when {
+                    saved == null || saved.state == DownloadState.Failed -> SheetItem("Download", R.drawable.ic_download) {
+                        close()
+                        app.viewModelScopeLaunch {
+                            val why = downloads.start(jf, item)
+                            app.notify(why ?: "Downloading ${item.name}", error = why != null)
+                        }
+                    }
+                    saved.done -> SheetItem("Remove Download", R.drawable.ic_delete) {
+                        close { downloads.remove(item.id); app.notify("Removed ${item.name} from this phone") }
+                    }
+                    else -> SheetItem("Cancel Download", R.drawable.ic_delete) {
+                        close { downloads.remove(item.id); app.notify("Cancelled ${item.name}") }
+                    }
+                }
             }
         }
     }

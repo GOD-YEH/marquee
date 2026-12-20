@@ -1,5 +1,7 @@
 package io.github.godyeh.marquee.ui.components
 
+import androidx.compose.runtime.snapshots.Snapshot
+import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.background
 import androidx.compose.foundation.combinedClickable
@@ -151,6 +153,17 @@ fun CardRow(
 ) {
     if (items.isEmpty()) return
     val layout = LocalMqLayout.current
+    val state = rememberLazyListState()
+    // A new title at the front (the server's answer replacing the saved one, or something just
+    // watched) is shown, rather than the row holding on to the card that used to be first; a row
+    // scrolled on purpose stays where it is. Read without watching, so scrolling doesn't recompose.
+    val first = items.first().id
+    remember(first) {
+        Snapshot.withoutReadObservation {
+            if (state.firstVisibleItemIndex == 0 && state.firstVisibleItemScrollOffset == 0) state.requestScrollToItem(0)
+        }
+        first
+    }
     Column(Modifier.padding(vertical = MqSpace.sp3)) {
         Row(
             Modifier.fillMaxWidth().padding(horizontal = layout.pad),
@@ -161,6 +174,7 @@ fun CardRow(
         }
         Spacer(Modifier.height(MqSpace.sp3))
         LazyRow(
+            state = state,
             contentPadding = PaddingValues(horizontal = layout.pad),
             horizontalArrangement = Arrangement.spacedBy(MqSpace.sp3),
         ) {
