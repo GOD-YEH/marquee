@@ -69,6 +69,8 @@ import io.github.godyeh.marquee.ui.screens.PersonScreen
 import io.github.godyeh.marquee.ui.screens.SearchScreen
 import io.github.godyeh.marquee.ui.screens.SettingsScreen
 import io.github.godyeh.marquee.ui.screens.DownloadsScreen
+import io.github.godyeh.marquee.ui.screens.LibrariesScreen
+import io.github.godyeh.marquee.ui.theme.LocalMqLayout
 import io.github.godyeh.marquee.ui.theme.MqColor
 import io.github.godyeh.marquee.ui.theme.MqMotion
 import io.github.godyeh.marquee.ui.theme.MqShape
@@ -86,8 +88,10 @@ fun AppRoot() {
             app.jf == null -> LoginScreen(app.relogin)
             else -> Signed()
         }
-        if (!app.booting) UpdateNote(Modifier.align(Alignment.BottomCenter))
-        ToastHost(Modifier.align(Alignment.BottomCenter))
+        // On a phone, notes and toasts sit above the tab bar.
+        val lift = if (!app.booting && app.jf != null && LocalMqLayout.current.compact) TabBarSpace else 0.dp
+        if (!app.booting) UpdateNote(Modifier.align(Alignment.BottomCenter).padding(bottom = lift))
+        ToastHost(Modifier.align(Alignment.BottomCenter).padding(bottom = lift))
     }
 }
 
@@ -96,7 +100,9 @@ private fun Signed() {
     val context = LocalContext.current
     val controller = rememberNavController()
     val nav = remember(controller) { Navigator(context, controller) }
-    CompositionLocalProvider(LocalNav provides nav) {
+    val compact = LocalMqLayout.current.compact
+    CompositionLocalProvider(LocalNav provides nav, LocalTabBarSpace provides if (compact) TabBarSpace else 0.dp) {
+      Box(Modifier.fillMaxSize()) {
         NavHost(controller, startDestination = Routes.HOME, modifier = Modifier.fillMaxSize()) {
             composable(Routes.HOME) { HomeScreen() }
             composable(
@@ -134,7 +140,11 @@ private fun Signed() {
             composable(Routes.FAVORITES) { FavoritesScreen() }
             composable(Routes.SETTINGS) { SettingsScreen() }
             composable(Routes.DOWNLOADS) { DownloadsScreen() }
+            composable(Routes.LIBRARIES) { LibrariesScreen() }
         }
+        // Phones: the places you switch between, at the bottom (§7).
+        if (compact) TabBar(Modifier.align(Alignment.BottomCenter))
+      }
         nav.actionsFor?.let { ActionsSheet(it) { nav.actionsFor = null } }
         val app = LocalApp.current
         LaunchedEffect(app.openDownloads) {

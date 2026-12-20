@@ -8,6 +8,7 @@ export type Route =
   | { name: 'person'; id: string; title: string }
   | { name: 'search' }
   | { name: 'favorites' }
+  | { name: 'libraries' }
   | { name: 'settings' };
 
 export interface PlayOptions {
@@ -25,6 +26,8 @@ export interface AppCtx {
   route: Route;
   go: (r: Route) => void;
   back: () => void;
+  /** The phone's tab bar: Home, or one of [TAB_ROUTES] opened over Home (see App.tsx). */
+  tab: (r: Route) => void;
   play: (item: Item, opts?: PlayOptions) => void;
   /** Increments whenever playback ends so screens can refetch watched state. */
   refreshKey: number;

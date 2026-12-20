@@ -148,28 +148,31 @@ fun HomeScreen() {
 /** Libraries row: wide tiles with the library's art and name. */
 @Composable
 private fun LibraryTiles(libs: List<Item>) {
-    val app = LocalApp.current
-    val jf = app.jf ?: return
-    val nav = LocalNav.current
     val layout = LocalMqLayout.current
     Column(Modifier.padding(vertical = MqSpace.sp3)) {
         Text("Libraries", style = MaterialTheme.typography.headlineMedium, color = MqColor.text, modifier = Modifier.padding(horizontal = layout.pad).semantics { heading() })
         Spacer(Modifier.height(MqSpace.sp3))
         LazyRow(contentPadding = PaddingValues(horizontal = layout.pad), horizontalArrangement = Arrangement.spacedBy(MqSpace.sp3)) {
-            items(libs, key = { it.id }) { v ->
-                Pressable(
-                    onClick = { nav.go(Routes.library(v.id, v.name, v.collectionType)) },
-                    label = v.name,
-                    shape = MqShape.md,
-                    modifier = Modifier.width(layout.landW).aspectRatio(16f / 9f),
-                ) {
-                    Box(Modifier.fillMaxSize().background(MqColor.bg2)) {
-                        AsyncImage(jf.image(v.id, "Primary", v.imageTags["Primary"], 600), null, Modifier.fillMaxSize(), contentScale = ContentScale.Crop)
-                        Box(Modifier.fillMaxSize().background(Brush.verticalGradient(listOf(MqColor.bg.copy(alpha = 0f), MqColor.bg.copy(alpha = 0.75f)))))
-                        Text(v.name, color = MqColor.text, style = MaterialTheme.typography.titleMedium, modifier = Modifier.align(Alignment.BottomStart).padding(MqSpace.sp3))
-                    }
-                }
-            }
+            items(libs, key = { it.id }) { v -> LibraryTile(v, Modifier.width(layout.landW)) }
+        }
+    }
+}
+
+/** A library as a wide tile: its art, darkened at the bottom under its name. Opens the library. */
+@Composable
+fun LibraryTile(v: Item, modifier: Modifier = Modifier) {
+    val jf = LocalApp.current.jf ?: return
+    val nav = LocalNav.current
+    Pressable(
+        onClick = { nav.go(Routes.library(v.id, v.name, v.collectionType)) },
+        label = v.name,
+        shape = MqShape.md,
+        modifier = modifier.aspectRatio(16f / 9f),
+    ) {
+        Box(Modifier.fillMaxSize().background(MqColor.bg2)) {
+            AsyncImage(jf.image(v.id, "Primary", v.imageTags["Primary"], 600), null, Modifier.fillMaxSize(), contentScale = ContentScale.Crop)
+            Box(Modifier.fillMaxSize().background(Brush.verticalGradient(listOf(MqColor.bg.copy(alpha = 0f), MqColor.bg.copy(alpha = 0.75f)))))
+            Text(v.name, color = MqColor.text, style = MaterialTheme.typography.titleMedium, modifier = Modifier.align(Alignment.BottomStart).padding(MqSpace.sp3))
         }
     }
 }

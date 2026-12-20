@@ -16,6 +16,16 @@ export const PlayIcon = ({ size = 20 }: P) => (
     <path d="M7 4.5v15a1 1 0 0 0 1.53.85l12-7.5a1 1 0 0 0 0-1.7l-12-7.5A1 1 0 0 0 7 4.5z" />
   </svg>
 );
+export const HomeIcon = ({ size }: P) => (
+  <svg {...base(size)}>
+    <path d="M4 10.2 12 4l8 6.2V19a1 1 0 0 1-1 1h-4.5v-5.5h-5V20H5a1 1 0 0 1-1-1z" />
+  </svg>
+);
+export const LibrariesIcon = ({ size }: P) => (
+  <svg {...base(size)}>
+    <path d="M5 4h4a1 1 0 0 1 1 1v4a1 1 0 0 1-1 1h-4a1 1 0 0 1-1-1v-4a1 1 0 0 1 1-1z M15 4h4a1 1 0 0 1 1 1v4a1 1 0 0 1-1 1h-4a1 1 0 0 1-1-1v-4a1 1 0 0 1 1-1z M5 14h4a1 1 0 0 1 1 1v4a1 1 0 0 1-1 1h-4a1 1 0 0 1-1-1v-4a1 1 0 0 1 1-1z M15 14h4a1 1 0 0 1 1 1v4a1 1 0 0 1-1 1h-4a1 1 0 0 1-1-1v-4a1 1 0 0 1 1-1z" />
+  </svg>
+);
 export const SearchIcon = ({ size }: P) => (
   <svg {...base(size)}>
     <circle cx="11" cy="11" r="7" />

@@ -11,6 +11,8 @@ import Library from './screens/Library';
 import Detail from './screens/Detail';
 import Search from './screens/Search';
 import Favorites from './screens/Favorites';
+import Libraries from './screens/Libraries';
+import TabBar, { tabOf } from './components/TabBar';
 import Person from './screens/Person';
 import Settings from './screens/Settings';
 import { IS_WEB } from './platform';
@@ -138,6 +140,26 @@ export default function App() {
     if (IS_WEB) pushStack(next);
     setStack(next);
   }, []);
+  // The phone's tab bar: a place opens over Home, so Back returns Home. The tab you're in goes back
+  // to its first screen, or scrolls that to the top once there.
+  const tab = useCallback((r: Route) => {
+    const s = stackRef.current;
+    if (tabOf(s) === r.name) {
+      const top = r.name === 'home' ? 0 : s.map((x) => x.name).lastIndexOf(r.name);
+      if (top === s.length - 1) window.scrollTo({ top: 0, behavior: 'smooth' });
+      else if (IS_WEB) history.go(top - (s.length - 1));
+      else {
+        wentBack.current = true;
+        setStack(s.slice(0, top + 1));
+      }
+      return;
+    }
+    scrolls.current[s.length - 1] = window.scrollY;
+    wentBack.current = false;
+    const next: Route[] = r.name === 'home' ? [r] : [{ name: 'home' }, r];
+    if (IS_WEB) pushStack(next);
+    setStack(next);
+  }, []);
   const back = useCallback(() => {
     // On the web, back is the browser's back: the popstate handler below restores the stack.
     if (IS_WEB) {
@@ -207,6 +229,8 @@ export default function App() {
             ? 'Search'
             : r.name === 'favorites'
               ? 'Favorites'
+              : r.name === 'libraries'
+                ? 'Libraries'
               : r.name === 'settings'
                 ? 'Settings'
                 : undefined;
@@ -321,7 +345,7 @@ export default function App() {
     );
 
   return (
-    <Ctx.Provider value={{ jf, route, go, back, play, refreshKey, views, signOut, notify, nameItem, openMenu }}>
+    <Ctx.Provider value={{ jf, route, go, back, tab, play, refreshKey, views, signOut, notify, nameItem, openMenu }}>
       <Nav canGoBack={stack.length > 1} />
       {/* The last few screens stay mounted (hidden), so going back keeps their list, filters and scroll. */}
       {stack.map((r, i) =>
@@ -334,6 +358,7 @@ export default function App() {
               {r.name === 'person' && <Person id={r.id} title={r.title} />}
               {r.name === 'search' && <Search />}
               {r.name === 'favorites' && <Favorites />}
+              {r.name === 'libraries' && <Libraries />}
               {r.name === 'settings' && <Settings />}
             </ErrorBoundary>
           </main>
@@ -344,6 +369,7 @@ export default function App() {
           {toast.msg}
         </div>
       )}
+      <TabBar current={tabOf(stack)} />
       <UpdateBanner />
       {menu && <ItemMenu at={menu} onClose={closeMenu} onChanged={() => setRefreshKey((k) => k + 1)} />}
     </Ctx.Provider>

@@ -27,6 +27,7 @@ import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import io.github.godyeh.marquee.ui.Header
 import io.github.godyeh.marquee.ui.LocalNav
+import io.github.godyeh.marquee.ui.LocalTabBarSpace
 import io.github.godyeh.marquee.ui.theme.LocalMqLayout
 import io.github.godyeh.marquee.ui.theme.LocalReducedMotion
 import io.github.godyeh.marquee.ui.theme.MqColor
@@ -37,8 +38,9 @@ import io.github.godyeh.marquee.ui.theme.MqSpace
 @Composable
 fun headerTop(): Dp = WindowInsets.statusBars.asPaddingValues().calculateTopPadding() + MqSize.header
 
+/** Room at the bottom: the navigation bar, plus the tab bar on a phone. */
 @Composable
-fun bottomInset(): Dp = WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding()
+fun bottomInset(): Dp = WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding() + LocalTabBarSpace.current
 
 /**
  * Whether the header over [list] should be solid: once the page has scrolled 40 dp, like the
