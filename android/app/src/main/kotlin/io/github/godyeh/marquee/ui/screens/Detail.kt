@@ -328,7 +328,7 @@ private fun Seasons(series: Item, initialSeason: String?) {
     Column(Modifier.padding(vertical = MqSpace.sp4)) {
         LazyRow(contentPadding = PaddingValues(horizontal = layout.pad), horizontalArrangement = Arrangement.spacedBy(MqSpace.sp1)) {
             items(list, key = { s -> s.id }) { s ->
-                MqTab(if (s.played) "${s.name} ✓" else s.name, s.id == sel, { sel = s.id })
+                MqTab(s.name, s.id == sel, { sel = s.id }, trailing = if (s.played) R.drawable.ic_check else null, trailingLabel = "Watched")
             }
         }
         Spacer(Modifier.height(MqSpace.sp3))
@@ -336,7 +336,7 @@ private fun Seasons(series: Item, initialSeason: String?) {
             eps.data?.let { list -> SeasonDownload(list) }
             if (eps.loading && eps.data == null) repeat(3) { SkeletonBox(Modifier.fillMaxWidth().height(96.dp), MqShape.sm) }
             eps.error?.let { e -> ErrorBox("Couldn't load the episodes.", e, { eps.reload() }) }
-            if (eps.data?.isEmpty() == true) EmptyState("No episodes in this season yet.")
+            if (eps.data?.isEmpty() == true) EmptyState("No episodes yet", text = "Episodes added to this season on the server show up here.")
             eps.data?.forEach { ep -> EpisodeRow(ep) }
         }
     }

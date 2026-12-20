@@ -4,6 +4,7 @@ import Card from '../components/Card';
 import Img from '../components/Img';
 import ErrorBox from '../components/ErrorBox';
 import { SkeletonGrid } from '../components/Skeleton';
+import Empty from '../components/Empty';
 
 export default function Person({ id, title: given }: { id: string; title: string }) {
   const { jf, refreshKey, nameItem } = useApp();
@@ -35,7 +36,7 @@ export default function Person({ id, title: given }: { id: string; title: string
       <h2 className="section-title">In Your Library</h2>
       {credits.loading && !credits.data && <SkeletonGrid count={6} />}
       {credits.error && <ErrorBox title={`Couldn't load ${title}'s titles.`} detail={credits.error} onRetry={credits.reload} />}
-      {credits.data && credits.data.length === 0 && <div className="empty">No movies or shows with {title} in your library.</div>}
+      {credits.data && credits.data.length === 0 && <Empty title="Not in your library" text={`None of the movies or shows with ${title} are in your library.`} />}
       <div className="grid">{credits.data?.map((it) => <Card key={it.Id} item={it} />)}</div>
     </div>
   );

@@ -1,5 +1,6 @@
 package io.github.godyeh.marquee.ui.components
 
+import androidx.annotation.DrawableRes
 import androidx.compose.animation.core.LinearEasing
 import androidx.compose.animation.core.RepeatMode
 import androidx.compose.animation.core.animateFloat
@@ -18,7 +19,11 @@ import androidx.compose.foundation.layout.aspectRatio
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.widthIn
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -26,9 +31,12 @@ import androidx.compose.runtime.getValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Shape
+import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.semantics.LiveRegionMode
 import androidx.compose.ui.semantics.clearAndSetSemantics
+import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.liveRegion
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.style.TextAlign
@@ -65,18 +73,53 @@ fun ErrorBox(title: String, detail: String?, onRetry: (() -> Unit)?, modifier: M
     }
 }
 
-/** Empty state (§4): one sentence saying why, plus the fixing action if there is one. */
+/**
+ * Empty state (§6): the page's icon in a soft round badge, a short title, one sentence saying why
+ * or what to do, and the fixing action if there is one. Sections inside a page leave out the icon.
+ */
 @Composable
-fun EmptyState(text: String, modifier: Modifier = Modifier, action: String? = null, onAction: (() -> Unit)? = null) {
+fun EmptyState(
+    title: String,
+    modifier: Modifier = Modifier,
+    text: String? = null,
+    @DrawableRes icon: Int? = null,
+    action: String? = null,
+    onAction: (() -> Unit)? = null,
+) {
+    val layout = LocalMqLayout.current
     Column(
-        modifier.fillMaxWidth().padding(vertical = MqSpace.sp16),
+        modifier.fillMaxWidth().padding(horizontal = layout.pad, vertical = if (icon != null) MqSpace.sp12 else MqSpace.sp8),
         horizontalAlignment = Alignment.CenterHorizontally,
-        verticalArrangement = Arrangement.spacedBy(MqSpace.sp4),
     ) {
-        Text(text, color = MqColor.muted, style = MaterialTheme.typography.bodyLarge, textAlign = TextAlign.Center)
-        if (action != null && onAction != null) MqButton(action, onAction, small = true)
+        if (icon != null) {
+            Box(
+                Modifier.size(EmptyBadge).clip(CircleShape).background(Color.White.copy(alpha = 0.06f)).border(0.5.dp, MqColor.hair, CircleShape),
+                contentAlignment = Alignment.Center,
+            ) {
+                Icon(painterResource(icon), contentDescription = null, tint = MqColor.muted, modifier = Modifier.size(28.dp))
+            }
+            Spacer(Modifier.height(MqSpace.sp5))
+        }
+        Text(
+            title,
+            color = MqColor.text,
+            style = MaterialTheme.typography.titleMedium,
+            textAlign = TextAlign.Center,
+            modifier = Modifier.semantics { heading() },
+        )
+        if (text != null) {
+            Spacer(Modifier.height(MqSpace.sp2))
+            Text(text, color = MqColor.muted, style = MaterialTheme.typography.bodyMedium, textAlign = TextAlign.Center, modifier = Modifier.widthIn(max = 320.dp))
+        }
+        if (action != null && onAction != null) {
+            Spacer(Modifier.height(MqSpace.sp5))
+            MqButton(action, onAction, small = true)
+        }
     }
 }
+
+/** The round badge behind an empty state's icon. */
+private val EmptyBadge = 72.dp
 
 /** A grey shape that gently pulses (still with reduced motion). Hidden from screen readers. */
 @Composable

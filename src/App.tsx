@@ -40,6 +40,15 @@ export default function App() {
   /** Scroll position of each screen in the stack, so going back lands where you were. */
   const scrolls = useRef<number[]>([]);
   const wentBack = useRef(false);
+  /**
+   * How the screen on top arrives (STANDARDS §2.6): sliding in from the side as you go deeper or
+   * back, or only fading in when you change tab, since tabs are side by side rather than in a line.
+   */
+  const motion = useRef<'in' | 'back' | 'tab'>('in');
+  const moving = (from: Route[], to: Route[], back: boolean) => {
+    wentBack.current = back;
+    motion.current = tabOf(from) !== tabOf(to) ? 'tab' : back ? 'back' : 'in';
+  };
   const sessionRef = useRef<Session | null>(null);
   sessionRef.current = session;
 
@@ -135,8 +144,8 @@ export default function App() {
       return;
     }
     scrolls.current[s.length - 1] = window.scrollY;
-    wentBack.current = false;
     const next = r.name === 'home' ? [r] : [...s, r];
+    moving(s, next, false);
     if (IS_WEB) pushStack(next);
     setStack(next);
   }, []);
@@ -149,14 +158,14 @@ export default function App() {
       if (top === s.length - 1) window.scrollTo({ top: 0, behavior: 'smooth' });
       else if (IS_WEB) history.go(top - (s.length - 1));
       else {
-        wentBack.current = true;
+        moving(s, s.slice(0, top + 1), true);
         setStack(s.slice(0, top + 1));
       }
       return;
     }
     scrolls.current[s.length - 1] = window.scrollY;
-    wentBack.current = false;
     const next: Route[] = r.name === 'home' ? [r] : [{ name: 'home' }, r];
+    moving(s, next, false);
     if (IS_WEB) pushStack(next);
     setStack(next);
   }, []);
@@ -166,8 +175,10 @@ export default function App() {
       if (stackRef.current.length > 1) history.back();
       return;
     }
-    wentBack.current = true;
-    setStack((s) => (s.length > 1 ? s.slice(0, -1) : s));
+    const s = stackRef.current;
+    if (s.length < 2) return;
+    moving(s, s.slice(0, -1), true);
+    setStack(s.slice(0, -1));
   }, []);
 
   // Web: the browser's back and forward buttons (and Esc, via back()) move through the saved stacks.
@@ -180,7 +191,7 @@ export default function App() {
       if (!Array.isArray(next) || !next.length) return;
       const cur = stackRef.current;
       if (next.length > cur.length) scrolls.current[cur.length - 1] = window.scrollY;
-      wentBack.current = next.length < cur.length;
+      moving(cur, next, next.length < cur.length);
       setStack(next);
     };
     window.addEventListener('popstate', onPop);
@@ -350,7 +361,7 @@ export default function App() {
       {/* The last few screens stay mounted (hidden), so going back keeps their list, filters and scroll. */}
       {stack.map((r, i) =>
         i < stack.length - KEEP_ALIVE ? null : (
-          <main key={i + ':' + JSON.stringify(r)} className={wentBack.current ? 'screen nav-back' : 'screen'} hidden={i !== stack.length - 1}>
+          <main key={i + ':' + JSON.stringify(r)} className={motion.current === 'in' ? 'screen' : `screen nav-${motion.current}`} hidden={i !== stack.length - 1}>
             <ErrorBoundary title="This screen couldn't be shown." className="page">
               {r.name === 'home' && <Home />}
               {r.name === 'library' && <Library {...r} />}

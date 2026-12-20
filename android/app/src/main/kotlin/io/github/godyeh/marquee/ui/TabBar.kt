@@ -1,5 +1,16 @@
 package io.github.godyeh.marquee.ui
 
+import androidx.compose.ui.unit.IntOffset
+import io.github.godyeh.marquee.ui.theme.MqMotion
+import io.github.godyeh.marquee.ui.theme.LocalReducedMotion
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.offset
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.BoxWithConstraints
+import androidx.compose.animation.core.tween
+import androidx.compose.animation.core.snap
+import androidx.compose.animation.core.animateDpAsState
+import androidx.compose.animation.animateColorAsState
 import androidx.annotation.DrawableRes
 import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.background
@@ -85,10 +96,10 @@ val TabBarSpace: Dp = TabBarHeight + MqSpace.sp2 * 2
 /**
  * The tab bar (§7): on a phone, the places you switch between sit at the bottom, in reach of a
  * thumb. A floating glass pill, the same glass as the player's dock, with each place's icon and
- * name; the one you're in is white on a lighter pill. That pill sits 4 dp inside the bar, so the
- * two are concentric (§3): the bar's ends are 32 dp round, the highlight's 32 − 4 = 28 dp, half its
- * height. Tapping it again goes back to its first
- * screen, or to the top once there. It steps aside while the keyboard is open.
+ * name; the one you're in is white on a lighter pill, which slides over to the tab you choose.
+ * That pill sits 4 dp inside the bar, so the two are concentric (§3): the bar's ends are 32 dp
+ * round, the highlight's 32 − 4 = 28 dp, half its height. Tapping the tab you're in goes back to
+ * its first screen, or to the top once there. The bar steps aside while the keyboard is open.
  */
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
@@ -97,7 +108,8 @@ fun TabBar(modifier: Modifier = Modifier) {
     val nav = LocalNav.current
     val entry by nav.controller.currentBackStackEntryAsState()
     val current = Tab.of(entry)
-    Row(
+    val reduced = LocalReducedMotion.current
+    BoxWithConstraints(
         modifier
             .windowInsetsPadding(WindowInsets.navigationBars)
             .padding(horizontal = MqSpace.sp4, vertical = MqSpace.sp2)
@@ -108,13 +120,23 @@ fun TabBar(modifier: Modifier = Modifier) {
             .background(MqColor.barTint)
             .background(MqColor.glassSheen)
             .border(0.5.dp, MqColor.hair, MqShape.full)
-            .padding(MqSpace.sp1)
-            .semantics { selectableGroup() },
-        horizontalArrangement = Arrangement.spacedBy(MqSpace.sp1),
-        verticalAlignment = Alignment.CenterVertically,
+            .padding(MqSpace.sp1),
     ) {
-        Tab.entries.forEach { t ->
-            TabItem(t, selected = t == current, onClick = { nav.tab(t) }, modifier = Modifier.weight(1f))
+        val gap = MqSpace.sp1
+        val n = Tab.entries.size
+        val itemW = (maxWidth - gap * (n - 1)) / n
+        // One highlight for the bar, gliding to the chosen tab (none of the glide with reduced motion).
+        val x by animateDpAsState(
+            (itemW + gap) * Tab.entries.indexOf(current),
+            if (reduced) snap() else tween(MqMotion.fade, easing = MqMotion.ease),
+            label = "tab highlight",
+        )
+        // Read while placing, not while composing, so the glide doesn't recompose the bar each frame.
+        Box(Modifier.offset { IntOffset(x.roundToPx(), 0) }.width(itemW).fillMaxHeight().clip(MqShape.full).background(MqColor.tabActive))
+        Row(Modifier.fillMaxSize().semantics { selectableGroup() }, horizontalArrangement = Arrangement.spacedBy(gap)) {
+            Tab.entries.forEach { t ->
+                TabItem(t, selected = t == current, onClick = { nav.tab(t) }, modifier = Modifier.weight(1f))
+            }
         }
     }
 }
@@ -126,14 +148,13 @@ private fun TabItem(tab: Tab, selected: Boolean, onClick: () -> Unit, modifier: 
     val pressed by source.collectIsPressedAsState()
     val focused by source.collectIsFocusedAsState()
     val scale = pressScale(pressed)
-    val tint = if (selected) MqColor.text else MqColor.muted
+    val tint by animateColorAsState(if (selected) MqColor.text else MqColor.muted, tween(MqMotion.hover, easing = MqMotion.ease), label = "tab tint")
     Box(
         modifier
             .fillMaxHeight()
             .graphicsLayer { scaleX = scale; scaleY = scale }
             .focusRing(focused, MqShape.full)
             .clip(MqShape.full)
-            .background(if (selected) MqColor.tabActive else androidx.compose.ui.graphics.Color.Transparent)
             .selectable(selected = selected, interactionSource = source, indication = null, role = Role.Tab, onClick = onClick),
         contentAlignment = Alignment.Center,
     ) {

@@ -1,5 +1,6 @@
 package io.github.godyeh.marquee.ui
 
+import android.app.ActivityOptions
 import android.content.Context
 import android.net.Uri
 import androidx.compose.foundation.background
@@ -146,7 +147,10 @@ class Navigator(private val context: Context, val controller: NavHostController)
     }
 
     fun play(it: Item, request: PlayRequest = PlayRequest(it.id)) {
-        context.startActivity(PlayerActivity.intent(context, request.copy(itemId = it.id)))
+        // The player grows in over the app instead of the system's "another app opens" animation
+        // (it runs in its own task, for picture-in-picture).
+        val options = ActivityOptions.makeCustomAnimation(context, R.anim.player_open, R.anim.stay)
+        context.startActivity(PlayerActivity.intent(context, request.copy(itemId = it.id)), options.toBundle())
     }
 
     fun showActions(it: Item) {

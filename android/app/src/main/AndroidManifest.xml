@@ -41,11 +41,9 @@
             android:name=".player.PlayerActivity"
             android:exported="false"
             android:launchMode="singleTask"
-            android:taskAffinity=".player"
             android:excludeFromRecents="true"
             android:resizeableActivity="true"
             android:supportsPictureInPicture="true"
-            android:screenOrientation="sensorLandscape"
             android:configChanges="screenSize|smallestScreenSize|screenLayout|orientation|keyboardHidden|keyboard|navigation|density|uiMode"
             android:theme="@style/Theme.Marquee.Player"
             tools:ignore="DiscouragedApi,LockedOrientationActivity" />

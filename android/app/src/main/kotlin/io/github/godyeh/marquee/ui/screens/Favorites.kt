@@ -7,6 +7,7 @@ import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Modifier
+import io.github.godyeh.marquee.R
 import io.github.godyeh.marquee.core.countLabel
 import io.github.godyeh.marquee.ui.LocalApp
 import io.github.godyeh.marquee.ui.Routes
@@ -51,7 +52,7 @@ fun FavoritesScreen() {
             if (fav.loading && fav.data == null) item("sk") { SkeletonRow() }
             fav.error?.let { e -> item("err") { ErrorBox("Couldn't load your favorites.", e, { fav.reload() }, Modifier.padding(horizontal = layout.pad)) } }
             if (fav.data != null && all.isEmpty()) {
-                item("empty") { EmptyState("Nothing here yet. Press the ♥ on a movie, show or episode to keep it here.") }
+                item("empty") { EmptyState("No favorites yet", text = "Add movies, shows and episodes with the heart on their pages, and they'll be here.", icon = R.drawable.ic_heart) }
             }
             items(FAV_GROUPS, key = { it.title }) { g ->
                 var items = all.filter { it.type in g.types }

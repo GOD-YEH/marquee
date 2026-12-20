@@ -48,6 +48,7 @@ import io.github.godyeh.marquee.core.sortDownloads
 import io.github.godyeh.marquee.player.PlayRequest
 import io.github.godyeh.marquee.ui.LocalApp
 import io.github.godyeh.marquee.ui.LocalNav
+import io.github.godyeh.marquee.ui.Tab
 import io.github.godyeh.marquee.ui.Routes
 import io.github.godyeh.marquee.ui.components.Art
 import io.github.godyeh.marquee.ui.components.ButtonKind
@@ -68,6 +69,7 @@ import kotlinx.coroutines.launch
 @Composable
 fun DownloadsScreen() {
     val app = LocalApp.current
+    val nav = LocalNav.current
     val downloads = app.graph.downloads
     val list = rememberLazyListState()
     ScrollTopOn(Routes.DOWNLOADS, list)
@@ -101,8 +103,11 @@ fun DownloadsScreen() {
             if (entries.isEmpty()) {
                 item("empty") {
                     EmptyState(
-                        "Nothing downloaded yet. Download movies and episodes from their pages to watch them without a connection.",
-                        Modifier.padding(top = MqSpace.sp8),
+                        "No downloads yet",
+                        text = "Download movies and episodes from their pages to watch them without a connection.",
+                        icon = R.drawable.ic_download,
+                        action = "Browse Libraries",
+                        onAction = { nav.tab(Tab.Libraries) },
                     )
                 }
             }

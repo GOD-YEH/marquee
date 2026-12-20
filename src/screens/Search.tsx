@@ -6,6 +6,7 @@ import Row from '../components/Row';
 import { CloseIcon, SearchIcon } from '../components/Icons';
 import { IS_WEB } from '../platform';
 import { searchTermFromUrl, setSearchTermInUrl } from '../web/routes';
+import Empty from '../components/Empty';
 
 const GROUPS: { type: string; title: string; variant: 'poster' | 'landscape' }[] = [
   { type: 'Movie', title: 'Movies', variant: 'poster' },
@@ -65,8 +66,11 @@ export default function Search() {
 
   return (
     <div className="page search">
+      <div className="page-head">
+        <h1>Search</h1>
+      </div>
       <div className="search-box">
-        <SearchIcon size={22} />
+        <SearchIcon size={18} />
         <input
           ref={input}
           autoFocus
@@ -94,8 +98,10 @@ export default function Search() {
       {failed && term.trim().length >= 2 && (
         <ErrorBox title="Search didn't work." detail={failed} onRetry={() => setAttempt((a) => a + 1)} />
       )}
-      {!results && term.trim().length < 2 && <div className="empty">Search for movies, shows, episodes and people in your library.</div>}
-      {results && results.length === 0 && !loading && <div className="empty">No results for “{term.trim()}”.</div>}
+      {!results && term.trim().length < 2 && <Empty icon={<SearchIcon size={28} />} title="Search your library" text="Find movies, shows, episodes and people." />}
+      {results && results.length === 0 && !loading && (
+        <Empty icon={<SearchIcon size={28} />} title="No results" text={`Nothing matches “${term.trim()}”. Check the spelling, or try fewer words.`} />
+      )}
       {results &&
         GROUPS.map((g) => (
           <Row key={g.type} title={g.title} items={results.filter((r) => r.Type === g.type)} variant={g.variant} />

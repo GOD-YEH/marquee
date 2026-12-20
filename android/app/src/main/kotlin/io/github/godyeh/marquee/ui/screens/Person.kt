@@ -72,7 +72,7 @@ fun PersonScreen(id: String, title: String) {
                 }
                 if (credits.loading && credits.data == null) item(span = { GridItemSpan(maxLineSpan) }, key = "sk") { SkeletonGrid(2, padded = false) }
                 credits.error?.let { e -> item(span = { GridItemSpan(maxLineSpan) }, key = "err") { ErrorBox("Couldn't load $title's titles.", e, { credits.reload() }) } }
-                if (credits.data?.isEmpty() == true) item(span = { GridItemSpan(maxLineSpan) }, key = "empty") { EmptyState("No movies or shows with $title in your library.") }
+                if (credits.data?.isEmpty() == true) item(span = { GridItemSpan(maxLineSpan) }, key = "empty") { EmptyState("Not in your library", text = "None of the movies or shows with $title are in your library.") }
                 items(credits.data.orEmpty(), key = { it.id }) { ItemCard(it, layout.posterW, modifier = Modifier.fillMaxWidth()) }
             }
         }
