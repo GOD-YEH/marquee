@@ -59,7 +59,7 @@ System fonts only: Segoe UI Variable on Windows, San Francisco on Apple, Roboto 
 | `fs-sm` | 14 | Small buttons, dense lists |
 | `fs-md` | 15 | **Body (base)** |
 | `fs-lg` | 17 | Panel headings, episode titles |
-| `fs-xl` | 20 | Search field, section emphasis |
+| `fs-xl` | 20 | Section emphasis |
 | `fs-2xl` | 24 | Row headings |
 | `fs-3xl` | 34 | Page titles |
 | `fs-4xl` | 44 | Title-page headline (when no logo art) |
@@ -98,7 +98,12 @@ Android raises every touch target to at least 48 dp (the visible control may sta
 
 ### 2.6 Motion
 
-Easing `ease` = cubic-bezier(0.2, 0.7, 0.2, 1). Durations: 150 ms press, 200 ms hover and colour, 320 ms fades (overlay), 380 ms between screens (a 28 px slide with a fade: from the right going forward, from the left going back). Pressed buttons scale to 0.97. Skeleton shimmer 1.6 s. With reduced motion on: no transforms, no auto-advancing hero, no shimmer movement.
+Easing `ease` = cubic-bezier(0.2, 0.7, 0.2, 1). Durations: 150 ms press, 200 ms hover and colour, 320 ms fades (overlay), 380 ms between screens (a 28 px slide with a fade: from the right going forward, from the left going back). Changing tab only fades, 320 ms, since tabs sit side by side rather than one deeper than the other (a screen's tab is the one §7 Tabs lights). The tab bar's highlight glides to the chosen tab in 320 ms. Pressed buttons scale to 0.97. Skeleton shimmer 1.6 s. With reduced motion on: no transforms, no auto-advancing hero, no shimmer movement.
+
+Opening and closing the player:
+
+- **Web and Mac:** the player fades in over 320 ms while growing from 96 % (only the fade in the Mac app, whose controls are drawn natively and don't scale with the page). Closing fades it out in 240 ms; the controls go at once, since the video has already stopped.
+- **Android:** the player fades in over 320 ms while growing from 94 % (380 ms) over the app, in the orientation the phone is held in, and turns to landscape once it's in, so it's never drawn sideways. Closing first dips the player to black (200 ms) and turns the screen upright behind it, then fades it away in 240 ms. The player runs in the app's own task, so these animations are the app's, not the system's task switch.
 
 ### 2.7 Logo
 
@@ -135,11 +140,11 @@ Each exists once per client and is reused, never restyled locally.
 | Component | Standard |
 |---|---|
 | Button | `primary` (white fill, the one main action per view), `glass` (secondary), `round` (icon-only, circle), `link` (text only). Sizes 44 and `sm` 36. Disabled = 50% opacity, not clickable. |
-| Field / select | 44 high, capsule, 20 px side padding (select 40 px right for its arrow). Hover lightens, focus shows the accent ring, disabled dims. |
+| Field / select | 44 high, capsule, 20 px side padding (select 40 px right for its arrow), text `fs-md`. Hover lightens, focus shows the accent ring, disabled dims. A field with a leading icon (the search field: 18, `muted`) has 16 px before the icon and 12 between icon and text. The search field is an ordinary field, up to 640 wide, under the page title "Search". |
 | Chip / toggle chip | Capsule, `aria-pressed` for on/off. |
 | Switch | For settings that apply immediately. Label beside it, clickable. |
 | Icon button | 36 circle, `muted` icon, white on hover/active. Always has a label (tooltip + accessible name). |
-| Tab bar | Phones only (compact layout): a glass pill (the player dock's glass) floating 8 above the bottom edge and its inset, 16 from the sides, up to 520 wide, 64 high. Each place is an icon (22) over its name (11, medium); the current one is white and semibold on a lighter pill (`tabActive`) 4 inside the bar, so the two pills are concentric. The rest are `muted`. It steps aside while the keyboard is open (Android) and under the player. Lists, toasts and notes leave room for it. |
+| Tab bar | Phones only (compact layout): a glass pill (the player dock's glass) floating 8 above the bottom edge and its inset, 16 from the sides, up to 520 wide, 64 high. Each place is an icon (22) over its name (11, medium); the current one is white and semibold on a lighter pill (`tabActive`) 4 inside the bar, so the two pills are concentric. That pill is one shape that glides to the chosen tab (§2.6) rather than one per tab. The rest are `muted`. It steps aside while the keyboard is open (Android) and under the player. Lists, toasts and notes leave room for it. |
 | Play in a circle | The triangle's centre of mass sits on the circle's centre, which puts its outline slightly right of centre and makes it look centred. That offset is drawn into the icon itself (`PlayIcon` in `src/components/Icons.tsx`, `ic_play.xml` on Android), so never nudge it again with padding or margins. |
 | Card | Poster 2:3 or landscape 16:9, `r-sm` artwork, title + one meta line. Play button shows on hover and focus. Watched tick and progress bar on the art. Opens with click/Enter/Space; actions menu on right-click / Shift+F10 / long-press. |
 | Row | Heading + horizontal scroller with arrow buttons on hover/focus (desktop/web) or swipe (Android). |
@@ -148,7 +153,7 @@ Each exists once per client and is reused, never restyled locally.
 | Toast | Bottom centre, capsule. Info 3.5 s, error 7 s. `role=status` (info) / `alert` (error). |
 | Error box | Title ("Couldn't load …"), detail line, Try Again button. `role=alert`. |
 | Skeleton | Grey shapes matching the real layout (cards, rows, title header, episode rows). Hidden from screen readers. |
-| Empty state | One sentence saying why it's empty, plus the action that fixes it if there is one (e.g. Clear Filters). |
+| Empty state | Centred: a round badge (72, 6 % white, hairline edge) holding the screen's icon (28, `muted`), a short title (`fs-lg`, semibold), then one or two sentences in `muted` (`fs-md`, at most 320 wide) saying why it's empty and what goes there, and the action that fixes it if there is one (a small glass button: Clear Filters, Browse Libraries). Inside a section (a season with no episodes, a person with nothing in your library) it has no badge and less space around it. |
 
 ## 5. Layout
 
@@ -166,7 +171,7 @@ Every screen and every async section implements all four:
 |---|---|
 | Loading (first time) | Skeleton of the final layout. A spinner only for actions under a second or inside a button. |
 | Loaded | The content. |
-| Empty | Why it's empty + the fixing action. |
+| Empty | Icon, title, why it's empty + the fixing action (§4 Empty state). |
 | Error | Error box with Try Again. A failure is never shown as "No results". |
 
 Plus:
@@ -215,7 +220,8 @@ Same controls and behaviour on every client; only the engine differs (mpv on des
 - **Buttons and tabs: Title Case**, verb first, three words or fewer: Play, Resume, Try Again, Sign Out, Clear Filters, Add to Favorites.
 - **Everything else: sentence case**, plain words, no jargon, no exclamation marks.
 - **Errors:** what failed in one short sentence ("Couldn't load the episodes."), then the detail, then Try Again. Never blame the user. Never show a stack trace.
-- **Empty states:** say why ("Nothing matches these filters.") and how to fix it.
+- **Empty states:** a short title saying what's missing ("No downloads yet"), then a sentence on what goes there or how to fix it ("Download movies and episodes from their pages to watch them without a connection.").
+- **No emoji, and no symbol characters standing in for icons** (★, ✓, ♥): draw them from the icon set. Keyboard symbols in key hints (⌘, ←) are fine.
 - **Counts:** "1 item", "24 items". Seasons: "1 Season", "3 Seasons".
 - **No developer instructions in release builds** (e.g. no "run npm …").
 

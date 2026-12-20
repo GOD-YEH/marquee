@@ -14,6 +14,7 @@ import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.dp
+import io.github.godyeh.marquee.R
 import io.github.godyeh.marquee.ui.LocalApp
 import io.github.godyeh.marquee.ui.Routes
 import io.github.godyeh.marquee.ui.SUPPORTED_LIBRARIES
@@ -47,7 +48,7 @@ fun LibrariesScreen() {
                     // The libraries come with the server's first answer (retried until it answers).
                     item("waiting") {
                         if (app.graph.connection.offline) {
-                            EmptyState("Your libraries show here once the server can be reached.", Modifier.padding(top = MqSpace.sp8))
+                            EmptyState("Can't reach the server", text = "Your libraries show here once it can be reached.", icon = R.drawable.ic_libraries)
                         } else {
                             Row(Modifier.fillMaxWidth().padding(horizontal = layout.pad, vertical = MqSpace.sp2), horizontalArrangement = Arrangement.spacedBy(gap)) {
                                 repeat(cols) { SkeletonBox(Modifier.weight(1f).aspectRatio(16f / 9f), MqShape.md) }

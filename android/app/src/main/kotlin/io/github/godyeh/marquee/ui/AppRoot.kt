@@ -41,6 +41,8 @@ import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.platform.LocalDensity
+import io.github.godyeh.marquee.ui.theme.LocalReducedMotion
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.semantics.LiveRegionMode
@@ -103,7 +105,16 @@ private fun Signed() {
     val compact = LocalMqLayout.current.compact
     CompositionLocalProvider(LocalNav provides nav, LocalTabBarSpace provides if (compact) TabBarSpace else 0.dp) {
       Box(Modifier.fillMaxSize()) {
-        NavHost(controller, startDestination = Routes.HOME, modifier = Modifier.fillMaxSize()) {
+        val motion = ScreenMotion(LocalDensity.current, LocalReducedMotion.current)
+        NavHost(
+            controller,
+            startDestination = Routes.HOME,
+            modifier = Modifier.fillMaxSize(),
+            enterTransition = { motion.enter(this, back = false) },
+            exitTransition = { motion.exit(this, back = false) },
+            popEnterTransition = { motion.enter(this, back = true) },
+            popExitTransition = { motion.exit(this, back = true) },
+        ) {
             composable(Routes.HOME) { HomeScreen() }
             composable(
                 Routes.LIBRARY,

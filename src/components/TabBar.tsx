@@ -1,4 +1,4 @@
-import type { ReactNode } from 'react';
+import type { CSSProperties, ReactNode } from 'react';
 import { useApp, type Route } from '../ctx';
 import { HeartIcon, HomeIcon, LibrariesIcon, SearchIcon } from './Icons';
 
@@ -16,13 +16,15 @@ export function tabOf(stack: Route[]): Route['name'] {
 
 /**
  * The tab bar (STANDARDS §7): on a phone-sized window, the places you switch between sit at the
- * bottom, in reach of a thumb, in the player dock's glass. Hidden on wider windows (styles.css),
- * where the header has them.
+ * bottom, in reach of a thumb, in the player dock's glass. The lit pill glides to the tab you pick.
+ * Hidden on wider windows (styles.css), where the header has them.
  */
 export default function TabBar({ current }: { current: Route['name'] }) {
   const { tab } = useApp();
+  const at = Math.max(0, TABS.findIndex((t) => t.route.name === current));
   return (
     <nav className="tabbar" aria-label="Places">
+      <span className="tabbar-pill" aria-hidden="true" style={{ '--n': TABS.length, '--i': at } as CSSProperties} />
       {TABS.map((t) => {
         const on = t.route.name === current;
         return (

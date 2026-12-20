@@ -1,5 +1,18 @@
 package io.github.godyeh.marquee.player
 
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.ui.graphics.Color
+import androidx.compose.foundation.background
+import io.github.godyeh.marquee.ui.theme.MqMotion
+import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.Modifier
+import androidx.compose.runtime.getValue
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.Box
+import androidx.compose.animation.core.tween
+import androidx.compose.animation.core.animateFloatAsState
+import android.content.pm.ActivityInfo
+import io.github.godyeh.marquee.R
 import android.app.PictureInPictureParams
 import android.content.ComponentName
 import android.content.Context
@@ -33,6 +46,11 @@ class PlayerActivity : ComponentActivity() {
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        // Opening grows in over the app, closing shrinks away from it (§8), on every Android version.
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.UPSIDE_DOWN_CAKE) {
+            overrideActivityTransition(OVERRIDE_TRANSITION_OPEN, R.anim.player_open, R.anim.stay)
+            overrideActivityTransition(OVERRIDE_TRANSITION_CLOSE, R.anim.stay, R.anim.player_close)
+        }
         WindowCompat.setDecorFitsSystemWindows(window, false)
         WindowCompat.getInsetsController(window, window.decorView).apply {
             hide(WindowInsetsCompat.Type.systemBars())
@@ -40,6 +58,8 @@ class PlayerActivity : ComponentActivity() {
         }
         window.attributes = window.attributes.apply {
             if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) layoutInDisplayCutoutMode = WindowManager.LayoutParams.LAYOUT_IN_DISPLAY_CUTOUT_MODE_SHORT_EDGES
+            // Turning to landscape cross-fades instead of spinning a snapshot of the screen.
+            rotationAnimation = WindowManager.LayoutParams.ROTATION_ANIMATION_CROSSFADE
         }
         // Opened from the media notification or the system's media controls after the player had
         // closed: there's nothing to play, so go to the app instead of a spinner that never ends.
@@ -49,11 +69,24 @@ class PlayerActivity : ComponentActivity() {
             return
         }
         handle(intent)
+        // Landscape comes after the opening animation (onEnterAnimationComplete), so the player
+        // never shows sideways while it grows in; this is the fallback if that never arrives.
+        if (savedInstanceState != null) turnToLandscape() else window.decorView.postDelayed(::turnToLandscape, 800)
         // Binding a controller starts the media-session service, which shows the media notification.
         controller = MediaController.Builder(this, SessionToken(this, ComponentName(this, PlaybackService::class.java))).buildAsync()
 
         setContent {
             MarqueeTheme {
+                // Going Home while playing opens picture-in-picture by itself (API 31+), so that is
+                // kept up to date as playback starts and stops, not only on resume and pause.
+                val playing = model.playing
+                LaunchedEffect(playing) {
+                    if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) runCatching { setPictureInPictureParams(pipParams()) }
+                }
+                // Closing dips the picture and controls to black first (see finish()). A black cover
+                // over everything, because the video's own surface ignores a layer's alpha.
+                val dark by animateFloatAsState(if (leaving.value) 1f else 0f, tween(LEAVE_FADE_MS, easing = MqMotion.ease), label = "leaving")
+                Box(Modifier.fillMaxSize()) {
                 PlayerScreen(
                     model = model,
                     inPip = inPip.value,
@@ -64,9 +97,26 @@ class PlayerActivity : ComponentActivity() {
                     setVolume = ::setVolume,
                     brightness = ::brightness,
                     setBrightness = ::setBrightness,
+                    hideVideo = dark >= 1f,
                 )
+                if (dark > 0f) Box(Modifier.fillMaxSize().graphicsLayer { alpha = dark }.background(Color.Black))
+                }
             }
         }
+    }
+
+    private var turned = false
+
+    /** The player is landscape (either way up, by the sensor, even with rotation locked). */
+    private fun turnToLandscape() {
+        if (turned || isFinishing) return
+        turned = true
+        requestedOrientation = ActivityInfo.SCREEN_ORIENTATION_SENSOR_LANDSCAPE
+    }
+
+    override fun onEnterAnimationComplete() {
+        super.onEnterAnimationComplete()
+        turnToLandscape()
     }
 
     override fun onNewIntent(intent: Intent) {
@@ -134,6 +184,46 @@ class PlayerActivity : ComponentActivity() {
         }
     }
 
+    private var closing = false
+    private val leaving = mutableStateOf(false)
+    private val closeNow = Runnable { close() }
+
+    /**
+     * Closing turns the player back the way the app is held first, then it fades away (§8), so
+     * the app never shows sideways under it. If the screen doesn't turn (the phone is held
+     * sideways with auto-rotate on), it closes straight away.
+     */
+    override fun finish() {
+        if (closing) return
+        val landscape = resources.configuration.orientation == Configuration.ORIENTATION_LANDSCAPE
+        if (turned && landscape && !inPip.value && !isFinishing) {
+            closing = true
+            leaving.value = true
+            requestedOrientation = ActivityInfo.SCREEN_ORIENTATION_UNSPECIFIED
+            window.decorView.postDelayed(closeNow, TURN_WAIT_MS)
+            return
+        }
+        close()
+    }
+
+    private fun close() {
+        if (isFinishing) return
+        super.finish()
+        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.UPSIDE_DOWN_CAKE) {
+            @Suppress("DEPRECATION")
+            overridePendingTransition(R.anim.stay, R.anim.player_close)
+        }
+    }
+
+    override fun onConfigurationChanged(newConfig: Configuration) {
+        super.onConfigurationChanged(newConfig)
+        // Turned back for closing: close once the turn has been drawn.
+        if (closing && newConfig.orientation != Configuration.ORIENTATION_LANDSCAPE) {
+            window.decorView.removeCallbacks(closeNow)
+            window.decorView.postDelayed(closeNow, TURNED_MS)
+        }
+    }
+
     override fun onDestroy() {
         controller?.let { MediaController.releaseFuture(it) }
         controller = null
@@ -187,6 +277,15 @@ class PlayerActivity : ComponentActivity() {
     }
 
     companion object {
+        /** How long closing waits for the screen to start turning upright before closing anyway. */
+        private const val TURN_WAIT_MS = 400L
+
+        /** After turning upright, a moment for the turn's cross-fade before the player fades away. */
+        private const val TURNED_MS = 380L
+
+        /** The picture and controls fade to black this fast when closing. */
+        private const val LEAVE_FADE_MS = 200
+
         fun intent(context: Context, request: PlayRequest): Intent =
             request.into(Intent(context, PlayerActivity::class.java)).addFlags(Intent.FLAG_ACTIVITY_SINGLE_TOP)
     }

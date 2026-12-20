@@ -10,14 +10,25 @@ import type { AssTrack, WebPlayer } from './player';
 import { IS_MAC_APP } from '../platform';
 import { cuesAt, type Cue } from './vtt';
 
+/** How long closing keeps the player on screen to fade it away (web.css, player-out). */
+const LEAVE_MS = 240;
+
 /** `controls` false: the Mac app draws them in their own view over real Liquid Glass (electron/macControls.ts). */
 export default function PlayerHost({ engine, controls = true }: { engine: WebPlayer; controls?: boolean }) {
   const [active, setActive] = useState(engine.active);
+  // Still on screen: stays a moment after the player closes, while it fades away.
+  const [shown, setShown] = useState(engine.active);
   useEffect(() => engine.onActive(setActive), [engine]);
-  return active ? <Player engine={engine} controls={controls} /> : null;
+  useEffect(() => {
+    if (active) return setShown(true);
+    const reduced = matchMedia('(prefers-reduced-motion: reduce)').matches;
+    const t = window.setTimeout(() => setShown(false), reduced ? 0 : LEAVE_MS);
+    return () => window.clearTimeout(t);
+  }, [active]);
+  return active || shown ? <Player engine={engine} controls={controls} leaving={!active} /> : null;
 }
 
-function Player({ engine, controls }: { engine: WebPlayer; controls: boolean }) {
+function Player({ engine, controls, leaving }: { engine: WebPlayer; controls: boolean; leaving: boolean }) {
   const hostRef = useRef<HTMLDivElement>(null);
   const videoRef = useRef<HTMLVideoElement>(null);
   const canvasRef = useRef<HTMLCanvasElement>(null);
@@ -47,7 +58,14 @@ function Player({ engine, controls }: { engine: WebPlayer; controls: boolean }) 
   }, []);
 
   return (
-    <div ref={hostRef} className="web-player" role="dialog" aria-modal="true" aria-label="Video player" tabIndex={-1}>
+    <div
+      ref={hostRef}
+      className={['web-player', controls ? '' : 'native-controls', leaving ? 'leaving' : ''].filter(Boolean).join(' ')}
+      role="dialog"
+      aria-modal="true"
+      aria-label="Video player"
+      tabIndex={-1}
+    >
       <video ref={videoRef} className="web-video" playsInline preload="auto" />
       <canvas ref={canvasRef} className="web-upscale" aria-hidden="true" />
       <Subtitles engine={engine} video={videoRef} />

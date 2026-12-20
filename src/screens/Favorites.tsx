@@ -4,6 +4,8 @@ import Row from '../components/Row';
 import ErrorBox from '../components/ErrorBox';
 import { SkeletonRow } from '../components/Skeleton';
 import type { CardVariant } from '../components/Card';
+import Empty from '../components/Empty';
+import { HeartIcon } from '../components/Icons';
 
 const GROUPS: { types: string[]; title: string; variant: CardVariant }[] = [
   { types: ['Movie'], title: 'Movies', variant: 'poster' },
@@ -39,7 +41,7 @@ export default function Favorites() {
       {fav.loading && !fav.data && <SkeletonRow />}
       {fav.error && <ErrorBox title="Couldn't load your favorites." detail={fav.error} onRetry={fav.reload} />}
       {fav.data && all.length === 0 && (
-        <div className="empty">Nothing here yet. Press the ♥ on a movie, show or episode to keep it here.</div>
+        <Empty icon={<HeartIcon size={28} />} title="No favorites yet" text="Add movies, shows and episodes with the heart on their pages, and they'll be here." />
       )}
       {GROUPS.map((g) => {
         const items = all.filter((it) => g.types.includes(it.Type));

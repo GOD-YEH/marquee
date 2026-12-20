@@ -1,5 +1,13 @@
 package io.github.godyeh.marquee.ui.components
 
+import io.github.godyeh.marquee.R
+import androidx.compose.ui.semantics.clearAndSetSemantics
+import androidx.compose.ui.res.painterResource
+import androidx.compose.material3.Icon
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
@@ -43,7 +51,11 @@ fun MetaLine(it: Item, modifier: Modifier = Modifier, extra: List<String> = empt
     ) {
         it.communityRating?.takeIf { r -> r > 0 }?.let { r ->
             val v = String.format(Locale.US, "%.1f", r)
-            Text("★ $v", color = MqColor.accent, style = MaterialTheme.typography.labelMedium, modifier = Modifier.semantics { contentDescription = "Rated $v" })
+            Row(Modifier.clearAndSetSemantics { contentDescription = "Rated $v" }, verticalAlignment = Alignment.CenterVertically) {
+                Icon(painterResource(R.drawable.ic_star), contentDescription = null, tint = MqColor.accent, modifier = Modifier.size(14.dp))
+                Spacer(Modifier.width(4.dp))
+                Text(v, color = MqColor.accent, style = MaterialTheme.typography.labelMedium)
+            }
         }
         it.productionYear?.let { y -> MetaText(y.toString()) }
         it.officialRating?.let { r -> Pill(r) }

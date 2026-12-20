@@ -27,6 +27,7 @@ import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.dp
+import io.github.godyeh.marquee.R
 import io.github.godyeh.marquee.core.Item
 import io.github.godyeh.marquee.core.countLabel
 import io.github.godyeh.marquee.data.Prefs
@@ -183,9 +184,9 @@ fun LibraryScreen(id: String, title: String, collectionType: String?) {
                 if (!pager.loading && pager.total == 0) {
                     item(span = { GridItemSpan(maxLineSpan) }, key = "empty") {
                         if (unwatched || genre.isNotEmpty()) {
-                            EmptyState("Nothing matches these filters.", action = "Clear Filters", onAction = { unwatched = false; genre = "" })
+                            EmptyState("Nothing matches these filters", text = "Clear them to see everything in this library.", icon = R.drawable.ic_libraries, action = "Clear Filters", onAction = { unwatched = false; genre = "" })
                         } else {
-                            EmptyState("This library is empty.")
+                            EmptyState("This library is empty", text = "Titles added to it on the server show up here.", icon = R.drawable.ic_libraries)
                         }
                     }
                 }

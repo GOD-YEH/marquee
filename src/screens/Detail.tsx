@@ -17,6 +17,7 @@ import ErrorBox from '../components/ErrorBox';
 import { SkeletonDetail, SkeletonEpisodes } from '../components/Skeleton';
 import Row from '../components/Row';
 import { CheckIcon, HeartIcon, PlayIcon, RestartIcon, StarIcon } from '../components/Icons';
+import Empty from '../components/Empty';
 
 export default function Detail({ id, seasonId }: { id: string; seasonId?: string }) {
   const { jf, refreshKey, nameItem } = useApp();
@@ -304,7 +305,7 @@ function Episodes({ seriesId, seasonId }: { seriesId: string; seasonId: string }
     <div className="episodes">
       {eps.loading && !eps.data && <SkeletonEpisodes />}
       {eps.error && <ErrorBox title="Couldn't load the episodes." detail={eps.error} onRetry={eps.reload} />}
-      {eps.data && eps.data.length === 0 && <div className="empty">No episodes in this season yet.</div>}
+      {eps.data && eps.data.length === 0 && <Empty title="No episodes yet" text="Episodes added to this season on the server show up here." />}
       {eps.data?.map((ep) => <EpisodeRow key={ep.Id} ep={ep} />)}
     </div>
   );

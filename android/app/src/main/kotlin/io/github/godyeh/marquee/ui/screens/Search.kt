@@ -9,6 +9,8 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.Icon
+import androidx.compose.ui.res.painterResource
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -100,13 +102,14 @@ fun SearchScreen() {
     ScrollTopOn(Routes.SEARCH, list)
     Page {
         LazyColumn(state = list, contentPadding = listPadding(), modifier = Modifier.fillMaxSize()) {
+            item("title") { PageTitle("Search") }
             item("box") {
                 Row(Modifier.fillMaxWidth().padding(horizontal = layout.pad, vertical = MqSpace.sp2), verticalAlignment = Alignment.CenterVertically) {
                     MqTextField(
                         term, { term = it }, "Search your library",
                         placeholder = "Movies, shows, episodes, people…",
                         imeAction = ImeAction.Search,
-                        big = true,
+                        leading = { Icon(painterResource(R.drawable.ic_search), contentDescription = null, tint = MqColor.muted, modifier = Modifier.size(18.dp)) },
                         modifier = Modifier.weight(1f).focusRequester(focus),
                         trailing = {
                             Row(verticalAlignment = Alignment.CenterVertically) {
@@ -120,9 +123,9 @@ fun SearchScreen() {
             if (failed.isNotEmpty() && q.length >= 2) {
                 item("err") { ErrorBox("Search didn't work.", failed, { attempt++ }, Modifier.padding(horizontal = layout.pad)) }
             }
-            if (results == null && q.length < 2) item("hint") { EmptyState("Search for movies, shows, episodes and people in your library.") }
+            if (results == null && q.length < 2) item("hint") { EmptyState("Search your library", text = "Find movies, shows, episodes and people.", icon = R.drawable.ic_search) }
             val r = results
-            if (r != null && r.isEmpty() && !loading) item("none") { EmptyState("No results for “$q”.") }
+            if (r != null && r.isEmpty() && !loading) item("none") { EmptyState("No results", text = "Nothing matches “$q”. Check the spelling, or try fewer words.", icon = R.drawable.ic_search) }
             if (r != null) {
                 items(GROUPS, key = { it.type }) { g -> CardRow(g.title, r.filter { it.type == g.type }, landscape = g.landscape) }
             }

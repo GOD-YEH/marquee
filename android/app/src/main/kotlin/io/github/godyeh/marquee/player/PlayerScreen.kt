@@ -1,5 +1,6 @@
 package io.github.godyeh.marquee.player
 
+import android.view.View
 import androidx.annotation.OptIn
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.core.animateDpAsState
@@ -120,6 +121,8 @@ fun PlayerScreen(
     setVolume: (Float) -> Unit,
     brightness: () -> Float,
     setBrightness: (Float) -> Unit,
+    /** Closing, and already covered in black: the video's surface goes too, so it can't show through the fade. */
+    hideVideo: Boolean = false,
 ) {
     val reduced = LocalReducedMotion.current
     var sheet by remember { mutableStateOf<Sheet?>(null) }
@@ -176,6 +179,7 @@ fun PlayerScreen(
                 subs?.translationY = -subLift
                 v.resizeMode = if (model.fit) AspectRatioFrameLayout.RESIZE_MODE_FIT else AspectRatioFrameLayout.RESIZE_MODE_ZOOM
                 v.keepScreenOn = model.playing
+                v.videoSurfaceView?.visibility = if (hideVideo) View.INVISIBLE else View.VISIBLE
             },
             modifier = Modifier.fillMaxSize(),
         )

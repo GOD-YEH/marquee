@@ -6,6 +6,20 @@ Releases are on [GitHub Releases](https://github.com/GOD-YEH/marquee/releases): 
 
 ## [Unreleased]
 
+## [0.5.1] - 2026-12-21
+
+### Changed
+
+- **Smoother moves between pages and into the player.** On Android the player now grows in over the app as it fades in, and turns sideways only once it's open. Closing turns the phone upright behind a dip to black and then fades back to the app, so the app is never shown sideways. Pages on Android slide in going deeper and slide back going back, as on the Mac, Windows and the web. Changing tab now fades instead of sliding, everywhere. On the web and the Mac, the player fades in as it grows to full size, and fades away when it closes.
+- **The tab bar's highlight glides** to the tab you pick, on Android and on the web on a phone.
+- **Empty pages explain themselves.** Search before you type, no results, no favorites, no downloads, an empty library or season, a person with nothing in your library: each has an icon, a short title and a sentence on what goes there. Where something helps, there's a button too: Browse Libraries on an empty Downloads page, Clear Filters when filters hide everything. Same on Android and the web.
+- **The search field is the size of every other field**, with "Search" as the page's title above it, on Android and the web. Its text was larger than anything else on the page.
+- **No emoji or symbol characters stand in for icons.** On Android, ratings use a drawn star and watched seasons a drawn check, like the rest of the app's icons.
+
+### Fixed
+
+- **Android: going Home while a video plays opens picture-in-picture by itself** (Android 12 and later). It often didn't, because the player only checked whether the video was playing as it opened, when it was usually still loading.
+
 ## [0.5.0] - 2026-12-21
 
 ### Changed
@@ -162,7 +176,8 @@ The first public release: a Jellyfin player for Windows 10 and 11 that plays vid
 - Skip Intro (Enter), Up Next (N) and the next episode playing on its own.
 - Subtitle styling: any installed font (including Chinese, Japanese and Korean), colour, outline, position and delay.
 
-[Unreleased]: https://github.com/GOD-YEH/marquee/compare/v0.5.0...HEAD
+[Unreleased]: https://github.com/GOD-YEH/marquee/compare/v0.5.1...HEAD
+[0.5.1]: https://github.com/GOD-YEH/marquee/compare/v0.5.0...v0.5.1
 [0.5.0]: https://github.com/GOD-YEH/marquee/compare/v0.4.0...v0.5.0
 [0.4.0]: https://github.com/GOD-YEH/marquee/compare/v0.3.1...v0.4.0
 [0.3.1]: https://github.com/GOD-YEH/marquee/compare/v0.3.0...v0.3.1

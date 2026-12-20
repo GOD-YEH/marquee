@@ -4,6 +4,8 @@ import { useApp, useAsync } from '../ctx';
 import Card from '../components/Card';
 import ErrorBox from '../components/ErrorBox';
 import { SkeletonGrid } from '../components/Skeleton';
+import Empty from '../components/Empty';
+import { LibrariesIcon } from '../components/Icons';
 
 const PAGE = 60;
 
@@ -184,26 +186,26 @@ export default function Library({ id, title, collectionType }: { id: string; tit
         ))}
       </div>
       {!loading && total === 0 && (
-        <div className="empty">
-          {unwatched || genre ? (
-            <>
-              Nothing matches these filters.
-              <div>
-                <button
-                  className="btn glass sm"
-                  onClick={() => {
-                    setUnwatched(false);
-                    setGenre('');
-                  }}
-                >
-                  Clear Filters
-                </button>
-              </div>
-            </>
-          ) : (
-            'This library is empty.'
-          )}
-        </div>
+        unwatched || genre ? (
+          <Empty
+            icon={<LibrariesIcon size={28} />}
+            title="Nothing matches these filters"
+            text="Clear them to see everything in this library."
+            action={
+              <button
+                className="btn glass sm"
+                onClick={() => {
+                  setUnwatched(false);
+                  setGenre('');
+                }}
+              >
+                Clear Filters
+              </button>
+            }
+          />
+        ) : (
+          <Empty icon={<LibrariesIcon size={28} />} title="This library is empty" text="Titles added to it on the server show up here." />
+        )
       )}
       {loading && items.length === 0 && !error && <SkeletonGrid />}
       {loading && items.length > 0 && <div className="spinner center" />}

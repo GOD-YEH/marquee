@@ -260,7 +260,16 @@ fun MqChip(text: String, on: Boolean, onClick: () -> Unit, modifier: Modifier = 
 
 /** Header tab (36 high capsule, muted; active gets a light fill). */
 @Composable
-fun MqTab(text: String, active: Boolean, onClick: () -> Unit, modifier: Modifier = Modifier) {
+fun MqTab(
+    text: String,
+    active: Boolean,
+    onClick: () -> Unit,
+    modifier: Modifier = Modifier,
+    /** A small icon after the name, such as the tick on a watched season. */
+    @DrawableRes trailing: Int? = null,
+    /** What [trailing] means, for screen readers. */
+    trailingLabel: String? = null,
+) {
     val source = remember { MutableInteractionSource() }
     val pressed by source.collectIsPressedAsState()
     val focused by source.collectIsFocusedAsState()
@@ -275,7 +284,14 @@ fun MqTab(text: String, active: Boolean, onClick: () -> Unit, modifier: Modifier
             .padding(horizontal = MqSpace.sp4),
         contentAlignment = Alignment.Center,
     ) {
-        Text(text, color = if (active || pressed) MqColor.text else MqColor.muted, style = MaterialTheme.typography.labelMedium, maxLines = 1)
+        val tint = if (active || pressed) MqColor.text else MqColor.muted
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            Text(text, color = tint, style = MaterialTheme.typography.labelMedium, maxLines = 1)
+            if (trailing != null) {
+                Spacer(Modifier.width(6.dp))
+                Icon(painterResource(trailing), contentDescription = trailingLabel, tint = tint, modifier = Modifier.size(12.dp))
+            }
+        }
     }
 }
 
@@ -293,7 +309,8 @@ fun MqTextField(
     /** What the keyboard's action key does. Without one it does the usual: Next moves to the next field, Done closes the keyboard. */
     onIme: (() -> Unit)? = null,
     enabled: Boolean = true,
-    big: Boolean = false,
+    /** Shown before the text, such as Search's magnifier. */
+    leading: (@Composable () -> Unit)? = null,
     trailing: (@Composable () -> Unit)? = null,
 ) {
     val source = remember { MutableInteractionSource() }
@@ -304,7 +321,7 @@ fun MqTextField(
         enabled = enabled,
         singleLine = true,
         interactionSource = source,
-        textStyle = TextStyle(color = MqColor.text, fontSize = if (big) MqType.xl else MqType.md),
+        textStyle = TextStyle(color = MqColor.text, fontSize = MqType.md),
         cursorBrush = SolidColor(MqColor.accent),
         visualTransformation = if (password) PasswordVisualTransformation() else VisualTransformation.None,
         keyboardOptions = KeyboardOptions(keyboardType = if (password) KeyboardType.Password else keyboardType, imeAction = imeAction, autoCorrectEnabled = false),
@@ -317,15 +334,19 @@ fun MqTextField(
             Row(
                 Modifier
                     .fillMaxWidth()
-                    .height(if (big) 52.dp else MqSize.ctlH)
+                    .height(MqSize.ctlH)
                     .clip(MqShape.full)
                     .background(if (focused) MqColor.panel2 else MqColor.panel)
                     .border(1.dp, MqColor.line, MqShape.full)
-                    .padding(start = MqSpace.sp5, end = if (trailing != null) MqSpace.sp1 else MqSpace.sp5),
+                    .padding(start = if (leading != null) MqSpace.sp4 else MqSpace.sp5, end = if (trailing != null) MqSpace.sp1 else MqSpace.sp5),
                 verticalAlignment = Alignment.CenterVertically,
             ) {
+                if (leading != null) {
+                    leading()
+                    Spacer(Modifier.width(MqSpace.sp3))
+                }
                 Box(Modifier.weight(1f)) {
-                    if (value.isEmpty()) Text(placeholder, color = MqColor.dim, fontSize = if (big) MqType.xl else MqType.md, maxLines = 1)
+                    if (value.isEmpty()) Text(placeholder, color = MqColor.dim, fontSize = MqType.md, maxLines = 1, overflow = TextOverflow.Ellipsis)
                     inner()
                 }
                 trailing?.invoke()
