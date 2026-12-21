@@ -27,6 +27,8 @@ export async function installMacPlayer(native: MarqueeApi): Promise<{ engine: We
   };
 
   const engine = new WebPlayer({
+    // The main process adds the sign-in header to the page's requests to the server.
+    signsRequests: true,
     deviceId: () => settings.deviceId,
     // With native controls, fullscreen is the window's (below); a page can only go fullscreen
     // straight after a click in it, and the clicks land in the controls view.

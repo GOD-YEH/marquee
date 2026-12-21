@@ -6,6 +6,19 @@ Releases are on [GitHub Releases](https://github.com/GOD-YEH/marquee/releases): 
 
 ## [Unreleased]
 
+## [0.6.1] - 2026-12-21
+
+### Fixed
+
+- **Plays on Jellyfin 12 servers.** Jellyfin 12 stopped accepting the older ways an app could prove who's signed in, which Marquee still used to start a video on Windows and in the Mac and web players. On a Jellyfin 12 server, playing a film or episode as it is failed with a sign-in error. Every request now uses the way Jellyfin 12 accepts, which servers back to 10.8 accept too. Android already did.
+- **Right colours for Dolby Vision and HDR.** Marquee now tells the server which kinds of HDR each app can show. Dolby Vision profile 5 files, which play green and purple on a player without Dolby Vision, are now converted by the server unless the device decodes Dolby Vision itself (Safari on Apple devices, some phones). Dolby Vision files with an HDR10 base layer still play as they are, as HDR10. In a browser that can't show HDR (Chrome on a phone, Firefox off the Mac), HDR is converted to standard colour by the server instead of looking washed out.
+- **Android asks only for what its decoders can take.** The phone now tells the server the largest picture its decoders handle and whether they take 10-bit video, so a 4K or 10-bit file a phone can't decode is converted instead of failing to start.
+
+### Changed
+
+- **Desktop moves to Electron 45** (from 33), with its newer Chromium and security fixes. Your sign-in carries over.
+- **The Windows app's mpv is a fixed, checked build.** Each release ships the same mpv, and the build refuses a file whose checksum doesn't match.
+
 ## [0.6.0] - 2026-12-21
 
 Mac and Windows. Android is the same as 0.5.1 apart from the version number; the web version has one fix to Home.
@@ -191,7 +204,8 @@ The first public release: a Jellyfin player for Windows 10 and 11 that plays vid
 - Skip Intro (Enter), Up Next (N) and the next episode playing on its own.
 - Subtitle styling: any installed font (including Chinese, Japanese and Korean), colour, outline, position and delay.
 
-[Unreleased]: https://github.com/GOD-YEH/marquee/compare/v0.6.0...HEAD
+[Unreleased]: https://github.com/GOD-YEH/marquee/compare/v0.6.1...HEAD
+[0.6.1]: https://github.com/GOD-YEH/marquee/compare/v0.6.0...v0.6.1
 [0.6.0]: https://github.com/GOD-YEH/marquee/compare/v0.5.1...v0.6.0
 [0.5.1]: https://github.com/GOD-YEH/marquee/compare/v0.5.0...v0.5.1
 [0.5.0]: https://github.com/GOD-YEH/marquee/compare/v0.4.0...v0.5.0

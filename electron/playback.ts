@@ -654,9 +654,10 @@ export class Playback {
     this.state.pictureMode = this.pictureModeState();
     this.applyShaderOpts();
     this.pushState({});
-    // The token goes in a header so it never appears in the URL. The value has no
-    // commas, so it's safe for mpv's comma-separated list option.
-    await mpv.set('http-header-fields', `X-Emby-Token: ${s.token}`);
+    // The token goes in a header so it never appears in the URL. Jellyfin 12 accepts only the
+    // Authorization header (or an ApiKey parameter); X-Emby-Token is refused. Sent as a one-item
+    // list so mpv doesn't split the value on commas or read its quotes.
+    await mpv.set('http-header-fields', [`Authorization: MediaBrowser Token="${s.token}"`]);
 
     const options: Record<string, string> = { 'force-media-title': subtitle ? `${title} · ${subtitle}` : title };
     if (req.startTicks && req.startTicks > 0) options.start = String(req.startTicks / TICKS);

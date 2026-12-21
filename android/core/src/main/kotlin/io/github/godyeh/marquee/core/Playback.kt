@@ -16,7 +16,37 @@ data class DeviceCaps(
     val videoCodecs: Set<String>,
     val audioCodecs: Set<String>,
     val maxBitrate: Long = 120_000_000,
-)
+    /** Dolby Vision profiles a decoder here takes (5, 7, 8); empty on most phones. */
+    val dolbyVision: Set<Int> = emptySet(),
+    /** The largest picture each codec's decoder takes (hardware ones when there are any), by Jellyfin codec name. */
+    val maxSize: Map<String, Size> = emptyMap(),
+    /** Codecs whose decoders take 10-bit video. */
+    val tenBit: Set<String> = emptySet(),
+) {
+    data class Size(val width: Int, val height: Int)
+}
+
+/**
+ * Which kinds of HDR the server may send as they are, per codec (Jellyfin's VideoRangeType).
+ * Dolby Vision profile 8 has an HDR10, HLG or SDR base layer, which Media3 plays with the HEVC
+ * decoder when there's no Dolby Vision one. Profiles 5 and 7 have nothing it can fall back to
+ * (5 comes out green and purple, 7 doesn't start), so they're sent only to a phone that decodes
+ * them and converted for every other.
+ */
+fun videoRanges(caps: DeviceCaps): Map<String, List<String>> {
+    val hdr = listOf("HDR10", "HDR10Plus", "HLG")
+    val dvBase = listOf("DOVIWithSDR", "DOVIWithHDR10", "DOVIWithHDR10Plus", "DOVIWithHLG")
+    val dv = buildList {
+        if (5 in caps.dolbyVision) add("DOVI")
+        if (7 in caps.dolbyVision) addAll(listOf("DOVIWithEL", "DOVIWithELHDR10Plus"))
+    }
+    return mapOf(
+        "h264" to listOf("SDR", "DOVIWithSDR"),
+        "hevc" to listOf("SDR") + hdr + dvBase + dv,
+        "av1" to listOf("SDR") + hdr + dvBase,
+        "vp9" to listOf("SDR") + hdr,
+    )
+}
 
 /**
  * The Jellyfin DeviceProfile for ExoPlayer: direct play what the phone decodes, otherwise ask the
@@ -44,7 +74,25 @@ fun deviceProfile(caps: DeviceCaps): JsonObject = buildJsonObject {
         }
     }
     putJsonArray("ContainerProfiles") {}
-    putJsonArray("CodecProfiles") {}
+    putJsonArray("CodecProfiles") {
+        for ((codec, ranges) in videoRanges(caps)) {
+            if (codec != "h264" && codec !in caps.videoCodecs) continue
+            addJsonObject {
+                put("Type", "Video"); put("Codec", codec)
+                putJsonArray("Conditions") {
+                    fun cond(c: String, prop: String, value: String) = addJsonObject {
+                        put("Condition", c); put("Property", prop); put("Value", value); put("IsRequired", false)
+                    }
+                    cond("EqualsAny", "VideoRangeType", ranges.joinToString("|"))
+                    caps.maxSize[codec]?.let {
+                        cond("LessThanEqual", "Width", it.width.toString())
+                        cond("LessThanEqual", "Height", it.height.toString())
+                    }
+                    if (codec !in caps.tenBit) cond("LessThanEqual", "VideoBitDepth", "8")
+                }
+            }
+        }
+    }
     // Text subtitles are fetched as separate files so they can be styled and turned off;
     // image subtitles (PGS, VobSub) are burned in by the server when chosen.
     putJsonArray("SubtitleProfiles") {
