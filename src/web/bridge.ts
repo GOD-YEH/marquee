@@ -103,6 +103,7 @@ export const engine = new WebPlayer({
   upscaling: () => loadSettings().upscaling ?? true,
   saveUpscaling: (on) => saveSettings({ upscaling: on }),
   pictureMode: () => loadSettings().pictureMode ?? 'standard',
+  skipPrefs: () => loadSettings().skip ?? {},
   savePictureMode: (mode) => saveSettings({ pictureMode: mode }),
 });
 

@@ -51,6 +51,11 @@ export default function PlayerOverlay() {
     const t = window.setTimeout(() => setOsd(null), 1200);
     return () => window.clearTimeout(t);
   }, [osd]);
+  // The player skipped a segment by itself ("Skipped Intro"): say so once.
+  const notice = s?.notice;
+  useEffect(() => {
+    if (notice) flash(notice.text);
+  }, [notice?.id]); // eslint-disable-line react-hooks/exhaustive-deps
 
   const openPanel = (tab: Tab | null) => {
     setPanel(tab);
@@ -106,8 +111,7 @@ export default function PlayerOverlay() {
         case 'stats':
           return cmd({ type: 'stats' });
         case 'confirm':
-          if (st?.prompt?.kind === 'intro') cmd({ type: 'skip-intro' });
-          else if (st?.prompt?.kind === 'next') cmd({ type: 'next' });
+          if (st?.prompt) cmd({ type: 'skip' });
           return;
         case 'next':
           return cmd({ type: 'next' });
@@ -268,9 +272,9 @@ export default function PlayerOverlay() {
 
       {s.prompt && (
         <div className="ov-prompt">
-          {s.prompt.kind === 'intro' ? (
-            <button className="g prompt" data-glass onClick={() => cmd({ type: 'skip-intro' })}>
-              Skip Intro
+          {s.prompt.kind === 'skip' ? (
+            <button className="g prompt" data-glass onClick={() => cmd({ type: 'skip' })}>
+              {s.prompt.label}
             </button>
           ) : (
             <button className="g upnext" data-glass onClick={() => cmd({ type: 'next' })}>

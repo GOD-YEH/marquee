@@ -1,6 +1,7 @@
 // Types shared between the Electron main process and the renderer.
 import type { KeyMap } from './keys';
 import type { TrackMemory } from './tracks';
+import type { SkipPrefs } from './segments';
 
 export interface Session {
   server: string;
@@ -42,6 +43,8 @@ export interface Settings {
   pictureMode?: PictureMode;
   /** Where new downloads are saved (electron/downloads.ts); the Videos (Movies on a Mac) folder's Marquee folder unless changed. */
   downloadFolder?: string;
+  /** What to do in each kind of segment (electron/segments.ts); a Skip button unless changed. */
+  skip?: SkipPrefs;
 }
 
 // ---------- Downloads (electron/downloads.ts; docs/STANDARDS.md §11) ----------
@@ -220,7 +223,10 @@ export interface OverlayState {
   /** True when there's a next episode to play. */
   hasNext?: boolean;
   props: PlayerProps;
-  prompt?: { kind: 'intro' } | { kind: 'next'; title: string; code: string; image?: string };
+  /** Skip (Intro, Recap, Credits…) or Up Next, shown over the video (electron/segments.ts). */
+  prompt?: { kind: 'skip'; label: string } | { kind: 'next'; title: string; code: string; image?: string };
+  /** A short note the overlay shows once, such as "Skipped Intro"; a new id shows it again. */
+  notice?: { text: string; id: number };
   /** Thumbnails for previews while scrubbing, when the server has made them. */
   trickplay?: TrickplayView;
   /** Settings this player can't change (the web player has no deband, for example); the settings sheet hides them. */
@@ -292,7 +298,7 @@ export type OverlayCommand =
   | { type: 'sid'; id: number | 'no' }
   | { type: 'cycle'; prop: 'audio' | 'sub' }
   | { type: 'fullscreen' }
-  | { type: 'skip-intro' }
+  | { type: 'skip' }
   | { type: 'next' }
   | { type: 'set'; prop: PlayerProp; value: number | string | boolean }
   | { type: 'reset'; props: PlayerProp[] }

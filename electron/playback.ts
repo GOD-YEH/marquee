@@ -1,8 +1,9 @@
 // A playback session: resolves the Jellyfin stream, drives mpv (embedded in the
 // player window), reports progress back to the server, feeds the glass overlay,
-// and handles skip-intro / next-episode.
+// and handles skipping (intros, credits…) and the next episode.
 import { fetchJson, REQUEST_TIMEOUT_MS } from './http';
 import { Mpv } from './mpv';
+import { segmentAt, segmentKey, segmentsFrom, skipLabel, skippedLabel, type Segment, type SkipPrefs } from './segments';
 import { blankState, isHdr, TICKS, titles, trickplayFor } from './playerInfo';
 import type { PlayerWindows } from './playerWindow';
 import { PICTURE_MODES, PLAYER_DEFAULTS, REMEMBERED_PROPS } from './types';
@@ -19,8 +20,11 @@ interface Current {
   playSessionId?: string;
   audioIndex?: number;
   subtitleIndex?: number;
-  intro?: { start: number; end: number };
-  outroStart?: number;
+  /** Intros, recaps, credits… from the server, and what Settings says to do in each. */
+  segments: Segment[];
+  skip: SkipPrefs;
+  /** Segments already skipped by themselves, so going back into one shows its button instead. */
+  skipped: Set<string>;
   next?: any;
   started: boolean;
   /** Playing the downloaded copy on this computer (electron/downloads.ts). */
@@ -68,6 +72,8 @@ export class Playback {
       /** Picture mode (Standard unless changed), and saving the choice. */
       pictureMode: () => PictureMode;
       savePictureMode: (mode: PictureMode) => void;
+      /** What to do in intros, credits and the rest (Settings > Player). */
+      skipPrefs?: () => SkipPrefs;
       windows: PlayerWindows;
       emit: (e: PlayerEvent) => void;
       /** The downloaded copy of an item, if there is one. */
@@ -282,7 +288,7 @@ export class Playback {
     }
     if (msg.event === 'client-message') {
       const [name] = msg.args || [];
-      if (name === 'marquee-skip') this.skipIntro();
+      if (name === 'marquee-skip') this.skipSegment();
       if (name === 'marquee-next') this.playNext();
       // Keys pressed while mpv's own window has focus are forwarded to the controls.
       if (name === 'marquee-key' && msg.args[1]) this.opts.windows.send('overlay:key', String(msg.args[1]));
@@ -456,8 +462,8 @@ export class Playback {
       case 'cycle':
         mpv.command('cycle', c.prop).catch(ignore);
         break;
-      case 'skip-intro':
-        this.skipIntro();
+      case 'skip':
+        this.skipSegment();
         break;
       case 'next':
         this.playNext();
@@ -611,6 +617,9 @@ export class Playback {
       audioIndex: req.audioIndex ?? pickAudio(streams, memory?.audio) ?? source.DefaultAudioStreamIndex,
       subtitleIndex: req.subtitleIndex ?? pickSub(streams, memory?.sub) ?? source.DefaultSubtitleStreamIndex ?? -1,
       started: false,
+      segments: [],
+      skip: this.opts.skipPrefs?.() ?? {},
+      skipped: new Set(),
     };
     const cur = this.cur;
 
@@ -772,10 +781,7 @@ export class Playback {
     const s = c.req.session;
     try {
       const seg = await this.api(s, `/MediaSegments/${c.item.Id}`);
-      for (const x of seg?.Items || []) {
-        if (x.Type === 'Intro' && !c.intro) c.intro = { start: x.StartTicks / TICKS, end: x.EndTicks / TICKS };
-        if (x.Type === 'Outro' && c.outroStart == null) c.outroStart = x.StartTicks / TICKS;
-      }
+      c.segments = segmentsFrom(seg?.Items);
     } catch {
       /* server older than 10.10 or no segments */
     }
@@ -801,16 +807,26 @@ export class Playback {
     }
   }
 
-  // ---------- Skip intro / next episode ----------
+  // ---------- Skipping (electron/segments.ts) and the next episode ----------
+
+  private segmentNow(c: Current) {
+    return segmentAt(this.state.position, this.state.duration, c.segments, c.skip, !!c.next, c.skipped);
+  }
 
   private updatePrompt() {
     const c = this.cur;
     let prompt: OverlayState['prompt'];
     if (c?.started) {
-      const t = this.state.position;
-      const d = this.state.duration;
-      if (c.intro && t >= c.intro.start && t < c.intro.end - 1) prompt = { kind: 'intro' };
-      else if (c.next && (c.outroStart != null ? t >= c.outroStart : d > 120 && t >= d - 30)) {
+      const act = this.segmentNow(c);
+      if (act.kind === 'auto') {
+        c.skipped.add(segmentKey(act.seg));
+        this.mpv?.command('seek', act.seg.end, 'absolute').catch(() => undefined);
+        this.pushState({ notice: { text: skippedLabel(act.seg.type), id: Date.now() } });
+      } else if (act.kind === 'auto-next') {
+        c.skipped.add(segmentKey(act.seg));
+        this.playNext();
+      } else if (act.kind === 'button') prompt = { kind: 'skip', label: skipLabel(act.seg.type) };
+      else if (act.kind === 'next' && c.next) {
         const n = c.next;
         prompt = {
           kind: 'next',
@@ -825,13 +841,15 @@ export class Playback {
     if (JSON.stringify(prompt) !== JSON.stringify(this.state.prompt)) this.pushState({ prompt });
   }
 
-  private skipIntro() {
+  /** The Skip button (or its key): to the end of the segment playing now, or on to the next episode. */
+  private skipSegment() {
     const c = this.cur;
-    if (!c?.intro || !this.mpv) return;
-    if (this.state.position >= c.intro.start && this.state.position < c.intro.end) {
-      this.mpv.command('seek', c.intro.end, 'absolute').catch(() => undefined);
+    if (!c || !this.mpv) return;
+    const act = this.segmentNow(c);
+    if (act.kind === 'button') {
+      this.mpv.command('seek', act.seg.end, 'absolute').catch(() => undefined);
       this.pushState({ prompt: undefined });
-    }
+    } else if (act.kind === 'next') this.playNext();
   }
 
   private async playNext() {
