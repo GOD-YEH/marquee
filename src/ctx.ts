@@ -9,7 +9,9 @@ export type Route =
   | { name: 'search' }
   | { name: 'favorites' }
   | { name: 'libraries' }
-  | { name: 'settings' };
+  | { name: 'settings' }
+  /** Desktop app only (src/downloads.ts). */
+  | { name: 'downloads' };
 
 export interface PlayOptions {
   mediaSourceId?: string;

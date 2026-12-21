@@ -33,6 +33,9 @@ export function routeToPath(r: Route): string {
       return '/libraries';
     case 'settings':
       return '/settings';
+    // Only the desktop app has downloads; the web version never opens this.
+    case 'downloads':
+      return '/downloads';
   }
 }
 

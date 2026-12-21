@@ -5,6 +5,9 @@ import LibraryTiles from '../components/LibraryTiles';
 import Row from '../components/Row';
 import ErrorBox from '../components/ErrorBox';
 import { SkeletonRow } from '../components/Skeleton';
+import { DownloadIcon } from '../components/Icons';
+import { HAS_DOWNLOADS, useDownloads } from '../downloads';
+import { useOnline } from './Downloads';
 
 const MEDIA_LIBS = new Set(['movies', 'tvshows', 'homevideos', 'musicvideos', 'mixed', undefined]);
 
@@ -49,6 +52,15 @@ export default function Home() {
   });
 
   const loading = resume.loading && nextUp.loading && latest.loading;
+  const retry = () => {
+    resume.reload();
+    nextUp.reload();
+    latest.reload();
+    hero.reload();
+  };
+  // Without the server, what's downloaded still plays (desktop app).
+  const downloads = useDownloads();
+  const saved = HAS_DOWNLOADS ? downloads.entries.filter((e) => e.state === 'done').length : 0;
 
   return (
     <div className="home">
@@ -60,17 +72,11 @@ export default function Home() {
             <SkeletonRow />
           </>
         )}
-        {resume.error && (
-        <ErrorBox
-          title="Couldn't load your library."
-          detail={resume.error}
-          onRetry={() => {
-            resume.reload();
-            nextUp.reload();
-            latest.reload();
-          }}
-        />
-      )}
+        {resume.error && saved > 0 ? (
+          <OfflineNote saved={saved} onRetry={retry} />
+        ) : (
+          resume.error && <ErrorBox title="Couldn't load your library." detail={resume.error} onRetry={retry} />
+        )}
         <Row title="Continue Watching" items={continueItems} variant="landscape" playOnClick />
         {latest.data?.map(({ view, items }) => (
           <Row
@@ -97,5 +103,26 @@ export default function Home() {
         )}
       </div>
     </div>
+  );
+}
+
+/** Home without the server (desktop app): downloaded titles still play, and Downloads is a click away. */
+function OfflineNote({ saved, onRetry }: { saved: number; onRetry: () => void }) {
+  const { go } = useApp();
+  const online = useOnline();
+  return (
+    <section className="offline-note" role="status">
+      <h2>{online ? "Can't reach your server" : "You're offline"}</h2>
+      <p>Downloaded titles play as usual, and where you stop is sent to the server when it's back.</p>
+      <div className="btns">
+        <button className="btn primary" onClick={() => go({ name: 'downloads' })}>
+          <DownloadIcon size={18} /> Go to Downloads
+          <span className="btn-sub">{saved === 1 ? '1 title' : `${saved} titles`}</span>
+        </button>
+        <button className="btn glass" onClick={onRetry}>
+          Try Again
+        </button>
+      </div>
+    </section>
   );
 }

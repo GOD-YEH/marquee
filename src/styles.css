@@ -223,6 +223,10 @@ h3 {
   width: 16px;
   color: var(--muted);
 }
+.menu button.danger,
+.menu button.danger svg {
+  color: var(--danger);
+}
 .menu-sep {
   height: 1px;
   margin: var(--sp-1) var(--sp-2);
@@ -753,6 +757,10 @@ select option {
 .hero-empty {
   height: 120px;
   min-height: 0;
+}
+/* With no picture to overlap (no server, nothing to feature), the rows start below the header. */
+.hero-empty + .rows {
+  margin-top: 0;
 }
 .hero-bg {
   position: absolute;
@@ -1637,6 +1645,142 @@ kbd {
   padding: 0;
 }
 
+/* ---------- Downloads (desktop app; STANDARDS §11) ---------- */
+/* The Download button on a title page: a ring fills around it while it downloads. */
+.dl-btn {
+  position: relative;
+}
+.dl-ring {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  transform: rotate(-90deg);
+  fill: none;
+  stroke: var(--accent);
+  stroke-width: 2.5;
+  stroke-linecap: round;
+  pointer-events: none;
+  transition: stroke-dasharray 0.5s linear;
+}
+.dl-status {
+  margin-top: var(--sp-3);
+  font-size: var(--fs-sm);
+  color: var(--muted);
+}
+.dl-status.warn,
+.dl-line.warn {
+  color: var(--warn);
+}
+.season-download {
+  margin-bottom: var(--sp-3);
+}
+.dl-list {
+  display: flex;
+  flex-direction: column;
+  gap: var(--sp-1);
+}
+/* A row like an episode's: the artwork 12 px inside the row, so its left corners nest (§3). */
+.dl-row {
+  --dl-r: calc(var(--radius) + 12px);
+  display: flex;
+  align-items: center;
+  gap: var(--sp-5);
+  padding: 12px;
+  margin: 0 -12px;
+  border-radius: var(--dl-r);
+  cursor: pointer;
+  transition: background 0.2s;
+}
+.dl-row:hover {
+  background: rgba(255, 255, 255, 0.05);
+}
+.dl-art {
+  position: relative;
+  flex: 0 0 auto;
+  width: clamp(160px, 18vw, 240px);
+  aspect-ratio: 16 / 9;
+  border-radius: calc(var(--dl-r) / 2) var(--radius) var(--radius) calc(var(--dl-r) / 2);
+  overflow: hidden;
+  background: var(--bg-2);
+}
+.dl-art-icon {
+  position: absolute;
+  left: 50%;
+  top: 50%;
+  width: 36px;
+  height: 36px;
+  margin: -18px 0 0 -18px;
+  display: grid;
+  place-items: center;
+  border-radius: var(--r-full);
+  background: rgba(0, 0, 0, 0.45);
+  color: var(--text);
+}
+.dl-info {
+  flex: 1 1 auto;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  gap: var(--sp-1);
+}
+.dl-title {
+  font-weight: 650;
+  font-size: var(--fs-lg);
+  display: -webkit-box;
+  -webkit-line-clamp: 2;
+  -webkit-box-orient: vertical;
+  overflow: hidden;
+}
+.dl-sub {
+  color: var(--text-2);
+  font-size: var(--fs-sm);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.dl-line {
+  color: var(--muted);
+  font-size: var(--fs-sm);
+}
+.dl-bar {
+  width: min(420px, 100%);
+  height: 4px;
+  margin-top: var(--sp-1);
+  border-radius: var(--r-full);
+  background: rgba(255, 255, 255, 0.15);
+  overflow: hidden;
+}
+.dl-bar > div {
+  height: 100%;
+  border-radius: var(--r-full);
+  background: var(--accent);
+  transition: width 0.5s linear;
+}
+.set-path {
+  color: var(--text);
+}
+/* Home without the server: downloads still play. */
+.offline-note {
+  max-width: 640px;
+  margin: 0 var(--pad) var(--sp-10);
+}
+.offline-note h2 {
+  font-size: var(--fs-xl);
+  margin-bottom: var(--sp-2);
+}
+.offline-note p {
+  color: var(--text-2);
+  line-height: 1.5;
+  margin: 0 0 var(--sp-5);
+}
+@media (prefers-reduced-motion: reduce) {
+  .dl-ring,
+  .dl-bar > div {
+    transition: none;
+  }
+}
+
 /* ---------- Tab bar (phone-sized windows; STANDARDS §7) ---------- */
 /* The places you switch between, at the bottom in reach of a thumb: a floating glass pill, the
    player dock's glass, with a lighter pill behind the one you're in. That pill sits 4px inside the
@@ -1807,6 +1951,16 @@ kbd {
     grid-column: 1 / -1;
     grid-row: 5;
     margin-top: var(--sp-3);
+  }
+  /* Downloads: a smaller picture, the text beside it. */
+  .dl-row {
+    gap: var(--sp-3);
+  }
+  .dl-art {
+    width: clamp(112px, 32vw, 160px);
+  }
+  .dl-title {
+    font-size: var(--fs-md);
   }
   /* Settings rows stack, label over value, so neither gets squeezed into a thin column. */
   .panel {

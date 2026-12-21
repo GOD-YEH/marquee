@@ -4,6 +4,10 @@ import { APP_VERSION } from '../api/jellyfin';
 import { updateText, useUpdateState } from '../components/UpdateBanner';
 import { BUILD_COMMIT, IN_PAGE_PLAYER, IS_MAC_APP, IS_WEB } from '../platform';
 import PlayerKeys from './PlayerKeys';
+import { HAS_DOWNLOADS, HERE, useDownloads } from '../downloads';
+import { formatBytes } from '../../electron/downloadRules';
+import { SHOW_IN } from './Downloads';
+import { FolderIcon } from '../components/Icons';
 
 type S = Awaited<ReturnType<typeof window.marquee.settings.get>>;
 
@@ -26,6 +30,42 @@ const APP_KEYS = [
   ['Shift + F10', 'Actions for the selected title (or right-click)'],
 ];
 
+
+/** Where downloads are saved (desktop app): the folder, a way to change it, and to see it. */
+function DownloadSettings() {
+  const { notify } = useApp();
+  const d = useDownloads();
+  const [saved, setSaved] = useState(false);
+  const choose = async () => {
+    const r = await window.marquee.downloads!.chooseFolder();
+    if (r.error) notify(r.error, 'error');
+    if (!r.folder) return;
+    setSaved(true);
+    window.setTimeout(() => setSaved(false), 1500);
+  };
+  const going = d.entries.some((e) => e.state !== 'done' && e.state !== 'failed');
+  return (
+    <section className="panel">
+      <h2>Downloads</h2>
+      <Row label="Save downloads in">
+        <span className="set-path">{d.folder}</span>
+        {saved && <span className="set-hint">Saved.</span>}
+      </Row>
+      <Row>
+        <button className="btn glass" onClick={choose}>
+          Change Folder…
+        </button>
+        <button className="btn glass" onClick={() => window.marquee.downloads!.show()}>
+          <FolderIcon size={16} /> {SHOW_IN}
+        </button>
+      </Row>
+      <Row label="Space">
+        {formatBytes(d.freeBytes)} free there.{' '}
+        {going ? 'Downloads on their way finish where they started; new ones go to the new folder.' : `Titles already on ${HERE} stay where they are.`}
+      </Row>
+    </section>
+  );
+}
 
 export default function Settings() {
   const { jf, signOut } = useApp();
@@ -120,6 +160,8 @@ export default function Settings() {
           {saved === 'fullscreen' && <span className="set-hint">Saved.</span>}
         </Row>
       </section>
+
+      {HAS_DOWNLOADS && <DownloadSettings />}
 
       <section className="panel">
         <h2>About</h2>

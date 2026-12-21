@@ -16,13 +16,25 @@ import { onActivateKey } from '../components/Card';
 import ErrorBox from '../components/ErrorBox';
 import { SkeletonDetail, SkeletonEpisodes } from '../components/Skeleton';
 import Row from '../components/Row';
-import { CheckIcon, HeartIcon, PlayIcon, RestartIcon, StarIcon } from '../components/Icons';
+import { CheckIcon, DownloadedIcon, DownloadIcon, HeartIcon, PlayIcon, RestartIcon, StarIcon } from '../components/Icons';
 import Empty from '../components/Empty';
+import { downloadLine, formatBytes, fraction, isActive, isDownloadable } from '../../electron/downloadRules';
+import type { DownloadEntry } from '../../electron/types';
+import { findDownload, HAS_DOWNLOADS, HERE, mediaUrl, savedItem, useDownloads } from '../downloads';
 
 export default function Detail({ id, seasonId }: { id: string; seasonId?: string }) {
   const { jf, refreshKey, nameItem } = useApp();
   const [bump, setBump] = useState(0);
-  const item = useAsync(() => jf.item(id), [jf, id, refreshKey, bump]);
+  // Without the server, a downloaded title opens with the details saved with it.
+  const item = useAsync(
+    () =>
+      jf.item(id).catch(async (e) => {
+        const saved = HAS_DOWNLOADS && e?.status == null ? findDownload(await window.marquee.downloads!.info(), id) : undefined;
+        if (!saved) throw e;
+        return { ...savedItem(saved), offline: true } as Item & { offline?: boolean };
+      }),
+    [jf, id, refreshKey, bump],
+  );
   const name = item.data?.Type === 'Episode' && item.data.SeriesName ? `${item.data.SeriesName}: ${item.data.Name}` : item.data?.Name;
   useEffect(() => {
     if (name) nameItem(id, name);
@@ -37,22 +49,27 @@ export default function Detail({ id, seasonId }: { id: string; seasonId?: string
   if (!item.data) return <SkeletonDetail />;
   const it = item.data;
 
+  const offline = !!(it as { offline?: boolean }).offline;
+
   return (
     <div className="detail">
-      <Backdrop item={it} />
+      <Backdrop item={it} offline={offline} />
       <div className="detail-body">
         <Header item={it} onChanged={() => setBump((b) => b + 1)} />
         {it.Type === 'Series' && <Seasons series={it} initialSeason={seasonId} />}
-        {it.People && it.People.length > 0 && <Cast item={it} />}
-        <Similar item={it} />
+        {!offline && it.People && it.People.length > 0 && <Cast item={it} />}
+        {!offline && <Similar item={it} />}
       </div>
     </div>
   );
 }
 
-function Backdrop({ item }: { item: Item }) {
+function Backdrop({ item, offline }: { item: Item; offline?: boolean }) {
   const { jf } = useApp();
-  const src = jf.backdrop(item, 1920);
+  const downloads = useDownloads();
+  // Without the server, a download's own artwork.
+  const saved = offline ? findDownload(downloads, item.Id) : undefined;
+  const src = saved ? (saved.art ? mediaUrl(saved, saved.art) : undefined) : jf.backdrop(item, 1920);
   return (
     <div className="detail-bg">
       {src && <div className="detail-bg-img" style={{ backgroundImage: `url("${src}")` }} />}
@@ -110,7 +127,11 @@ function Header({ item: it, onChanged }: { item: Item; onChanged: () => void }) 
           {it.SeriesName}
         </button>
       )}
-      {logo && it.Type !== 'Episode' ? <img className="detail-logo" src={logo} alt={it.Name} /> : <h1 className="detail-title">{it.Name}</h1>}
+      {logo && it.Type !== 'Episode' && !(it as { offline?: boolean }).offline ? (
+        <img className="detail-logo" src={logo} alt={it.Name} />
+      ) : (
+        <h1 className="detail-title">{it.Name}</h1>
+      )}
       <div className="meta-line">
         {it.Type === 'Episode' && <span>{episodeLabel(it)}</span>}
         {it.CommunityRating ? (
@@ -172,7 +193,9 @@ function Header({ item: it, onChanged }: { item: Item; onChanged: () => void }) 
         >
           <HeartIcon size={18} filled={it.UserData?.IsFavorite} />
         </button>
+        {isPlayable && <DownloadButton item={it} sourceId={source?.Id} />}
       </div>
+      {isPlayable && <DownloadStatus itemId={it.Id} />}
       {isPlayable && pct > 0 && pct < 100 && (
         <div className="progress wide">
           <div style={{ width: `${pct}%` }} />
@@ -220,6 +243,95 @@ function Header({ item: it, onChanged }: { item: Item; onChanged: () => void }) 
           {source.Size ? <span className="muted file-info">{fileInfo(source)}</span> : null}
         </div>
       )}
+    </div>
+  );
+}
+
+/**
+ * Download (desktop app, STANDARDS §11): a round button beside Watched and Favorite. While it
+ * downloads a ring fills around it; once done it's lit. Either way it opens Downloads.
+ */
+function DownloadButton({ item: it, sourceId }: { item: Item; sourceId?: string }) {
+  const { go, notify } = useApp();
+  const downloads = useDownloads();
+  const [starting, setStarting] = useState(false);
+  if (!HAS_DOWNLOADS) return null;
+  const e = findDownload(downloads, it.Id);
+  if (!e && !isDownloadable(it)) return null;
+  const going = !!e && isActive(e);
+  const f = e ? fraction(e) : undefined;
+  const label = !e ? 'Download' : e.state === 'done' ? `Downloaded to ${HERE}` : e.state === 'failed' ? 'Download again' : downloadLine(e);
+  const start = async () => {
+    setStarting(true);
+    const why = await window.marquee.downloads!.start(it.Id, sourceId);
+    setStarting(false);
+    notify(why ?? `Downloading ${it.Name}`, why ? 'error' : 'info');
+  };
+  return (
+    <button
+      className={`btn glass round dl-btn ${e?.state === 'done' ? 'on' : ''}`}
+      onClick={!e || e.state === 'failed' ? start : () => go({ name: 'downloads' })}
+      disabled={starting}
+      title={label}
+      aria-label={label}
+    >
+      {e?.state === 'done' ? <DownloadedIcon size={18} /> : <DownloadIcon size={18} />}
+      {going && (
+        <svg className="dl-ring" viewBox="0 0 40 40" aria-hidden="true">
+          <circle cx="20" cy="20" r="18.5" pathLength={100} strokeDasharray={`${Math.max(2, (f ?? 0) * 100)} 100`} />
+        </svg>
+      )}
+    </button>
+  );
+}
+
+/** The line under the buttons once a title is downloaded or on its way: "Downloaded to this computer · 2.8 GB". */
+function DownloadStatus({ itemId }: { itemId: string }) {
+  const downloads = useDownloads();
+  const e = HAS_DOWNLOADS ? findDownload(downloads, itemId) : undefined;
+  if (!e) return null;
+  return (
+    <div className={`dl-status ${e.state === 'failed' ? 'warn' : ''}`}>{e.state === 'done' ? `Downloaded to ${HERE} · ${formatBytes(e.total)}` : downloadLine(e)}</div>
+  );
+}
+
+/** "Download Season" for the episodes not on this computer yet; once they all are, says so. */
+function SeasonDownload({ episodes }: { episodes: Item[] }) {
+  const { notify } = useApp();
+  const downloads = useDownloads();
+  const [starting, setStarting] = useState(false);
+  if (!HAS_DOWNLOADS) return null;
+  const can = episodes.filter(isDownloadable);
+  if (!can.length) return null;
+  const saved = (ep: Item): DownloadEntry | undefined => findDownload(downloads, ep.Id);
+  const missing = can.filter((ep) => !saved(ep) || saved(ep)!.state === 'failed');
+  const going = can.filter((ep) => saved(ep) && isActive(saved(ep)!)).length;
+  if (!missing.length)
+    return (
+      <div className="season-download muted small">
+        {going ? (going === 1 ? 'Downloading 1 episode' : `Downloading ${going} episodes`) : `This season is on ${HERE}`}
+      </div>
+    );
+  const size = missing.reduce((n, ep) => n + (ep.MediaSources?.[0]?.Size || 0), 0);
+  const start = async () => {
+    setStarting(true);
+    let started = 0;
+    let why: string | null = null;
+    for (const ep of missing) {
+      const r = await window.marquee.downloads!.start(ep.Id);
+      if (r == null) started++;
+      else why ??= r;
+    }
+    setStarting(false);
+    if (why) notify(started > 0 ? `Downloading ${started} episodes. ${why}` : why, 'error');
+    else notify(started === 1 ? 'Downloading 1 episode' : `Downloading ${started} episodes`);
+  };
+  return (
+    <div className="season-download">
+      <button className="btn glass sm" onClick={start} disabled={starting}>
+        <DownloadIcon size={16} /> Download Season
+        <span className="btn-sub">{[missing.length === 1 ? '1 episode' : `${missing.length} episodes`, size > 0 && formatBytes(size)].filter(Boolean).join(' · ')}</span>
+      </button>
     </div>
   );
 }
@@ -306,6 +418,7 @@ function Episodes({ seriesId, seasonId }: { seriesId: string; seasonId: string }
       {eps.loading && !eps.data && <SkeletonEpisodes />}
       {eps.error && <ErrorBox title="Couldn't load the episodes." detail={eps.error} onRetry={eps.reload} />}
       {eps.data && eps.data.length === 0 && <Empty title="No episodes yet" text="Episodes added to this season on the server show up here." />}
+      {eps.data && <SeasonDownload episodes={eps.data} />}
       {eps.data?.map((ep) => <EpisodeRow key={ep.Id} ep={ep} />)}
     </div>
   );
@@ -313,7 +426,20 @@ function Episodes({ seriesId, seasonId }: { seriesId: string; seasonId: string }
 
 function EpisodeRow({ ep }: { ep: Item }) {
   const { jf, play, go } = useApp();
+  const downloads = useDownloads();
   const pct = progressPct(ep);
+  const saved = HAS_DOWNLOADS ? findDownload(downloads, ep.Id) : undefined;
+  const savedText = !saved
+    ? ''
+    : saved.state === 'done'
+      ? 'Downloaded'
+      : saved.state === 'downloading'
+        ? fraction(saved) != null
+          ? `Downloading ${Math.floor(fraction(saved)! * 100)}%`
+          : 'Downloading'
+        : saved.state === 'failed'
+          ? ''
+          : 'Waiting to download';
   const open = () => go({ name: 'detail', id: ep.Id });
   return (
     <div className="episode" role="button" tabIndex={0} aria-label={`${episodeLabel(ep)}, ${ep.Name}`} onClick={open} onKeyDown={onActivateKey(open)}>
@@ -350,7 +476,7 @@ function EpisodeRow({ ep }: { ep: Item }) {
           {ep.Name}
         </div>
         <div className="episode-meta muted small">
-          {[formatRuntime(ep.RunTimeTicks), ep.PremiereDate ? new Date(ep.PremiereDate).toLocaleDateString() : '', pct > 0 && pct < 100 ? remaining(ep) : '']
+          {[formatRuntime(ep.RunTimeTicks), ep.PremiereDate ? new Date(ep.PremiereDate).toLocaleDateString() : '', pct > 0 && pct < 100 ? remaining(ep) : '', savedText]
             .filter(Boolean)
             .join(' · ')}
         </div>

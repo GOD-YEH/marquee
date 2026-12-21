@@ -6,6 +6,21 @@ Releases are on [GitHub Releases](https://github.com/GOD-YEH/marquee/releases): 
 
 ## [Unreleased]
 
+## [0.6.0] - 2026-12-21
+
+Mac and Windows. Android is the same as 0.5.1 apart from the version number; the web version has one fix to Home.
+
+### Added
+
+- **Downloads on the Mac and Windows.** Movies and episodes have a Download button on their page, a round one beside Play with a ring that fills as the title comes down, and Download in a card's menu; a season has Download Season. Downloads come down one at a time in the background while you carry on using the app, and pick up where they stopped after a dropped connection, the server going away or quitting Marquee. Subtitles and artwork are saved with the video. If a title won't fit on the drive, Marquee says so before it starts. Downloads has its own page (the download icon at the top) with how much room they take and how much is free, and each title's menu has Resume, Play from Start, Try Again, Open, Show in Finder (Show in Explorer on Windows) and Remove Download. The server has to allow downloads for your account, as Jellyfin does by default. Each account sees only its own downloads.
+- **Choose where downloads go.** Settings > Downloads shows the folder, with Change Folder… and Show in Finder (or Explorer). It starts as Marquee in your Movies folder on a Mac, or your Videos folder on Windows. Titles already downloaded stay where they are. Each title gets its own folder named after it ("Show - S1 E2 - Episode", "Movie (Year)"), so the files make sense outside Marquee too.
+- **Watch downloads without a connection.** A downloaded title plays from your computer, online or not: in Marquee's player on the Mac and in mpv on Windows, with its subtitles. When the server can't be reached, Home says so and has a button to Downloads, and a downloaded title's page opens from what was saved. The next episode plays on from your downloads too. Where you stop is kept and sent to the server when it's back; if you watched the same title somewhere else in the meantime, the newer place wins. On the Mac, choosing another audio track needs the server, so offline a download plays its main audio.
+- **Not on the web:** a browser can't save files into a folder you choose or play them with no connection, so the web version has no Download buttons.
+
+### Fixed
+
+- **Home's rows start below the header when there's nothing to feature at the top**, such as when the server can't be reached, on the Mac, Windows and the web. They used to slide up under it.
+
 ## [0.5.1] - 2026-12-21
 
 ### Changed
@@ -176,7 +191,8 @@ The first public release: a Jellyfin player for Windows 10 and 11 that plays vid
 - Skip Intro (Enter), Up Next (N) and the next episode playing on its own.
 - Subtitle styling: any installed font (including Chinese, Japanese and Korean), colour, outline, position and delay.
 
-[Unreleased]: https://github.com/GOD-YEH/marquee/compare/v0.5.1...HEAD
+[Unreleased]: https://github.com/GOD-YEH/marquee/compare/v0.6.0...HEAD
+[0.6.0]: https://github.com/GOD-YEH/marquee/compare/v0.5.1...v0.6.0
 [0.5.1]: https://github.com/GOD-YEH/marquee/compare/v0.5.0...v0.5.1
 [0.5.0]: https://github.com/GOD-YEH/marquee/compare/v0.4.0...v0.5.0
 [0.4.0]: https://github.com/GOD-YEH/marquee/compare/v0.3.1...v0.4.0

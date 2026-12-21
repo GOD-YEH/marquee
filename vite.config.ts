@@ -17,18 +17,20 @@ function buildCommit() {
 
 // Content-Security-Policy for the packaged app. Scripts only from the app itself;
 // images, video and API calls may go to any server, because the Jellyfin address
-// is whatever the user signs in to, plus marquee-thumbs: for scrubbing thumbnails.
+// is whatever the user signs in to, plus marquee-thumbs: for scrubbing thumbnails and
+// marquee-media: for downloaded videos, subtitles and artwork (electron/downloads.ts). A * doesn't
+// cover the app's own schemes, so they're named.
 // (Build only: the dev server needs inline scripts.)
 const CSP = [
   "default-src 'self'",
   // 'wasm-unsafe-eval' lets the subtitle renderer (libass, WebAssembly) compile; it allows no JavaScript eval.
   "script-src 'self' 'wasm-unsafe-eval'",
   "style-src 'self' 'unsafe-inline'",
-  'img-src * data: blob: marquee-thumbs:',
-  'media-src * blob:',
+  'img-src * data: blob: marquee-thumbs: marquee-media:',
+  'media-src * blob: marquee-media:',
   // hls.js runs its stream parser in a worker made from a blob; the subtitle renderer's worker is a file.
   "worker-src 'self' blob:",
-  'connect-src *',
+  'connect-src * marquee-media:',
   "font-src 'self' data:",
   "object-src 'none'",
   "base-uri 'none'",

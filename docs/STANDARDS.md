@@ -149,7 +149,7 @@ Each exists once per client and is reused, never restyled locally.
 | Card | Poster 2:3 or landscape 16:9, `r-sm` artwork, title + one meta line. Play button shows on hover and focus. Watched tick and progress bar on the art. Opens with click/Enter/Space; actions menu on right-click / Shift+F10 / long-press. |
 | Row | Heading + horizontal scroller with arrow buttons on hover/focus (desktop/web) or swipe (Android). |
 | Panel | `panel` fill, `line` border, `r-md`. Settings rows are a two-column grid: 180 px label, value. |
-| Menu | `surface-solid`, `r-md`, items 36 high with icon. Keyboard: arrows, Home/End, Esc closes and returns focus. Clamped inside the window. |
+| Menu | `surface-solid`, `r-md`, items 36 high with icon. Keyboard: arrows, Home/End, Esc closes and returns focus. Clamped inside the window. An item that removes something (Remove Download, Cancel Download) comes last, after a separator, in the `danger` colour. One shell (`components/Menu.tsx` on desktop and web) is shared by every menu. |
 | Toast | Bottom centre, capsule. Info 3.5 s, error 7 s. `role=status` (info) / `alert` (error). |
 | Error box | Title ("Couldn't load …"), detail line, Try Again button. `role=alert`. |
 | Skeleton | Grey shapes matching the real layout (cards, rows, title header, episode rows). Hidden from screen readers. |
@@ -176,7 +176,7 @@ Every screen and every async section implements all four:
 
 Plus:
 - **Background refresh** (after playback ends, after watched/favourite changes) updates in place. If it fails, keep what's on screen; don't swap content for an error.
-- **Offline server:** keep the session, show errors per section, and retry loading libraries on a backoff (5 s doubling to 60 s) so the app recovers without a restart.
+- **Offline server:** keep the session, show errors per section, and retry loading libraries on a backoff (5 s doubling to 60 s) so the app recovers without a restart. Where there are downloads (Android, Mac, Windows), Home shows a note in place of its error: "You're offline" or "Can't reach your server", a sentence saying downloads play as usual, Go to Downloads (with the count) and Try Again. A downloaded title's page opens from its saved details.
 - **Session expired (401):** go to sign-in with the server and user already filled in.
 
 ## 7. Navigation and input
@@ -187,7 +187,7 @@ Plus:
 - **Shortcuts (desktop/web):** Ctrl/⌘ F search, Ctrl/⌘ , settings, Enter open, Shift+F10 or right-click actions. Show them in Settings › App Keys and in tooltips.
 - **Window title** follows the page: "Title · Marquee" (desktop and web document title).
 - **Focus:** every interactive element is reachable by keyboard and shows a 2 px `focus` outline with 2 px offset on `:focus-visible` only. On Android TV (later), focus is the primary input and the same ring applies.
-- **Actions menu items, in order:** Play/Resume · Play from Start · Open · Go to Show (episodes) · — · Mark Watched/Unwatched · Add to/Remove from Favorites. Failures report through a toast.
+- **Actions menu items, in order:** Play/Resume · Play from Start · Open · Go to Show (episodes) · — · Mark Watched/Unwatched · Add to/Remove from Favorites · — · Download / Cancel Download / Remove Download (where the app downloads). Failures report through a toast.
 
 ## 8. Player
 
@@ -228,7 +228,12 @@ Same controls and behaviour on every client; only the engine differs (mpv on des
 ## 11. Platforms
 
 ### Desktop (shipping)
-Electron 33, React 18, TypeScript, Vite. mpv plays everything directly; the player UI is a transparent overlay window. Custom title bar (macOS traffic lights at 20,25; Windows/Linux caption overlay 64 high). Window remembers position, size and maximised state. Release builds have no reload or devtools shortcuts; macOS has App, File, Edit, View and Window menus. Playback works on Windows only for now (the controls window is tied to mpv's through Windows APIs); elsewhere Play says so.
+Electron 33, React 18, TypeScript, Vite. On Windows mpv plays everything directly and the player UI is a transparent overlay window (tied to mpv's through Windows APIs); on the Mac the web version's in-page player plays (below). Custom title bar (macOS traffic lights at 20,25; Windows/Linux caption overlay 64 high). Window remembers position, size and maximised state. Release builds have no reload or devtools shortcuts; macOS has App, File, Edit, View and Window menus.
+
+- **Downloads** follow Android's rules where they can. The main process downloads (`electron/downloads.ts`), so it carries on while the page changes: titles the server lets the account download (`CanDownload`, never `IsRemote` sources), the original file from `/Items/{id}/Download`, one at a time, into `<name>.part` and picked up from it with an HTTP range. A download that can't reach the server tries six times (5 s, doubling; 60 s without a byte counts as a try) before it shows Try Again, and waits without trying while the computer is offline. Before starting, the title plus what's still to come plus 500 MB must fit on the folder's drive. Each title has its own folder, named as a media library would name it ("Show - S1 E2 - Episode", "Movie (Year)", made safe for Windows), holding the video, its text subtitles (`subtitle-<index>.srt|ass`; the Mac also saves embedded text subtitles, which its player can't read from the file) and a landscape image. Removing a download deletes only the files Marquee made. The list is `downloads.json` in the app's data folder; each account sees only its own. Pure rules (names, which subtitles, lines, sorting, next episode, newer place wins) are in `electron/downloadRules.ts`, shared with the page.
+- **Download folder:** Settings > Downloads, default `Marquee` in the system's Movies (Mac) or Videos (Windows) folder. Change Folder… checks the new folder can be written to. Titles already downloaded stay where they are.
+- **Playing a download:** files reach the page through the `marquee-media://` scheme (with ranges, so seeking works). Windows gives mpv the file's path and adds the saved subtitle files; the Mac's in-page player plays the file and falls back to the server's stream if the browser engine can't open it, and offline it plays the main audio track (another one needs the server). Where you stop is kept with the download and sent as on Android (newer place wins). The next episode comes from the downloads when the server can't be reached.
+- **UI:** the same as Android's: the round Download button with its ring beside Play, Download Season, Download in a card's menu, the Downloads page (from the header's download icon; a tab on a narrow layout) with art, a watched bar, one status line and an actions menu (Resume / Play, Play from Start, Try Again, Open, Show in Finder or Explorer, then Remove Download or Cancel Download). `HAS_DOWNLOADS` (`src/downloads.ts`) hides all of it where there's no downloader.
 
 ### Web (first version)
 - Reuses the desktop renderer (`src/`) with a web shell in `src/web` and `web/index.html`; `IS_WEB` (`src/platform.ts`) is the only switch inside shared code. `src/web/bridge.ts` replaces `window.marquee`: preferences, per-show track choices and volume in localStorage, the Jellyfin session in **sessionStorage** (gone when the tab closes; never localStorage). A browser `<video>` can't send headers, so direct-play and thumbnail addresses carry the token as `api_key`, as Jellyfin's own web client does.
@@ -236,6 +241,7 @@ Electron 33, React 18, TypeScript, Vite. mpv plays everything directly; the play
 - **Routing:** each screen has a URL (`/library/:id`, `/item/:id`, `/search?q=`, `/settings`), browser back = app back, deep links work.
 - No window chrome: header has no traffic-light/caption padding.
 - Must work in current Chrome, Edge, Firefox and Safari; compact layout under 720 px.
+- **No downloads:** a browser can't save files into a folder the person chooses or play them with no connection, so the web version has no Download buttons or Downloads page.
 
 ### Android (first version)
 - **Kotlin + Jetpack Compose, Media3 ExoPlayer** (with the FFmpeg extension for audio formats the device can't decode). Material 3 components themed entirely with Marquee tokens — dark, capsule controls, no Material colour roles left at defaults.
@@ -254,6 +260,7 @@ Electron 33, React 18, TypeScript, Vite. mpv plays everything directly; the play
 - TypeScript strict on desktop and web; Kotlin with explicit nullability on Android.
 - **Before every push:** `npm run typecheck`, `npx vite build`, `node scripts/build-electron.mjs` and `npm run web:build` pass (Android: `./gradlew lint test assembleDebug`).
 - **CI:** GitHub Actions runs these checks on pull requests and on pushes to main: `.github/workflows/ci.yml` for desktop and web, `.github/workflows/android.yml` for changes under `android/`.
+- The desktop page's content security policy (`vite.config.ts`) names Marquee's own schemes (`marquee-thumbs:`, `marquee-media:`) wherever they're used: `*` doesn't cover a custom scheme, and a missing one fails quietly ("Failed to fetch", or a video that won't load).
 - No raw colours or sizes outside token files. New async UI ships with its loading, empty and error states.
 - One shared API layer per client for Jellyfin; error objects carry `status` so 401 can route to sign-in.
 - Secrets: the access token is encrypted at rest (Electron `safeStorage`, Android `EncryptedSharedPreferences`/Keystore). Never log tokens.

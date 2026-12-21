@@ -1,12 +1,15 @@
 import type { CSSProperties, ReactNode } from 'react';
 import { useApp, type Route } from '../ctx';
-import { HeartIcon, HomeIcon, LibrariesIcon, SearchIcon } from './Icons';
+import { HAS_DOWNLOADS } from '../downloads';
+import { DownloadIcon, HeartIcon, HomeIcon, LibrariesIcon, SearchIcon } from './Icons';
 
 const TABS: { route: Route; label: string; icon: ReactNode }[] = [
   { route: { name: 'home' }, label: 'Home', icon: <HomeIcon size={22} /> },
   { route: { name: 'libraries' }, label: 'Libraries', icon: <LibrariesIcon size={22} /> },
   { route: { name: 'search' }, label: 'Search', icon: <SearchIcon size={22} /> },
   { route: { name: 'favorites' }, label: 'Favorites', icon: <HeartIcon size={22} /> },
+  // The desktop app's downloads, as on Android; a browser has none.
+  ...(HAS_DOWNLOADS ? [{ route: { name: 'downloads' } as Route, label: 'Downloads', icon: <DownloadIcon size={22} /> }] : []),
 ];
 
 /** The tab the screen on top belongs to: the nearest tab screen at or under it, or Home. */

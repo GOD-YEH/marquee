@@ -1,6 +1,7 @@
 import { useEffect, useState } from 'react';
 import { useApp, type Route } from '../ctx';
-import { BackIcon, GearIcon, HeartIcon, SearchIcon } from './Icons';
+import { HAS_DOWNLOADS } from '../downloads';
+import { BackIcon, DownloadIcon, GearIcon, HeartIcon, SearchIcon } from './Icons';
 import { SUPPORTED_LIBS } from './LibraryTiles';
 
 const MOD = document.documentElement.classList.contains('platform-mac') ? '⌘' : 'Ctrl+';
@@ -48,6 +49,11 @@ export default function Nav({ canGoBack }: { canGoBack: boolean }) {
         ))}
       </nav>
       <div className="nav-right">
+        {HAS_DOWNLOADS && (
+          <button className={`icon-btn wide-only ${route.name === 'downloads' ? 'active' : ''}`} onClick={() => go({ name: 'downloads' })} title="Downloads" aria-label="Downloads">
+            <DownloadIcon />
+          </button>
+        )}
         <button className={`icon-btn wide-only ${route.name === 'favorites' ? 'active' : ''}`} onClick={() => go({ name: 'favorites' })} title="Favorites" aria-label="Favorites">
           <HeartIcon />
         </button>
