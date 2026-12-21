@@ -40,6 +40,8 @@ export interface MediaSource {
   MediaStreams?: MediaStream[];
   DefaultAudioStreamIndex?: number;
   DefaultSubtitleStreamIndex?: number;
+  /** A link to somewhere else (a stream URL), not a file on the server: can't be downloaded. */
+  IsRemote?: boolean;
 }
 
 export interface Person {
@@ -87,6 +89,8 @@ export interface Item {
   PrimaryImageAspectRatio?: number;
   Status?: string;
   EndDate?: string;
+  /** false when the server doesn't allow this account to download it. */
+  CanDownload?: boolean;
 }
 
 export interface ItemsResult {
@@ -108,6 +112,7 @@ export const ITEM_FIELDS = [
   'MediaStreams',
   'People',
   'ParentId',
+  'CanDownload',
 ].join(',');
 
 const LIST_FIELDS = 'Overview,PrimaryImageAspectRatio,ChildCount,Genres';
@@ -286,7 +291,7 @@ export class Jellyfin {
     return this.get<ItemsResult>(`/Shows/${seriesId}/Episodes`, {
       userId: this.s.userId,
       seasonId,
-      fields: `${LIST_FIELDS},MediaSources`,
+      fields: `${LIST_FIELDS},MediaSources,CanDownload`,
     });
   }
 

@@ -15,6 +15,8 @@ import Libraries from './screens/Libraries';
 import TabBar, { tabOf } from './components/TabBar';
 import Person from './screens/Person';
 import Settings from './screens/Settings';
+import Downloads from './screens/Downloads';
+import { refreshDownloads } from './downloads';
 import { IS_WEB } from './platform';
 import { initialStack, pushStack, replaceStack } from './web/routes';
 import './styles.css';
@@ -127,6 +129,24 @@ export default function App() {
       }),
     [],
   );
+
+  // Downloads (desktop): the signed-in person's list, and where downloaded titles were watched without
+  // a connection sent to the server once it answers (at sign-in, after playing, when the network is back).
+  useEffect(() => {
+    const dl = window.marquee.downloads;
+    if (!jf || !dl) return;
+    refreshDownloads();
+    const sync = () => dl.sync().then((moved) => moved && setRefreshKey((k) => k + 1));
+    void sync();
+    const off = window.marquee.player.onEvent((e) => {
+      if (e.type === 'ended') void sync();
+    });
+    window.addEventListener('online', sync);
+    return () => {
+      off();
+      window.removeEventListener('online', sync);
+    };
+  }, [jf]);
 
   useEffect(() => {
     if (!toast) return;
@@ -244,7 +264,9 @@ export default function App() {
                 ? 'Libraries'
               : r.name === 'settings'
                 ? 'Settings'
-                : undefined;
+                : r.name === 'downloads'
+                  ? 'Downloads'
+                  : undefined;
     document.title = t ? `${t} · Marquee` : 'Marquee';
   }, [stack, names]);
 
@@ -371,6 +393,7 @@ export default function App() {
               {r.name === 'favorites' && <Favorites />}
               {r.name === 'libraries' && <Libraries />}
               {r.name === 'settings' && <Settings />}
+              {r.name === 'downloads' && <Downloads />}
             </ErrorBoundary>
           </main>
         ),

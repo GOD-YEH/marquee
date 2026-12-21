@@ -22,11 +22,11 @@
 import { authHeader } from '../api/jellyfin';
 import { fetchJson, REQUEST_TIMEOUT_MS } from '../../electron/http';
 import { PLAYER_DEFAULTS, REMEMBERED_PROPS } from '../../electron/types';
-import type { OverlayCommand, OverlayState, PictureMode, PictureModeState, PlayRequest, PlayerEvent, PlayerProp, PlayerProps, Session, TrackInfo, UpscalingState } from '../../electron/types';
+import type { LocalMedia, OverlayCommand, OverlayState, PictureMode, PictureModeState, PlayRequest, PlayerEvent, PlayerProp, PlayerProps, Session, TrackInfo, UpscalingState } from '../../electron/types';
 // HDR video: a canvas can only show it in standard range, so it isn't upscaled or given a picture mode.
 import { blankState as sharedBlankState, isHdr, TICKS, titles, trickplayFor } from '../../electron/playerInfo';
 import { audioChoice, pickAudio, pickSub, subChoice, type AudioChoice, type SubChoice, type TrackMemory } from '../../electron/tracks';
-import { parseVtt, type Cue } from './vtt';
+import { parseAssText, parseVtt, type Cue } from './vtt';
 import { Upscaler, type UpscaleStatus, type UpscaleView } from './upscaler';
 
 /** mpv settings a browser can't do; the settings sheet hides them. */
@@ -53,6 +53,9 @@ export interface AssTrack {
 const IMAGE_SUBS = new Set(['pgs', 'pgssub', 'hdmv_pgs_subtitle', 'dvdsub', 'dvd_subtitle', 'dvbsub', 'dvb_subtitle', 'vobsub', 'xsub']);
 const isImageSub = (codec?: string) => IMAGE_SUBS.has((codec || '').toLowerCase());
 
+/** How long a downloaded title waits for the server's fresh details before playing with the saved ones. */
+const LOCAL_DETAILS_MS = 4_000;
+
 
 type Method = 'DirectPlay' | 'Transcode';
 
@@ -72,6 +75,10 @@ interface Current {
   forceTranscode: boolean;
   /** Whether the playing stream has a subtitle burned into the picture. */
   burnedIn: boolean;
+  /** The downloaded copy on this computer (Mac app), played instead of the server's. */
+  local?: LocalMedia;
+  /** Whether the downloaded file is what's playing (not the server's stream). */
+  playingLocal?: boolean;
 }
 
 export interface EngineOptions {
@@ -91,6 +98,12 @@ export interface EngineOptions {
   /** Picture mode (Standard unless changed), and saving the choice. */
   pictureMode?: () => PictureMode;
   savePictureMode?: (mode: PictureMode) => void;
+  /** Mac app: the downloaded copy of an item, if there is one (electron/downloads.ts). */
+  local?: (itemId: string) => Promise<LocalMedia | null>;
+  /** Mac app: where a downloaded title was left, and whether the server heard. */
+  savePosition?: (itemId: string, positionTicks: number, synced: boolean) => void;
+  /** Mac app: the downloaded episode after this one, for Up Next without a connection. */
+  nextDownloaded?: (item: any) => Promise<any | null>;
 }
 
 type HlsLike = { destroy(): void; recoverMediaError(): void; startLoad(at?: number): void };
@@ -217,7 +230,14 @@ export class WebPlayer {
   private report(path: string, body: Record<string, unknown>, keepalive = false) {
     const c = this.cur;
     if (!c) return Promise.resolve();
-    return this.api(c.req.session, path, { method: 'POST', body: JSON.stringify(body), keepalive }).catch(() => undefined);
+    // A downloaded title remembers where it was left, and whether the server heard (it's sent later if not).
+    const keep = (synced: boolean) => {
+      if (c.local && typeof body.PositionTicks === 'number') this.opts.savePosition?.(c.item.Id, body.PositionTicks, synced);
+    };
+    return this.api(c.req.session, path, { method: 'POST', body: JSON.stringify(body), keepalive }).then(
+      () => keep(true),
+      () => keep(false),
+    );
   }
 
   private progressBody(extra: Record<string, unknown> = {}) {
@@ -245,8 +265,12 @@ export class WebPlayer {
     if (this.opts.fullscreen() && !document.fullscreenElement) this.enterFullscreenSoon();
     if (this.cur?.started) await this.reportStopped();
     const s = req.session;
-    const item = await this.getItem(s, req.itemId);
-    const guess = (item.MediaSources || []).find((m: any) => m.Id === req.mediaSourceId) || item.MediaSources?.[0];
+    // A downloaded title plays from this computer, with or without the server.
+    const local = (await this.opts.local?.(req.itemId).catch(() => null)) ?? undefined;
+    const item = local ? await this.localDetails(s, local) : await this.getItem(s, req.itemId);
+    const guess = local
+      ? (item.MediaSources || []).find((m: any) => m.Id === local.entry.sourceId) || item.MediaSources?.[0]
+      : (item.MediaSources || []).find((m: any) => m.Id === req.mediaSourceId) || item.MediaSources?.[0];
     const streams: any[] = guess?.MediaStreams || [];
     const memory = item.Type === 'Episode' && item.SeriesId ? this.opts.trackMemory(item.SeriesId) : undefined;
 
@@ -260,6 +284,7 @@ export class WebPlayer {
       started: false,
       forceTranscode: false,
       burnedIn: false,
+      local,
     };
     this.cur = c;
     this.cues = [];
@@ -299,6 +324,79 @@ export class WebPlayer {
     this.emit({ type: 'started', itemId: item.Id, title });
   }
 
+  /** The server's details for a downloaded title when it answers soon, else the ones saved with it. */
+  private async localDetails(s: Session, local: LocalMedia): Promise<any> {
+    const fields = 'Chapters,Trickplay';
+    try {
+      const fresh = await this.api(s, `/Items/${local.entry.itemId}?userId=${s.userId}&fields=${fields}`, { signal: AbortSignal.timeout(LOCAL_DETAILS_MS) });
+      // The file's streams are the downloaded file's, whatever the server has now.
+      return { ...fresh, MediaSources: local.entry.item.MediaSources };
+    } catch {
+      return local.entry.item;
+    }
+  }
+
+  /**
+   * Plays the downloaded file. A browser engine can't open every file (some codecs, some MKVs): then
+   * the server's stream plays instead when it answers, and otherwise it says so.
+   */
+  private async loadLocal(c: Current, at: number, seq: number): Promise<void> {
+    const local = c.local!;
+    c.method = 'DirectPlay';
+    c.playSessionId = undefined;
+    c.burnedIn = false;
+    c.playingLocal = true;
+    this.canvasBlocked = isHdr(c.source) ? 'hdr' : undefined;
+    this.pushState({ upscaling: this.upscalingState(), pictureMode: this.pictureModeState(), loading: true, tracks: tracksOf(c), trickplay: undefined });
+
+    const video = await this.videoReady();
+    if (seq !== this.loadSeq) return;
+    this.teardownStream(video);
+    this.recoveredOnce = false;
+    const ready = new Promise<void>((resolve, reject) => {
+      const ok = () => (cleanup(), resolve());
+      const bad = () => (cleanup(), reject(mediaError(video)));
+      const cleanup = () => {
+        video.removeEventListener('loadedmetadata', ok);
+        video.removeEventListener('error', bad);
+      };
+      video.addEventListener('loadedmetadata', ok);
+      video.addEventListener('error', bad);
+    });
+    // The app serves its files to the page with CORS allowed, so upscaling can read the frames.
+    if (this.wantsCanvas() && !this.canvasBlocked) video.crossOrigin = 'anonymous';
+    else video.removeAttribute('crossorigin');
+    video.src = local.url;
+    try {
+      await withTimeout(ready, 20_000, "The downloaded file didn't open.");
+    } catch {
+      if (seq !== this.loadSeq) return;
+      c.playingLocal = false;
+      // Stream it from the server instead, the way it plays when it isn't downloaded.
+      c.local = { ...local, url: '' };
+      try {
+        return await this.load(c, at);
+      } catch (e: any) {
+        if (typeof e?.status === 'number') throw e;
+        throw new Error("Marquee's player can't open this downloaded file. It plays from the server when you're connected.");
+      }
+    }
+    if (seq !== this.loadSeq) return;
+    if (at > 0) video.currentTime = at;
+    this.applyPictureProps();
+    video.volume = Math.min(1, this.state.volume / 100);
+    video.muted = this.state.muted;
+    video.playbackRate = this.state.props.speed || 1;
+    await this.loadSubtitles(c);
+    try {
+      await video.play();
+    } catch {
+      this.pushState({ paused: true });
+    }
+    this.pushState({ loading: false, tracks: tracksOf(c), duration: this.duration(video) });
+    this.syncUpscaler();
+  }
+
   private async getItem(s: Session, id: string) {
     const fields = 'Chapters,Trickplay,MediaSources,MediaStreams';
     try {
@@ -319,7 +417,28 @@ export class WebPlayer {
     const defaultAudio = c.source?.DefaultAudioStreamIndex ?? (c.source?.MediaStreams || []).find((x: any) => x.Type === 'Audio')?.Index;
     // A browser can't switch audio tracks inside a file, so another track means the server remuxes it.
     const otherAudio = c.audioIndex != null && defaultAudio != null && c.audioIndex !== defaultAudio;
-    const info = await this.api(s, `/Items/${c.item.Id}/PlaybackInfo?userId=${s.userId}`, {
+    // A download plays from this computer, unless it needs the server (another audio track, a file
+    // the browser engine couldn't open, or a failure mid-video).
+    if (c.local?.url && !c.forceTranscode && !otherAudio) return this.loadLocal(c, at, seq);
+    let info: any;
+    try {
+      info = await this.askServer(c, s, otherAudio);
+    } catch (e) {
+      // Without the server a download still plays, with the file's main audio track.
+      if (c.local?.url && otherAudio && !c.forceTranscode) {
+        c.audioIndex = defaultAudio;
+        this.emitError('Without a connection, downloads play their main audio track.');
+        return this.loadLocal(c, at, seq);
+      }
+      throw e;
+    }
+    c.playingLocal = false;
+    if (seq !== this.loadSeq || this.cur !== c) return;
+    return this.loadStream(c, at, seq, info, otherAudio);
+  }
+
+  private askServer(c: Current, s: Session, otherAudio: boolean): Promise<any> {
+    return this.api(s, `/Items/${c.item.Id}/PlaybackInfo?userId=${s.userId}`, {
       method: 'POST',
       body: JSON.stringify({
         UserId: s.userId,
@@ -338,7 +457,10 @@ export class WebPlayer {
         DeviceProfile: browserProfile(),
       }),
     });
-    if (seq !== this.loadSeq || this.cur !== c) return;
+  }
+
+  private async loadStream(c: Current, at: number, seq: number, info: any, otherAudio: boolean): Promise<void> {
+    const s = c.req.session;
     const sources: any[] = info?.MediaSources || [];
     const source = sources.find((m) => m.Id === (c.req.mediaSourceId ?? c.source?.Id)) || sources[0];
     if (!source) throw new Error('This video has nothing this browser can play.');
@@ -485,6 +607,21 @@ export class WebPlayer {
     const sub = (c.source.MediaStreams || []).find((x: any) => x.Type === 'Subtitle' && x.Index === idx);
     if (!sub || isImageSub(sub.Codec)) return;
     const s = c.req.session;
+    // A download's subtitles are beside it: ASS as the file has it, the rest as SRT.
+    const saved = c.local?.subtitles.find((x) => x.index === idx);
+    if (saved) {
+      try {
+        const text = await (await fetch(saved.url)).text();
+        if (this.cur !== c || c.subtitleIndex !== idx) return;
+        if (saved.format === 'ass' && this.state.props['sub-ass-override'] !== 'force') {
+          // The fonts attached to the video come from the server, so they're there only while it answers.
+          this.ass = { content: text, fonts: navigator.onLine ? this.fontUrls(c) : [] };
+        } else this.cues = saved.format === 'ass' ? parseAssText(text) : parseVtt(text);
+        return;
+      } catch {
+        // Try the server's copy.
+      }
+    }
     if (ASS_SUBS.has(String(sub.Codec).toLowerCase()) && this.state.props['sub-ass-override'] !== 'force') {
       try {
         const res = await fetch(`${s.server}/Videos/${c.item.Id}/${c.source.Id}/Subtitles/${idx}/0/Stream.ass`, {
@@ -493,12 +630,7 @@ export class WebPlayer {
         });
         if (!res.ok) throw new Error(`HTTP ${res.status}`);
         const content = await res.text();
-        // The renderer's worker fetches the fonts itself and can't send headers, so the token rides in the address.
-        const token = encodeURIComponent(s.token);
-        const fonts = ((c.source.MediaAttachments || []) as any[])
-          .filter(isFontAttachment)
-          .map((a) => `${s.server}${a.DeliveryUrl || `/Videos/${c.item.Id}/${c.source.Id}/Attachments/${a.Index}`}${a.DeliveryUrl?.includes('?') ? '&' : '?'}api_key=${token}`);
-        if (this.cur === c && c.subtitleIndex === idx) this.ass = { content, fonts };
+        if (this.cur === c && c.subtitleIndex === idx) this.ass = { content, fonts: this.fontUrls(c) };
         return;
       } catch {
         // Fall through to the plain-text version, which every server can make.
@@ -515,6 +647,15 @@ export class WebPlayer {
     } catch {
       if (this.cur === c) this.emitError("Couldn't load those subtitles.");
     }
+  }
+
+  /** The fonts attached to the video. The renderer's worker fetches them itself and can't send headers, so the token rides in the address. */
+  private fontUrls(c: Current): string[] {
+    const s = c.req.session;
+    const token = encodeURIComponent(s.token);
+    return ((c.source.MediaAttachments || []) as any[])
+      .filter(isFontAttachment)
+      .map((a) => `${s.server}${a.DeliveryUrl || `/Videos/${c.item.Id}/${c.source.Id}/Attachments/${a.Index}`}${a.DeliveryUrl?.includes('?') ? '&' : '?'}api_key=${token}`);
   }
 
   private async loadExtras(c: Current) {
@@ -537,7 +678,12 @@ export class WebPlayer {
           if (this.cur === c) this.pushState({ hasNext: true });
         }
       } catch {
-        /* no next episode */
+        // Offline: the next episode that's downloaded, if there is one.
+        const next = await this.opts.nextDownloaded?.(c.item).catch(() => null);
+        if (next && this.cur === c) {
+          c.next = next;
+          this.pushState({ hasNext: true });
+        }
       }
     }
   }
@@ -589,7 +735,11 @@ export class WebPlayer {
       // Errors while starting are handled by load(); this is for failures mid-video.
       if (!mine() || this.state.loading || this.hls) return;
       const c = this.cur!;
-      if (c.method === 'DirectPlay' && !c.forceTranscode) {
+      if (c.playingLocal && c.local) {
+        // The downloaded file stopped playing: carry on from the server.
+        c.local = { ...c.local, url: '' };
+        this.reload(this.state.position);
+      } else if (c.method === 'DirectPlay' && !c.forceTranscode) {
         c.forceTranscode = true;
         this.reload(this.state.position);
       } else this.fail(mediaError(v).message);

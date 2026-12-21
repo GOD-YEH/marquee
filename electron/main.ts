@@ -1,8 +1,9 @@
-import { app, BrowserWindow, ipcMain, Menu, net, protocol, safeStorage, screen, shell } from 'electron';
+import { app, BrowserWindow, dialog, ipcMain, Menu, net, protocol, safeStorage, screen, shell } from 'electron';
 import fs from 'node:fs';
 import path from 'node:path';
 import { pathToFileURL } from 'node:url';
 import crypto from 'node:crypto';
+import { Downloads, MEDIA_SCHEME } from './downloads';
 import { Playback, THUMBS_SCHEME } from './playback';
 import { PlayerWindows } from './playerWindow';
 import { Updater } from './updater';
@@ -29,6 +30,9 @@ const DIST = path.join(__dirname, '..', 'dist');
 protocol.registerSchemesAsPrivileged([
   { scheme: THUMBS_SCHEME, privileges: { standard: true, secure: true } },
   { scheme: APP_SCHEME, privileges: { standard: true, secure: true, supportFetchAPI: true } },
+  // Downloaded videos, subtitles and artwork (Downloads.serve). Streamed with ranges for seeking, and
+  // readable across schemes so the in-page player's upscaling can read the video's frames.
+  { scheme: MEDIA_SCHEME, privileges: { standard: true, secure: true, stream: true, supportFetchAPI: true, corsEnabled: true } },
 ]);
 
 /** Serves a file from dist/ for marquee-app://app/<path>, and nothing outside it. */
@@ -66,6 +70,7 @@ function loadSettings(): Settings {
     playerKeys: s.playerKeys,
     upscaling: s.upscaling,
     pictureMode: PICTURE_MODES.includes(s.pictureMode as PictureMode) ? s.pictureMode : undefined,
+    downloadFolder: typeof s.downloadFolder === 'string' && s.downloadFolder ? s.downloadFolder : undefined,
   };
   if (!s.deviceId) saveSettings(full);
   return full;
@@ -82,6 +87,13 @@ function rememberTracks(seriesId: string, patch: { audio?: AudioChoice; sub?: Su
   saveSettings({ ...s, trackMemory: withChoice(s.trackMemory, seriesId, patch) });
 }
 
+/** The signed-in account, read from disk once and kept as it changes (downloads ask often). */
+let sessionCache: Session | null | undefined;
+function currentSession(): Session | null {
+  if (sessionCache === undefined) sessionCache = loadSession();
+  return sessionCache;
+}
+
 function loadSession(): Session | null {
   try {
     const raw = fs.readFileSync(sessionFile());
@@ -93,6 +105,7 @@ function loadSession(): Session | null {
 }
 
 function saveSession(s: Session | null) {
+  sessionCache = s;
   if (!s) {
     fs.rmSync(sessionFile(), { force: true });
     return;
@@ -160,6 +173,25 @@ function loadRenderer(w: BrowserWindow, hash = '') {
 
 const playerWindows = new PlayerWindows(path.join(__dirname, 'preload.js'), loadRenderer);
 
+// ---------- Downloads ----------
+
+/** Where new downloads go: the folder chosen in Settings, else Marquee in Videos (Movies on a Mac). */
+const downloadFolder = () => loadSettings().downloadFolder || path.join(app.getPath('videos'), 'Marquee');
+
+const downloads = new Downloads({
+  file: path.join(dataDir(), 'downloads.json'),
+  folder: downloadFolder,
+  session: currentSession,
+  authHeader: (s) =>
+    `MediaBrowser Client="Marquee", Device="${process.platform === 'darwin' ? 'Mac' : 'Windows'}", DeviceId="${loadSettings().deviceId}", ` +
+    `Version="${app.getVersion()}", Token="${s.token}"`,
+  // The Mac app's in-page player can't read subtitles from inside the file; mpv can.
+  saveEmbeddedSubtitles: process.platform === 'darwin',
+  emit: (info) => {
+    if (win && !win.isDestroyed()) win.webContents.send('downloads:changed', info);
+  },
+});
+
 const playback = new Playback({
   version: app.getVersion(),
   mpvExe: resolveMpv,
@@ -193,6 +225,9 @@ const playback = new Playback({
   savePictureMode: (mode) => saveSettings({ ...loadSettings(), pictureMode: mode }),
   windows: playerWindows,
   emit,
+  local: (itemId) => downloads.local(itemId),
+  savePosition: (itemId, ticks, synced) => downloads.savePosition(itemId, ticks, synced),
+  nextDownloaded: (item) => downloads.nextEpisode(item),
 });
 
 // ---------- Menu ----------
@@ -326,7 +361,48 @@ function createWindow() {
 }
 
 ipcMain.handle('session:get', () => loadSession());
-ipcMain.handle('session:set', (_e, s: Session | null) => saveSession(s));
+ipcMain.handle('session:set', (_e, s: Session | null) => {
+  saveSession(s);
+  // Someone else's downloads wait for them; the new person's carry on.
+  if (s) downloads.kick();
+  else downloads.stop();
+});
+ipcMain.handle('downloads:info', () => downloads.info());
+ipcMain.handle('downloads:start', (_e, itemId: string, sourceId?: string) => downloads.start(String(itemId), sourceId ? String(sourceId) : undefined));
+ipcMain.handle('downloads:remove', (_e, itemId: string) => downloads.remove(String(itemId)));
+ipcMain.handle('downloads:sync', () => downloads.sync());
+ipcMain.handle('downloads:local', (_e, itemId: string) => downloads.local(String(itemId)));
+ipcMain.handle('downloads:next', (_e, item: unknown) => downloads.nextEpisode(item) ?? null);
+ipcMain.on('downloads:position', (_e, itemId: string, ticks: number, synced: boolean) => {
+  if (Number.isFinite(ticks)) downloads.savePosition(String(itemId), Number(ticks), !!synced);
+});
+ipcMain.handle('downloads:show', (_e, itemId?: string) => {
+  const local = itemId ? downloads.local(String(itemId)) : null;
+  if (local) return shell.showItemInFolder(local.path);
+  const e = itemId ? downloads.entry(String(itemId)) : undefined;
+  const folder = e?.folder && fs.existsSync(e.folder) ? e.folder : downloadFolder();
+  fs.mkdirSync(folder, { recursive: true });
+  return void shell.openPath(folder);
+});
+ipcMain.handle('downloads:choose-folder', async () => {
+  const opts: Electron.OpenDialogOptions = {
+    title: 'Save Downloads In',
+    buttonLabel: 'Choose',
+    defaultPath: downloadFolder(),
+    properties: ['openDirectory', 'createDirectory'],
+  };
+  const r = win ? await dialog.showOpenDialog(win, opts) : await dialog.showOpenDialog(opts);
+  const folder = r.canceled ? undefined : r.filePaths[0];
+  if (!folder) return { folder: null };
+  try {
+    fs.accessSync(folder, fs.constants.W_OK);
+  } catch {
+    return { folder: null, error: `Marquee can't save to ${folder}. Choose a folder you can change.` };
+  }
+  saveSettings({ ...loadSettings(), downloadFolder: folder });
+  win?.webContents.send('downloads:changed', downloads.info());
+  return { folder };
+});
 ipcMain.handle('tracks:get', (_e, seriesId: string) => loadSettings().trackMemory?.[seriesId] ?? null);
 ipcMain.handle('settings:get', () => {
   const s = loadSettings();
@@ -437,6 +513,9 @@ if (isFirstInstance)
   app.whenReady().then(() => {
     protocol.handle(THUMBS_SCHEME, (req) => playback.thumbnailSheet(req.url));
     protocol.handle(APP_SCHEME, serveApp);
+    protocol.handle(MEDIA_SCHEME, (req) => downloads.serve(req));
+    // Downloads left waiting when Marquee last closed carry on.
+    downloads.kick();
     setAppMenu();
     createWindow();
     updater.start();
@@ -446,4 +525,8 @@ if (isFirstInstance)
   });
 app.on('window-all-closed', () => app.quit());
 // mpv is a separate program: never leave it running after Marquee has gone.
-app.on('will-quit', () => playback.kill());
+app.on('will-quit', () => {
+  playback.kill();
+  // The download in progress carries on from where it stopped next time.
+  downloads.stop();
+});

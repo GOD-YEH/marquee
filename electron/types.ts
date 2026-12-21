@@ -40,6 +40,67 @@ export interface Settings {
   upscaling?: boolean;
   /** Picture mode, every player (Standard unless changed). */
   pictureMode?: PictureMode;
+  /** Where new downloads are saved (electron/downloads.ts); the Videos (Movies on a Mac) folder's Marquee folder unless changed. */
+  downloadFolder?: string;
+}
+
+// ---------- Downloads (electron/downloads.ts; docs/STANDARDS.md §11) ----------
+
+/** Where a download stands, as the Downloads page shows it. */
+export type DownloadState = 'queued' | 'downloading' | 'waiting' | 'retrying' | 'done' | 'failed';
+
+/** A subtitle saved beside a downloaded video, for a Jellyfin stream index. */
+export interface SavedSubtitle {
+  index: number;
+  file: string;
+}
+
+/**
+ * A title saved on this computer. `item` is its details as they were when it was downloaded (with
+ * the file's streams, which the players match tracks against offline). `positionTicks` is where it
+ * was left here; `unsynced` means the server hasn't heard about that yet (watched offline).
+ */
+export interface DownloadEntry {
+  itemId: string;
+  server: string;
+  userId: string;
+  item: any;
+  sourceId: string;
+  /** The folder holding the video and what came with it. */
+  folder: string;
+  file: string;
+  state: DownloadState;
+  bytes: number;
+  total: number;
+  error?: string;
+  subtitles: SavedSubtitle[];
+  /** The artwork's file name in the folder, once saved. */
+  art?: string;
+  positionTicks: number;
+  played: boolean;
+  unsynced: boolean;
+  /** When positionTicks was last set here (ms since 1970), to compare with the server's. */
+  positionAt: number;
+  addedAt: number;
+}
+
+/** The signed-in person's downloads and where they go. */
+export interface DownloadsInfo {
+  entries: DownloadEntry[];
+  /** Where new downloads are saved. */
+  folder: string;
+  /** Free space where new downloads go, in bytes. */
+  freeBytes: number;
+}
+
+/** A downloaded title ready to play: its saved details and addresses the in-page player can load. */
+export interface LocalMedia {
+  entry: DownloadEntry;
+  /** The video, served by the app (marquee-media://). */
+  url: string;
+  /** The video's path on disk (mpv opens it directly). */
+  path: string;
+  subtitles: { index: number; url: string; path: string; format: string }[];
 }
 
 /**

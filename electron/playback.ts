@@ -7,7 +7,7 @@ import { blankState, isHdr, TICKS, titles, trickplayFor } from './playerInfo';
 import type { PlayerWindows } from './playerWindow';
 import { PICTURE_MODES, PLAYER_DEFAULTS, REMEMBERED_PROPS } from './types';
 import { audioChoice, pickAudio, pickSub, subChoice, type AudioChoice, type SubChoice, type TrackMemory } from './tracks';
-import type { GlassLayout, OverlayCommand, OverlayState, PictureMode, PictureModeState, PlayRequest, PlayerEvent, PlayerProp, PlayerProps, Session, TrackInfo } from './types';
+import type { GlassLayout, LocalMedia, OverlayCommand, OverlayState, PictureMode, PictureModeState, PlayRequest, PlayerEvent, PlayerProp, PlayerProps, Session, TrackInfo } from './types';
 
 /** Private address the overlay loads scrubbing thumbnails from (see thumbnailSheet). */
 export const THUMBS_SCHEME = 'marquee-thumbs';
@@ -23,7 +23,12 @@ interface Current {
   outroStart?: number;
   next?: any;
   started: boolean;
+  /** Playing the downloaded copy on this computer (electron/downloads.ts). */
+  local?: LocalMedia;
 }
+
+/** How long a downloaded title waits for the server's fresh details before playing with the saved ones. */
+const LOCAL_DETAILS_MS = 4_000;
 
 export class Playback {
   private mpv?: Mpv;
@@ -65,6 +70,12 @@ export class Playback {
       savePictureMode: (mode: PictureMode) => void;
       windows: PlayerWindows;
       emit: (e: PlayerEvent) => void;
+      /** The downloaded copy of an item, if there is one. */
+      local?: (itemId: string) => LocalMedia | null;
+      /** Where a downloaded title was left, and whether the server heard. */
+      savePosition?: (itemId: string, positionTicks: number, synced: boolean) => void;
+      /** The downloaded episode after this one, for Up Next without a connection. */
+      nextDownloaded?: (item: any) => any | undefined;
     },
   ) {}
 
@@ -94,10 +105,17 @@ export class Playback {
   }
 
   private report(path: string, body: Record<string, unknown>) {
-    if (!this.cur) return Promise.resolve();
-    return this.api(this.cur.req.session, path, { method: 'POST', body: JSON.stringify(body) }).catch(
-      () => undefined,
+    const c = this.cur;
+    if (!c) return Promise.resolve();
+    return this.api(c.req.session, path, { method: 'POST', body: JSON.stringify(body) }).then(
+      () => this.keepPlace(c, body, true),
+      () => this.keepPlace(c, body, false),
     );
+  }
+
+  /** A downloaded title remembers where it was left, and whether the server heard (it's sent later if not). */
+  private keepPlace(c: Current, body: Record<string, unknown>, synced: boolean) {
+    if (c.local && typeof body.PositionTicks === 'number') this.opts.savePosition?.(c.item.Id, body.PositionTicks, synced);
   }
 
   private progressBody(extra: Record<string, unknown> = {}) {
@@ -496,10 +514,7 @@ export class Playback {
       if (!this.state.tracks.some((t) => t.type === type)) return undefined;
       const sel = this.state.tracks.find((t) => t.type === type && t.selected);
       if (!sel) return kind === 'Subtitle' ? -1 : undefined;
-      if (sel.external) {
-        const m = /\/Subtitles\/(\d+)\//.exec(sel.src || '');
-        return m ? Number(m[1]) : undefined;
-      }
+      if (sel.external) return externalIndex(sel.src || '');
       const pos = this.state.tracks.filter((t) => t.type === type && !t.external).indexOf(sel);
       return jf.filter((x) => x.Type === kind && !x.IsExternal)[pos]?.Index;
     };
@@ -533,6 +548,10 @@ export class Playback {
     const s = req.session;
     if (this.cur?.started) await this.reportStopped();
 
+    // A downloaded title plays from this computer, with or without the server.
+    const local = this.opts.local?.(req.itemId) ?? undefined;
+    if (local) return this.start(req, await this.localDetails(s, local), local.entry.item.MediaSources?.find((m: any) => m.Id === local.entry.sourceId), undefined, local);
+
     const item = await this.getItem(s, req.itemId);
     const info = await this.api(s, `/Items/${req.itemId}/PlaybackInfo?userId=${s.userId}`, {
       method: 'POST',
@@ -562,6 +581,23 @@ export class Playback {
     const sources: any[] = info?.MediaSources || item.MediaSources || [];
     const source = sources.find((m) => m.Id === req.mediaSourceId) || sources[0];
     if (!source) throw new Error('This item has no playable media.');
+    return this.start(req, item, source, info?.PlaySessionId);
+  }
+
+  /** The server's details for a downloaded title when it answers soon, else the ones saved with it. */
+  private async localDetails(s: Session, local: LocalMedia): Promise<any> {
+    try {
+      const fresh = await this.api(s, `/Items/${local.entry.itemId}?userId=${s.userId}`, { signal: AbortSignal.timeout(LOCAL_DETAILS_MS) });
+      // The file's streams are the downloaded file's, whatever the server has now.
+      return { ...fresh, MediaSources: local.entry.item.MediaSources };
+    } catch {
+      return local.entry.item;
+    }
+  }
+
+  private async start(req: PlayRequest, item: any, source: any, playSessionId: string | undefined, local?: LocalMedia): Promise<void> {
+    const s = req.session;
+    if (!source) throw new Error('This item has no playable media.');
 
     // Tracks: what this request picked, else what was chosen earlier in the same show, else the server's default.
     const streams: any[] = source.MediaStreams || [];
@@ -570,7 +606,8 @@ export class Playback {
       req,
       item,
       source,
-      playSessionId: info?.PlaySessionId,
+      local,
+      playSessionId,
       audioIndex: req.audioIndex ?? pickAudio(streams, memory?.audio) ?? source.DefaultAudioStreamIndex,
       subtitleIndex: req.subtitleIndex ?? pickSub(streams, memory?.sub) ?? source.DefaultSubtitleStreamIndex ?? -1,
       started: false,
@@ -603,12 +640,13 @@ export class Playback {
     // Segments + next episode load in the background; they're not needed to start.
     this.loadExtras(this.cur);
 
-    const url =
-      source.IsRemote && /^https?:/i.test(source.Path || '')
+    const url = local
+      ? local.path
+      : source.IsRemote && /^https?:/i.test(source.Path || '')
         ? source.Path
         : `${s.server}/Videos/${item.Id}/stream?static=true&mediaSourceId=${encodeURIComponent(source.Id)}` +
           `&deviceId=${encodeURIComponent(this.opts.deviceId())}` +
-          (info?.PlaySessionId ? `&playSessionId=${info.PlaySessionId}` : '');
+          (playSessionId ? `&playSessionId=${playSessionId}` : '');
 
     const mpv = await this.ensureMpv();
     // Kept from the running mpv when it plays the next video.
@@ -696,8 +734,9 @@ export class Playback {
     const streams: any[] = c.source.MediaStreams || [];
     const externalSubs = streams.filter((x) => x.Type === 'Subtitle' && x.IsExternal);
     for (const sub of externalSubs) {
-      const ext = subtitleExt(sub.Codec);
-      const subUrl = `${s.server}/Videos/${c.item.Id}/${c.source.Id}/Subtitles/${sub.Index}/0/Stream.${ext}`;
+      // A download's subtitles are beside it (subtitle-<index>.srt); ones that didn't come stay on the server.
+      const saved = c.local?.subtitles.find((x) => x.index === sub.Index);
+      const subUrl = saved ? saved.path : `${s.server}/Videos/${c.item.Id}/${c.source.Id}/Subtitles/${sub.Index}/0/Stream.${subtitleExt(sub.Codec)}`;
       await mpv
         .command('sub-add', subUrl, 'auto', sub.Title || '', sub.Language || '')
         .catch(() => undefined);
@@ -718,9 +757,7 @@ export class Playback {
       const chosen = streams.find((x) => x.Type === 'Subtitle' && x.Index === c.subtitleIndex);
       let target: any;
       if (chosen?.IsExternal) {
-        target = tracks.find(
-          (t) => t.type === 'sub' && t.external && String(t['external-filename'] || '').includes(`/Subtitles/${chosen.Index}/`),
-        );
+        target = tracks.find((t) => t.type === 'sub' && t.external && externalIndex(String(t['external-filename'] || '')) === chosen.Index);
       } else if (chosen) {
         const jfSubs = streams.filter((x) => x.Type === 'Subtitle' && !x.IsExternal);
         const pos = jfSubs.findIndex((x) => x.Index === chosen.Index);
@@ -753,7 +790,12 @@ export class Playback {
           if (this.cur === c) this.pushState({ hasNext: true });
         }
       } catch {
-        /* ignore */
+        // Offline: the next episode that's downloaded, if there is one.
+        const next = this.opts.nextDownloaded?.(c.item);
+        if (next) {
+          c.next = next;
+          if (this.cur === c) this.pushState({ hasNext: true });
+        }
       }
     }
   }
@@ -822,6 +864,12 @@ function toTrack(t: any): TrackInfo {
     forced: !!t.forced,
     src: t['external-filename'] || undefined,
   };
+}
+
+/** The Jellyfin stream index of an external subtitle mpv loaded: from the server's address, or a download's subtitle-<index> file. */
+function externalIndex(src: string): number | undefined {
+  const m = /\/Subtitles\/(\d+)\/|[\\/]subtitle-(\d+)\.\w+$/.exec(src);
+  return m ? Number(m[1] ?? m[2]) : undefined;
 }
 
 function subtitleExt(codec?: string) {

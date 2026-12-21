@@ -1,5 +1,5 @@
 import { contextBridge, ipcRenderer } from 'electron';
-import type { GlassLayout, OverlayCommand, OverlayState, PlayRequest, PlayerEvent, Session, Settings } from './types';
+import type { DownloadsInfo, GlassLayout, LocalMedia, OverlayCommand, OverlayState, PlayRequest, PlayerEvent, Session, Settings } from './types';
 import type { TrackMemory } from './tracks';
 import type { UpdateState } from './types';
 
@@ -38,6 +38,34 @@ const api = {
       ipcRenderer.on('player:event', fn);
       return () => {
         ipcRenderer.off('player:event', fn);
+      };
+    },
+  },
+  /** Downloads on this computer (electron/downloads.ts). The web version has none. */
+  downloads: {
+    /** The signed-in person's downloads, where new ones go and the space left there. */
+    info: (): Promise<DownloadsInfo> => ipcRenderer.invoke('downloads:info'),
+    /** Starts downloading an item (or tries a stopped one again). Resolves to why it couldn't, or null. */
+    start: (itemId: string, sourceId?: string): Promise<string | null> => ipcRenderer.invoke('downloads:start', itemId, sourceId),
+    /** Removes a download, or cancels one on its way. */
+    remove: (itemId: string): Promise<void> => ipcRenderer.invoke('downloads:remove', itemId),
+    /** Asks where new downloads should go. Resolves to the folder chosen, null if the dialog was closed, or an error. */
+    chooseFolder: (): Promise<{ folder: string | null; error?: string }> => ipcRenderer.invoke('downloads:choose-folder'),
+    /** Shows a download (or, with no id, the downloads folder) in Explorer or the Finder. */
+    show: (itemId?: string): Promise<void> => ipcRenderer.invoke('downloads:show', itemId),
+    /** Sends places watched offline to the server, and fetches subtitles or artwork that didn't come. True when a place moved. */
+    sync: (): Promise<boolean> => ipcRenderer.invoke('downloads:sync'),
+    /** The in-page player (Mac): a downloaded title's files, or null. */
+    local: (itemId: string): Promise<LocalMedia | null> => ipcRenderer.invoke('downloads:local', itemId),
+    /** The in-page player (Mac): where a downloaded title was left, and whether the server heard. */
+    savePosition: (itemId: string, positionTicks: number, synced: boolean) => ipcRenderer.send('downloads:position', itemId, positionTicks, synced),
+    /** The in-page player (Mac): the downloaded episode after this one, for Up Next offline. */
+    nextEpisode: (item: unknown): Promise<any | null> => ipcRenderer.invoke('downloads:next', item),
+    onChange: (cb: (info: DownloadsInfo) => void) => {
+      const fn = (_: unknown, info: DownloadsInfo) => cb(info);
+      ipcRenderer.on('downloads:changed', fn);
+      return () => {
+        ipcRenderer.off('downloads:changed', fn);
       };
     },
   },
@@ -88,7 +116,8 @@ const api = {
   },
 };
 
-export type MarqueeApi = typeof api;
+/** What the screens get as window.marquee. Downloads are only in the desktop app. */
+export type MarqueeApi = Omit<typeof api, 'downloads'> & { downloads?: typeof api.downloads };
 // On macOS the page plays video itself (src/macPlayer.ts) and builds window.marquee from this
 // with its own player in place, so the API goes out under another name there.
 contextBridge.exposeInMainWorld(process.platform === 'darwin' ? 'marqueeNative' : 'marquee', api);

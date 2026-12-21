@@ -54,6 +54,10 @@ export async function installMacPlayer(native: MarqueeApi): Promise<{ engine: We
     savePictureMode: (mode) => save({ pictureMode: mode }),
     // Like Infuse, the window takes the shape of the picture while a video plays.
     videoSize: (size) => native.overlay.fitVideo(size),
+    // Downloads play from this computer (electron/downloads.ts serves them to the page).
+    local: (itemId) => native.downloads?.local(itemId) ?? Promise.resolve(null),
+    savePosition: (itemId, ticks, synced) => native.downloads?.savePosition(itemId, ticks, synced),
+    nextDownloaded: (item) => native.downloads?.nextEpisode(item) ?? Promise.resolve(null),
   });
 
   const inPage = inPagePlayerApi(engine);
