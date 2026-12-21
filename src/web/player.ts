@@ -82,6 +82,11 @@ interface Current {
 }
 
 export interface EngineOptions {
+  /**
+   * The app adds the sign-in header to the page's own requests to the server (the Mac app does,
+   * from its main process), so video, thumbnail and font addresses carry no token.
+   */
+  signsRequests?: boolean;
   deviceId: () => string;
   fullscreen: () => boolean;
   prefs: () => Partial<PlayerProps>;
@@ -469,7 +474,6 @@ export class WebPlayer {
     const sub = (c.source.MediaStreams || []).find((x: any) => x.Type === 'Subtitle' && x.Index === c.subtitleIndex);
     c.burnedIn = !!(sub && isImageSub(sub.Codec) && source.TranscodingUrl);
 
-    const token = encodeURIComponent(s.token);
     let url: string;
     let hls = false;
     if (source.TranscodingUrl) {
@@ -482,12 +486,12 @@ export class WebPlayer {
       return this.load(c, at);
     } else if (source.SupportsDirectPlay || source.SupportsDirectStream) {
       c.method = 'DirectPlay';
-      // A <video> can't send headers, so the token has to ride in the address (as in Jellyfin's own web app).
-      url =
+      url = this.signed(
         `${s.server}/Videos/${c.item.Id}/stream?static=true&mediaSourceId=${encodeURIComponent(source.Id)}` +
-        `&deviceId=${encodeURIComponent(this.opts.deviceId())}` +
-        (info?.PlaySessionId ? `&playSessionId=${encodeURIComponent(info.PlaySessionId)}` : '') +
-        `&api_key=${token}`;
+          `&deviceId=${encodeURIComponent(this.opts.deviceId())}` +
+          (info?.PlaySessionId ? `&playSessionId=${encodeURIComponent(info.PlaySessionId)}` : ''),
+        s.token,
+      );
     } else {
       throw new Error("Your server can't convert this video for the browser. Check its transcoding settings.");
     }
@@ -501,7 +505,7 @@ export class WebPlayer {
       tracks: tracksOf(c),
       trickplay: tp && {
         ...tp.view,
-        url: `${s.server}/Videos/${c.item.Id}/Trickplay/${tp.width}/{sheet}.jpg?mediaSourceId=${encodeURIComponent(tp.sourceId)}&api_key=${token}`,
+        url: this.signed(`${s.server}/Videos/${c.item.Id}/Trickplay/${tp.width}/{sheet}.jpg?mediaSourceId=${encodeURIComponent(tp.sourceId)}`, s.token),
       },
     });
 
@@ -559,7 +563,7 @@ export class WebPlayer {
         h.attachMedia(video);
       } else if (video.canPlayType('application/vnd.apple.mpegurl')) {
         // Safari without Media Source Extensions (older iPhones) plays HLS itself; it needs the token in the address.
-        video.src = url + (/[?&](api_key|ApiKey)=/.test(url) ? '' : `${url.includes('?') ? '&' : '?'}api_key=${token}`);
+        video.src = this.signed(url, s.token);
       } else {
         throw new Error("This browser can't play streamed video.");
       }
@@ -649,13 +653,22 @@ export class WebPlayer {
     }
   }
 
-  /** The fonts attached to the video. The renderer's worker fetches them itself and can't send headers, so the token rides in the address. */
+  /** The fonts attached to the video. The renderer's worker fetches them itself and can't send headers. */
   private fontUrls(c: Current): string[] {
     const s = c.req.session;
-    const token = encodeURIComponent(s.token);
     return ((c.source.MediaAttachments || []) as any[])
       .filter(isFontAttachment)
-      .map((a) => `${s.server}${a.DeliveryUrl || `/Videos/${c.item.Id}/${c.source.Id}/Attachments/${a.Index}`}${a.DeliveryUrl?.includes('?') ? '&' : '?'}api_key=${token}`);
+      .map((a) => this.signed(`${s.server}${a.DeliveryUrl || `/Videos/${c.item.Id}/${c.source.Id}/Attachments/${a.Index}`}`, s.token));
+  }
+
+  /**
+   * An address the page loads without being able to add headers (the video, thumbnails, fonts).
+   * The Mac app signs those requests itself; a browser needs the token in the address, as ApiKey:
+   * Jellyfin 12 refuses the old api_key spelling. Addresses the server made keep the token it put in.
+   */
+  private signed(url: string, token: string): string {
+    if (this.opts.signsRequests || /[?&](ApiKey|api_key)=/i.test(url)) return url;
+    return `${url}${url.includes('?') ? '&' : '?'}ApiKey=${encodeURIComponent(token)}`;
   }
 
   private async loadExtras(c: Current) {
@@ -1313,6 +1326,31 @@ function tracksOf(c: Current): TrackInfo[] {
 let profileCache: unknown;
 
 /**
+ * Which kinds of HDR the server may send as they are, per codec (Jellyfin's VideoRangeType), after
+ * Jellyfin's own web app. Desktop browsers and Safari show HDR10 and HLG (tone-mapped on a standard
+ * screen); Chrome on a phone and Firefox off the Mac don't, so there HDR is converted. Dolby Vision
+ * with an HDR10, HLG or SDR base layer plays that layer. Profile 5 has no such layer: decoded as
+ * plain HEVC it comes out green and purple, so it's sent as it is only where the browser decodes
+ * Dolby Vision itself (Safari on Apple devices) and converted everywhere else.
+ */
+export function videoRanges(can: (type: string) => boolean, ua: string, chromium: boolean) {
+  const mobile = /Android|iPhone|iPad|iPod|Mobile/i.test(ua);
+  const safari = /Safari\//.test(ua) && !/Chrome\/|Chromium\//.test(ua);
+  const firefoxMac = /Firefox\//.test(ua) && /Macintosh/.test(ua);
+  const hdr =
+    safari || (chromium && !mobile) || firefoxMac || (typeof matchMedia === 'function' && matchMedia('(video-dynamic-range: high)').matches);
+  const hdrTypes = hdr ? ['HDR10', 'HDR10Plus', 'HLG'] : [];
+  const dvBase = ['DOVIWithSDR', ...(hdr ? ['DOVIWithHDR10', 'DOVIWithHDR10Plus', 'DOVIWithHLG', 'DOVIWithEL', 'DOVIWithELHDR10Plus'] : [])];
+  const dvProfile5 = can('video/mp4; codecs="dvh1.05.06"') ? ['DOVI'] : [];
+  return {
+    h264: ['SDR', 'DOVIWithSDR'],
+    hevc: ['SDR', ...hdrTypes, ...dvBase, ...dvProfile5],
+    av1: ['SDR', ...hdrTypes, ...dvBase],
+    vp9: ['SDR', ...hdrTypes],
+  };
+}
+
+/**
  * What this browser can play, in Jellyfin's DeviceProfile shape, so the server
  * sends files as they are when it can and converts them (HLS, H.264 + AAC) when it can't.
  */
@@ -1352,6 +1390,8 @@ export function browserProfile() {
     direct.push({ Container: 'mkv', Type: 'Video', VideoCodec: mp4Video.join(','), AudioCodec: audio.filter((a) => a !== 'alac').join(',') });
 
   const textSubs = ['srt', 'subrip', 'ass', 'ssa', 'vtt', 'webvtt', 'smi', 'ttml', 'mov_text', 'sub'];
+  const ranges = videoRanges(can, ua, chromium);
+  const rangeIs = (types: string[]) => ({ Condition: 'EqualsAny', Property: 'VideoRangeType', Value: types.join('|'), IsRequired: false });
   profileCache = {
     Name: 'Marquee (browser)',
     MaxStreamingBitrate: MAX_BITRATE,
@@ -1373,7 +1413,14 @@ export function browserProfile() {
     ContainerProfiles: [],
     CodecProfiles: [
       // Browsers decode 8-bit H.264 only.
-      { Type: 'Video', Codec: 'h264', Conditions: [{ Condition: 'LessThanEqual', Property: 'VideoBitDepth', Value: '8', IsRequired: false }] },
+      {
+        Type: 'Video',
+        Codec: 'h264',
+        Conditions: [{ Condition: 'LessThanEqual', Property: 'VideoBitDepth', Value: '8', IsRequired: false }, rangeIs(ranges.h264)],
+      },
+      { Type: 'Video', Codec: 'hevc', Conditions: [rangeIs(ranges.hevc)] },
+      { Type: 'Video', Codec: 'av1', Conditions: [rangeIs(ranges.av1)] },
+      { Type: 'Video', Codec: 'vp9', Conditions: [rangeIs(ranges.vp9)] },
     ],
     // Text subtitles come as WebVTT beside the video; picture subtitles get burned in when chosen.
     SubtitleProfiles: textSubs.map((Format) => ({ Format, Method: 'External' })),

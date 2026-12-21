@@ -1,7 +1,9 @@
 package io.github.godyeh.marquee.data
 
 import android.content.Context
+import android.media.MediaCodecInfo
 import android.media.MediaCodecList
+import android.os.Build
 import android.security.keystore.KeyGenParameterSpec
 import android.security.keystore.KeyProperties
 import android.util.Base64
@@ -165,19 +167,51 @@ object DeviceCapsProbe {
         "audio/raw" to "pcm_s16le",
     )
 
+    /** MediaCodecInfo.CodecProfileLevel's Dolby Vision profiles, by profile number (5: DvheStn, 7: DvheDtb, 8: DvheSt). */
+    private val DOLBY_VISION = mapOf(0x20 to 5, 0x80 to 7, 0x100 to 8)
+
+    /** CodecProfileLevel values of 10-bit profiles, by codec (literals: some constants are newer than minSdk). */
+    private val TEN_BIT = mapOf(
+        "h264" to setOf(0x10), // AVCProfileHigh10
+        "hevc" to setOf(0x2, 0x1000, 0x2000), // Main10, Main10HDR10, Main10HDR10Plus
+        "vp9" to setOf(0x4, 0x8, 0x1000, 0x2000, 0x4000, 0x8000), // Profile2/3 and their HDR forms
+        "av1" to setOf(0x2, 0x1000, 0x2000), // Main10, Main10HDR10, Main10HDR10Plus
+    )
+
+    private fun hardware(info: MediaCodecInfo): Boolean =
+        if (Build.VERSION.SDK_INT >= 29) info.isHardwareAccelerated
+        else !info.name.lowercase().let { it.startsWith("omx.google.") || it.startsWith("c2.android.") || it.startsWith("c2.google.") }
+
     fun probe(): DeviceCaps {
         val video = linkedSetOf("h264")
         val audio = linkedSetOf("aac", "mp3", "flac", "opus", "vorbis") // ExoPlayer decodes these in software
+        val dolbyVision = mutableSetOf<Int>()
+        val tenBit = mutableSetOf<String>()
+        // The largest picture per codec: hardware decoders' when there are any (a software decoder
+        // may take 4K but can't keep up with it), else software ones'.
+        val hard = mutableMapOf<String, DeviceCaps.Size>()
+        val soft = mutableMapOf<String, DeviceCaps.Size>()
+        val bigger = { a: DeviceCaps.Size, b: DeviceCaps.Size -> DeviceCaps.Size(maxOf(a.width, b.width), maxOf(a.height, b.height)) }
         runCatching {
             for (info in MediaCodecList(MediaCodecList.REGULAR_CODECS).codecInfos) {
                 if (info.isEncoder) continue
                 for (type in info.supportedTypes) {
-                    VIDEO[type.lowercase()]?.let { video += it }
-                    AUDIO[type.lowercase()]?.let { audio += it }
+                    val t = type.lowercase()
+                    AUDIO[t]?.let { audio += it }
+                    val caps = runCatching { info.getCapabilitiesForType(type) }.getOrNull()
+                    if (t == "video/dolby-vision") caps?.profileLevels?.forEach { pl -> DOLBY_VISION[pl.profile]?.let(dolbyVision::add) }
+                    val codec = VIDEO[t] ?: continue
+                    video += codec
+                    if (caps == null) continue
+                    if (caps.profileLevels.any { it.profile in TEN_BIT[codec].orEmpty() }) tenBit += codec
+                    caps.videoCapabilities?.let { vc ->
+                        val size = DeviceCaps.Size(vc.supportedWidths.upper, vc.supportedHeights.upper)
+                        (if (hardware(info)) hard else soft).merge(codec, size, bigger)
+                    }
                 }
             }
         }
         if ("pcm_s16le" in audio) audio += listOf("pcm_s24le", "pcm_s16be")
-        return DeviceCaps(video, audio)
+        return DeviceCaps(video, audio, dolbyVision = dolbyVision, maxSize = soft + hard, tenBit = tenBit)
     }
 }

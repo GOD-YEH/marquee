@@ -107,6 +107,34 @@ class PlaybackRulesTest {
         assertEquals("aac,ac3", d["AudioCodec"]!!.jsonPrimitive.content)
     }
 
+    @Test fun profileKeepsDolbyVisionProfile5FromPhonesWithoutTheDecoder() {
+        fun hevcRanges(caps: DeviceCaps): List<String> {
+            val p = deviceProfile(caps)["CodecProfiles"]!!.jsonArray.map { it.jsonObject }.first { it["Codec"]!!.jsonPrimitive.content == "hevc" }
+            val c = p["Conditions"]!!.jsonArray.map { it.jsonObject }.first { it["Property"]!!.jsonPrimitive.content == "VideoRangeType" }
+            return c["Value"]!!.jsonPrimitive.content.split("|")
+        }
+        val plain = DeviceCaps(setOf("h264", "hevc"), setOf("aac"))
+        assertTrue("HDR10" in hevcRanges(plain) && "DOVIWithHDR10" in hevcRanges(plain))
+        assertFalse("DOVI" in hevcRanges(plain))
+        assertFalse("DOVIWithEL" in hevcRanges(plain))
+        assertTrue("DOVI" in hevcRanges(plain.copy(dolbyVision = setOf(5, 8))))
+    }
+
+    @Test fun profileLimitsSizeAndBitDepthToTheDecoder() {
+        val caps = DeviceCaps(
+            setOf("h264", "hevc"), setOf("aac"),
+            maxSize = mapOf("hevc" to DeviceCaps.Size(1920, 1088)), tenBit = setOf("hevc"),
+        )
+        val profiles = deviceProfile(caps)["CodecProfiles"]!!.jsonArray.map { it.jsonObject }
+        fun conds(codec: String) = profiles.first { it["Codec"]!!.jsonPrimitive.content == codec }["Conditions"]!!.jsonArray
+            .associate { it.jsonObject["Property"]!!.jsonPrimitive.content to it.jsonObject["Value"]!!.jsonPrimitive.content }
+        assertEquals("1920", conds("hevc")["Width"])
+        assertEquals("1088", conds("hevc")["Height"])
+        assertFalse("VideoBitDepth" in conds("hevc"))
+        assertEquals("8", conds("h264")["VideoBitDepth"]) // no 10-bit H.264 decoder
+        assertFalse(profiles.any { it["Codec"]!!.jsonPrimitive.content == "av1" }) // not decodable here
+    }
+
     @Test fun thumbnailTiles() {
         val t = Thumbs("s", TrickplayInfo(width = 320, tileWidth = 10, tileHeight = 10, thumbnailCount = 250, interval = 10_000))
         assertEquals(Triple(0, 0, 0), t.tileAt(0.0))

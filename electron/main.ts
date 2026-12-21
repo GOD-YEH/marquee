@@ -1,4 +1,4 @@
-import { app, BrowserWindow, dialog, ipcMain, Menu, net, protocol, safeStorage, screen, shell } from 'electron';
+import { app, BrowserWindow, dialog, ipcMain, Menu, net, protocol, safeStorage, screen, session as electronSession, shell } from 'electron';
 import fs from 'node:fs';
 import path from 'node:path';
 import { pathToFileURL } from 'node:url';
@@ -87,33 +87,51 @@ function rememberTracks(seriesId: string, patch: { audio?: AudioChoice; sub?: Su
   saveSettings({ ...s, trackMemory: withChoice(s.trackMemory, seriesId, patch) });
 }
 
-/** The signed-in account, read from disk once and kept as it changes (downloads ask often). */
-let sessionCache: Session | null | undefined;
+/** The signed-in account, read from disk once at start (loadSession) and kept as it changes (downloads ask often). */
+let sessionCache: Session | null = null;
 function currentSession(): Session | null {
-  if (sessionCache === undefined) sessionCache = loadSession();
   return sessionCache;
 }
 
-function loadSession(): Session | null {
+/** Reads the saved sign-in, encrypted with the system keychain where there is one. Called once, before the window opens. */
+async function loadSession() {
+  let raw: Buffer;
   try {
-    const raw = fs.readFileSync(sessionFile());
-    const json = safeStorage.isEncryptionAvailable() ? safeStorage.decryptString(raw) : raw.toString('utf8');
-    return JSON.parse(json);
+    raw = await fs.promises.readFile(sessionFile());
   } catch {
-    return null;
+    return;
+  }
+  try {
+    if (await safeStorage.isAsyncEncryptionAvailable()) {
+      const { result, shouldReEncrypt } = await safeStorage.decryptStringAsync(raw);
+      sessionCache = JSON.parse(result);
+      // The keychain's key changed; store the sign-in again under the new one.
+      if (shouldReEncrypt) saveSession(sessionCache);
+      return;
+    }
+  } catch {
+    // Saved before encryption was available here; read it as it is below.
+  }
+  try {
+    sessionCache = JSON.parse(raw.toString('utf8'));
+  } catch {
+    sessionCache = null;
   }
 }
 
+/** Writes go one after another, so a quick sign-out and sign-in can't land out of order. */
+let sessionWrites: Promise<void> = Promise.resolve();
 function saveSession(s: Session | null) {
   sessionCache = s;
-  if (!s) {
-    fs.rmSync(sessionFile(), { force: true });
-    return;
-  }
-  const json = JSON.stringify(s);
-  const data = safeStorage.isEncryptionAvailable() ? safeStorage.encryptString(json) : Buffer.from(json, 'utf8');
-  fs.mkdirSync(dataDir(), { recursive: true });
-  fs.writeFileSync(sessionFile(), data);
+  sessionWrites = sessionWrites
+    .then(async () => {
+      if (!s) return fs.promises.rm(sessionFile(), { force: true });
+      const json = JSON.stringify(s);
+      const data = (await safeStorage.isAsyncEncryptionAvailable()) ? await safeStorage.encryptStringAsync(json) : Buffer.from(json, 'utf8');
+      await fs.promises.mkdir(dataDir(), { recursive: true });
+      await fs.promises.writeFile(sessionFile(), data);
+    })
+    .catch((e) => console.error('Saving the sign-in failed:', e));
 }
 
 // ---------- mpv location ----------
@@ -178,13 +196,37 @@ const playerWindows = new PlayerWindows(path.join(__dirname, 'preload.js'), load
 /** Where new downloads go: the folder chosen in Settings, else Marquee in Videos (Movies on a Mac). */
 const downloadFolder = () => loadSettings().downloadFolder || path.join(app.getPath('videos'), 'Marquee');
 
+/** The sign-in header for the main process's own requests (the only form Jellyfin 12 accepts, with ApiKey). */
+const authHeader = (s: Session) =>
+  `MediaBrowser Client="Marquee", Device="${process.platform === 'darwin' ? 'Mac' : 'Windows'}", DeviceId="${loadSettings().deviceId}", ` +
+  `Version="${app.getVersion()}", Token="${s.token}"`;
+
+/** Whether an address is on the signed-in server (which may sit under a path, as https://host/jellyfin). */
+function onServer(url: string, server: string) {
+  const base = server.replace(/\/+$/, '');
+  return url.startsWith(base + '/') || url === base;
+}
+
+/**
+ * The page's requests to the signed-in server that it can't add headers to itself (the video, scrub
+ * thumbnails, subtitle fonts) get the sign-in header here, so the token never rides in an address.
+ * Requests that already carry one (the page's API calls) are left alone.
+ */
+function signServerRequests() {
+  electronSession.defaultSession.webRequest.onBeforeSendHeaders((details, done) => {
+    const s = currentSession();
+    const headers = details.requestHeaders;
+    if (s && onServer(details.url, s.server) && !Object.keys(headers).some((k) => k.toLowerCase() === 'authorization'))
+      headers.Authorization = authHeader(s);
+    done({ requestHeaders: headers });
+  });
+}
+
 const downloads = new Downloads({
   file: path.join(dataDir(), 'downloads.json'),
   folder: downloadFolder,
   session: currentSession,
-  authHeader: (s) =>
-    `MediaBrowser Client="Marquee", Device="${process.platform === 'darwin' ? 'Mac' : 'Windows'}", DeviceId="${loadSettings().deviceId}", ` +
-    `Version="${app.getVersion()}", Token="${s.token}"`,
+  authHeader,
   // The Mac app's in-page player can't read subtitles from inside the file; mpv can.
   saveEmbeddedSubtitles: process.platform === 'darwin',
   emit: (info) => {
@@ -360,7 +402,7 @@ function createWindow() {
   }
 }
 
-ipcMain.handle('session:get', () => loadSession());
+ipcMain.handle('session:get', () => currentSession());
 ipcMain.handle('session:set', (_e, s: Session | null) => {
   saveSession(s);
   // Someone else's downloads wait for them; the new person's carry on.
@@ -510,10 +552,12 @@ ipcMain.on('window:buttons', (e, show: boolean) => {
 app.on('second-instance', showMainWindow);
 
 if (isFirstInstance)
-  app.whenReady().then(() => {
+  app.whenReady().then(async () => {
     protocol.handle(THUMBS_SCHEME, (req) => playback.thumbnailSheet(req.url));
     protocol.handle(APP_SCHEME, serveApp);
     protocol.handle(MEDIA_SCHEME, (req) => downloads.serve(req));
+    signServerRequests();
+    await loadSession();
     // Downloads left waiting when Marquee last closed carry on.
     downloads.kick();
     setAppMenu();

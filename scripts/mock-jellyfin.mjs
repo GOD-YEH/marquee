@@ -360,9 +360,20 @@ const send = (res, code, body, type = 'application/json') => {
   res.writeHead(code, { 'Content-Type': type, ...CORS });
   res.end(body === undefined ? '' : typeof body === 'string' || Buffer.isBuffer(body) ? body : JSON.stringify(body));
 };
+// Like Jellyfin 12, which accepts only the Authorization header (MediaBrowser scheme) and the ApiKey
+// parameter. MOCK_LEGACY_AUTH=1 also takes the old ways (X-Emby-Token, X-Emby-Authorization, api_key),
+// as Jellyfin 10.x and a 12 server with EnableLegacyAuthorization switched back on do.
+const LEGACY_AUTH = process.env.MOCK_LEGACY_AUTH === '1';
 const authed = (req, q) => {
-  const h = `${req.headers.authorization || ''} ${req.headers['x-emby-authorization'] || ''}`;
-  return h.includes(`Token="${TOKEN}"`) || req.headers['x-emby-token'] === TOKEN || q.get('api_key') === TOKEN;
+  const a = req.headers.authorization || '';
+  if (/^MediaBrowser\s/i.test(a) && a.includes(`Token="${TOKEN}"`)) return true;
+  if (q.get('ApiKey') === TOKEN) return true;
+  if (!LEGACY_AUTH) {
+    if (req.headers['x-emby-token'] || req.headers['x-emby-authorization'] || q.get('api_key'))
+      log(`refused  old sign-in method (${req.headers['x-emby-token'] ? 'X-Emby-Token' : req.headers['x-emby-authorization'] ? 'X-Emby-Authorization' : 'api_key'}) on ${req.url.split('?')[0]}`);
+    return false;
+  }
+  return (req.headers['x-emby-authorization'] || '').includes(`Token="${TOKEN}"`) || req.headers['x-emby-token'] === TOKEN || q.get('api_key') === TOKEN;
 };
 const readBody = (req) =>
   new Promise((r) => {
@@ -434,7 +445,7 @@ const server = http.createServer(async (req, res) => {
     const code = String(100000 + Math.floor(Math.random() * 900000));
     const secret = randomBytes(16).toString('hex');
     quickRequests.set(secret, { code, approved: false });
-    log(`quick    code=${code}  approve: curl -X POST "http://127.0.0.1:${PORT}/QuickConnect/Authorize?code=${code}" -H "X-Emby-Token: ${TOKEN}"`);
+    log(`quick    code=${code}  approve: curl -X POST "http://127.0.0.1:${PORT}/QuickConnect/Authorize?code=${code}" -H 'Authorization: MediaBrowser Token="${TOKEN}"'`);
     return send(res, 200, { Secret: secret, Code: code, Authenticated: false, DateAdded: iso(Date.now()) });
   }
   if (p === '/QuickConnect/Connect') {
@@ -453,7 +464,7 @@ const server = http.createServer(async (req, res) => {
     return send(res, 200, art(it, parts[3]), 'image/svg+xml');
   }
 
-  // ---- everything else needs the token (mpv sends it as X-Emby-Token)
+  // ---- everything else needs the token: the Authorization header or ApiKey, as on Jellyfin 12
   if (!authed(req, q)) {
     log(`401 ${req.method} ${p}`);
     return send(res, 401, { error: 'unauthorized' });
