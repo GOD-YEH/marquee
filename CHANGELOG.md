@@ -212,7 +212,8 @@ The first public release: a Jellyfin player for Windows 10 and 11 that plays vid
 - Skip Intro (Enter), Up Next (N) and the next episode playing on its own.
 - Subtitle styling: any installed font (including Chinese, Japanese and Korean), colour, outline, position and delay.
 
-[Unreleased]: https://github.com/GOD-YEH/marquee/compare/v0.6.1...HEAD
+[Unreleased]: https://github.com/GOD-YEH/marquee/compare/v0.6.2...HEAD
+[0.6.2]: https://github.com/GOD-YEH/marquee/compare/v0.6.1...v0.6.2
 [0.6.1]: https://github.com/GOD-YEH/marquee/compare/v0.6.0...v0.6.1
 [0.6.0]: https://github.com/GOD-YEH/marquee/compare/v0.5.1...v0.6.0
 [0.5.1]: https://github.com/GOD-YEH/marquee/compare/v0.5.0...v0.5.1
