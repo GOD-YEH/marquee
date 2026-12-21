@@ -99,6 +99,8 @@ const api = {
     windowButtons: (show: boolean) => ipcRenderer.send('window:buttons', show),
     /** macOS: shape the window to the video's picture (no black bars), or with null put it back as it was. */
     fitVideo: (size: { width: number; height: number } | null) => ipcRenderer.send('window:fit-video', size),
+    /** macOS controls window: let clicks through to the main window while the pointer is on its top strip (electron/macControls.ts). */
+    passThrough: (on: boolean) => ipcRenderer.send('overlay:pass-through', on),
     onKey: (cb: (key: string) => void) => {
       const fn = (_: unknown, k: string) => cb(k);
       ipcRenderer.on('overlay:key', fn);

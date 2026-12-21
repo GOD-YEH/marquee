@@ -917,15 +917,13 @@ html.overlay-mode body {
 .ov.native-glass .g.solid {
   background: rgba(24, 24, 28, 0.72);
 }
-/* The window drags by its top edge, as a title bar would (Close stays clickable). */
+/* The window drags by its top edge, as a title bar would (Close stays clickable). The controls are in
+   a window of their own over the main one (electron/macControls.ts), so this strip lets clicks through
+   to the main window, whose page drags it (.wp-drag in src/web/web.css). */
 .ov.mac .ov-drag {
   position: absolute;
   inset: 0 0 auto;
   height: 40px;
-  -webkit-app-region: drag;
-}
-.ov.mac .ov-close {
-  -webkit-app-region: no-drag;
 }
 
 @media (prefers-reduced-motion: reduce) {

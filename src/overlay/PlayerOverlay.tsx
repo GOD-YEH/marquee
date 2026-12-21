@@ -163,6 +163,24 @@ export default function PlayerOverlay() {
   }, [visible]);
   useEffect(() => () => void (IS_MAC_APP && window.marquee.overlay.windowButtons(true)), []);
 
+  // Mac controls window: on the top strip, clicks go through to the main window, for its buttons and
+  // to drag it (electron/macControls.ts). The pointer's moves still arrive, so leaving the strip ends it.
+  useEffect(() => {
+    if (!NATIVE_GLASS) return;
+    let passing = false;
+    const onMove = (e: MouseEvent) => {
+      const on = !!(e.target as Element | null)?.closest?.('.ov-drag');
+      if (on === passing) return;
+      passing = on;
+      window.marquee.overlay.passThrough(on);
+    };
+    window.addEventListener('mousemove', onMove);
+    return () => {
+      window.removeEventListener('mousemove', onMove);
+      if (passing) window.marquee.overlay.passThrough(false);
+    };
+  }, []);
+
   // Lift subtitles above the control bar while it's showing (like Infuse), back down when it hides.
   useEffect(() => {
     const apply = () => {

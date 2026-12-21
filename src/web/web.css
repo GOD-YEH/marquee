@@ -43,6 +43,14 @@
 .web-player.native-controls.leaving {
   animation-name: fade-out;
 }
+/* Mac app: the window drags by the player's top edge. The controls' window lets clicks on that strip
+   through to this page (electron/macControls.ts); the window buttons sit on it too. */
+.web-player .wp-drag {
+  position: absolute;
+  inset: 0 0 auto;
+  height: 40px;
+  -webkit-app-region: drag;
+}
 @keyframes fade-out {
   to {
     opacity: 0;

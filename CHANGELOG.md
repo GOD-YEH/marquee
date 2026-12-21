@@ -6,6 +6,14 @@ Releases are on [GitHub Releases](https://github.com/GOD-YEH/marquee/releases): 
 
 ## [Unreleased]
 
+## [0.6.2] - 2026-12-21
+
+A fix for the Mac app. Windows, the web version and Android are the same as 0.6.1 apart from the version number.
+
+### Fixed
+
+- **The Mac player's Liquid Glass controls look right again.** Since 0.6.1, on macOS 26 the glass control bar and the Close button showed faded copies of their own icons and time above and below them, and the controls looked dim. The controls now sit in their own see-through window just above the video, with the real glass between them and the picture, as before 0.6.1. The window's close, minimise and full-screen buttons, dragging the window by its top edge, and Close Window, Minimize and Toggle Full Screen in the menus work as they did.
+
 ## [0.6.1] - 2026-12-21
 
 ### Fixed
@@ -204,7 +212,8 @@ The first public release: a Jellyfin player for Windows 10 and 11 that plays vid
 - Skip Intro (Enter), Up Next (N) and the next episode playing on its own.
 - Subtitle styling: any installed font (including Chinese, Japanese and Korean), colour, outline, position and delay.
 
-[Unreleased]: https://github.com/GOD-YEH/marquee/compare/v0.6.1...HEAD
+[Unreleased]: https://github.com/GOD-YEH/marquee/compare/v0.6.2...HEAD
+[0.6.2]: https://github.com/GOD-YEH/marquee/compare/v0.6.1...v0.6.2
 [0.6.1]: https://github.com/GOD-YEH/marquee/compare/v0.6.0...v0.6.1
 [0.6.0]: https://github.com/GOD-YEH/marquee/compare/v0.5.1...v0.6.0
 [0.5.1]: https://github.com/GOD-YEH/marquee/compare/v0.5.0...v0.5.1
