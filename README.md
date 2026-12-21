@@ -86,7 +86,8 @@ In every app: uses Jellyfin 10.10+ media segments, and the next episode plays au
 | 🔬 **Upscaling** | Web and Mac: videos smaller than the screen are enlarged with AMD FidelityFX Super Resolution on the graphics chip, so edges stay crisp instead of going soft (switch in the player's Video settings) |
 | 🫧 **Liquid Glass** | Mac (macOS 26+): the player's controls sit on the system's own clear glass over the video |
 | ⌨️ **Your own keys** | Change any player shortcut in Settings: click it and press the new key |
-| 📱 **On Android** | Downloads to watch offline (the app opens without a connection, and where you stop syncs back), picture-in-picture, notification and lock-screen controls, swipe to scrub or change volume and brightness, double-tap to skip 10 s, updates itself from GitHub releases |
+| ⬇️ **Downloads** | Mac, Windows and Android: download movies, episodes or a whole season to watch without a connection, into a folder you choose on a computer. Marquee opens offline, and where you stop syncs back once the server is there |
+| 📱 **On Android** | Picture-in-picture, notification and lock-screen controls, swipe to scrub or change volume and brightness, double-tap to skip 10 s, updates itself from GitHub releases |
 | 🔑 **Sign in** | Password or Quick Connect (approve a 6-digit code in another Jellyfin app) |
 | 🔄 **Updates** | Windows: the installed version updates itself from GitHub releases; the portable one tells you when a new version is out |
 
