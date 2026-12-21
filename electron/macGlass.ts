@@ -1,10 +1,13 @@
 // macOS 26 and later: real Liquid Glass (AppKit's NSGlassEffectView) behind the player's controls.
 //
 // The Mac app's video plays in the main page. While it plays, the controls are drawn in a second,
-// transparent web view on top (see macControls in main.ts). Between the two sit NSGlassEffectViews,
-// one per glass control, so the system glass bends and blurs the video itself. They're placed
-// inside the main page's own view, above its content, which keeps them below the controls' view
-// whatever order Chromium later gives the window's top-level views.
+// transparent window just above it (macControls.ts). The NSGlassEffectViews, one per glass control,
+// sit in the main window over the video, so the system glass bends and blurs the video itself, and
+// the controls window draws the controls on top of the glass.
+//
+// They can't share one window: since Electron 35 a window draws all its web pages into a single
+// layer at the bottom of the window, so a native view placed anywhere in it lands above every page,
+// the controls included (that drew the controls' contents twice, through and around the glass).
 //
 // AppKit is reached through the Objective-C runtime with koffi (already used on Windows), so no
 // native module has to be compiled. Everything here runs on the main thread, as AppKit requires.
@@ -75,6 +78,19 @@ function runtime(): Runtime | null {
 }
 
 export const glassAvailable = () => !!runtime();
+
+/**
+ * Makes `win` the main window again, leaving the keyboard where it is. While a video plays, the
+ * player's controls window (macControls.ts) takes the keyboard, and AppKit makes the key window the
+ * main one too, which greys out the video window's close, minimise and zoom buttons. The key window
+ * and the main window can be different ones (as with a panel), so the video window gets main back.
+ */
+export function makeMainWindow(win: BrowserWindow) {
+  const r = runtime();
+  if (!r || win.isDestroyed()) return;
+  const nsWindow = r.id(koffi.decode(win.getNativeWindowHandle(), 'void *'), r.sel('window'));
+  r.send(nsWindow, r.sel('makeMainWindow'));
+}
 
 /**
  * How each kind of glass looks, following Apple's advice for media apps:

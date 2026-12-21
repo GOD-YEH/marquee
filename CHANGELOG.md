@@ -6,6 +6,14 @@ Releases are on [GitHub Releases](https://github.com/GOD-YEH/marquee/releases): 
 
 ## [Unreleased]
 
+## [0.6.2] - 2026-12-21
+
+A fix for the Mac app. Windows, the web version and Android are the same as 0.6.1 apart from the version number.
+
+### Fixed
+
+- **The Mac player's Liquid Glass controls look right again.** Since 0.6.1, on macOS 26 the glass control bar and the Close button showed faded copies of their own icons and time above and below them, and the controls looked dim. The controls now sit in their own see-through window just above the video, with the real glass between them and the picture, as before 0.6.1. The window's close, minimise and full-screen buttons, dragging the window by its top edge, and Close Window, Minimize and Toggle Full Screen in the menus work as they did.
+
 ## [0.6.1] - 2026-12-21
 
 ### Fixed

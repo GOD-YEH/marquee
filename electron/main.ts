@@ -281,6 +281,11 @@ const playback = new Playback({
  * and Linux hide the menu bar under the custom title bar, so the released app has none.
  * Development builds keep reload and devtools.
  */
+/** The app's window for `w`: the player's controls window (macOS) stands for the main window it sits on. */
+function appWindow(w: BrowserWindow | null | undefined): BrowserWindow | null {
+  return w && !macControls?.isControls(w) ? w : win;
+}
+
 function setAppMenu() {
   const dev = !app.isPackaged;
   if (process.platform !== 'darwin') {
@@ -290,13 +295,43 @@ function setAppMenu() {
   const devItems: Electron.MenuItemConstructorOptions[] = dev
     ? [{ role: 'reload' }, { role: 'forceReload' }, { role: 'toggleDevTools' }, { type: 'separator' }]
     : [];
+  // File, View and Window act on the window in front. With a video playing that's the controls'
+  // window (electron/macControls.ts), which stands for the main one, so these say which window they mean.
+  const front = () => appWindow(BrowserWindow.getFocusedWindow());
   Menu.setApplicationMenu(
     Menu.buildFromTemplate([
       { role: 'appMenu' },
-      { role: 'fileMenu' },
+      { label: 'File', submenu: [{ label: 'Close Window', accelerator: 'Command+W', click: () => front()?.close() }] },
       { role: 'editMenu' },
-      { label: 'View', submenu: [...devItems, { role: 'togglefullscreen' }] },
-      { role: 'windowMenu' },
+      {
+        label: 'View',
+        submenu: [
+          ...devItems,
+          {
+            label: 'Toggle Full Screen',
+            accelerator: 'Control+Command+F',
+            click: () => {
+              const w = front();
+              w?.setFullScreen(!w.isFullScreen());
+            },
+          },
+        ],
+      },
+      {
+        role: 'window',
+        submenu: [
+          { label: 'Minimize', accelerator: 'Command+M', click: () => front()?.minimize() },
+          {
+            label: 'Zoom',
+            click: () => {
+              const w = front();
+              if (w) w.isMaximized() ? w.unmaximize() : w.maximize();
+            },
+          },
+          { type: 'separator' },
+          { role: 'front' },
+        ],
+      },
     ]),
   );
 }
@@ -489,6 +524,7 @@ ipcMain.on('update:install', () => updater.install());
 ipcMain.handle('overlay:get-state', (e) => (macControls?.owns(e.sender) ? macControls.getState() : playback.getState()));
 ipcMain.on('overlay:cmd', (e, c: OverlayCommand) => (macControls?.owns(e.sender) ? macControls.command(c) : playback.command(c)));
 ipcMain.on('overlay:glass', (e, layout: GlassLayout) => (macControls?.owns(e.sender) ? macControls.setGlass(layout) : playback.setGlass(layout)));
+ipcMain.on('overlay:pass-through', (e, on: boolean) => macControls?.owns(e.sender) && macControls.passThrough(!!on));
 // Mac app: the page's player reports to the controls view, and asks for fullscreen (a page can't
 // itself, as the click that asked was in the controls view).
 ipcMain.handle('mac-player:native', () => !!macControls);
@@ -546,7 +582,7 @@ ipcMain.on('window:fit-video', (e, size: { width: number; height: number } | nul
   fitWindow(w);
 });
 ipcMain.on('window:buttons', (e, show: boolean) => {
-  if (process.platform === 'darwin') (BrowserWindow.fromWebContents(e.sender) ?? win)?.setWindowButtonVisibility(!!show);
+  if (process.platform === 'darwin') appWindow(BrowserWindow.fromWebContents(e.sender))?.setWindowButtonVisibility(!!show);
 });
 
 app.on('second-instance', showMainWindow);

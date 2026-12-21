@@ -1,22 +1,32 @@
-// macOS: the player's controls in their own transparent web view over the video, with real Liquid
+// macOS: the player's controls in their own transparent window over the video, with real Liquid
 // Glass between the two (macGlass.ts). The video and its engine stay in the main page
-// (src/macPlayer.ts); this view runs the same controls as the Windows overlay window (src/overlay),
+// (src/macPlayer.ts); this window runs the same controls as the Windows overlay window (src/overlay),
 // and the main process passes state one way and commands the other:
 //
-//   main page (engine) --mac-player:state--> here --overlay:state--> controls view
-//   controls view --overlay:cmd--> here --mac-player:cmd--> main page (engine)
+//   main page (engine) --mac-player:state--> here --overlay:state--> controls window
+//   controls window --overlay:cmd--> here --mac-player:cmd--> main page (engine)
+//
+// A window, not a view in the main one: since Electron 35, Chromium draws every web view of a window
+// into one layer at the bottom of it, so glass placed in the window covers the controls as well as the
+// video (it tints them and bends them at its edges). The glass stays in the main window over the video,
+// and this window, a child of the main one, draws the controls above it. It moves with the main
+// window and is sized to its content. While the pointer is on the top strip (the window buttons and
+// the bar the window drags by), this window lets clicks through to the main one (passThrough).
 //
 // Used only where AppKit has NSGlassEffectView (macOS 26 and later); elsewhere the controls stay in
 // the page with CSS glass.
-import { WebContentsView, type BrowserWindow, type WebContents } from 'electron';
-import { MacGlass } from './macGlass';
+import { app, BrowserWindow, type WebContents } from 'electron';
+import { MacGlass, makeMainWindow } from './macGlass';
 import type { GlassLayout, OverlayCommand, OverlayState } from './types';
 
 export class MacControls {
-  private view: WebContentsView | null = null;
+  private child: BrowserWindow | null = null;
   private glass: MacGlass;
   private state: OverlayState | null = null;
   private shown = false;
+  private passing = false;
+  /** The main window is closing or the app quitting, so the controls window may close too. */
+  private closing = false;
 
   constructor(
     private win: BrowserWindow,
@@ -26,53 +36,106 @@ export class MacControls {
     this.glass = new MacGlass(win);
     const fit = () => this.fit();
     win.on('resize', fit);
+    win.on('move', fit);
     win.on('enter-full-screen', fit);
     win.on('leave-full-screen', fit);
-    win.on('closed', () => this.glass.dispose());
+    win.on('close', () => (this.closing = true));
+    app.on('before-quit', () => (this.closing = true));
+    win.on('closed', () => {
+      this.glass.dispose();
+      if (this.child && !this.child.isDestroyed()) this.child.destroy();
+      this.child = null;
+    });
   }
 
-  /** Whether an IPC message came from the controls view. */
+  /** The controls window, unless it was never made or is gone (quitting closes it before the page stops). */
+  private live() {
+    return this.child && !this.child.isDestroyed() ? this.child : null;
+  }
+
+  /** Whether an IPC message came from the controls. */
   owns(sender: WebContents) {
-    return !!this.view && sender === this.view.webContents;
+    return !!this.live() && sender === this.child!.webContents;
+  }
+
+  /** Whether `w` is the controls window, so commands meant for "the window" go to the main one. */
+  isControls(w: BrowserWindow | null | undefined) {
+    return !!w && w === this.child;
   }
 
   private create() {
-    const view = new WebContentsView({
+    const child = new BrowserWindow({
+      parent: this.win,
+      show: false,
+      frame: false,
+      transparent: true,
+      hasShadow: false,
+      resizable: false,
+      movable: false,
+      minimizable: false,
+      maximizable: false,
+      fullscreenable: false,
+      skipTaskbar: true,
+      // The first click works even when Marquee isn't the app in front, as it does in the main window.
+      acceptFirstMouse: true,
+      backgroundColor: '#00000000',
       webPreferences: { preload: this.preload, contextIsolation: true, sandbox: true, nodeIntegration: false },
     });
-    view.setBackgroundColor('#00000000');
-    view.webContents.setWindowOpenHandler(() => ({ action: 'deny' }));
-    view.webContents.on('will-navigate', (e) => e.preventDefault());
-    view.webContents.loadURL(this.url);
-    this.win.contentView.addChildView(view);
-    this.view = view;
+    child.webContents.setWindowOpenHandler(() => ({ action: 'deny' }));
+    child.webContents.on('will-navigate', (e) => e.preventDefault());
+    // Close Window (Command-W) with the controls in front closes Marquee's window, as it did before.
+    child.on('close', (e) => {
+      if (this.closing) return;
+      e.preventDefault();
+      this.win.close();
+    });
+    // It takes clicks and keys, but the video window stays the main one, so its close, minimise and
+    // zoom buttons keep their colour (Electron's focus event means "became the main window").
+    child.on('focus', () => makeMainWindow(this.win));
+    child.loadURL(this.url);
+    this.child = child;
   }
 
   private fit() {
-    if (!this.view) return;
-    const { width, height } = this.win.getContentBounds();
-    this.view.setBounds({ x: 0, y: 0, width, height });
+    const c = this.live();
+    if (c && !this.win.isDestroyed()) c.setBounds(this.win.getContentBounds());
   }
 
   /** The player opened or closed in the main page. */
   setActive(on: boolean) {
-    if (on === this.shown) return;
+    if (on === this.shown || this.win.isDestroyed()) return;
     this.shown = on;
     if (on) {
-      if (!this.view) this.create();
+      if (!this.child) this.create();
       this.fit();
-      this.view!.setVisible(true);
-      this.view!.webContents.focus();
+      this.passThrough(false);
+      this.child!.show();
+      this.child!.webContents.focus();
     } else {
-      this.view?.setVisible(false);
+      this.passThrough(false);
+      this.live()?.hide();
       this.glass.set([]);
+      this.win.focus();
       this.win.webContents.focus();
     }
   }
 
+  /**
+   * The pointer is on the top strip (on) or back over the video (off). On the strip, clicks go to the
+   * main window, for its buttons and to drag it; the controls still hear the pointer move, to show
+   * themselves and to say when it leaves. Off, they take clicks and keys again.
+   */
+  passThrough(on: boolean) {
+    const c = this.live();
+    if (!c || on === this.passing) return;
+    this.passing = on;
+    c.setIgnoreMouseEvents(on, { forward: true });
+    if (!on && this.shown && !c.isFocused()) c.focus();
+  }
+
   setState(s: OverlayState) {
     this.state = s;
-    this.view?.webContents.send('overlay:state', s);
+    this.live()?.webContents.send('overlay:state', s);
   }
 
   getState() {
@@ -80,11 +143,11 @@ export class MacControls {
   }
 
   command(c: OverlayCommand) {
-    this.win.webContents.send('mac-player:cmd', c);
+    if (!this.win.isDestroyed()) this.win.webContents.send('mac-player:cmd', c);
   }
 
   setGlass(layout: GlassLayout) {
-    // The controls report CSS pixels from the view's top-left, which is the window content's.
-    this.glass.set(this.shown ? layout.rects : []);
+    // The controls report CSS pixels from their window's top-left, which is the main window content's.
+    if (!this.win.isDestroyed()) this.glass.set(this.shown ? layout.rects : []);
   }
 }

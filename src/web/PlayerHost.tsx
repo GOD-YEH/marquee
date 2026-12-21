@@ -70,7 +70,7 @@ function Player({ engine, controls, leaving }: { engine: WebPlayer; controls: bo
       <canvas ref={canvasRef} className="web-upscale" aria-hidden="true" />
       <Subtitles engine={engine} video={videoRef} />
       <AssSubtitles engine={engine} video={videoRef} />
-      {controls && <PlayerOverlay />}
+      {controls ? <PlayerOverlay /> : <div className="wp-drag" />}
     </div>
   );
 }
