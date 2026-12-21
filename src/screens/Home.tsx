@@ -73,7 +73,7 @@ export default function Home() {
           </>
         )}
         {resume.error && saved > 0 ? (
-          <OfflineNote saved={saved} detail={resume.error} onRetry={retry} />
+          <OfflineNote saved={saved} onRetry={retry} />
         ) : (
           resume.error && <ErrorBox title="Couldn't load your library." detail={resume.error} onRetry={retry} />
         )}
@@ -107,15 +107,13 @@ export default function Home() {
 }
 
 /** Home without the server (desktop app): downloaded titles still play, and Downloads is a click away. */
-function OfflineNote({ saved, detail, onRetry }: { saved: number; detail: string; onRetry: () => void }) {
+function OfflineNote({ saved, onRetry }: { saved: number; onRetry: () => void }) {
   const { go } = useApp();
   const online = useOnline();
   return (
     <section className="offline-note" role="status">
       <h2>{online ? "Can't reach your server" : "You're offline"}</h2>
-      <p>
-        {online ? `${detail} ` : ''}Downloaded titles play as usual, and where you stop is sent to the server when it's back.
-      </p>
+      <p>Downloaded titles play as usual, and where you stop is sent to the server when it's back.</p>
       <div className="btns">
         <button className="btn primary" onClick={() => go({ name: 'downloads' })}>
           <DownloadIcon size={18} /> Go to Downloads

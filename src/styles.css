@@ -758,6 +758,10 @@ select option {
   height: 120px;
   min-height: 0;
 }
+/* With no picture to overlap (no server, nothing to feature), the rows start below the header. */
+.hero-empty + .rows {
+  margin-top: 0;
+}
 .hero-bg {
   position: absolute;
   inset: 0;

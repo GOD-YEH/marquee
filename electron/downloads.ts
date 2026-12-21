@@ -363,7 +363,7 @@ export class Downloads {
       if (saved.some((x) => x.index === sub.index)) continue;
       const file = `subtitle-${sub.index}.${sub.format}`;
       const url = `${s.server}/Videos/${encodeURIComponent(e.itemId)}/${encodeURIComponent(e.sourceId)}/Subtitles/${sub.index}/0/Stream.${sub.format}`;
-      if (await this.fetchSmall(s, url, path.join(e.folder, file))) saved.push({ index: sub.index, file });
+      if (await this.fetchSmall(s, url, file, e.folder)) saved.push({ index: sub.index, file });
       if (!this.entry(e.itemId)) return; // removed meanwhile
     }
     if (saved.length !== e.subtitles.length) this.change(e.itemId, (x) => ({ ...x, subtitles: saved }));
@@ -372,20 +372,26 @@ export class Downloads {
 
   private async fetchArt(s: Session, e: DownloadEntry) {
     const url = landscape(s.server, e.item);
-    if (url && (await this.fetchSmall(s, url, path.join(e.folder, 'art.jpg'))) && this.entry(e.itemId)) this.change(e.itemId, (x) => ({ ...x, art: 'art.jpg' }));
+    if (!url) return;
+    // Named for what arrives: servers send JPEG, some pictures are PNG or SVG.
+    const name = await this.fetchSmall(s, url, (type) => `art.${/png/.test(type) ? 'png' : /svg/.test(type) ? 'svg' : 'jpg'}`, e.folder);
+    if (name && this.entry(e.itemId)) this.change(e.itemId, (x) => ({ ...x, art: name }));
   }
 
-  private async fetchSmall(s: Session, url: string, to: string): Promise<boolean> {
+  /** Saves a small file (a subtitle, the artwork) into `folder`. Resolves to its name, or null. */
+  private async fetchSmall(s: Session, url: string, name: string | ((type: string) => string), folder: string): Promise<string | null> {
     try {
       const res = await fetch(url, { headers: { Authorization: this.opts.authHeader(s) }, signal: AbortSignal.timeout(REQUEST_TIMEOUT_MS * 4) });
-      if (!res.ok) return false;
+      if (!res.ok) return null;
       const data = Buffer.from(await res.arrayBuffer());
-      fs.mkdirSync(path.dirname(to), { recursive: true });
+      const file = typeof name === 'string' ? name : name(res.headers.get('content-type') || '');
+      const to = path.join(folder, file);
+      fs.mkdirSync(folder, { recursive: true });
       fs.writeFileSync(`${to}.part`, data);
       fs.renameSync(`${to}.part`, to);
-      return true;
+      return file;
     } catch {
-      return false;
+      return null;
     }
   }
 
@@ -405,7 +411,7 @@ export class Downloads {
     this.tries.delete(e.itemId);
     this.update(this.all.filter((x) => x !== e && !(x.itemId === e.itemId && x.server === e.server && x.userId === e.userId)));
     // Only the files Marquee made: the folder is somewhere the user chose, so nothing else in it is touched.
-    const files = [e.file, `${e.file}.part`, ...e.subtitles.map((x) => x.file), 'art.jpg', 'art.jpg.part'];
+    const files = [e.file, `${e.file}.part`, ...e.subtitles.map((x) => x.file), ...['jpg', 'png', 'svg'].flatMap((x) => [`art.${x}`, `art.${x}.part`])];
     // A moment first, so a stopped download has closed its file (Windows won't delete an open one).
     setTimeout(() => {
       try {
@@ -628,6 +634,8 @@ function contentType(name: string): string {
   if (ext === '.mov') return 'video/quicktime';
   if (ext === '.mkv') return 'video/x-matroska';
   if (ext === '.jpg') return 'image/jpeg';
+  if (ext === '.png') return 'image/png';
+  if (ext === '.svg') return 'image/svg+xml';
   if (ext === '.srt' || ext === '.ass' || ext === '.ssa' || ext === '.vtt') return 'text/plain; charset=utf-8';
   return 'application/octet-stream';
 }

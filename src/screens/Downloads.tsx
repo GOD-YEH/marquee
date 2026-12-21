@@ -131,7 +131,8 @@ function DownloadRow({ e, onMenu }: { e: DownloadEntry; onMenu: (x: number, y: n
       }}
     >
       <div className="dl-art">
-        <Img src={e.art ? mediaUrl(e, e.art) : undefined} alt={title} fallback={title} />
+        {/* Without artwork the picture stays blank: the title is right beside it. */}
+        <Img src={e.art ? mediaUrl(e, e.art) : undefined} alt={title} fallback="" />
         {done && watched > 0 && !e.played && (
           <div className="progress">
             <div style={{ width: `${watched}%` }} />
