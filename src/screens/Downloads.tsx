@@ -54,7 +54,7 @@ export default function Downloads() {
   const done = entries.filter((e) => e.state === 'done');
   const used = entries.reduce((n, e) => n + (e.state === 'done' ? e.total : e.bytes), 0);
   const sub = entries.length
-    ? [!online && 'Offline', done.length === 1 ? '1 title' : `${done.length} titles`, `${formatBytes(used)} on ${HERE}`, `${formatBytes(d.freeBytes)} free`]
+    ? [!online && 'Offline', done.length > 0 && (done.length === 1 ? '1 title' : `${done.length} titles`), `${formatBytes(used)} on ${HERE}`, `${formatBytes(d.freeBytes)} free`]
         .filter(Boolean)
         .join(' · ')
     : '';

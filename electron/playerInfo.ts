@@ -42,6 +42,31 @@ export function isHdr(source: any): boolean {
 /** Jellyfin counts time in ticks of 100 ns. */
 export const TICKS = 10_000_000;
 
+/** Whether `next`, the one after `episode` in the server's list, follows on from it: a show's specials come before its first season there. */
+export const followsOn = (episode: any, next: any): boolean =>
+  !!next && next.Id !== episode.Id && !(episode.ParentIndexNumber === 0 && next.ParentIndexNumber === 1 && next.IndexNumber === 1);
+
+/**
+ * Where a title carries on, in ticks: where it was left, or undefined (its start) when that's in its
+ * first half minute, or so near its end that there's nothing left to see.
+ */
+export function carryOn(item: any): number | undefined {
+  const at = item?.UserData?.PlaybackPositionTicks || 0;
+  const end = item?.RunTimeTicks || Infinity;
+  return at > 30 * TICKS && at < end - 10 * TICKS ? at : undefined;
+}
+
+/** Where Next (1) and Previous chapter (-1) go from `at` seconds; undefined in the last one. */
+export function chapterFrom(starts: number[], at: number, by: number): number | undefined {
+  // Previous goes to the start of this one, or of the one before when this one has only just begun.
+  return by > 0 ? starts.find((x) => x > at + 1) : (starts.filter((x) => x < at - 3).pop() ?? 0);
+}
+
+/** The name of the chapter that's on at `at` seconds; empty when it has none. */
+export function chapterAt(s: Pick<OverlayState, 'chapters' | 'chapterNames'>, at: number): string {
+  return (s.chapterNames?.[s.chapters.filter((x) => x <= at).length - 1] ?? '').trim();
+}
+
 /** The controls' state before a video has loaded. `extra` is what one player adds or changes. */
 export function blankState(extra: Partial<OverlayState> = {}): OverlayState {
   return {

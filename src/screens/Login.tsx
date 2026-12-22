@@ -149,9 +149,9 @@ export default function Login({ onLogin, relogin }: { onLogin: (s: Session) => v
       if (e?.answered) fail(`${e.message} Check the address and port.`);
       else if (IS_WEB && location.protocol === 'https:' && !/^https:/i.test(typed))
         // Browsers block an http:// server from a page served over https://.
-        fail(`Couldn't reach ${typed} over https. This page is served over https, so the browser won't connect to an http address. Use your server's https address.`);
-      else if (IS_WEB) fail(`Couldn't reach a Jellyfin server at ${typed}. Check the address, and that the server allows this site in its CORS settings.`);
-      else fail(`Couldn't reach a Jellyfin server at ${typed}. Check the address, and that this computer is on the same network.`);
+        fail(`Couldn’t reach ${typed} over https. This page is served over https, so the browser won’t connect to an http address. Use your server’s https address.`);
+      else if (IS_WEB) fail(`Couldn’t reach a Jellyfin server at ${typed}. Check the address, and that the server allows this site in its CORS settings.`);
+      else fail(`Couldn’t reach a Jellyfin server at ${typed}. Check the address, and that this computer is on the same network.`);
     } finally {
       setBusy('');
     }
@@ -164,7 +164,7 @@ export default function Login({ onLogin, relogin }: { onLogin: (s: Session) => v
       done.current({ ...(await login(server, name, password)), serverName });
     } catch (e: any) {
       setBusy('');
-      fail(e?.message || "Couldn't sign in.");
+      fail(e?.message || 'Couldn’t sign in.');
       pwField.current?.select();
     }
   };
@@ -188,7 +188,7 @@ export default function Login({ onLogin, relogin }: { onLogin: (s: Session) => v
       if (step === 'quick') setQuick(started);
       else show('quick', () => setQuick(started));
     } catch (e: any) {
-      fail(e?.status === 401 ? 'Quick Connect is turned off on this server.' : e?.message || "Couldn't start Quick Connect.");
+      fail(e?.status === 401 ? 'Quick Connect is turned off on this server.' : e?.message || 'Couldn’t start Quick Connect.');
     } finally {
       setBusy('');
     }
@@ -223,7 +223,7 @@ export default function Login({ onLogin, relogin }: { onLogin: (s: Session) => v
         {step === 'server' && (
           <form onSubmit={connect}>
             <h1>Connect to Jellyfin</h1>
-            <p className="muted">Enter your server's address.</p>
+            <p className="muted">Enter your server’s address.</p>
             <input
               autoFocus
               aria-label="Server address"
@@ -242,7 +242,7 @@ export default function Login({ onLogin, relogin }: { onLogin: (s: Session) => v
         {step === 'who' && (
           <div className="login-step">
             {backTo('server', 'Change Server')}
-            <h1>Who's Watching?</h1>
+            <h1>Who’s Watching?</h1>
             {where}
             <div className="login-people">
               {people?.map((u) => (
@@ -339,7 +339,7 @@ export default function Login({ onLogin, relogin }: { onLogin: (s: Session) => v
             <h1>Quick Connect</h1>
             {where}
             <p>
-              On a phone or computer where you're signed in to Jellyfin, open your user settings, choose <b>Quick Connect</b> and enter this
+              On a phone or computer where you’re signed in to Jellyfin, open your user settings, choose <b>Quick Connect</b> and enter this
               code:
             </p>
             {quick ? (

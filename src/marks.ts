@@ -11,7 +11,7 @@ export function useMarks(item: Item) {
   const played = !!data.Played;
   const favorite = !!data.IsFavorite;
   const run = (what: string, change: Promise<unknown>) =>
-    change.then(changed, (e) => notify(`Couldn't update ${what}. ${e?.message || e}`, 'error'));
+    change.then(changed, (e) => notify(`Couldn’t update ${what}. ${e?.message || e}`, 'error'));
   return {
     played,
     favorite,

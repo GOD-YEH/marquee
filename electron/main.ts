@@ -189,7 +189,7 @@ function resolveMpv(): string {
   const onPath = findOnPath('mpv.exe');
   if (onPath) return onPath;
   if (!app.isPackaged) console.error('mpv was not found: run "npm run fetch-mpv".');
-  throw new Error("Marquee's video player (mpv) is missing. Reinstall Marquee, or choose your own mpv in Settings.");
+  throw new Error('Marquee’s video player (mpv) is missing. Reinstall Marquee, or choose your own mpv in Settings.');
 }
 
 // ---------- Playback ----------
@@ -609,9 +609,9 @@ ipcMain.handle('downloads:show', async (_e, itemId?: string): Promise<string | n
     fs.mkdirSync(folder, { recursive: true });
   } catch {
     // The drive isn't connected, or the folder can't be made there.
-    return `Marquee can't open ${folder}. Check that its drive is connected.`;
+    return `Marquee can’t open ${folder}. Check that its drive is connected.`;
   }
-  return (await shell.openPath(folder)) ? `Marquee can't open ${folder}.` : null;
+  return (await shell.openPath(folder)) ? `Marquee can’t open ${folder}.` : null;
 });
 ipcMain.handle('downloads:choose-folder', async () => {
   const opts: Electron.OpenDialogOptions = {
@@ -626,7 +626,7 @@ ipcMain.handle('downloads:choose-folder', async () => {
   try {
     fs.accessSync(folder, fs.constants.W_OK);
   } catch {
-    return { folder: null, error: `Marquee can't save to ${folder}. Choose a folder you can change.` };
+    return { folder: null, error: `Marquee can’t save to ${folder}. Choose a folder you can change.` };
   }
   saveSettings({ ...loadSettings(), downloadFolder: folder });
   win?.webContents.send('downloads:changed', downloads.info());

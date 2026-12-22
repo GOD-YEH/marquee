@@ -236,7 +236,7 @@ export default function Library({ id, title, collectionType }: { id: string; tit
           </button>
         </div>
       </div>
-      {!list && (failed ? <ErrorBox title="Couldn't load this library." detail={failed} onRetry={retry} /> : <SkeletonGrid />)}
+      {!list && (failed ? <ErrorBox title="Couldn’t load this library." detail={failed} onRetry={retry} /> : <SkeletonGrid />)}
       {list && total > 0 && (
         <div ref={area} className={`waits ${stale ? 'stale' : ''}`}>
           <Grid key={list.params} total={total} at={at} onRange={onRange} onTop={byTitle ? onTop : undefined} handle={grid} />
@@ -267,7 +267,7 @@ export default function Library({ id, title, collectionType }: { id: string; tit
       {/* A part that fails says so where you are, and is asked for again from there. */}
       {list && failed && (
         <div className="grid-error">
-          <ErrorBox title="Couldn't load more." detail={failed} onRetry={retry} />
+          <ErrorBox title="Couldn’t load more." detail={failed} onRetry={retry} />
         </div>
       )}
       {byTitle && !stale && <Letters current={letter} onPick={pick} />}

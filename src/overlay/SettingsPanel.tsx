@@ -3,7 +3,8 @@
 // buttons) so everything shares one look.
 import { useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import type { OverlayState, PictureModeState, PlayerProp, TrackInfo, UpscalingState } from '../../electron/types';
-import { cmd, Slider, trackLabel } from './bits';
+import { trackLabel } from '../../electron/names';
+import { cmd, Slider } from './bits';
 import { installedSubFonts, subFont, type SubFont } from './fonts';
 import { I, Ico } from './icons';
 import { Glide } from '../motion';
@@ -217,7 +218,7 @@ function upscalingHint(u: UpscalingState): string {
 function pictureModeHint(m: PictureModeState): string {
   if (m.blocked === 'hdr') return 'HDR video is shown as it is';
   if (m.blocked) return 'Not available for this video';
-  if (m.mode === 'vivid') return 'Richer colour, like Infuse on a wide-colour screen';
+  if (m.mode === 'vivid') return 'Richer color';
   if (m.mode === 'cinema') return 'Deeper shadows and midtones, like a TV’s movie mode';
   return 'The video as it was made';
 }
@@ -267,7 +268,7 @@ function Video({ s }: { s: OverlayState }) {
       </Section>
       <Section title="Processing">
         {!hidden(s, 'deband') && (
-          <Row label="Deband" hint="Smooths colour banding">
+          <Row label="Deband" hint="Smooths bands in skies and shadows">
             <Switch label="Deband" on={!!p.deband} onChange={(v) => set('deband', v)} />
           </Row>
         )}
@@ -282,9 +283,7 @@ function Video({ s }: { s: OverlayState }) {
           </Row>
         )}
         <Row label="Statistics">
-          <button className="chip" onClick={() => cmd({ type: 'stats' })}>
-            {s.stats ? 'Hide' : 'Show'}
-          </button>
+          <Switch label="Statistics" on={!!s.stats} onChange={() => cmd({ type: 'stats' })} />
         </Row>
       </Section>
     </>
@@ -392,8 +391,8 @@ function TrackList({ tracks, onPick, offOption }: { tracks: TrackInfo[]; onPick:
           <span className="opt-main">Off</span>
         </button>
       )}
-      {tracks.map((t) => {
-        const l = trackLabel(t);
+      {tracks.map((t, i) => {
+        const l = trackLabel(t, i + 1);
         return (
           <button key={t.id} className={`opt ${t.selected ? 'on' : ''}`} onClick={() => onPick(t.id)} aria-pressed={!!t.selected}>
             <span className="opt-check">{t.selected && <Ico svg={I.checkmark} size={16} />}</span>

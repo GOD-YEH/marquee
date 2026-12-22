@@ -15,7 +15,7 @@ const same = (a: Route, b: Route) => routeKey(a) === routeKey(b);
 /** Whether `a` is what's left of `b` after going back some screens. */
 const under = (a: Route[], b: Route[]) => a.length < b.length && a.every((r, i) => same(r, b[i]));
 
-const isPlace = (r: Route) => r.name !== 'detail' && r.name !== 'person';
+const isPlace = (r: Route) => r.name !== 'detail' && r.name !== 'person' && !(r.name === 'library' && r.inside);
 /** Where in the stack the place is that the screen on top belongs to: the nearest one at or under it. */
 export const placeAt = (stack: Route[]) => Math.max(0, stack.map(isPlace).lastIndexOf(true));
 

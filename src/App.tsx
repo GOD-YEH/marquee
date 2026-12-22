@@ -2,10 +2,9 @@
 // top of another (src/navigation.ts).
 import { memo, useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { flushSync } from 'react-dom';
-import { Jellyfin, setDeviceId, TICKS_PER_SECOND, type Item, type Session } from './api/jellyfin';
-import { previewOf } from '../electron/playerInfo';
+import { Jellyfin, setDeviceId, type Item, type Session } from './api/jellyfin';
 import { moveFocus } from './arrows';
-import { Ctx, Now, Opened, Shown, type AppCtx, type PlayOptions, type Route, type Views } from './ctx';
+import { Ctx, Now, Opened, Shown, type AppCtx, type Route, type Views } from './ctx';
 import Nav from './components/Nav';
 import UpdateBanner from './components/UpdateBanner';
 import ItemMenu, { type MenuAt } from './components/ItemMenu';
@@ -29,6 +28,7 @@ import { clearKept, keep, recall } from './kept';
 import { useExit, useHeld } from './motion';
 import { routeKey, useNavigation } from './navigation';
 import { IS_MAC_APP, IS_WEB } from './platform';
+import { usePlay } from './play';
 import { loadSettings } from './settings';
 import { forget, refreshTitles } from './titles';
 import Toast, { clearToast, notify } from './toast';
@@ -39,8 +39,6 @@ import './styles.css';
 
 /** How many screens stay in the page behind the current one. */
 const KEEP_ALIVE = 5;
-/** How long starting a video may take to look up (a show's next episode) before we say so. */
-const SLOW_START_MS = 400;
 /** What the start-up screen says once the saved sign-in is taking its time: macOS is asking about the keychain. */
 const KEYCHAIN_MS = 2500;
 /** After this long away from the app, what's on the server is worth asking about again. */
@@ -79,6 +77,7 @@ export default function App() {
   const signOut = useCallback(() => {
     const s = signedIn.current;
     void window.marquee.session.set(null);
+    clearToast();
     clearKept();
     clearSearches();
     forget();
@@ -105,7 +104,7 @@ export default function App() {
       enter(s);
       // Saving can wait on the system (the Mac's keychain asks first), so the app opens meanwhile.
       void window.marquee.session.set(s).then((saved) => {
-        if (!saved) notify("Couldn't save your sign-in on this computer. You'll need to sign in again next time.", 'error');
+        if (!saved) notify('Couldn’t save your sign-in on this computer. You’ll need to sign in again next time.', 'error');
       });
     },
     [enter, relogin],
@@ -211,7 +210,6 @@ function SignedIn({ session, onSignOut, onExpired }: { session: Session; onSignO
     const played = new Set<string>();
     return window.marquee.player.onEvent((e) => {
       if (e.type === 'started') played.add(e.itemId);
-      if (e.type === 'error') notify(e.message, 'error');
       if (e.type !== 'ended') return;
       void refreshTitles(jf, [...played]).catch(() => undefined);
       played.clear();
@@ -304,36 +302,7 @@ function SignedIn({ session, onSignOut, onExpired }: { session: Session; onSignO
     };
   }, [back, place, find]);
 
-  const play = useCallback(
-    async (item: Item, opts: PlayOptions = {}) => {
-      // The player opens at once; only finding a show's next episode comes before it.
-      const slow = window.setTimeout(() => notify(`Starting ${item.Name}…`), SLOW_START_MS);
-      try {
-        const group = item.Type === 'Series' || item.Type === 'Season';
-        const target = !group ? item : await (item.Type === 'Series' ? jf.nextEpisode(item.Id) : jf.nextInSeason(item));
-        if (!target) throw new Error(`${item.Name} has no episodes yet.`);
-        window.clearTimeout(slow);
-        clearToast();
-        const pos = target.UserData?.PlaybackPositionTicks || 0;
-        const r = await window.marquee.player.play({
-          session,
-          itemId: target.Id,
-          // What the player shows until the video does: the title page's own picture, which is usually here.
-          preview: { ...previewOf(session.server, target), backdrop: jf.backdrop(target)?.src },
-          // Track and version choices only apply to the exact title they were made for.
-          ...(!group && { mediaSourceId: opts.mediaSourceId, audioIndex: opts.audioIndex, subtitleIndex: opts.subtitleIndex, remember: opts.remember }),
-          startTicks: !opts.fromStart && pos > 30 * TICKS_PER_SECOND ? pos : undefined,
-        });
-        if (!r.ok && r.status === 401) onExpired();
-        else if (!r.ok && r.error) notify(r.error, 'error');
-      } catch (e: any) {
-        if (e?.status !== 401) notify(e?.message || String(e), 'error');
-      } finally {
-        window.clearTimeout(slow);
-      }
-    },
-    [jf, session, onExpired],
-  );
+  const play = usePlay(jf, session, onExpired);
 
   const signOut = useCallback(() => {
     // The server is told in the background, so a slow or unreachable server can't hold up signing out.
@@ -370,7 +339,7 @@ const Screen = memo(function Screen({ route: r, top }: { route: Route; top: bool
     <main className={fresh.current ? 'screen fresh' : 'screen'} hidden={!top} tabIndex={-1}>
       <Opened.Provider value={opened}>
         <Shown.Provider value={top}>
-          <ErrorBoundary title="This screen couldn't be shown." className="page">
+          <ErrorBoundary title="This screen couldn’t be shown." className="page">
             {r.name === 'home' && <Home />}
             {r.name === 'library' && <Library {...r} />}
             {r.name === 'detail' && <Detail id={r.id} seasonId={r.seasonId} />}

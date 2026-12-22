@@ -69,6 +69,7 @@
   --ctl-h: 44px;
   --ctl-h-sm: 36px;
   --pad: clamp(24px, 4vw, 64px);
+  --hero-h: max(min(460px, 100vh), min(82vh, 56vw)); /* Home's picks */
   --poster-w: clamp(140px, 11.5vw, 200px);
   --land-w: clamp(240px, 19vw, 340px);
   --card-meta-h: 48px; /* the name and the line under a card's picture (components/Grid.tsx counts on it) */
@@ -576,6 +577,23 @@ h3 {
 }
 .toast.error {
   border-color: rgba(255, 99, 99, 0.45);
+}
+/* One that waits for an answer: its ends are concentric with the button and the cross inside. */
+.toast.asks {
+  display: flex;
+  align-items: center;
+  gap: var(--sp-1);
+  padding: 5px 5px 5px var(--sp-5);
+  border-radius: calc(var(--ctl-h-sm) / 2 + 6px);
+  cursor: default;
+}
+.toast.asks > span {
+  flex: 1 1 auto;
+  min-width: 0;
+  margin-right: var(--sp-3);
+}
+.toast.asks > .btn {
+  backdrop-filter: none;
 }
 .toast.leaving {
   animation: toast-out var(--t-fast) var(--ease-in) forwards;
@@ -1429,8 +1447,7 @@ select option {
   --hero-under: linear-gradient(to top, var(--bg) 0%, rgba(var(--bg-rgb), 0.6) 30%, transparent 60%);
   --hero-mask: linear-gradient(to top, transparent 0%, rgba(0, 0, 0, 0.4) 30%, #000 60%);
   position: relative;
-  height: min(82vh, 56vw);
-  min-height: 460px;
+  height: var(--hero-h);
   overflow: hidden;
   touch-action: pan-y;
 }
@@ -1642,9 +1659,10 @@ select option {
 .critic {
   color: var(--muted);
 }
+/* They start a little way up into the picks, where the shade has turned into the page. */
 .rows {
   position: relative;
-  margin-top: -8vh;
+  margin-top: calc(var(--hero-h) * -0.097);
   padding-bottom: var(--sp-16);
   z-index: 2;
 }
@@ -1918,6 +1936,15 @@ select option {
 .detail-head > .btns {
   margin-top: var(--sp-2);
 }
+/* A phone held sideways: the words move up under the header, so Play is in sight. */
+@media (min-width: 720px) and (max-height: 480px) {
+  .detail-head {
+    padding-top: calc(var(--nav-h) + var(--sp-2));
+  }
+  .tagline {
+    display: none;
+  }
+}
 .pickers {
   display: flex;
   flex-wrap: wrap;
@@ -1929,7 +1956,7 @@ select option {
   display: flex;
   flex-direction: column;
   gap: var(--sp-2);
-  width: 220px;
+  width: 240px;
   font-size: var(--fs-2xs);
   color: var(--muted);
   font-weight: 600;
@@ -1944,6 +1971,17 @@ select option {
   color: var(--text);
   background-color: rgba(20, 22, 28, 0.6);
   backdrop-filter: blur(12px);
+}
+/* As wide as what's chosen, where the browser can: "English · TrueHD Atmos 7.1" isn't cut. */
+@supports (field-sizing: content) {
+  .pickers label {
+    width: auto;
+    min-width: 160px;
+    max-width: 340px;
+  }
+  .pickers select {
+    field-sizing: content;
+  }
 }
 .file-info {
   font-size: var(--fs-xs);
@@ -2822,6 +2860,7 @@ kbd {
 @media (max-width: 719px) {
   :root {
     --pad: 20px;
+    --hero-h: max(420px, min(72vh, 150vw));
     --poster-w: clamp(100px, 27vw, 150px);
     --land-w: clamp(220px, 72vw, 300px);
     --nav-h: calc(56px + env(safe-area-inset-top));
@@ -2960,8 +2999,6 @@ kbd {
     --hero-side: none;
     --hero-under: linear-gradient(to top, var(--bg) 2%, rgba(var(--bg-rgb), 0.72) 34%, rgba(var(--bg-rgb), 0.1) 68%, transparent);
     --hero-mask: linear-gradient(to top, transparent 2%, rgba(0, 0, 0, 0.28) 34%, rgba(0, 0, 0, 0.9) 68%, #000);
-    height: min(72vh, 150vw);
-    min-height: 420px;
   }
   /* The text spans the width here, so the dots move under the buttons instead of beside them. */
   .hero-body {
@@ -2985,7 +3022,7 @@ kbd {
     margin-bottom: var(--sp-5);
   }
   .rows {
-    margin-top: -4vh;
+    margin-top: calc(var(--hero-h) * -0.055);
     padding-bottom: var(--sp-8);
   }
   .row {
@@ -3066,17 +3103,32 @@ kbd {
     flex: 1 0 100%;
     height: 48px;
   }
+  /* One to a line, with its name inside, so there's room for the whole choice. */
   .pickers {
-    display: grid;
-    grid-template-columns: repeat(2, minmax(0, 1fr));
-    gap: var(--sp-4) var(--sp-3);
+    flex-direction: column;
+    align-items: stretch;
+    gap: var(--sp-2);
   }
   .pickers label {
+    position: relative;
     width: auto;
+    max-width: none;
+  }
+  .pickers label > span {
+    position: absolute;
+    inset: 0 auto 0 var(--sp-5);
+    z-index: 1;
+    display: flex;
+    align-items: center;
+    padding: 0;
+    font-size: var(--fs-sm);
+    pointer-events: none;
+  }
+  .pickers select {
+    padding-left: 108px;
   }
   .file-info {
-    grid-column: 1 / -1;
-    padding: 0;
+    padding: var(--sp-2) var(--sp-5) 0;
   }
   .seasons {
     margin-bottom: var(--sp-8);

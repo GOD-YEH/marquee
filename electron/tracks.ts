@@ -4,6 +4,8 @@
 // imports, shared by the main process (next episode, playing from a list) and
 // the detail page (so its pickers show what will actually play).
 
+import type { TrackInfo } from './types';
+
 /** The fields of a Jellyfin MediaStream that matching looks at. */
 export interface StreamInfo {
   Index: number;
@@ -12,6 +14,16 @@ export interface StreamInfo {
   Title?: string;
   Codec?: string;
   IsForced?: boolean;
+}
+
+/**
+ * The track after the one that's on, for the keys that step through them. Subtitles go through "off"
+ * (-1) too. Undefined when there's nothing to change to.
+ */
+export function trackAfter(tracks: TrackInfo[], now: number | undefined): number | undefined {
+  if (!tracks.length) return undefined;
+  const ids = tracks[0].type === 'sub' ? [-1, ...tracks.map((t) => t.id)] : tracks.map((t) => t.id);
+  return ids.length < 2 ? undefined : ids[(ids.indexOf(now ?? -1) + 1) % ids.length];
 }
 
 export interface AudioChoice {

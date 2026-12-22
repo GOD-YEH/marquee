@@ -1,5 +1,6 @@
 import { useState } from 'react';
-import { TICKS_PER_SECOND, itemLabel, type Item } from '../api/jellyfin';
+import { carryOn } from '../../electron/playerInfo';
+import { itemLabel, type Item } from '../api/jellyfin';
 import { useApp } from '../ctx';
 import { findDownload, HAS_DOWNLOADS, HERE, useDownloads } from '../downloads';
 import { useMarks } from '../marks';
@@ -24,7 +25,7 @@ export default function ItemMenu({ at, leaving, onClose }: { at: MenuAt; leaving
   // Single videos the server lets this account download (the main process checks the file too).
   const canDownload = HAS_DOWNLOADS && ['Movie', 'Episode', 'Video', 'MusicVideo'].includes(it.Type) && it.CanDownload !== false;
   const playable = isPlayable(it);
-  const resume = (it.UserData?.PlaybackPositionTicks || 0) > 30 * TICKS_PER_SECOND;
+  const resume = !!carryOn(it);
 
   const run = (fn: () => unknown) => () => {
     if (leaving) return;

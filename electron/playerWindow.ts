@@ -31,7 +31,7 @@ export class PlayerWindows {
       this.mpvHwnd = findWindowByPid('mpv', mpvPid);
       if (!this.mpvHwnd) await sleep(50);
     }
-    if (!this.mpvHwnd) throw new Error("mpv's window did not appear");
+    if (!this.mpvHwnd) throw new Error('mpv’s window did not appear');
 
     const b = this.bounds() || { x: 100, y: 100, width: 1280, height: 720 };
     const overlay = new BrowserWindow({

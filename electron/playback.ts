@@ -4,10 +4,11 @@
 import { fetchJson, REQUEST_TIMEOUT_MS } from './http';
 import { Mpv } from './mpv';
 import { segmentAt, segmentKey, segmentsFrom, skipLabel, skippedLabel, type Segment, type SkipPrefs } from './segments';
-import { blankState, isHdr, previewOf, ReportQueue, Superseded, TICKS, titles, trickplayFor } from './playerInfo';
+import { trackNotice } from './names';
+import { blankState, carryOn, chapterAt, chapterFrom, followsOn, isHdr, previewOf, ReportQueue, Superseded, TICKS, titles, trickplayFor } from './playerInfo';
 import type { PlayerWindows } from './playerWindow';
 import { PICTURE_MODES, PLAYER_DEFAULTS, REMEMBERED_PROPS } from './types';
-import { audioChoice, pickAudio, pickSub, subChoice, type AudioChoice, type SubChoice, type TrackMemory } from './tracks';
+import { audioChoice, pickAudio, pickSub, subChoice, trackAfter, type AudioChoice, type SubChoice, type TrackMemory } from './tracks';
 import type { GlassLayout, LocalMedia, OverlayCommand, OverlayState, PictureMode, PictureModeState, PlayRequest, PlayerEvent, PlayerProp, PlayerProps, Session, TrackInfo } from './types';
 
 /** Private address the overlay loads scrubbing thumbnails from (see thumbnailSheet). */
@@ -355,10 +356,15 @@ export class Playback {
       if (this.switching) return;
       if (msg.reason === 'eof') this.onEof();
       else if (msg.reason === 'error') {
-        this.opts.emit({ type: 'error', message: `This video couldn't be played (${msg.file_error || 'unknown error'}).` });
-        this.stop();
+        this.fail(`This video couldn’t be played (${msg.file_error || 'unknown error'}).`);
       }
     }
+  }
+
+  /** The video can't go on: the player closes, and the page says why and offers to try again from here. */
+  private fail(message: string, itemId = this.cur?.item.Id) {
+    this.opts.emit({ type: 'error', message, at: itemId ? { itemId, positionTicks: Math.round(this.state.position * TICKS) } : undefined });
+    this.stop();
   }
 
   private onEof() {
@@ -424,9 +430,9 @@ export class Playback {
 
   // ---------- Subtitle lift ----------
 
-  /** Effective sub-pos = the user's position minus the lift for the visible controls. */
+  /** Where the subtitles are: the user's position, or higher up when that isn't clear of the controls. */
   private applySubPos() {
-    const pos = Math.max(0, Math.min(150, Math.round((this.subPosBase - this.subLift) * 10) / 10));
+    const pos = Math.max(0, Math.min(150, this.subLift ? Math.min(this.subPosBase, 100 - this.subLift) : this.subPosBase));
     this.mpv?.set('sub-pos', pos).catch(() => undefined);
     this.pushState({ props: { ...this.state.props, 'sub-pos': this.subPosBase } });
   }
@@ -510,14 +516,14 @@ export class Playback {
       case 'toggle-pause':
         mpv.command('cycle', 'pause').catch(ignore);
         break;
+      case 'sub-hide':
+        mpv.set('sub-visibility', !c.on).catch(ignore);
+        break;
       case 'fullscreen':
         mpv.command('cycle', 'fullscreen').catch(ignore);
         break;
       case 'chapter':
-        // Past the last chapter mpv would end the video.
-        if (c.by > 0 && !this.state.chapters.some((x) => x > this.state.position + 1)) this.notice('Last chapter');
-        else if (this.state.chapters.length) mpv.command('add', 'chapter', c.by).catch(ignore);
-        else mpv.command('seek', 0, 'absolute').catch(ignore);
+        this.toChapter(mpv, c.by);
         break;
       case 'seek':
         mpv.command('seek', Math.max(0, c.to), 'absolute+exact').catch(ignore);
@@ -542,9 +548,17 @@ export class Playback {
       case 'sid':
         mpv.set('sid', c.id).catch(ignore);
         break;
-      case 'cycle':
-        mpv.command('cycle', c.prop).catch(ignore);
+      case 'cycle': {
+        const list = this.state.tracks.filter((t) => t.type === c.prop);
+        const next = trackAfter(list, list.find((t) => t.selected)?.id);
+        if (next === undefined) {
+          if (!this.state.loading) this.notice(c.prop === 'sub' ? 'No subtitles' : 'Only one audio track');
+          break;
+        }
+        mpv.set(c.prop === 'sub' ? 'sid' : 'aid', next < 0 ? 'no' : next).catch(ignore);
+        this.notice(trackNotice(list, next));
         break;
+      }
       case 'skip':
         this.skipSegment();
         break;
@@ -588,6 +602,15 @@ export class Playback {
         }
         break;
     }
+  }
+
+  private toChapter(mpv: Mpv, by: number) {
+    const to = chapterFrom(this.state.chapters, this.state.position, by);
+    if (to === undefined) return this.notice('Last chapter');
+    mpv.command('seek', to, 'absolute+exact').catch(() => undefined);
+    this.pushState({ position: to });
+    const name = chapterAt(this.state, to);
+    if (name && this.state.chapters.length > 1) this.notice(name);
   }
 
   /**
@@ -807,7 +830,7 @@ export class Playback {
       await mpv.send({ name: 'loadfile', url, flags: 'replace', options });
       const ev = await loaded;
       this.still(seq);
-      if (ev.event !== 'file-loaded') throw new Error(`The video couldn't be opened (${ev.file_error || 'error'}).`);
+      if (ev.event !== 'file-loaded') throw new Error(`The video couldn’t be opened (${ev.file_error || 'error'}).`);
     } catch (e) {
       this.still(seq); // closed or overtaken: mpv going away isn't an error then
       throw e;
@@ -946,7 +969,7 @@ export class Playback {
       // Offline: the next episode that's downloaded, if there is one.
       next = this.opts.nextDownloaded?.(c.item);
     }
-    if (!next || next.Id === c.item.Id) return;
+    if (!followsOn(c.item, next)) return;
     c.next = next;
     if (this.cur === c) this.pushState({ hasNext: true });
   }
@@ -1010,13 +1033,12 @@ export class Playback {
       await this.play({
         session: c.req.session,
         itemId: next.Id,
-        startTicks: next.UserData?.PlaybackPositionTicks || undefined,
+        startTicks: carryOn(next),
         preview: previewOf(c.req.session.server, next),
       });
     } catch (e: any) {
       if (e instanceof Superseded) return;
-      this.opts.emit({ type: 'error', message: e?.message || String(e) });
-      this.stop();
+      this.fail(e?.message || String(e), next.Id);
     }
   }
 }
@@ -1028,10 +1050,12 @@ function toTrack(t: any): TrackInfo {
     title: t.title,
     lang: t.lang,
     codec: t.codec,
+    profile: t['codec-profile'],
     channels: t['demux-channel-count'],
     external: !!t.external,
     selected: !!t.selected,
     forced: !!t.forced,
+    sdh: !!t['hearing-impaired'],
     src: t['external-filename'] || undefined,
   };
 }

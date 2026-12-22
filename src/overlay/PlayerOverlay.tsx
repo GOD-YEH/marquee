@@ -26,6 +26,8 @@ const ADD_UP_MS = 900;
 const WAIT_MS = 300;
 /** How long the parts that leave take to (overlay.css). */
 const LEAVE_MS = 160;
+/** How far into the bar's fade the subtitles come back down. */
+const LOWER_AFTER_MS = 240;
 
 /** A short note over the video. `side`: beside the finger that double-tapped there, else at the top. */
 interface Note {
@@ -58,6 +60,8 @@ export default function PlayerOverlay() {
     on: false,
     wasVisible: false,
   });
+  /** Whether a mouse has moved over the player. A finger leaves things "hovered" where it last tapped, Play on the page before too. */
+  const mouse = useRef(false);
   const stateRef = useRef(s);
   stateRef.current = s;
   const panelRef = useRef(panel);
@@ -75,8 +79,8 @@ export default function PlayerOverlay() {
     window.clearTimeout(hideTimer.current);
     const hide = () => {
       // Not from under a pointer resting on them, or while the keyboard is on them.
-      const inUse = '.bar:hover, .sheet:hover, .ov-close:hover, .ov-prompt:hover, .ov-dock :focus-visible';
-      if (!touch.current.on && rootRef.current?.querySelector(inUse)) hideTimer.current = window.setTimeout(hide, HIDE_AFTER);
+      const inUse = `${mouse.current ? '.bar:hover, .sheet:hover, .ov-close:hover, .ov-prompt:hover, ' : ''}.ov-dock :focus-visible`;
+      if (rootRef.current?.querySelector(inUse)) hideTimer.current = window.setTimeout(hide, HIDE_AFTER);
       else setActive(false);
     };
     hideTimer.current = window.setTimeout(hide, HIDE_AFTER);
@@ -249,6 +253,17 @@ export default function PlayerOverlay() {
   const wait = useExit(waiting ? { status: s?.status } : undefined, LEAVE_MS);
   const osd = useExit(note, LEAVE_MS);
 
+  // The preview above the timeline is right where the lines are, and shows another moment: they step
+  // aside while it's dragged. A click there is over sooner than that.
+  useEffect(() => {
+    if (!scrubbing) return;
+    const wait = window.setTimeout(() => cmd({ type: 'sub-hide', on: true }), 150);
+    return () => {
+      clearTimeout(wait);
+      cmd({ type: 'sub-hide', on: false });
+    };
+  }, [scrubbing]);
+
   // Lift subtitles above the control bar while it's showing (like Infuse), back down when it hides.
   const asking = panel ? undefined : s?.prompt?.kind;
   useEffect(() => {
@@ -264,9 +279,14 @@ export default function PlayerOverlay() {
       const pct = visible && bar ? ((window.innerHeight - top + 12) / window.innerHeight) * 100 : 0;
       cmd({ type: 'sub-lift', pct: Math.round(pct * 10) / 10 });
     };
-    apply();
+    // Down again only once the bar has almost faded, or they'd fall through it.
+    const wait = visible ? undefined : window.setTimeout(apply, LOWER_AFTER_MS);
+    if (visible) apply();
     window.addEventListener('resize', apply);
-    return () => window.removeEventListener('resize', apply);
+    return () => {
+      clearTimeout(wait);
+      window.removeEventListener('resize', apply);
+    };
   }, [visible, asking]);
 
   if (!s) return null;
@@ -289,7 +309,13 @@ export default function PlayerOverlay() {
       ]
         .filter(Boolean)
         .join(' ')}
-      onPointerDownCapture={(e) => (touch.current.on = e.pointerType === 'touch')}
+      onPointerDownCapture={(e) => {
+        touch.current.on = e.pointerType === 'touch';
+        if (touch.current.on) mouse.current = false;
+      }}
+      onPointerMoveCapture={(e) => {
+        if (e.pointerType === 'mouse') mouse.current = true;
+      }}
       onMouseMove={poke}
       onMouseDown={poke}
       // A clicked button keeps focus, and its focus ring, until the next click; keyboard users

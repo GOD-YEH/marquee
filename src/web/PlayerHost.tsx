@@ -7,7 +7,9 @@ import { useEffect, useRef, useState } from 'react';
 import type { OverlayState, PlayerProps } from '../../electron/types';
 import Artwork from '../overlay/Artwork';
 import PlayerOverlay from '../overlay/PlayerOverlay';
-import { useExit } from '../motion';
+import { reducedMotion, useExit } from '../motion';
+import { NO_FONT } from './assLift';
+import type { Lifting } from './assWorker';
 import type { AssTrack, WebPlayer } from './player';
 import { IS_MAC_APP } from '../platform';
 import { cuesAt, type Cue } from './vtt';
@@ -79,7 +81,8 @@ function Player({ engine, controls, leaving }: { engine: WebPlayer; controls: bo
  * Draws ASS/SSA subtitles with libass (JASSUB, WebAssembly), as mpv does on desktop: the file's own
  * styles, positions and effects, in the fonts attached to the video. A font that isn't attached
  * comes from this computer when the browser allows it (the Mac app does), else a built-in fallback.
- * Loaded only when such a track is chosen, so other videos don't pay for it.
+ * Loaded only when such a track is chosen, so other videos don't pay for it. While the controls
+ * show, the lowest lines move clear of them (assWorker.ts).
  */
 function AssSubtitles({ engine, video, delay }: { engine: WebPlayer; video: React.RefObject<HTMLVideoElement>; delay: number }) {
   const renderer = useRef<Promise<Jassub | null>>(Promise.resolve(null));
@@ -95,13 +98,30 @@ function AssSubtitles({ engine, video, delay }: { engine: WebPlayer; video: Reac
       renderer.current = renderer.current.then(async (old) => {
         await old?.destroy().catch(() => undefined);
         const v = video.current;
-        return track && v && shown === track ? startAss(v, track, -delayRef.current) : null;
+        return track && v && shown === track ? startAss(v, track, -delayRef.current, () => engine.plainSubtitles(track)) : null;
       });
+      lift(0);
     };
+    /** Moves the lines to where the controls want them, over `ms`. */
+    const lift = (ms: number) =>
+      renderer.current.then((r) => {
+        const v = video.current;
+        if (!r || !v?.videoWidth) return;
+        // The black bar under the picture is room already.
+        const picture = Math.min(v.clientHeight, (v.clientWidth * v.videoHeight) / v.videoWidth);
+        const up = (v.clientHeight * engine.subLift) / 100 - (v.clientHeight - picture) / 2;
+        void (r.renderer as unknown as Lifting).liftLines(Math.max(0, up / picture), reducedMotion() ? 0 : ms);
+      });
     change(engine.ass);
-    const off = engine.onSubtitles(() => change(engine.ass));
+    const off = engine.onSubtitles(() => {
+      change(engine.ass);
+      lift(LIFT_MS);
+    });
+    const resized = () => lift(0);
+    window.addEventListener('resize', resized);
     return () => {
       off();
+      window.removeEventListener('resize', resized);
       change(null);
     };
   }, [engine, video]);
@@ -118,8 +138,10 @@ function AssSubtitles({ engine, video, delay }: { engine: WebPlayer; video: Reac
 }
 
 type Jassub = import('jassub').default;
+/** --t-slow, as the text subtitles move. */
+const LIFT_MS = 380;
 
-async function startAss(video: HTMLVideoElement, track: AssTrack, timeOffset: number): Promise<Jassub | null> {
+async function startAss(video: HTMLVideoElement, track: AssTrack, timeOffset: number, noFont: () => void): Promise<Jassub | null> {
   try {
     const [{ default: JASSUB }, urls] = await Promise.all([import('jassub'), import('./jassubUrls')]);
     const r = new JASSUB({
@@ -133,10 +155,11 @@ async function startAss(video: HTMLVideoElement, track: AssTrack, timeOffset: nu
       // CJK text in a font that isn't attached would otherwise draw as boxes: on a Mac, use the system's.
       ...(IS_MAC_APP ? { defaultFont: 'pingfang sc' } : {}),
     });
+    r._worker.addEventListener('message', (e) => e.data === NO_FONT && noFont());
     await r.ready;
     return r;
   } catch (e) {
-    console.error("Couldn't start the subtitle renderer", e);
+    console.error('Couldn’t start the subtitle renderer', e);
     return null;
   }
 }
@@ -146,6 +169,8 @@ const MPV_FONT = 40;
 /** The smallest subtitle size at 100%, in CSS pixels, so a phone held upright stays readable. */
 const MIN_FONT = 16;
 const MPV_MARGIN = 22;
+/** This much of the window's height black under the picture makes it a tall one (see Subtitles). */
+const TALL = 0.2;
 
 /**
  * Draws the chosen text subtitle with the player's subtitle settings: size, font, colour,
@@ -214,10 +239,17 @@ function Subtitles({ engine, video, props: p }: { engine: WebPlayer; video: Reac
     .join(', ');
   const pos = Math.min(100, Math.max(0, Number(p['sub-pos']) || 100));
   const margin = MPV_MARGIN * unit;
+  // Far more black under the picture than a film's own bars (a phone held upright): the lines stay
+  // with the picture there, as the styled ones do, and don't go to the bottom of the window.
+  const { videoWidth = 0, videoHeight = 0 } = video.current ?? {};
+  const under = videoWidth && !(Number(p.panscan) > 0) ? (view.h - Math.min(view.h, (view.w * videoHeight) / videoWidth)) / 2 : 0;
+  const low = under > view.h * TALL ? under : 0;
+  // Up from there by the Position setting, and further only as much as it takes to clear the controls.
+  const up = Math.max(low + ((view.h - 2 * low) * (100 - pos)) / 100, (view.h * lift) / 100);
   const places: [Cue['at'], React.CSSProperties][] = [
-    ['top', { top: margin }],
+    ['top', { top: low + margin }],
     ['middle', { top: '50%', transform: 'translateY(-50%)' }],
-    [undefined, { bottom: `calc(${100 - pos + lift}% + ${margin}px)` }],
+    [undefined, { bottom: up + margin }],
   ];
 
   return (

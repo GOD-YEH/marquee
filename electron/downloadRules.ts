@@ -124,8 +124,8 @@ export function downloadLine(e: DownloadEntry): string {
 
 /** Why a download stopped, from the server's HTTP status. */
 export function downloadError(status: number): string {
-  if (status === 403) return "The server doesn't allow downloads for your account.";
-  if (status === 404) return "The server couldn't find the file.";
+  if (status === 403) return 'The server doesn’t allow downloads for your account.';
+  if (status === 404) return 'The server couldn’t find the file.';
   return httpMessage(status);
 }
 
@@ -161,6 +161,7 @@ export function nextDownloadedEpisode(entries: DownloadEntry[], episode: any): a
   return entries
     .filter((e) => e.state === 'done' && e.item?.SeriesId === series && e.item.ParentIndexNumber != null && e.item.IndexNumber != null)
     .map((e) => e.item)
-    .filter((it) => it.ParentIndexNumber > season || (it.ParentIndexNumber === season && it.IndexNumber > index))
+    // After the last special there's nothing, rather than the show from its start.
+    .filter((it) => (season !== 0 && it.ParentIndexNumber > season) || (it.ParentIndexNumber === season && it.IndexNumber > index))
     .sort((a, b) => a.ParentIndexNumber - b.ParentIndexNumber || a.IndexNumber - b.IndexNumber)[0];
 }

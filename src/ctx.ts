@@ -3,7 +3,8 @@ import type { Item, Jellyfin } from './api/jellyfin';
 
 export type Route =
   | { name: 'home' }
-  | { name: 'library'; id: string; title: string; collectionType?: string }
+  /** `inside`: a folder or collection opened from its card, so it belongs to the place it was opened in. */
+  | { name: 'library'; id: string; title: string; collectionType?: string; inside?: true }
   | { name: 'detail'; id: string; seasonId?: string }
   | { name: 'person'; id: string; title: string }
   | { name: 'search' }
@@ -19,6 +20,8 @@ export interface PlayOptions {
   subtitleIndex?: number;
   /** true = start from the beginning even if there is a resume point */
   fromStart?: boolean;
+  /** Start here (ticks) and not where it was left: trying again after an error. */
+  startTicks?: number;
   /** Which track pickers the user changed; those choices are kept for the rest of the show. */
   remember?: { audio?: boolean; sub?: boolean };
 }

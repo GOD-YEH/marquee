@@ -197,7 +197,8 @@ export type AppCommand = 'settings' | 'search' | 'home' | 'favorites' | 'downloa
 export type PlayerEvent =
   | { type: 'started'; itemId: string; title: string }
   | { type: 'ended' }
-  | { type: 'error'; message: string };
+  /** `at`: the video this ended, and where, so it can be tried again from there. */
+  | { type: 'error'; message: string; at?: { itemId: string; positionTicks: number } };
 
 export interface TrackInfo {
   id: number;
@@ -205,10 +206,14 @@ export interface TrackInfo {
   title?: string;
   lang?: string;
   codec?: string;
+  /** What the codec's name leaves out: "DTS-HD MA", "Dolby TrueHD + Dolby Atmos". */
+  profile?: string;
   channels?: number;
   external?: boolean;
   selected?: boolean;
   forced?: boolean;
+  /** For people who can't hear it: the sounds are written down too. */
+  sdh?: boolean;
   /** For external tracks: the URL/file mpv loaded it from. */
   src?: string;
 }
@@ -320,6 +325,8 @@ export type OverlayCommand =
   | { type: 'chapter'; by: 1 | -1 }
   /** Raise subtitles by this % of the window height (so they clear the visible controls). */
   | { type: 'sub-lift'; pct: number }
+  /** Take the subtitles off the picture for a moment: the timeline's preview shows another one over them. */
+  | { type: 'sub-hide'; on: boolean }
   | { type: 'volume'; value: number }
   | { type: 'volume-rel'; by: number }
   | { type: 'toggle-mute' }

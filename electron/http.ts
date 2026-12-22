@@ -11,8 +11,8 @@ export const isUnreachable = (e: any): boolean => e?.unreachable === true;
 /** What an error answer from the server means. */
 export function httpMessage(status: number): string {
   if (status === 401) return 'You were signed out by the server.';
-  if (status === 403) return "The server doesn't allow your account to do that.";
-  if (status === 404) return "The server couldn't find that. It may have been removed.";
+  if (status === 403) return 'The server doesn’t allow your account to do that.';
+  if (status === 404) return 'The server couldn’t find that. It may have been removed.';
   return status >= 500 ? `The server ran into a problem (error ${status}).` : `The server turned that down (error ${status}).`;
 }
 
@@ -21,7 +21,7 @@ export function readableError(e: any): Error {
   if (typeof e?.status === 'number' || isUnreachable(e)) return e;
   if (e?.name === 'TimeoutError') return unreachable('The server took too long to answer.');
   if (e?.name === 'AbortError') return e;
-  return unreachable("Couldn't reach the server.");
+  return unreachable('Couldn’t reach the server.');
 }
 
 /** Whether the server is there at all. Any answer counts, but it has to come soon. */
@@ -47,6 +47,6 @@ export async function fetchJson<T = any>(url: string, init: RequestInit): Promis
   try {
     return (text ? JSON.parse(text) : null) as T;
   } catch {
-    throw new Error("The server's reply couldn't be read.");
+    throw new Error('The server’s reply couldn’t be read.');
   }
 }

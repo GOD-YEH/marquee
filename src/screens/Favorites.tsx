@@ -55,9 +55,9 @@ export default function Favorites() {
           <SkeletonRow title="TV Shows" />
         </>
       )}
-      {fav.error && <ErrorBox title="Couldn't load your favorites." detail={fav.error} onRetry={fav.reload} />}
+      {fav.error && <ErrorBox title="Couldn’t load your favorites." detail={fav.error} onRetry={fav.reload} />}
       {all?.length === 0 && (
-        <Empty icon={<HeartIcon size={28} />} title="No favorites yet" text="Add movies, shows and episodes with the heart on their pages, and they'll be here." />
+        <Empty icon={<HeartIcon size={28} />} title="No favorites yet" text="Add movies, shows and episodes with the heart on their pages, and they’ll be here." />
       )}
       {groups.map((g) => (
         <Row key={g.title} title={g.title} items={g.items} variant={g.variant} />

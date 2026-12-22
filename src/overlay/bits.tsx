@@ -1,7 +1,7 @@
 // Shared pieces for the player overlay: commands, formatting, the one slider
 // used everywhere, and the glass sync that tells mpv where to blur.
 import { useEffect, useRef, useState, type KeyboardEvent, type RefObject } from 'react';
-import type { GlassRect, OverlayCommand, TrackInfo } from '../../electron/types';
+import type { GlassRect, OverlayCommand } from '../../electron/types';
 
 export const cmd = (c: OverlayCommand) => window.marquee.overlay.cmd(c);
 
@@ -11,27 +11,6 @@ export function fmt(sec: number) {
   const m = Math.floor((sec % 3600) / 60);
   const s = Math.floor(sec % 60);
   return h ? `${h}:${String(m).padStart(2, '0')}:${String(s).padStart(2, '0')}` : `${m}:${String(s).padStart(2, '0')}`;
-}
-
-const LANGS: Record<string, string> = {
-  eng: 'English', en: 'English', jpn: 'Japanese', ja: 'Japanese', spa: 'Spanish', es: 'Spanish', fre: 'French', fra: 'French', fr: 'French',
-  ger: 'German', deu: 'German', de: 'German', ita: 'Italian', it: 'Italian', chi: 'Chinese', zho: 'Chinese', zh: 'Chinese', kor: 'Korean', ko: 'Korean',
-  por: 'Portuguese', pt: 'Portuguese', rus: 'Russian', ru: 'Russian', hin: 'Hindi', ara: 'Arabic', dut: 'Dutch', nld: 'Dutch', swe: 'Swedish',
-  nor: 'Norwegian', dan: 'Danish', fin: 'Finnish', pol: 'Polish', tur: 'Turkish', tha: 'Thai', vie: 'Vietnamese', ind: 'Indonesian', may: 'Malay', msa: 'Malay',
-  heb: 'Hebrew', gre: 'Greek', ell: 'Greek', cze: 'Czech', ces: 'Czech', hun: 'Hungarian', ukr: 'Ukrainian', und: 'Unknown',
-};
-
-export function trackLabel(t: TrackInfo) {
-  const lang = t.lang ? LANGS[t.lang.toLowerCase()] || t.lang.toUpperCase() : '';
-  const codec = (t.codec || '').toUpperCase().replace('SUBRIP', 'SRT').replace('HDMV_PGS_SUBTITLE', 'PGS').replace('EAC3', 'DD+').replace('AC3', 'DD');
-  const ch = t.channels ? (t.channels >= 8 ? '7.1' : t.channels >= 6 ? '5.1' : t.channels === 2 ? 'Stereo' : `${t.channels}ch`) : '';
-  const main = lang || t.title || `Track ${t.id}`;
-  const fileName = /^[\w\-. ]+\.(srt|ass|ssa|vtt|sub|sup|idx|smi|txt)$/i.test(t.title || '');
-  const title = t.title && t.title !== main && !fileName ? t.title : '';
-  const has = (w: string) => !!w && title.toLowerCase().includes(w.toLowerCase());
-  const tech = [codec, ch].filter((w) => w && !has(w)).join(' ');
-  const extra = [title, tech, t.forced && !has('forced') ? 'Forced' : '', t.external && !has('external') ? 'External' : ''];
-  return { main, extra: extra.filter(Boolean).join(' · ') };
 }
 
 const clamp01 = (n: number) => Math.min(1, Math.max(0, n));

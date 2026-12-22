@@ -31,9 +31,9 @@ export function onActivateKey(fn: () => void) {
 export function useOpen() {
   const { go } = useApp();
   return (it: Item, from?: Element | null) => {
-    if (it.Type === 'CollectionFolder' || it.Type === 'Folder' || it.Type === 'UserView')
-      go({ name: 'library', id: it.Id, title: it.Name, collectionType: it.CollectionType });
-    else if (it.Type === 'BoxSet') go({ name: 'library', id: it.Id, title: it.Name, collectionType: 'boxset-items' });
+    if (it.Type === 'CollectionFolder' || it.Type === 'UserView') go({ name: 'library', id: it.Id, title: it.Name, collectionType: it.CollectionType });
+    else if (it.Type === 'Folder') go({ name: 'library', id: it.Id, title: it.Name, inside: true });
+    else if (it.Type === 'BoxSet') go({ name: 'library', id: it.Id, title: it.Name, collectionType: 'boxset-items', inside: true });
     else if (it.Type === 'Person') go({ name: 'person', id: it.Id, title: it.Name }, from);
     else if (it.Type === 'Season' && it.SeriesId) go({ name: 'detail', id: it.SeriesId, seasonId: it.Id }, from);
     else go({ name: 'detail', id: it.Id }, from);

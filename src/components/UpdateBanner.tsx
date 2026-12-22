@@ -38,7 +38,7 @@ export function updateText(s: UpdateState) {
     case 'available':
       return `${s.version} is out.`;
     case 'error':
-      return `Couldn't check for updates: ${s.message}`;
+      return `Couldn’t check for updates: ${s.message}`;
   }
 }
 

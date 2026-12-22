@@ -7,6 +7,7 @@
 // When the server has made trickplay thumbnails, pointing at the bar or
 // dragging the knob shows a picture of that moment above the time.
 import { useEffect, useRef, useState } from 'react';
+import { chapterAt } from '../../electron/playerInfo';
 import type { OverlayState, TrickplayView } from '../../electron/types';
 import { cmd, fmt } from './bits';
 
@@ -145,7 +146,7 @@ export default function Timeline({ s, visible, onScrub }: { s: OverlayState; vis
   const sheet = useSheet(tp?.url, thumb?.sheet);
   const preview = tp && thumb && sheet ? { tp, thumb, sheet, scale: PREVIEW_W / tp.width } : undefined;
   // The chapter under the pointer, when the video names them.
-  const chapter = tip != null ? s.chapterNames?.[s.chapters.reduce((at, start, i) => (start <= tip * d ? i : at), -1)] : undefined;
+  const chapter = tip != null ? chapterAt(s, tip * d) : undefined;
   // Keep a preview inside the bar at both ends.
   let tipLeft = `${(tip ?? 0) * 100}%`;
   if (preview && tip != null && trackRef.current) {

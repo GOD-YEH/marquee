@@ -27,8 +27,9 @@ import { answers, fetchJson, isUnreachable, unreachable } from '../../electron/h
 import { PLAYER_DEFAULTS, REMEMBERED_PROPS } from '../../electron/types';
 import type { LocalMedia, OverlayCommand, OverlayState, PictureMode, PictureModeState, PlayRequest, PlayerEvent, PlayerProp, PlayerProps, Session, TrackInfo, UpscalingState } from '../../electron/types';
 // HDR video: a canvas can only show it in standard range, so it isn't upscaled or given a picture mode.
-import { blankState as sharedBlankState, isHdr, previewOf, ReportQueue, Superseded, TICKS, titles, trickplayFor } from '../../electron/playerInfo';
-import { audioChoice, pickAudio, pickSub, subChoice, type AudioChoice, type SubChoice, type TrackMemory } from '../../electron/tracks';
+import { channelsName, codecName, languageName, streamTrack, trackNotice } from '../../electron/names';
+import { blankState as sharedBlankState, carryOn, chapterAt, chapterFrom, followsOn, isHdr, previewOf, ReportQueue, Superseded, TICKS, titles, trickplayFor } from '../../electron/playerInfo';
+import { audioChoice, pickAudio, pickSub, subChoice, trackAfter, type AudioChoice, type SubChoice, type TrackMemory } from '../../electron/tracks';
 import { parseAssText, parseVtt, type Cue } from './vtt';
 import { segmentAt, segmentKey, segmentsFrom, skipLabel, skippedLabel, type Segment, type SkipPrefs } from '../../electron/segments';
 import { Upscaler, type UpscaleStatus, type UpscaleView } from './upscaler';
@@ -231,6 +232,12 @@ export class WebPlayer {
     this.ass = ass;
     for (const cb of this.subtitleListeners) cb();
   }
+  /** Nothing here can draw what a styled track says (Chinese without its font, in a browser): its words, in the page's own fonts. */
+  plainSubtitles(track: AssTrack) {
+    if (this.ass !== track) return;
+    this.setSubtitles(parseAssText(track.content));
+    this.notice(`Plain subtitles: this ${this.where()} has no font for the styled ones`);
+  }
   private emit(e: PlayerEvent) {
     for (const cb of this.eventListeners) cb(e);
   }
@@ -348,11 +355,13 @@ export class WebPlayer {
     // The last picture stays under the new artwork as it fades in; with none, it goes.
     if (!p?.backdrop) this.showPicture();
     const vol = this.opts.volume();
+    // The speed someone picked stays for the episodes that follow, until they close the player.
+    const speed = this.active ? this.state.props.speed : PLAYER_DEFAULTS.speed;
     this.state = {
       ...blankState(),
       volume: vol.volume,
       muted: vol.muted,
-      props: { ...PLAYER_DEFAULTS, ...this.opts.prefs() } as PlayerProps,
+      props: { ...PLAYER_DEFAULTS, ...this.opts.prefs(), speed } as PlayerProps,
       title: p?.title ?? '',
       subtitle: p?.subtitle,
       backdrop: p?.backdrop,
@@ -458,7 +467,7 @@ export class WebPlayer {
     else video.removeAttribute('crossorigin');
     video.src = local.url;
     try {
-      await withTimeout(opening.done, 20_000, "The downloaded file didn't open.");
+      await withTimeout(opening.done, 20_000, 'The downloaded file didn’t open.');
     } catch {
       if (seq !== this.loadSeq) return;
       c.playingLocal = false;
@@ -468,7 +477,7 @@ export class WebPlayer {
         return await this.load(c, at);
       } catch (e: any) {
         if (typeof e?.status === 'number') throw e;
-        throw new Error("Marquee's player can't open this downloaded file. It plays from the server when you're connected.");
+        throw new Error('Marquee’s player can’t open this downloaded file. It plays from the server when you’re connected.');
       }
     }
     if (seq !== this.loadSeq) return;
@@ -543,7 +552,7 @@ export class WebPlayer {
       // Without the server a download still plays, with the file's main audio track.
       if (c.local?.url && otherAudio && !c.forceTranscode) {
         c.audioIndex = defaultAudio;
-        this.emitError('Without a connection, downloads play their main audio track.');
+        this.notice('Without a connection, only the main audio track plays');
         return this.loadLocal(c, at, seq);
       }
       throw e;
@@ -604,7 +613,7 @@ export class WebPlayer {
         s.token,
       );
     } else {
-      throw new Error("Your server can't convert this video for the browser. Check its transcoding settings.");
+      throw new Error('Your server can’t convert this video for the browser. Check its transcoding settings.');
     }
 
     this.canvasBlocked = isHdr(source) ? 'hdr' : undefined;
@@ -661,9 +670,9 @@ export class WebPlayer {
           const code = data.response?.code ?? 0;
           const error = network
             ? code
-              ? new Error(`The server couldn't convert this video (error ${code}).`)
+              ? new Error(`The server couldn’t convert this video (error ${code}).`)
               : unreachable('The connection to the server was lost.')
-            : new Error(`This ${this.where()} couldn't play the converted video.`);
+            : new Error(`This ${this.where()} couldn’t play the converted video.`);
           // Still opening: load() decides what to do.
           if (this.state.loading) return opening.fail(error);
           if (network) {
@@ -686,7 +695,7 @@ export class WebPlayer {
         // Safari without Media Source Extensions (older iPhones) plays HLS itself; it needs the token in the address.
         video.src = this.signed(url, s.token);
       } else {
-        throw new Error("This browser can't play streamed video.");
+        throw new Error('This browser can’t play streamed video.');
       }
     } else {
       video.src = url;
@@ -771,7 +780,7 @@ export class WebPlayer {
       const cues = parseVtt(await res.text());
       if (this.cur === c && c.subtitleIndex === idx) this.setSubtitles(cues);
     } catch {
-      if (this.cur === c && c.subtitleIndex === idx) this.notice("Couldn't load those subtitles");
+      if (this.cur === c && c.subtitleIndex === idx) this.notice('Couldn’t load those subtitles');
     }
   }
 
@@ -809,7 +818,7 @@ export class WebPlayer {
       // Offline: the next episode that's downloaded, if there is one.
       next = await this.opts.nextDownloaded?.(c.item).catch(() => null);
     }
-    if (!next || next.Id === c.item.Id) return;
+    if (!followsOn(c.item, next)) return;
     c.next = next;
     if (this.cur !== c) return;
     this.pushState({ hasNext: true });
@@ -1050,7 +1059,7 @@ export class WebPlayer {
       if (isUnreachable(e)) return this.reconnect(c.at, true);
       const why = e?.message || String(e);
       if (!this.undoTracks(c)) return this.fail(why);
-      this.notice(`Couldn't switch. ${why}`);
+      this.notice(`Couldn’t switch. ${why}`);
       return this.reload(c.at);
     }
   }
@@ -1078,13 +1087,10 @@ export class WebPlayer {
     return this.opts.autoplayNext?.() ?? true;
   }
 
-  private fail(message: string) {
-    this.emitError(message);
+  /** The video can't go on: the player closes, and the page says why and offers to try again from here. */
+  private fail(message: string, itemId = this.cur?.item.Id) {
+    this.emit({ type: 'error', message, at: itemId ? { itemId, positionTicks: Math.round(this.state.position * TICKS) } : undefined });
     this.stop();
-  }
-
-  private emitError(message: string) {
-    this.emit({ type: 'error', message });
   }
 
   /** The video that's open is over: the server hears where it was left. Resolves once it has. */
@@ -1164,6 +1170,9 @@ export class WebPlayer {
         this.subLift = clamp(c.pct, 0, 60);
         for (const cb of this.subtitleListeners) cb();
         return;
+      case 'sub-hide':
+        this.host?.toggleAttribute('data-scrubbing', c.on);
+        return;
       case 'set':
         if (!(c.prop in PLAYER_DEFAULTS) || UNSUPPORTED.includes(c.prop)) return;
         this.pushState({ props: { ...this.state.props, [c.prop]: c.value } });
@@ -1186,11 +1195,14 @@ export class WebPlayer {
     if (!v || !cur) return;
     switch (c.type) {
       case 'chapter': {
-        const t = this.now();
-        const ch = this.state.chapters;
-        const to = c.by > 0 ? ch.find((x) => x > t + 1) : ([...ch].reverse().find((x) => x < t - 3) ?? 0);
-        if (to === undefined) this.notice('Last chapter');
-        else this.seek(to);
+        const to = chapterFrom(this.state.chapters, this.now(), c.by);
+        if (to === undefined) {
+          this.notice('Last chapter');
+          break;
+        }
+        this.seek(to);
+        const name = chapterAt(this.state, to);
+        if (name && this.state.chapters.length > 1) this.notice(name);
         break;
       }
       case 'aid':
@@ -1201,12 +1213,14 @@ export class WebPlayer {
         break;
       case 'cycle': {
         const list = this.state.tracks.filter((t) => t.type === c.prop);
-        const ids: number[] = c.prop === 'sub' ? [-1, ...list.map((t) => t.id)] : list.map((t) => t.id);
-        if (ids.length < 2) break;
-        const now = c.prop === 'sub' ? (cur.subtitleIndex ?? -1) : cur.audioIndex;
-        const next = ids[(ids.indexOf(now as number) + 1) % ids.length];
+        const next = trackAfter(list, c.prop === 'sub' ? cur.subtitleIndex : cur.audioIndex);
+        if (next === undefined) {
+          if (cur.source) this.notice(c.prop === 'sub' ? 'No subtitles' : 'Only one audio track');
+          break;
+        }
         if (c.prop === 'sub') this.setSub(next);
         else this.setAudio(next);
+        this.notice(trackNotice(list, next));
         break;
       }
       case 'skip': {
@@ -1340,7 +1354,7 @@ export class WebPlayer {
           },
         );
       } catch (e) {
-        console.warn("Upscaling and picture modes aren't available here:", e);
+        console.warn('Upscaling and picture modes aren’t available here:', e);
         this.canvasBlocked = 'unavailable';
       }
     }
@@ -1495,11 +1509,11 @@ export class WebPlayer {
       await this.play({
         session: c.req.session,
         itemId: next.Id,
-        startTicks: next.UserData?.PlaybackPositionTicks || undefined,
+        startTicks: carryOn(next),
         preview: previewOf(c.req.session.server, next),
       });
     } catch (e: any) {
-      if (!(e instanceof Superseded)) this.fail(e?.message || String(e));
+      if (!(e instanceof Superseded)) this.fail(e?.message || String(e), next.Id);
     }
   }
 
@@ -1528,8 +1542,8 @@ export class WebPlayer {
     const ahead = Math.max(0, (bufferedEnd(v) ?? v.currentTime) - v.currentTime);
     return [
       `Playback: ${this.howLine(c)}${c.burnedIn ? ', subtitles burned in' : ''}`,
-      `Picture: ${v.videoWidth}×${v.videoHeight}${vs?.Codec ? ` · source ${vs.Codec.toUpperCase()} ${vs.Width ?? ''}×${vs.Height ?? ''}` : ''}`,
-      `Audio: ${as ? [as.Codec?.toUpperCase(), as.Channels ? `${as.Channels} ch` : '', as.Language].filter(Boolean).join(' · ') : 'default'}`,
+      `Picture: ${v.videoWidth}×${v.videoHeight}${vs?.Codec ? ` · source ${codecName(vs.Codec)} ${vs.Width ?? ''}×${vs.Height ?? ''}` : ''}`,
+      `Audio: ${as ? [codecName(as.Codec, as.Profile), channelsName(as.Channels), languageName(as.Language)].filter(Boolean).join(' · ') : 'default'}`,
       `File: ${[src.Container, src.Bitrate ? `${(src.Bitrate / 1e6).toFixed(1)} Mbps` : ''].filter(Boolean).join(' · ') || 'unknown'}`,
       `Buffered ahead: ${ahead.toFixed(1)} s`,
       q ? `Dropped frames: ${q.droppedVideoFrames} of ${q.totalVideoFrames}` : '',
@@ -1630,8 +1644,8 @@ function bufferedEnd(v: HTMLVideoElement) {
 function mediaError(v: HTMLVideoElement, where: string) {
   const code = v.error?.code;
   if (code === MediaError.MEDIA_ERR_NETWORK) return unreachable('The connection to the server was lost.');
-  if (code === MediaError.MEDIA_ERR_SRC_NOT_SUPPORTED) return new Error(`This ${where} can't play this video's format.`);
-  if (code === MediaError.MEDIA_ERR_DECODE) return new Error(`This ${where} couldn't decode the video.`);
+  if (code === MediaError.MEDIA_ERR_SRC_NOT_SUPPORTED) return new Error(`This ${where} can’t play this video’s format.`);
+  if (code === MediaError.MEDIA_ERR_DECODE) return new Error(`This ${where} couldn’t decode the video.`);
   return new Error('The video stopped playing.');
 }
 
@@ -1689,12 +1703,7 @@ function tracksOf(c: Current): TrackInfo[] {
     out.push({
       id: x.Index,
       type: audio ? 'audio' : 'sub',
-      title: x.Title || undefined,
-      lang: x.Language || undefined,
-      codec: x.Codec || undefined,
-      channels: x.Channels || undefined,
-      external: !!x.IsExternal,
-      forced: !!x.IsForced,
+      ...streamTrack(x),
       selected: audio ? x.Index === c.audioIndex : x.Index === c.subtitleIndex,
     });
   }

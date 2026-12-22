@@ -6,13 +6,14 @@ import {
   mediaBadges,
   progressPct,
   remaining,
-  TICKS_PER_SECOND,
   yearOf,
   type Item,
   type MediaSource,
   type Person,
 } from '../api/jellyfin';
 import { useApp, useArrive, useAsync, useRefreshWhenShown, useTitle } from '../ctx';
+import { streamTrack, trackLine } from '../../electron/names';
+import { carryOn } from '../../electron/playerInfo';
 import { pickAudio, pickSub, type TrackMemory } from '../../electron/tracks';
 import Img from '../components/Img';
 import Logo from '../components/Logo';
@@ -35,7 +36,7 @@ import { notify } from '../toast';
 type Saved = Item & { offline?: boolean };
 
 const isVideo = (it: Item) => it.Type === 'Movie' || it.Type === 'Episode' || it.Type === 'Video' || it.Type === 'MusicVideo';
-const inProgress = (it: Item) => (it.UserData?.PlaybackPositionTicks || 0) > 30 * TICKS_PER_SECOND;
+const inProgress = (it: Item) => !!carryOn(it);
 
 /**
  * A title's page. It opens at once with what the list it was opened from knew (its name, facts and
@@ -62,7 +63,7 @@ export default function Detail({ id, seasonId }: { id: string; seasonId?: string
   if (item.error)
     return (
       <div className="page">
-        <ErrorBox title="Couldn't load this title." detail={item.error} onRetry={item.reload} />
+        <ErrorBox title="Couldn’t load this title." detail={item.error} onRetry={item.reload} />
       </div>
     );
   if (!it) return <SkeletonDetail />;
@@ -73,7 +74,7 @@ export default function Detail({ id, seasonId }: { id: string; seasonId?: string
       <Backdrop item={it} />
       <div className="detail-body">
         <Header item={it} whole={whole} />
-        {!whole && item.failed && <ErrorBox title="Couldn't load everything about this title." detail={item.failed} onRetry={item.reload} />}
+        {!whole && item.failed && <ErrorBox title="Couldn’t load everything about this title." detail={item.failed} onRetry={item.reload} />}
         {it.Type === 'Series' && <Seasons series={it} initialSeason={seasonId} />}
         {!it.offline && (whole ? <Cast people={it.People ?? []} /> : item.loading && <SkeletonPeople />)}
         {!it.offline && (it.Type === 'Movie' || it.Type === 'Series') && <Similar id={it.Id} />}
@@ -207,9 +208,9 @@ function Header({ item, whole }: { item: Saved; whole: boolean }) {
               <span>Audio</span>
               {source ? (
                 <select value={tracks.audio ?? ''} onChange={(e) => tracks.setAudio(Number(e.target.value))}>
-                  {tracks.audioList.map((a) => (
+                  {tracks.audioList.map((a, i) => (
                     <option key={a.Index} value={a.Index}>
-                      {a.DisplayTitle || a.Language || `Track ${a.Index}`}
+                      {trackLine(streamTrack(a), i + 1)}
                     </option>
                   ))}
                 </select>
@@ -223,10 +224,9 @@ function Header({ item, whole }: { item: Saved; whole: boolean }) {
             {source ? (
               <select value={tracks.sub ?? -1} onChange={(e) => tracks.setSub(Number(e.target.value))}>
                 <option value={-1}>Off</option>
-                {tracks.subList.map((s) => (
+                {tracks.subList.map((s, i) => (
                   <option key={s.Index} value={s.Index}>
-                    {s.DisplayTitle || s.Language || `Track ${s.Index}`}
-                    {s.IsExternal && !/external/i.test(s.DisplayTitle || '') ? ' (external)' : ''}
+                    {trackLine(streamTrack(s), i + 1)}
                   </option>
                 ))}
               </select>
@@ -424,7 +424,7 @@ function Seasons({ series, initialSeason }: { series: Item; initialSeason?: stri
     placed.current = true;
   }, [sel, list.length]);
 
-  if (seasons.error) return <ErrorBox title="Couldn't load the seasons." detail={seasons.error} onRetry={seasons.reload} />;
+  if (seasons.error) return <ErrorBox title="Couldn’t load the seasons." detail={seasons.error} onRetry={seasons.reload} />;
   if (!seasons.data)
     return (
       <section className="seasons" aria-hidden="true">
@@ -480,7 +480,7 @@ function Episodes({ seriesId, seasonId }: { seriesId: string; seasonId: string }
   const failed = !mine && !eps.loading ? eps.failed : undefined;
   const list = useRef<HTMLDivElement>(null);
   useSwap(list, items && (mine ? seasonId : eps.data?.season));
-  if (failed) return <ErrorBox title="Couldn't load the episodes." detail={failed} onRetry={eps.reload} />;
+  if (failed) return <ErrorBox title="Couldn’t load the episodes." detail={failed} onRetry={eps.reload} />;
   if (!items)
     return (
       <div className="episodes">
@@ -610,6 +610,6 @@ function Cast({ people }: { people: Person[] }) {
 function Similar({ id }: { id: string }) {
   const { jf } = useApp();
   const sim = useAsync(() => jf.similar(id).then((r) => r.Items), [jf, id]);
-  if (sim.error) return <ErrorBox title="Couldn't load more like this." detail={sim.error} onRetry={sim.reload} />;
+  if (sim.error) return <ErrorBox title="Couldn’t load more like this." detail={sim.error} onRetry={sim.reload} />;
   return sim.data ? <Row title="More Like This" items={sim.data} /> : <SkeletonRow title="More Like This" />;
 }

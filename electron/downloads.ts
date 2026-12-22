@@ -132,10 +132,10 @@ export class Downloads {
     try {
       item = await this.api(s, `/Items/${encodeURIComponent(itemId)}?userId=${s.userId}&fields=${ITEM_FIELDS}`);
     } catch (e: any) {
-      return e?.message || "Couldn't reach the server.";
+      return e?.message || 'Couldn’t reach the server.';
     }
-    if (item?.CanDownload === false) return "The server doesn't allow downloads for your account.";
-    if (!isDownloadable(item)) return "This title can't be downloaded.";
+    if (item?.CanDownload === false) return 'The server doesn’t allow downloads for your account.';
+    if (!isDownloadable(item)) return 'This title can’t be downloaded.';
     const sources: any[] = item.MediaSources || [];
     const source = sources.find((m) => m.Id === sourceId && !m.IsRemote) || sources.find((m) => !m.IsRemote);
 
@@ -143,7 +143,7 @@ export class Downloads {
     try {
       fs.mkdirSync(root, { recursive: true });
     } catch {
-      return `Marquee can't save to ${root}. Choose another folder in Settings.`;
+      return `Marquee can’t save to ${root}. Choose another folder in Settings.`;
     }
     // Room for this one and what the others still have to bring.
     const size = Number(source.Size) || 0;
@@ -152,14 +152,14 @@ export class Downloads {
       .reduce((n, e) => n + Math.max(0, e.total - e.bytes), 0);
     const free = freeBytes(root);
     if (size + pending + SPARE_BYTES > free)
-      return `There isn't enough space: ${item.Name} needs ${formatBytes(size)} and ${formatBytes(Math.max(0, free - pending))} is free.`;
+      return `There isn’t enough space: ${item.Name} needs ${formatBytes(size)} and ${formatBytes(Math.max(0, free - pending))} is free.`;
 
     const base = downloadBaseName(item);
     const folder = this.freeFolder(root, base);
     try {
       fs.mkdirSync(folder, { recursive: true });
     } catch {
-      return `Marquee can't save to ${root}. Choose another folder in Settings.`;
+      return `Marquee can’t save to ${root}. Choose another folder in Settings.`;
     }
     const entry: DownloadEntry = {
       itemId: item.Id,
@@ -259,7 +259,7 @@ export class Downloads {
         this.tries.set(next.itemId, n);
         if (n >= MAX_TRIES) {
           this.tries.delete(next.itemId);
-          this.change(next.itemId, (e) => ({ ...e, state: 'failed', error: "Couldn't reach the server." }));
+          this.change(next.itemId, (e) => ({ ...e, state: 'failed', error: 'Couldn’t reach the server.' }));
         } else {
           this.change(next.itemId, (e) => ({ ...e, state: 'retrying' }));
           // 5 s, 10 s, 20 s… or sooner if something changes.
@@ -279,7 +279,7 @@ export class Downloads {
     try {
       fs.mkdirSync(e.folder, { recursive: true });
     } catch {
-      return { kind: 'fail', why: `Marquee can't save to ${path.dirname(e.folder)}. Choose another folder in Settings.` };
+      return { kind: 'fail', why: `Marquee can’t save to ${path.dirname(e.folder)}. Choose another folder in Settings.` };
     }
     const target = path.join(e.folder, e.file);
     const part = `${target}.part`;
@@ -313,7 +313,7 @@ export class Downloads {
       const total = length > 0 ? have + length : e.total;
       if (length > 0 && length + SPARE_BYTES > freeBytes(e.folder)) {
         await res.body?.cancel().catch(() => undefined);
-        return { kind: 'fail', why: "There isn't enough space on this computer." };
+        return { kind: 'fail', why: 'There isn’t enough space on this computer.' };
       }
       const out = fs.createWriteStream(part, { flags: append ? 'a' : 'w' });
       // A failed write (the disk gone or full, no permission) stops the download with its reason.
@@ -348,9 +348,9 @@ export class Downloads {
       return this.finish(part, target);
     } catch (x: any) {
       if (cur.why === 'gone' || cur.why === 'stop') return { kind: 'gone' };
-      if (x?.code === 'ENOSPC') return { kind: 'fail', why: "There isn't enough space on this computer." };
+      if (x?.code === 'ENOSPC') return { kind: 'fail', why: 'There isn’t enough space on this computer.' };
       if (x?.code === 'EACCES' || x?.code === 'EPERM' || x?.code === 'EROFS')
-        return { kind: 'fail', why: `Marquee can't save to ${path.dirname(e.folder)}. Choose another folder in Settings.` };
+        return { kind: 'fail', why: `Marquee can’t save to ${path.dirname(e.folder)}. Choose another folder in Settings.` };
       return { kind: 'retry' };
     } finally {
       clearTimeout(stall);
@@ -363,7 +363,7 @@ export class Downloads {
       fs.renameSync(part, target);
       return { kind: 'done', size: fileSize(target) };
     } catch {
-      return { kind: 'fail', why: "The file couldn't be saved." };
+      return { kind: 'fail', why: 'The file couldn’t be saved.' };
     }
   }
 
@@ -597,7 +597,7 @@ export class Downloads {
       fs.writeFileSync(`${this.opts.file}.tmp`, JSON.stringify({ entries: this.all }, null, 1));
       fs.renameSync(`${this.opts.file}.tmp`, this.opts.file);
     } catch (e) {
-      console.error("Couldn't save the downloads list:", e);
+      console.error('Couldn’t save the downloads list:', e);
     }
   }
 

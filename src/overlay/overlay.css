@@ -1176,6 +1176,11 @@ html.overlay-mode body {
     --dock-h: 150px;
   }
 }
+@media (pointer: coarse) and (max-width: 615px) and (max-height: 480px) {
+  .ov {
+    --dock-h: 142px;
+  }
+}
 
 /* ==========================================================================
    Mac app only (.ov.mac), laid out like a Mac player. The window takes the

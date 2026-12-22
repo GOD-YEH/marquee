@@ -1,4 +1,5 @@
 // Minimal typed Jellyfin REST client used by the renderer.
+import { channelsName, codecName } from '../../electron/names';
 import type { Session } from '../../electron/types';
 import { fetchJson, readableError } from '../../electron/http';
 import { learn } from '../titles';
@@ -24,6 +25,7 @@ export interface MediaStream {
   IsExternal?: boolean;
   IsDefault?: boolean;
   IsForced?: boolean;
+  IsHearingImpaired?: boolean;
   Width?: number;
   Height?: number;
   VideoRange?: string;
@@ -174,7 +176,7 @@ async function askServer(base: string): Promise<{ server: string; info: PublicIn
   } catch (e) {
     throw readableError(e);
   }
-  if (!info?.Id || !info.Version) throw Object.assign(new Error("That address answers, but it isn't a Jellyfin server."), { answered: true });
+  if (!info?.Id || !info.Version) throw Object.assign(new Error('That address answers, but it isn’t a Jellyfin server.'), { answered: true });
   // A server that moved (to https, usually) sends us on to its new address. Signing in has to go
   // there directly: a browser that is sent on doesn't take the username and password along.
   const at = res.url.toLowerCase().endsWith(INFO_PATH.toLowerCase()) ? res.url.slice(0, -INFO_PATH.length) : base;
@@ -237,7 +239,7 @@ export async function login(server: string, username: string, password: string):
     });
     return { server, token: r.AccessToken, userId: r.User.Id, userName: r.User.Name };
   } catch (e: any) {
-    if (e?.status === 401) throw Object.assign(new Error("That username and password don't match."), { status: 401 });
+    if (e?.status === 401) throw Object.assign(new Error('That username and password don’t match.'), { status: 401 });
     throw e;
   }
 }
@@ -542,7 +544,7 @@ export function formatRuntime(ticks?: number) {
 export function remaining(it: Item) {
   const pos = it.UserData?.PlaybackPositionTicks || 0;
   if (!it.RunTimeTicks || !pos) return '';
-  const left = Math.max(0, it.RunTimeTicks - pos);
+  const left = Math.max(1, it.RunTimeTicks - pos);
   return `${formatRuntime(left)} left`;
 }
 
@@ -614,13 +616,13 @@ export function mediaBadges(src?: MediaSource): string[] {
   if (range.includes('DOVI')) out.push('Dolby Vision');
   else if (range.includes('HDR10PLUS')) out.push('HDR10+');
   else if (range.includes('HDR') || range.includes('HLG') || range.includes('PQ')) out.push('HDR');
-  if (v?.Codec) out.push(v.Codec.toUpperCase().replace('H264', 'H.264'));
+  if (v?.Codec) out.push(codecName(v.Codec));
   const a = src.MediaStreams.find((s) => s.Type === 'Audio' && (s.IsDefault ?? true)) || src.MediaStreams.find((s) => s.Type === 'Audio');
   if (a) {
     const t = `${a.DisplayTitle || ''} ${a.Profile || ''}`.toLowerCase();
     if (t.includes('atmos')) out.push('Atmos');
-    else if (a.Codec) out.push(a.Codec.toUpperCase().replace('EAC3', 'DD+').replace('AC3', 'DD').replace('TRUEHD', 'TrueHD'));
-    if (a.Channels) out.push(a.Channels >= 8 ? '7.1' : a.Channels >= 6 ? '5.1' : a.Channels === 2 ? 'Stereo' : `${a.Channels}ch`);
+    else if (a.Codec) out.push(codecName(a.Codec, a.Profile));
+    if (a.Channels) out.push(channelsName(a.Channels));
   }
   if (src.MediaStreams.some((s) => s.Type === 'Subtitle')) out.push('CC');
   return [...new Set(out)];

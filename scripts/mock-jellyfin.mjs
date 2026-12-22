@@ -11,6 +11,9 @@
 //
 // While it runs, answers can be slowed or made to fail, to see loading and error states:
 //   curl "http://127.0.0.1:8097/mock?latency=800&fail=/Shows/NextUp,/Items/Latest"
+//   curl "http://127.0.0.1:8097/mock?junk=m-4"   (m-4's own file can't be read; converted, it plays)
+//   curl "http://127.0.0.1:8097/mock?kbps=200"   (downloads come at 200 KB a second)
+//   curl "http://127.0.0.1:8097/mock?replaced=m-4"  (m-4's file is another one now, to a download half done)
 //   curl "http://127.0.0.1:8097/mock"            (back to normal)
 // MOCK_BIG=1500 adds a library of that many movies. MOCK_REDIRECT_PORT=8098 opens a second port that
 // sends everything on to this one, as a server that moved to https does.
@@ -575,7 +578,7 @@ function nextUpFor(seriesId, resumable) {
 }
 
 // Set while it runs, at /mock (see the top of this file).
-const slow = { latency: 0, fail: [] };
+const slow = { latency: 0, fail: [], junk: [], replaced: [], kbps: DOWNLOAD_KBPS };
 
 const server = http.createServer(async (req, res) => {
   const url = new URL(req.url, `http://${req.headers.host}`);
@@ -586,6 +589,9 @@ const server = http.createServer(async (req, res) => {
   if (p === '/mock') {
     slow.latency = Number(q.get('latency') || 0);
     slow.fail = (q.get('fail') || '').split(',').filter(Boolean);
+    slow.junk = (q.get('junk') || '').split(',').filter(Boolean);
+    slow.replaced = (q.get('replaced') || '').split(',').filter(Boolean);
+    slow.kbps = Number(q.get('kbps') || DOWNLOAD_KBPS);
     return send(res, 200, slow);
   }
   const picture = parts[0] === 'Items' && parts[2] === 'Images';
@@ -685,7 +691,8 @@ const server = http.createServer(async (req, res) => {
     return send(res, 200, page(list, q));
   }
   if (parts[0] === 'Shows' && parts[2] === 'Episodes') {
-    let list = sortItems(episodesOf(parts[1]), 'PremiereDate');
+    // Specials come first, as on a real server.
+    let list = [...episodesOf(parts[1])].sort((a, b) => a.ParentIndexNumber - b.ParentIndexNumber || a.IndexNumber - b.IndexNumber);
     if (q.get('seasonId')) list = list.filter((e) => e.SeasonId === q.get('seasonId'));
     if (q.get('startItemId')) list = list.slice(Math.max(0, list.findIndex((e) => e.Id === q.get('startItemId'))));
     return send(res, 200, page(list, q));
@@ -782,6 +789,10 @@ const server = http.createServer(async (req, res) => {
   if (req.method === 'DELETE' && parts[0] === 'Videos' && parts[1] === 'ActiveEncodings') return send(res, 204);
   if (parts[0] === 'Videos' && parts[2] === 'stream') {
     log(`stream   item=${parts[1]} ${req.headers.range || ''}`);
+    if (slow.junk.includes(parts[1])) {
+      res.writeHead(200, { 'Content-Type': 'video/x-matroska', 'Content-Length': 65_536, ...CORS });
+      return res.end(randomBytes(65_536));
+    }
     const size = fs.statSync(VIDEO).size;
     const m = /bytes=(\d*)-(\d*)/.exec(req.headers.range || '');
     if (m) {
@@ -793,20 +804,27 @@ const server = http.createServer(async (req, res) => {
     res.writeHead(200, { 'Content-Type': 'video/x-matroska', 'Content-Length': size, 'Accept-Ranges': 'bytes', ...CORS });
     return fs.createReadStream(VIDEO).pipe(res);
   }
-  // The original file, for downloads (the server checks the account may download).
+  // The original file, for downloads (the server checks the account may download). Like the real one,
+  // it goes on from the middle only while the file is the one the download began with (If-Range).
   if (parts[0] === 'Items' && parts[2] === 'Download') {
-    log(`download item=${parts[1]} ${req.headers.range || ''}${NO_DOWNLOADS ? ' -> 403' : ''}`);
-    if (NO_DOWNLOADS) return send(res, 403);
     const size = fs.statSync(VIDEO).size;
-    const m = /bytes=(\d*)-/.exec(req.headers.range || '');
-    const start = m?.[1] ? Number(m[1]) : 0;
-    const head = { 'Content-Type': 'video/x-matroska', 'Content-Length': size - start, 'Accept-Ranges': 'bytes', 'Content-Disposition': `attachment; filename="${parts[1]}.mkv"`, ...CORS };
+    const modified = new Date(Date.UTC(2026, 0, slow.replaced.includes(parts[1]) ? 2 : 1)).toUTCString();
+    const range = /bytes=(\d+)-/.exec(req.headers.range || '');
+    const same = !req.headers['if-range'] || req.headers['if-range'] === modified;
+    const start = range && same ? Number(range[1]) : 0;
+    log(`download item=${parts[1]} ${req.headers.range || ''}${NO_DOWNLOADS ? ' -> 403' : range && !same ? ' -> replaced, from the start' : ''}`);
+    if (NO_DOWNLOADS) return send(res, 403);
+    if (start >= size) {
+      res.writeHead(416, { 'Content-Range': `bytes */${size}`, ...CORS });
+      return res.end();
+    }
+    const head = { 'Content-Type': 'video/x-matroska', 'Content-Length': size - start, 'Accept-Ranges': 'bytes', 'Last-Modified': modified, 'Content-Disposition': `attachment; filename="${parts[1]}.mkv"`, ...CORS };
     res.writeHead(start ? 206 : 200, start ? { ...head, 'Content-Range': `bytes ${start}-${size - 1}/${size}` } : head);
     const stream = fs.createReadStream(VIDEO, { start });
-    if (!DOWNLOAD_KBPS) return stream.pipe(res);
+    if (!slow.kbps) return stream.pipe(res);
     // Sends a slice every 100 ms at the set speed.
     stream.pause();
-    const slice = Math.max(1, Math.round((DOWNLOAD_KBPS * 1024) / 10));
+    const slice = Math.max(1, Math.round((slow.kbps * 1024) / 10));
     const timer = setInterval(() => {
       const chunk = stream.read(slice) ?? stream.read();
       if (chunk) res.write(chunk);

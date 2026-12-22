@@ -92,6 +92,13 @@
 .web-subs {
   z-index: 3;
 }
+.web-player canvas.JASSUB {
+  transition: opacity var(--t-fast) linear;
+}
+/* While the timeline is dragged, its preview of another moment is right where the lines are. */
+.web-player[data-scrubbing] :is(.web-subs, canvas.JASSUB) {
+  opacity: 0;
+}
 .web-player .ov {
   z-index: 4;
 }
@@ -121,7 +128,18 @@
   gap: 0.1em;
   text-align: center;
   pointer-events: none;
-  transition: bottom var(--t-slow) var(--ease-out);
+  transition:
+    bottom var(--t-slow) var(--ease-out),
+    left var(--t-base) var(--ease-move),
+    right var(--t-base) var(--ease-move),
+    opacity var(--t-fast) linear;
+}
+/* A phone on its side: the lines stay beside the sheet, so a style can be judged while it's chosen. */
+@media (pointer: coarse) and (max-height: 480px) {
+  .web-player:has(.sheet:not(.leaving)) .web-subs {
+    left: calc(16px + env(safe-area-inset-left, 0px));
+    right: calc(372px + env(safe-area-inset-right, 0px));
+  }
 }
 .web-sub-line {
   line-height: 1.25;
@@ -131,16 +149,27 @@
 }
 
 /* The stats box (I key): mpv draws its own on desktop. */
-.ov-stats {
+.ov .ov-stats {
   position: absolute;
-  top: 70px;
-  left: 22px;
+  /* Under the title, which comes and goes with the controls. */
+  top: calc(122px + var(--in-t));
+  left: calc(22px + var(--in-l));
   max-width: min(520px, calc(100% - 44px));
-  padding: 12px 16px;
+  padding: 10px 14px;
   border-radius: var(--r-ctl);
-  font: var(--fs-cap) / 1.6 ui-monospace, 'Cascadia Mono', Consolas, monospace;
+  font: var(--fs-cap) / 1.5 ui-monospace, 'Cascadia Mono', Consolas, monospace;
   color: var(--text-1);
   pointer-events: none;
+}
+.ov.mac .ov-stats {
+  top: 88px;
+  left: 16px;
+}
+@media (max-height: 480px) {
+  .ov .ov-stats {
+    padding: 8px 14px;
+    line-height: 1.4;
+  }
 }
 
 /* While the player is open the page underneath doesn't scroll. */

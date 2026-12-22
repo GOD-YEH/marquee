@@ -65,7 +65,9 @@ export default function Search() {
         if (alive) setFound({ q, items: [...items.Items, ...people.Items.map((p) => ({ ...p, Type: 'Person' }))] });
       } catch (e: any) {
         // A failed search isn't "no results": say it failed and offer to try again.
-        if (alive) setFailed(e?.message || String(e));
+        if (!alive) return;
+        setFailed(e?.message || String(e));
+        setFound(undefined);
       }
     }, REST_MS);
     return () => {
@@ -120,7 +122,7 @@ export default function Search() {
           </button>
         )}
       </div>
-      {failed && <ErrorBox title="Search didn't work." detail={failed} onRetry={() => setAttempt((a) => a + 1)} />}
+      {failed && <ErrorBox title="Search didn’t work." detail={failed} onRetry={() => setAttempt((a) => a + 1)} />}
       {!enough(q) &&
         (recent.length ? (
           <section className="recent">
