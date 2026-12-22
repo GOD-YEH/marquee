@@ -150,20 +150,28 @@ h3 {
   clip-path: inset(50%);
   white-space: nowrap;
 }
-/* On a Mac the system's own scrollbars, which float over the page. Elsewhere a slim one. */
-.platform-other::-webkit-scrollbar,
-.platform-other ::-webkit-scrollbar {
+/* Scroll bars that float over the page are the system's own; ones that take room are slim (scrollbars.ts). */
+.slim-bars::-webkit-scrollbar,
+.slim-bars ::-webkit-scrollbar {
   width: 10px;
   height: 0;
 }
-.platform-other::-webkit-scrollbar-thumb,
-.platform-other ::-webkit-scrollbar-thumb {
-  background: rgba(255, 255, 255, 0.14);
+.slim-bars::-webkit-scrollbar-thumb,
+.slim-bars ::-webkit-scrollbar-thumb {
+  min-height: 48px; /* a long list's stays big enough to take hold of */
+  background: var(--fill-3);
   border-radius: var(--r-full);
   border: 3px solid var(--bg);
 }
+.slim-bars::-webkit-scrollbar-thumb:hover,
+.slim-bars ::-webkit-scrollbar-thumb:hover,
+.slim-bars::-webkit-scrollbar-thumb:active,
+.slim-bars ::-webkit-scrollbar-thumb:active {
+  background: var(--muted);
+}
 @supports not selector(::-webkit-scrollbar) {
-  .platform-other {
+  .slim-bars,
+  .slim-bars * {
     scrollbar-width: thin;
     scrollbar-color: rgba(255, 255, 255, 0.2) transparent;
   }

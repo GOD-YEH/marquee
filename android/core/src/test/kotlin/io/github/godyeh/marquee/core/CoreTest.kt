@@ -1,5 +1,6 @@
 package io.github.godyeh.marquee.core
 
+import java.util.Locale
 import kotlinx.coroutines.test.runTest
 import kotlinx.serialization.json.jsonArray
 import kotlinx.serialization.json.jsonObject
@@ -30,6 +31,20 @@ class FormatTest {
         assertEquals("1,204 items", countLabel(1204, "item"))
         assertEquals("1 Season", seasonsLabel(1))
         assertEquals("3 Seasons", seasonsLabel(3))
+    }
+
+    @Test fun numbersAreEnglishInAnyLanguage() {
+        val before = Locale.getDefault()
+        try {
+            for (tag in listOf("de-DE", "ar-EG-u-nu-arab", "zh-CN")) {
+                Locale.setDefault(Locale.forLanguageTag(tag))
+                assertEquals("1,204 items", countLabel(1204, "item"))
+                assertEquals("2.8 GB", formatBytes(2_800_000_000))
+                assertEquals("1:02:05", formatClock(3725))
+            }
+        } finally {
+            Locale.setDefault(before)
+        }
     }
 
     @Test fun episodeAndClock() {

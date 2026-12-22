@@ -3,7 +3,7 @@
 // overlay window (src/overlay). The app underneath is made inert meanwhile, so
 // keys, clicks and screen readers only reach the player. Used by the web version
 // and the Mac app, each with its own engine.
-import { useEffect, useRef, useState } from 'react';
+import { useEffect, useLayoutEffect, useRef, useState } from 'react';
 import type { OverlayState, PlayerProps } from '../../electron/types';
 import Artwork from '../overlay/Artwork';
 import PlayerOverlay from '../overlay/PlayerOverlay';
@@ -14,6 +14,8 @@ import type { AssTrack, WebPlayer } from './player';
 import { IS_MAC_APP } from '../platform';
 import { cuesAt, type Cue } from './vtt';
 
+/** How long opening takes (web.css, player-in). From then on nothing of the page behind shows. */
+const OPEN_MS = 380;
 /** How long closing keeps the player on screen to fade it away (web.css, player-out). */
 const LEAVE_MS = 240;
 
@@ -39,6 +41,9 @@ function Player({ engine, controls, leaving }: { engine: WebPlayer; controls: bo
     const html = document.documentElement;
     const app = document.getElementById('root');
     const before = document.activeElement as HTMLElement | null;
+    // The place kept for a scroll bar is what the player lacks to be as wide as the window.
+    html.style.removeProperty('--bar');
+    html.style.setProperty('--bar', `${Math.max(0, window.innerWidth - host.offsetWidth)}px`);
     html.classList.add('player-open');
     app?.setAttribute('inert', '');
     app?.setAttribute('aria-hidden', 'true');
@@ -56,6 +61,23 @@ function Player({ engine, controls, leaving }: { engine: WebPlayer; controls: bo
       before?.focus?.({ preventScroll: true });
     };
   }, []);
+
+  // While it covers the page, the scroll bar's place is the player's too (web.css).
+  useLayoutEffect(() => {
+    if (leaving) return;
+    const html = document.documentElement;
+    let at = 0;
+    const t = window.setTimeout(() => {
+      at = window.scrollY;
+      html.classList.add('player-covers');
+    }, OPEN_MS);
+    return () => {
+      window.clearTimeout(t);
+      if (!html.classList.contains('player-covers')) return;
+      html.classList.remove('player-covers');
+      if (window.scrollY !== at) window.scrollTo(0, at);
+    };
+  }, [leaving]);
 
   return (
     <div

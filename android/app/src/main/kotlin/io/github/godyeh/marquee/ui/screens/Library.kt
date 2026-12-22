@@ -45,6 +45,7 @@ import io.github.godyeh.marquee.core.Item
 import io.github.godyeh.marquee.core.ItemsResult
 import io.github.godyeh.marquee.core.Jellyfin
 import io.github.godyeh.marquee.core.countLabel
+import io.github.godyeh.marquee.core.english
 import io.github.godyeh.marquee.core.fromLastTime
 import io.github.godyeh.marquee.core.letterOf
 import io.github.godyeh.marquee.data.Prefs
@@ -307,7 +308,7 @@ fun LibraryScreen(id: String, title: String, collectionType: String?) {
                 item(span = whole, key = "head") {
                     val sub = when {
                         list == null -> null
-                        list.filters.random && list.of > total -> "%,d of %s, picked at random".format(total, countLabel(list.of, "item"))
+                        list.filters.random && list.of > total -> english("%,d of %s, picked at random", total, countLabel(list.of, "item"))
                         else -> countLabel(total, "item")
                     }
                     val filters = @Composable {

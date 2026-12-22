@@ -65,6 +65,7 @@ import io.github.godyeh.marquee.core.MediaSource
 import io.github.godyeh.marquee.core.MediaStream
 import io.github.godyeh.marquee.core.castOf
 import io.github.godyeh.marquee.core.downloadLine
+import io.github.godyeh.marquee.core.english
 import io.github.godyeh.marquee.core.episodeLabel
 import io.github.godyeh.marquee.core.formatBytes
 import io.github.godyeh.marquee.core.inProgress
@@ -461,7 +462,7 @@ private fun FileInfo(text: String) = Text(text, color = MqColor.muted, fontSize 
 /** "MKV · 48 GB · 62.1 Mbps". */
 private fun fileInfo(s: MediaSource): String {
     val size = s.size?.takeIf { it > 0 }?.let(::formatBytes)
-    val mbps = s.bitrate?.takeIf { it > 0 }?.let { "%.1f Mbps".format(it / 1e6) }
+    val mbps = s.bitrate?.takeIf { it > 0 }?.let { english("%.1f Mbps", it / 1e6) }
     return listOfNotNull(s.container?.uppercase()?.takeIf { it.isNotEmpty() }, size, mbps).joinToString(" · ")
 }
 

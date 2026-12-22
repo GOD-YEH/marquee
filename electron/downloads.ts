@@ -677,6 +677,11 @@ export class Downloads {
   }
 
   private async lookNow() {
+    // One that changed in the meantime (its artwork came) is looked at again.
+    while (!(await this.lookOnce()));
+  }
+
+  private async lookOnce(): Promise<boolean> {
     const found = new Map<DownloadEntry, Partial<DownloadEntry>>();
     for (const e of this.all) {
       const file = path.join(e.folder, e.file);
@@ -697,7 +702,9 @@ export class Downloads {
         else if (!e.away) found.set(e, { away: true });
       }
     }
-    if (found.size) this.update(this.all.map((e) => (found.has(e) ? { ...e, ...found.get(e) } : e)));
+    const still = this.all.filter((e) => found.has(e)).length;
+    if (still) this.update(this.all.map((e) => (found.has(e) ? { ...e, ...found.get(e) } : e)));
+    return still === found.size;
   }
 
   private api(s: Session, p: string, init: RequestInit = {}) {

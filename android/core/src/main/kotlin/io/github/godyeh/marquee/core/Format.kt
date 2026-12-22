@@ -12,6 +12,9 @@ import kotlin.math.roundToLong
 
 // Wording follows STANDARDS §10, and matches src/api/jellyfin.ts on desktop.
 
+/** Marquee speaks English on every phone, so its numbers do too: "2.8", "1,500". */
+fun english(pattern: String, vararg args: Any?): String = String.format(Locale.US, pattern, *args)
+
 fun formatRuntime(ticks: Long?): String {
     if (ticks == null || ticks <= 0) return ""
     // At least a minute, so under half a minute to go isn't "0m left".
@@ -55,7 +58,7 @@ fun episodeLabel(it: Item): String {
 
 /** "1 item", "24 items" (with thousands separators). */
 fun countLabel(n: Int, one: String, many: String = "${one}s"): String =
-    if (n == 1) "1 $one" else "%,d %s".format(n, many)
+    if (n == 1) "1 $one" else english("%,d %s", n, many)
 
 /** "1 Season", "3 Seasons". */
 fun seasonsLabel(n: Int): String = if (n == 1) "1 Season" else "$n Seasons"
@@ -107,7 +110,7 @@ fun formatClock(totalSeconds: Long): String {
     val h = s / 3600
     val m = (s % 3600) / 60
     val sec = s % 60
-    return if (h > 0) "%d:%02d:%02d".format(h, m, sec) else "%d:%02d".format(m, sec)
+    return if (h > 0) english("%d:%02d:%02d", h, m, sec) else english("%d:%02d", m, sec)
 }
 
 /** The show an episode or season belongs to, when the server says. */

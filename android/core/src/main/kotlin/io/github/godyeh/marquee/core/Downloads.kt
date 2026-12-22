@@ -143,10 +143,10 @@ fun downloadLine(e: DownloadEntry, perSecond: Long = 0): String = when (e.state)
 
 /** "740 MB", "9.8 GB", "48 GB". */
 fun formatBytes(bytes: Long): String = when {
-    bytes >= 10_000_000_000L -> "%.0f GB".format(bytes / 1e9)
-    bytes >= 1_000_000_000L -> "%.1f GB".format(bytes / 1e9)
-    bytes >= 1_000_000L -> "%.0f MB".format(bytes / 1e6)
-    else -> "%.0f KB".format(bytes.coerceAtLeast(0) / 1e3)
+    bytes >= 10_000_000_000L -> english("%.0f GB", bytes / 1e9)
+    bytes >= 1_000_000_000L -> english("%.1f GB", bytes / 1e9)
+    bytes >= 1_000_000L -> english("%.0f MB", bytes / 1e6)
+    else -> english("%.0f KB", bytes.coerceAtLeast(0) / 1e3)
 }
 
 /**

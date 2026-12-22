@@ -561,6 +561,11 @@ export function remaining(it: Item) {
   return at && it.RunTimeTicks ? `${formatRuntime(it.RunTimeTicks - at)} left` : '';
 }
 
+/** "1,500": Marquee speaks English everywhere, so its numbers do too. */
+export const number = (n: number) => n.toLocaleString('en-US');
+/** "1 item", "1,500 items". */
+export const countLabel = (n: number) => (n === 1 ? '1 item' : `${number(n)} items`);
+
 const DAY = 86_400_000;
 /** The day a date stands for: servers keep it as midnight where they are, turned into UTC, so it's the nearest UTC midnight. */
 const dayOf = (iso?: string) => new Date(Math.round(Date.parse(iso ?? '') / DAY) * DAY);

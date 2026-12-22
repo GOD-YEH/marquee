@@ -28,9 +28,10 @@ jobs:
       # its platform package. mpv is only fetched for packaging (release.yml).
       - run: npm ci --ignore-scripts
 
-      # STANDARDS.md §12: the typecheck, the renderer build, the Electron bundle
-      # and the web build must pass.
+      # STANDARDS.md §12: the typecheck, the unit tests, the renderer build, the
+      # Electron bundle and the web build must pass.
       - run: npm run typecheck
+      - run: npm test
       - run: npx vite build
       - run: node scripts/build-electron.mjs
       - run: npm run web:build

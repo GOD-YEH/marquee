@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
-import type { Item } from '../api/jellyfin';
+import { countLabel, number, type Item } from '../api/jellyfin';
 import { useApp, useAsync, useRefreshWhenShown, useTitle } from '../ctx';
 import ErrorBox from '../components/ErrorBox';
 import { SkeletonGrid } from '../components/Skeleton';
@@ -199,14 +199,13 @@ export default function Library({ id, title, collectionType }: { id: string; tit
 
   const isFolder = !['movies', 'tvshows', 'boxsets'].includes(collectionType || '');
   const filtered = unwatched || !!genre;
-  const count = (n: number) => (n === 1 ? '1 item' : `${n.toLocaleString()} items`);
 
   return (
     <div className="page library">
       <div className="page-head">
         <div>
           <h1>{title}</h1>
-          <div className="muted page-count">{list && (random && list.of > total ? `${total} of ${count(list.of)}, picked at random` : count(total))}</div>
+          <div className="muted page-count">{list && (random && list.of > total ? `${number(total)} of ${countLabel(list.of)}, picked at random` : countLabel(total))}</div>
         </div>
         <div className="filters">
           {random && (

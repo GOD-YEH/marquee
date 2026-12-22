@@ -376,9 +376,8 @@ function yearSpan(it: Item) {
 }
 
 function fileInfo(s: MediaSource) {
-  const gb = s.Size ? `${(s.Size / 1e9).toFixed(s.Size > 1e10 ? 0 : 1)} GB` : '';
   const mbps = s.Bitrate ? `${(s.Bitrate / 1e6).toFixed(1)} Mbps` : '';
-  return [s.Container?.toUpperCase(), gb, mbps].filter(Boolean).join(' · ');
+  return [s.Container?.toUpperCase(), s.Size ? formatBytes(s.Size) : '', mbps].filter(Boolean).join(' · ');
 }
 
 function useTracks(source?: MediaSource, memory?: TrackMemory | null) {

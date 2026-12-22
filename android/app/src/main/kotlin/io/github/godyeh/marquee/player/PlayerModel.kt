@@ -64,6 +64,7 @@ import io.github.godyeh.marquee.core.channelsName
 import io.github.godyeh.marquee.core.chapterAt
 import io.github.godyeh.marquee.core.chapterStarts
 import io.github.godyeh.marquee.core.codecName
+import io.github.godyeh.marquee.core.english
 import io.github.godyeh.marquee.core.fromServer
 import io.github.godyeh.marquee.core.howItPlays
 import io.github.godyeh.marquee.core.isHdr
@@ -85,7 +86,6 @@ import io.github.godyeh.marquee.core.streamPlan
 import io.github.godyeh.marquee.core.thumbsFor
 import io.github.godyeh.marquee.core.trackName
 import java.io.File
-import java.util.Locale
 import kotlin.math.abs
 import kotlin.math.sign
 import kotlinx.coroutines.CancellationException
@@ -1362,8 +1362,8 @@ class PlayerModel(app: Application) : AndroidViewModel(app) {
                 picture?.codec?.let { "source ${codecName(it)} ${picture.width ?: ""}×${picture.height ?: ""}" },
             ),
             line("Audio", codecName(sound?.codec, sound?.profile), channelsName(sound?.channels), languageName(sound?.language)) ?: if (audioIndex == NO_SOUND) "Audio: none" else "Audio: default",
-            line("File", src?.container, src?.bitrate?.let { String.format(Locale.US, "%.1f Mbps", it / 1e6) }),
-            String.format(Locale.US, "Buffered ahead: %.1f s", (bufferedMs - positionMs).coerceAtLeast(0) / 1000.0),
+            line("File", src?.container, src?.bitrate?.let { english("%.1f Mbps", it / 1e6) }),
+            english("Buffered ahead: %.1f s", (bufferedMs - positionMs).coerceAtLeast(0) / 1000.0),
             counters?.let { "Dropped frames: ${it.droppedBufferCount} of ${it.renderedOutputBufferCount + it.droppedBufferCount}" },
             "Picture mode: ${if (pictureModeBlocked) "Standard (HDR)" else pictureMode.label}",
         )
@@ -1449,4 +1449,4 @@ class PlayerModel(app: Application) : AndroidViewModel(app) {
 
 /** "+0.3 s", "-1.0 s", "0 s". */
 fun delayLabel(tenths: Int): String =
-    if (tenths == 0) "0 s" else (if (tenths > 0) "+" else "-") + String.format(Locale.US, "%.1f s", abs(tenths) / 10.0)
+    if (tenths == 0) "0 s" else (if (tenths > 0) "+" else "-") + english("%.1f s", abs(tenths) / 10.0)

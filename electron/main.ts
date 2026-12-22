@@ -251,9 +251,12 @@ function signServerRequests() {
   });
 }
 
-/** The pages are Marquee's own and need no camera, location or notifications: only fullscreen is allowed. */
+/**
+ * The pages are Marquee's own and need no camera, location or notifications: only fullscreen, and
+ * this computer's fonts for styled subtitles that don't bring their own (src/web/PlayerHost.tsx).
+ */
 function limitPermissions() {
-  const allowed = (permission: string) => permission === 'fullscreen';
+  const allowed = (permission: string) => permission === 'fullscreen' || permission === 'local-fonts';
   electronSession.defaultSession.setPermissionRequestHandler((_wc, permission, done) => done(allowed(permission)));
   electronSession.defaultSession.setPermissionCheckHandler((_wc, permission) => allowed(permission));
 }

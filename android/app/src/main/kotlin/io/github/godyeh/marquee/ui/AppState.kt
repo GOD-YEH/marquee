@@ -94,6 +94,9 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
 
     /** Set by the downloads notification: the signed-in app opens its Downloads screen. */
     var openDownloads by mutableStateOf(false)
+
+    /** Settings is on top: it says itself what the note about a new version would. */
+    var inSettings by mutableStateOf(false)
     private var toastId = 0L
     private var viewsJob: Job? = null
     private val shown = MutableStateFlow(false)

@@ -68,7 +68,10 @@ export function forget() {
 
 const NONE: UserData = {};
 
-/** Watched, favorite and progress of a title, kept current. */
+/** Watched, favorite and progress of a title, as they're known now. */
+export const userData = (item: Item): UserData => state.get(item.Id)?.data ?? item.UserData ?? NONE;
+
+/** The same, kept current. */
 export function useUserData(item: Item): UserData {
   const subscribe = useCallback(
     (l: () => void) => {
@@ -81,7 +84,7 @@ export function useUserData(item: Item): UserData {
     },
     [item.Id],
   );
-  return useSyncExternalStore(subscribe, () => state.get(item.Id)?.data ?? item.UserData ?? NONE);
+  return useSyncExternalStore(subscribe, () => userData(item));
 }
 
 /** The title with its newest watched state. */
@@ -125,7 +128,7 @@ async function change(next: Map<string, UserData>, send: () => Promise<unknown>)
 /** Marks a title, season or show watched or not (which also clears where it was left). */
 export async function setPlayed(jf: Jellyfin, item: Item, played: boolean) {
   const mark = (it: Item): UserData => ({
-    ...(state.get(it.Id)?.data ?? it.UserData ?? NONE),
+    ...userData(it),
     Played: played,
     PlaybackPositionTicks: 0,
     ...(isGroup(it) && played && { UnplayedItemCount: 0 }),
@@ -136,8 +139,7 @@ export async function setPlayed(jf: Jellyfin, item: Item, played: boolean) {
 }
 
 export function setFavorite(jf: Jellyfin, item: Item, on: boolean) {
-  const data = state.get(item.Id)?.data ?? item.UserData ?? NONE;
-  return change(new Map([[item.Id, { ...data, IsFavorite: on }]]), () => jf.setFavorite(item.Id, on));
+  return change(new Map([[item.Id, { ...userData(item), IsFavorite: on }]]), () => jf.setFavorite(item.Id, on));
 }
 
 /** Asks again how titles stand, with the seasons and shows they belong to (after playing them). */

@@ -38,15 +38,19 @@ export function updateText(s: UpdateState) {
     case 'available':
       return `${s.version} is out.`;
     case 'error':
-      return `Couldn’t check for updates: ${s.message}`;
+      return s.message;
   }
 }
 
-/** A note in the corner once a new version is ready to install, or out (portable version). */
-export default function UpdateBanner() {
+/**
+ * A note in the corner once a new version is ready to install, or out (portable version). It keeps
+ * quiet in Settings, which says the same.
+ */
+export default function UpdateBanner({ quiet }: { quiet: boolean }) {
   const s = useUpdateState();
   const [notNow, setNotNow] = useState<string | null>(null);
-  const { shown, leaving } = useExit((s.status === 'ready' || s.status === 'available') && notNow !== s.version ? s : null, LEAVE_MS);
+  const news = (s.status === 'ready' || s.status === 'available') && notNow !== s.version && !quiet;
+  const { shown, leaving } = useExit(news ? s : null, LEAVE_MS);
   if (!shown) return null;
   const ready = shown.status === 'ready';
   return (

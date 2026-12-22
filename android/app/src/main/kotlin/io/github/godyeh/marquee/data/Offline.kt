@@ -3,6 +3,8 @@ package io.github.godyeh.marquee.data
 import android.content.Context
 import android.net.ConnectivityManager
 import android.net.Network
+import android.net.NetworkCapabilities
+import android.os.Build
 import android.os.Handler
 import android.os.Looper
 import androidx.compose.runtime.getValue
@@ -15,7 +17,10 @@ import java.net.SocketTimeoutException
 import java.util.concurrent.TimeUnit
 import java.util.concurrent.atomic.AtomicBoolean
 import kotlinx.coroutines.channels.BufferOverflow
+import kotlinx.coroutines.channels.awaitClose
 import kotlinx.coroutines.flow.MutableSharedFlow
+import kotlinx.coroutines.flow.callbackFlow
+import kotlinx.coroutines.flow.first
 import okhttp3.Cache
 import okhttp3.CacheControl
 import okhttp3.OkHttpClient
@@ -75,6 +80,30 @@ class Connection(context: Context) {
 
     /** The same, for whoever brings the refresh. */
     fun settle(): Boolean = missed.getAndSet(false)
+}
+
+/** Whether a network costs nothing by the megabyte, as Wi-Fi does. */
+fun unmetered(caps: NetworkCapabilities): Boolean = caps.hasCapability(NetworkCapabilities.NET_CAPABILITY_NOT_METERED) ||
+    (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R && caps.hasCapability(NetworkCapabilities.NET_CAPABILITY_TEMPORARILY_NOT_METERED))
+
+/** Whether the phone is on one now. */
+fun onWifi(context: Context): Boolean {
+    val cm = context.getSystemService(ConnectivityManager::class.java)
+    return cm.getNetworkCapabilities(cm.activeNetwork)?.let(::unmetered) ?: false
+}
+
+/** Waits until the phone is on one. */
+suspend fun awaitWifi(context: Context) {
+    callbackFlow {
+        val cm = context.getSystemService(ConnectivityManager::class.java)
+        val callback = object : ConnectivityManager.NetworkCallback() {
+            override fun onCapabilitiesChanged(network: Network, caps: NetworkCapabilities) {
+                if (unmetered(caps)) trySend(Unit)
+            }
+        }
+        runCatching { cm.registerDefaultNetworkCallback(callback) }
+        awaitClose { runCatching { cm.unregisterNetworkCallback(callback) } }
+    }.first()
 }
 
 /** One request's way to the server: whether it got there. */

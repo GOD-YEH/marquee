@@ -126,6 +126,8 @@ private fun Signed() {
                 exitTransition = { motion.exit(this, back = false) },
                 popEnterTransition = { motion.enter(this, back = true) },
                 popExitTransition = { motion.exit(this, back = true) },
+                predictivePopEnterTransition = { edge -> motion.enterHeld(this, edge) },
+                predictivePopExitTransition = { edge -> motion.exitHeld(this, edge) },
             ) {
                 screen(Routes.HOME) { HomeScreen() }
                 screen(Routes.LIBRARY, listOf(text("id"), text("title", ""), text("type", ""))) {
@@ -144,6 +146,9 @@ private fun Signed() {
             if (compact) TabBar(Modifier.align(Alignment.BottomCenter))
         }
         nav.actionsFor?.let { ActionsSheet(it) { nav.actionsFor = null } }
+        LaunchedEffect(controller) {
+            controller.currentBackStackEntryFlow.collect { app.inSettings = it.destination.route == Routes.SETTINGS }
+        }
         LaunchedEffect(app.openDownloads) {
             if (app.openDownloads) {
                 app.openDownloads = false
@@ -213,7 +218,7 @@ private fun BoxScope.Notes(signedIn: Boolean) {
         horizontalAlignment = Alignment.CenterHorizontally,
     ) {
         ToastHost()
-        UpdateNote()
+        UpdateNote(quiet = signedIn && LocalApp.current.inSettings)
     }
 }
 

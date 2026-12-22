@@ -30,6 +30,7 @@ import { routeKey, useNavigation } from './navigation';
 import { IS_MAC_APP, IS_WEB } from './platform';
 import { usePlay } from './play';
 import { onReach } from './reach';
+import { watchScrollbars } from './scrollbars';
 import { loadSettings } from './settings';
 import { forget, refreshTitles } from './titles';
 import Toast, { clearToast, notify } from './toast';
@@ -37,6 +38,8 @@ import { transition } from './transition';
 import { replaceStack } from './web/routes';
 import './motion.css';
 import './styles.css';
+
+watchScrollbars();
 
 /** How many screens stay in the page behind the current one. */
 const KEEP_ALIVE = 5;
@@ -364,7 +367,7 @@ function SignedIn({ session, onSignOut, onExpired }: { session: Session; onSignO
         {/* The last few screens stay in the page, hidden, so going back keeps their lists, filters and place. */}
         {stack.map((r, i) => (i < stack.length - KEEP_ALIVE ? null : <Screen key={`${i}:${routeKey(r)}`} route={r} top={i === stack.length - 1} />))}
         <TabBar stack={stack} />
-        <UpdateBanner />
+        <UpdateBanner quiet={stack[stack.length - 1].name === 'settings'} />
         {menuShown.shown && <ItemMenu key={menuKey(menuShown.shown)} at={menuShown.shown} leaving={menuShown.leaving} onClose={closeMenu} />}
       </Now.Provider>
     </Ctx.Provider>

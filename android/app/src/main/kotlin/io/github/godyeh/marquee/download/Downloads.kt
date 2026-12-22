@@ -53,6 +53,7 @@ import io.github.godyeh.marquee.core.readDownloads
 import io.github.godyeh.marquee.core.retryAfter
 import io.github.godyeh.marquee.core.subtitlesToSave
 import io.github.godyeh.marquee.data.Prefs
+import io.github.godyeh.marquee.data.unmetered
 import io.github.godyeh.marquee.ui.theme.thisDevice
 import java.io.File
 import java.io.FileOutputStream
@@ -430,9 +431,6 @@ class Downloads(
 
     private fun askNetwork(): Pair<Network, Boolean>? =
         cm.activeNetwork?.let { n -> cm.getNetworkCapabilities(n)?.let { n to unmetered(it) } }
-
-    private fun unmetered(caps: NetworkCapabilities): Boolean = caps.hasCapability(NetworkCapabilities.NET_CAPABILITY_NOT_METERED) ||
-        (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R && caps.hasCapability(NetworkCapabilities.NET_CAPABILITY_TEMPORARILY_NOT_METERED))
 
     /** Android also tells of every change in signal strength: only another network, or another kind, counts. */
     private fun networkIs(now: Pair<Network, Boolean>?) {

@@ -1,5 +1,5 @@
 import { useMemo } from 'react';
-import type { Item } from '../api/jellyfin';
+import { countLabel, type Item } from '../api/jellyfin';
 import { useApp, useAsync, useRefreshWhenShown, useTitle } from '../ctx';
 import Row from '../components/Row';
 import ErrorBox from '../components/ErrorBox';
@@ -46,7 +46,7 @@ export default function Favorites() {
       <div className="page-head">
         <div>
           <h1>Favorites</h1>
-          <div className="muted page-count">{!!all?.length && (all.length === 1 ? '1 item' : `${all.length.toLocaleString()} items`)}</div>
+          <div className="muted page-count">{!!all?.length && countLabel(all.length)}</div>
         </div>
       </div>
       {fav.loading && !all && (

@@ -1,0 +1,142 @@
+// The same rules as Android's (core, DownloadsTest.kt).
+import assert from 'node:assert/strict';
+import { test } from 'node:test';
+import {
+  containerExt, downloadBaseName, downloadError, downloadLine, formatBytes, fraction, isActive, isDownloadable, needsHelp,
+  nextDownloadedEpisode, placeOf, positionSync, readDownloads, sortDownloads, subtitlesToSave, timeLeft, withPlace,
+} from '../electron/downloadRules';
+import type { DownloadEntry } from '../electron/types';
+
+const ep = (id: string, season: number, n: number, series = 'show') => ({ Id: id, Name: `Ep ${n}`, Type: 'Episode', SeriesId: series, SeriesName: 'Show', ParentIndexNumber: season, IndexNumber: n });
+const entry = (item: any, o: Partial<DownloadEntry> = {}): DownloadEntry => ({
+  itemId: item.Id, server: 's', userId: 'u', item, sourceId: 'src', folder: '/x', file: 'x.mkv', state: 'done', bytes: 0, total: 0,
+  subtitles: [], positionTicks: 0, played: false, unsynced: false, positionAt: 0, addedAt: 0, ...o,
+});
+
+test('file names are safe everywhere', () => {
+  const name = (o: object) => downloadBaseName({ Type: 'Movie', ...o });
+  assert.equal(name({ Name: 'Spider-Man: Into the Spider/Verse?', ProductionYear: 2018 }), 'Spider-Man Into the Spider Verse (2018)');
+  assert.equal(downloadBaseName({ Type: 'Episode', Name: 'Fog Bank', SeriesName: 'Harbor Lights', ParentIndexNumber: 1, IndexNumber: 3 }), 'Harbor Lights - S1 E3 - Fog Bank');
+  assert.equal(name({ Name: 'CON' }), 'CON_', 'Windows keeps that name for itself');
+  assert.equal(name({ Name: 'Trailing dots...' }), 'Trailing dots');
+  assert.equal(name({ Name: '???' }), 'video');
+  assert.equal(name({ Name: '../../etc/passwd' }), '.. .. etc passwd');
+  assert.equal(name({ Name: '千と千尋の神隠し', ProductionYear: 2001 }), '千と千尋の神隠し (2001)');
+  assert.ok(name({ Name: 'x'.repeat(200) }).length <= 80);
+  assert.deepEqual(['mov,mp4,m4a,3gp', 'matroska,webm', 'avi', undefined, '../x'].map(containerExt), ['mp4', 'mkv', 'avi', 'mkv', 'x']);
+});
+
+test('text subtitles come along, pictures can’t', () => {
+  const source = {
+    MediaStreams: [
+      { Type: 'Audio', Index: 1 },
+      { Type: 'Subtitle', Index: 2, Codec: 'subrip', IsExternal: true },
+      { Type: 'Subtitle', Index: 3, Codec: 'ass', IsExternal: true },
+      { Type: 'Subtitle', Index: 4, Codec: 'PGSSUB', IsExternal: true },
+      { Type: 'Subtitle', Index: 5, Codec: 'mov_text', IsExternal: false, IsTextSubtitleStream: true },
+      { Type: 'Subtitle', Index: 6, Codec: 'odd', IsExternal: true, IsTextSubtitleStream: false },
+    ],
+  };
+  assert.deepEqual(subtitlesToSave(source, false), [{ index: 2, format: 'srt' }, { index: 3, format: 'ass' }]);
+  assert.deepEqual(subtitlesToSave(source, true).map((s) => s.index), [2, 3, 5], 'also from inside the file for a player that can’t read them there');
+  assert.deepEqual(subtitlesToSave(undefined, true), []);
+});
+
+test('what can be downloaded', () => {
+  const film = { Type: 'Movie', MediaSources: [{}] };
+  assert.equal(isDownloadable(film), true);
+  assert.equal(isDownloadable({ ...film, CanDownload: false }), false);
+  assert.equal(isDownloadable({ ...film, MediaSources: [{ IsRemote: true }] }), false);
+  assert.equal(isDownloadable({ ...film, Type: 'Series' }), false);
+  assert.equal(isDownloadable({ ...film, MediaSources: [] }), false);
+});
+
+test('lines and sizes read well', () => {
+  assert.deepEqual([-1, 512e3, 740e6, 9.8e9, 48.3e9].map(formatBytes), ['0 KB', '512 KB', '740 MB', '9.8 GB', '48 GB']);
+  const e = entry({ Id: 'm', Type: 'Movie', RunTimeTicks: 90 * 600_000_000 }, { state: 'downloading', bytes: 420e6, total: 1e9 });
+  const line = (o: Partial<DownloadEntry>, perSecond = 0) => downloadLine({ ...e, ...o }, perSecond);
+  assert.equal(line({}), '42% of 1.0 GB');
+  assert.equal(line({}, 1e6), '42% of 1.0 GB · 10m left');
+  assert.equal(line({ total: 0 }), '420 MB so far');
+  assert.equal(line({ state: 'paused' }), 'Paused · 42% of 1.0 GB');
+  assert.equal(line({ state: 'paused', bytes: 0 }), 'Paused');
+  assert.equal(line({ state: 'waiting' }), 'Waiting for a connection');
+  assert.equal(line({ state: 'retrying' }), 'Waiting for the server');
+  assert.equal(line({ state: 'done' }), '1h 30m · 1.0 GB');
+  assert.equal(line({ state: 'done', away: true }), 'Its drive isn’t connected');
+  assert.equal(line({ state: 'failed', error: downloadError(403) }), 'The server doesn’t allow downloads for your account.');
+  assert.equal(timeLeft(1e6, 1e6), '1m left');
+  assert.equal(timeLeft(10e9, 1e6), '2h 47m left');
+  assert.equal(timeLeft(10e9, 0), '');
+  assert.equal(fraction({ ...e, total: 0 }), undefined);
+});
+
+test('which go on by themselves, and which need help', () => {
+  const states = ['queued', 'downloading', 'waiting', 'retrying', 'stopped', 'paused', 'done', 'failed'] as const;
+  assert.deepEqual(states.filter((state) => !isActive({ state })), ['paused', 'done', 'failed']);
+  assert.deepEqual(states.filter((state) => needsHelp(entry({ Id: 'x' }, { state }))), ['failed']);
+  assert.ok(needsHelp(entry({ Id: 'x' }, { away: true })));
+});
+
+test('those still coming are listed first, then by show and episode', () => {
+  const list = [
+    entry(ep('b', 1, 2)),
+    entry(ep('a', 1, 1)),
+    entry({ Id: 'apple', Name: 'Apple', Type: 'Movie' }),
+    entry({ Id: 'late', Name: 'A', Type: 'Movie' }, { state: 'downloading', addedAt: 2 }),
+    entry({ Id: 'early', Name: 'Z', Type: 'Movie' }, { state: 'failed', addedAt: 1 }),
+  ];
+  assert.deepEqual(sortDownloads(list).map((e) => e.itemId), ['early', 'late', 'apple', 'a', 'b']);
+});
+
+test('the next downloaded episode', () => {
+  const list = [
+    entry(ep('s1e1', 1, 1)), entry(ep('s1e4', 1, 4)), entry(ep('s2e1', 2, 1)), entry(ep('other', 1, 2, 'other')),
+    entry(ep('s1e3', 1, 3), { state: 'downloading' }), entry(ep('s1e2', 1, 2), { away: true }), entry(ep('s0e2', 0, 2)),
+  ];
+  const after = (season: number, n: number) => nextDownloadedEpisode(list, ep('x', season, n))?.Id;
+  assert.equal(after(1, 1), 's1e4', 'those not here are passed over');
+  assert.equal(after(1, 4), 's2e1');
+  assert.equal(after(2, 1), undefined);
+  assert.equal(after(0, 1), 's0e2');
+  assert.equal(after(0, 2), undefined, 'nothing follows the last special');
+});
+
+test('the newer place wins', () => {
+  const at = Date.parse('2025-12-19T08:00:15.758Z');
+  const e = entry(ep('a', 1, 2), { positionTicks: 600, positionAt: at });
+  const there = (ticks: number, LastPlayedDate?: string, Played = false) => ({ UserData: { PlaybackPositionTicks: ticks, Played, LastPlayedDate } });
+  const [before, after] = ['2025-12-19T08:00:14.0000000Z', '2025-12-19T08:00:17.0000000Z'];
+  // Watched here without a connection.
+  const here = { ...e, unsynced: true };
+  assert.equal(positionSync(here, there(100, before), at + 5000), 'send');
+  assert.equal(positionSync(here, there(0), at + 5000), 'send');
+  assert.equal(positionSync(here, there(900, after), at + 5000), 'adopt');
+  // Watched somewhere else since.
+  assert.equal(positionSync(e, there(900, after), at + 5000), 'adopt');
+  assert.equal(positionSync(e, there(0, after, true), at + 5000), 'adopt');
+  assert.equal(positionSync(e, there(600, after), at + 5000), 'nothing');
+  // Played here since the question was asked, or nothing said about it.
+  assert.equal(positionSync(e, there(100, before), at - 5000), 'nothing');
+  assert.equal(positionSync(e, {}, at + 5000), 'nothing');
+});
+
+test('a list that’s partly unreadable keeps the rest', () => {
+  const list = [entry(ep('a', 1, 1)), entry(ep('b', 1, 2), { stamp: '"abc"', state: 'paused' })];
+  const text = JSON.stringify({ entries: list });
+  assert.deepEqual(readDownloads(text), { entries: JSON.parse(text).entries, whole: true });
+  const odd = readDownloads(text.replace('"itemId":"a"', '"itemId":{}'));
+  assert.equal(odd.whole, false);
+  assert.deepEqual(odd.entries.map((e) => e.itemId), ['b']);
+  assert.deepEqual(readDownloads('{"entries":[{'), { entries: [], whole: false });
+  assert.deepEqual(readDownloads(''), { entries: [], whole: false });
+});
+
+test('places are kept apart, and the newer one counts', () => {
+  const e = entry(ep('a', 1, 1), { positionTicks: 100, positionAt: 1000 });
+  const later = placeOf({ ...e, positionTicks: 700, unsynced: true, positionAt: 9000 });
+  assert.equal(withPlace(e, later).positionTicks, 700);
+  assert.equal(withPlace(e, later).unsynced, true);
+  assert.equal(withPlace({ ...e, positionAt: 10_000 }, later).positionTicks, 100);
+  assert.equal(withPlace(e, undefined), e);
+});

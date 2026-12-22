@@ -44,6 +44,7 @@ import coil3.compose.AsyncImage
 import io.github.godyeh.marquee.R
 import io.github.godyeh.marquee.core.Art
 import io.github.godyeh.marquee.core.Item
+import io.github.godyeh.marquee.core.english
 import io.github.godyeh.marquee.core.episodeLabel
 import io.github.godyeh.marquee.core.formatDate
 import io.github.godyeh.marquee.core.formatRuntime
@@ -56,7 +57,6 @@ import io.github.godyeh.marquee.ui.theme.MqShape
 import io.github.godyeh.marquee.ui.theme.MqSpace
 import io.github.godyeh.marquee.ui.theme.MqType
 import io.github.godyeh.marquee.ui.theme.textScale
-import java.util.Locale
 import kotlin.math.roundToInt
 
 /** Items of a line, wrapping, with the gaps the meta lines have. */
@@ -80,7 +80,7 @@ fun MetaLine(it: Item, modifier: Modifier = Modifier, whole: Boolean = false, ge
     MetaFlow(modifier) {
         if (whole) episodeLabel(it).takeIf { l -> l.isNotEmpty() }?.let { l -> MetaText(l) }
         it.communityRating?.takeIf { r -> r > 0 }?.let { r ->
-            val v = String.format(Locale.US, "%.1f", r)
+            val v = english("%.1f", r)
             Row(Modifier.clearAndSetSemantics { contentDescription = "Rated $v" }, verticalAlignment = Alignment.CenterVertically) {
                 Icon(painterResource(R.drawable.ic_star), contentDescription = null, tint = MqColor.accent, modifier = Modifier.size(14.dp * textScale()))
                 Spacer(Modifier.width(MqSpace.sp1))

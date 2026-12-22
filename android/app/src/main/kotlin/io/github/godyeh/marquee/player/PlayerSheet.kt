@@ -85,6 +85,7 @@ import io.github.godyeh.marquee.core.PictureMode
 import io.github.godyeh.marquee.core.SubtitleBackground
 import io.github.godyeh.marquee.core.SubtitleColor
 import io.github.godyeh.marquee.core.SubtitleStyle
+import io.github.godyeh.marquee.core.english
 import io.github.godyeh.marquee.core.trackName
 import io.github.godyeh.marquee.ui.Choices
 import io.github.godyeh.marquee.ui.FloatShadow
@@ -193,7 +194,7 @@ private fun SubtitlesPage(model: PlayerModel) {
     }
 }
 
-private fun offOr(v: Float) = if (v == 0f) "Off" else String.format(Locale.US, "%.1f", v)
+private fun offOr(v: Float) = if (v == 0f) "Off" else english("%.1f", v)
 
 /** What the settings under it can do for a track that has its own look. */
 private fun lookOf(s: MediaStream?): String? {
