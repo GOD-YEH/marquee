@@ -118,18 +118,27 @@ class Prefs(context: Context) {
         putBoolean("lib.$id.unwatched", p.unwatched)
     }
 
-    /** What was searched for lately, newest first. A search counts once something was opened from it; signing out forgets them. */
-    val searches: List<String>
-        get() = prefs.getString(SEARCHES, null)?.split('\n')?.filter { it.isNotEmpty() }.orEmpty()
+    /**
+     * What this person searched for lately, newest first. A search counts once something was opened from it.
+     * They're forgotten when the person signs out, or when somebody else searches here.
+     */
+    fun searches(userId: String): List<String> =
+        prefs.getString(SEARCHES, null)?.takeIf { prefs.getString(SEARCHED_BY, null) == userId }?.split('\n')?.filter { it.isNotEmpty() }.orEmpty()
 
-    fun rememberSearch(term: String) {
+    fun rememberSearch(userId: String, term: String) {
         val t = term.trim().replace('\n', ' ')
         if (t.isEmpty()) return
-        val list = (listOf(t) + searches.filter { !it.equals(t, ignoreCase = true) }).take(MAX_SEARCHES)
-        prefs.edit { putString(SEARCHES, list.joinToString("\n")) }
+        val list = (listOf(t) + searches(userId).filter { !it.equals(t, ignoreCase = true) }).take(MAX_SEARCHES)
+        prefs.edit {
+            putString(SEARCHES, list.joinToString("\n"))
+            putString(SEARCHED_BY, userId)
+        }
     }
 
-    fun clearSearches() = prefs.edit { remove(SEARCHES) }
+    fun clearSearches() = prefs.edit {
+        remove(SEARCHES)
+        remove(SEARCHED_BY)
+    }
 
     fun tracks(seriesId: String): TrackMemory? =
         prefs.getString("tracks.$seriesId", null)?.let { runCatching { MarqueeJson.decodeFromString(TrackMemory.serializer(), it) }.getOrNull() }
@@ -180,6 +189,7 @@ class Prefs(context: Context) {
 
     private companion object {
         const val SEARCHES = "searches"
+        const val SEARCHED_BY = "searchedBy"
         const val MAX_SEARCHES = 8
     }
 }

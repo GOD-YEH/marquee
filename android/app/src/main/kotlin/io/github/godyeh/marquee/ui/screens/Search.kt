@@ -159,7 +159,7 @@ fun SearchScreen() {
     LaunchedEffect(model, q) { model.look(q) }
     LaunchedEffect(model, app.refreshKey) { model.refreshed(app.refreshKey) }
     LaunchedEffect(term) { app.searched = term }
-    var recent by remember { mutableStateOf(prefs.searches) }
+    var recent by remember { mutableStateOf(prefs.searches(jf.session.userId)) }
 
     val focus = remember { FocusRequester() }
     val focused = LocalFocusManager.current
@@ -237,7 +237,7 @@ fun SearchScreen() {
         if (found != null) {
             items(GROUPS, key = { it.type }, contentType = { "row" }) { g ->
                 // Opening something is what makes a search worth remembering.
-                CompositionLocalProvider(LocalOnOpen provides { prefs.rememberSearch(found.q) }) {
+                CompositionLocalProvider(LocalOnOpen provides { prefs.rememberSearch(jf.session.userId, found.q) }) {
                     CardRow(g.title, remember(found) { found.items.filter { it.type == g.type } }, Modifier.arriving(come).waits(searching), landscape = g.landscape)
                 }
             }

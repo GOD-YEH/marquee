@@ -44,7 +44,7 @@ export default function Search() {
   const [found, setFound] = useState<{ q: string; items: Item[] }>();
   const [failed, setFailed] = useState('');
   const [attempt, setAttempt] = useState(0);
-  const [recent, setRecent] = useState(recentSearches);
+  const [recent, setRecent] = useState(() => recentSearches(jf.s.userId));
   const input = useRef<HTMLInputElement>(null);
   const q = term.trim();
   const searching = enough(q) && !failed && found?.q !== q;
@@ -167,8 +167,8 @@ export default function Search() {
         // Opening something is what makes a search worth remembering.
         <div
           className={`waits ${searching ? 'stale' : ''}`}
-          onClickCapture={() => rememberSearch(found.q)}
-          onKeyDownCapture={(e) => e.key === 'Enter' && rememberSearch(found.q)}
+          onClickCapture={() => rememberSearch(jf.s.userId, found.q)}
+          onKeyDownCapture={(e) => e.key === 'Enter' && rememberSearch(jf.s.userId, found.q)}
         >
           {GROUPS.map((g) => (
             <Row key={g.type} title={g.title} items={found.items.filter((r) => r.Type === g.type)} variant={g.variant} />

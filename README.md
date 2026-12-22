@@ -6,7 +6,7 @@
 
 <hr>
 
-<h3>A beautiful Jellyfin player for Windows, the browser and Android</h3>
+<h3>A beautiful Jellyfin player for Windows, Mac, the browser and Android</h3>
 
 <p>
   <a href="https://github.com/GOD-YEH/marquee/releases"><img src="https://img.shields.io/badge/Download-Windows-0078D4?style=for-the-badge&logo=windows&logoColor=white" alt="Download for Windows"></a>
@@ -20,7 +20,7 @@
 <p>
   <a href="https://github.com/GOD-YEH/marquee/actions/workflows/ci.yml"><img src="https://img.shields.io/github/actions/workflow/status/GOD-YEH/marquee/ci.yml?branch=main&label=Desktop%20%26%20web&logo=githubactions&logoColor=white" alt="Desktop and web build"></a>
   <a href="https://github.com/GOD-YEH/marquee/actions/workflows/android.yml"><img src="https://img.shields.io/github/actions/workflow/status/GOD-YEH/marquee/android.yml?branch=main&label=Android&logo=githubactions&logoColor=white" alt="Android build"></a>
-  <img src="https://img.shields.io/badge/Electron-33-47848F?logo=electron&logoColor=white" alt="Electron">
+  <img src="https://img.shields.io/badge/Electron-45-47848F?logo=electron&logoColor=white" alt="Electron">
   <img src="https://img.shields.io/badge/React-18-61DAFB?logo=react&logoColor=black" alt="React">
   <img src="https://img.shields.io/badge/TypeScript-5-3178C6?logo=typescript&logoColor=white" alt="TypeScript">
   <img src="https://img.shields.io/badge/Powered%20by-mpv-691F69?logo=mpv&logoColor=white" alt="Powered by mpv">
@@ -31,7 +31,7 @@
 
 ---
 
-**Marquee** is an Infuse-style Jellyfin client: big artwork, quality badges at a glance, and a player that remembers how you like to watch. It comes as three apps that share one design and one set of rules ([docs/STANDARDS.md](docs/STANDARDS.md)):
+**Marquee** is an Infuse-style Jellyfin client: big artwork, quality badges at a glance, and a player that remembers how you like to watch. It comes as four apps that share one design and one set of rules ([docs/STANDARDS.md](docs/STANDARDS.md)):
 
 | | App | Video plays in | Get it |
 |---|---|---|---|
@@ -59,8 +59,8 @@ On Windows, a custom mpv shader blurs the video behind the player controls, for 
 </td>
 <td width="33%" valign="top">
 
-### ⏭️ Skip Intro & Up Next
-In every app: uses Jellyfin 10.10+ media segments, and the next episode plays automatically.
+### ⏭️ Skip & Up Next
+In every app: a button or automatic for intros, recaps, previews, commercials and credits (Jellyfin 10.10+), then the next episode with a countdown.
 
 </td>
 </tr>
@@ -70,15 +70,15 @@ In every app: uses Jellyfin 10.10+ media segments, and the next episode plays au
 
 | | |
 |---|---|
-| 🏠 **Home** | Rotating spotlight, Continue Watching, Next Up, Recently Added per library, and library tiles |
-| 📚 **Libraries** | Poster grid with sort, genre filter, Unwatched toggle and infinite scroll |
+| 🏠 **Home** | Rotating spotlight, Continue Watching with each show's next episode, Recently Added per library, and library tiles |
+| 📚 **Libraries** | Poster grid with sort, genre filter and Unwatched toggle, smooth at any size, with letters to jump by |
 | 🎞️ **Detail pages** | Backdrop and logo art, quality badges (4K / HDR / Dolby Vision / Atmos …), cast, and *More Like This* |
 | 📺 **Series** | Season tabs and an episode list with progress and watched marks |
 | 🎛️ **Before playing** | Pick the version, audio track and subtitles; Resume or Start Over |
-| 🔍 **Search** | Movies, shows, episodes, collections and people |
+| 🔍 **Search** | Movies, shows, episodes, collections and people, and your recent searches |
 | ❤️ **Favorites** | Your favourite movies, shows, episodes, collections and people on one page |
-| ▶️ **Playback** | Resume points and watched status synced back to Jellyfin, so you can stop on one device and carry on with another |
-| 🖼️ **Scrubbing previews** | A thumbnail of each moment above the timeline while you scrub (when the server has made trickplay images) |
+| ▶️ **Playback** | Opens at once with the title's artwork, carries on by itself after a lost connection, and syncs resume points and watched status back to Jellyfin, so you can stop on one device and carry on with another |
+| 🖼️ **Scrubbing previews** | A thumbnail of each moment above the timeline while you scrub (when the server has made trickplay images), with the chapter's name |
 | 🎧 **Remembered tracks** | Choose Japanese audio or other subtitles once, and the rest of the show plays the same way |
 | 💬 **Subtitles** | Windows and web: pick from your installed fonts (Chinese, Japanese and Korean included, each previewed in its own typeface), size, colour, outline, shadow, position and delay; *Use my style* even overrides ASS |
 | 🎨 **Styled subtitles** | ASS and SSA subtitles keep their own fonts, colours and signs, using the fonts attached to the video: mpv on Windows, libass in the browser on the web and Mac |
@@ -86,9 +86,10 @@ In every app: uses Jellyfin 10.10+ media segments, and the next episode plays au
 | 🔬 **Upscaling** | Web and Mac: videos smaller than the screen are enlarged with AMD FidelityFX Super Resolution on the graphics chip, so edges stay crisp instead of going soft (switch in the player's Video settings) |
 | 🫧 **Liquid Glass** | Mac (macOS 26+): the player's controls sit on the system's own clear glass over the video |
 | ⌨️ **Your own keys** | Change any player shortcut in Settings: click it and press the new key |
-| ⬇️ **Downloads** | Mac, Windows and Android: download movies, episodes or a whole season to watch without a connection, into a folder you choose on a computer. Marquee opens offline, and where you stop syncs back once the server is there |
-| 📱 **On Android** | Picture-in-picture, notification and lock-screen controls, swipe to scrub or change volume and brightness, double-tap to skip 10 s, updates itself from GitHub releases |
-| 🔑 **Sign in** | Password or Quick Connect (approve a 6-digit code in another Jellyfin app) |
+| ⬇️ **Downloads** | Mac, Windows and Android: download movies, episodes or a whole season to watch without a connection, into a folder you choose on a computer. They pause, go on after a lost connection or a restart, and Skip works in them. Marquee opens offline, and where you stop syncs back once the server is there |
+| 👆 **Touch** | Swipe to scrub, double-tap to skip 10 s, two fingers to fill the screen, in the Android app and in a browser; volume and brightness too on Android |
+| 📱 **On Android** | Phones and tablets, picture-in-picture, notification and lock-screen controls, a keyboard's keys, updates itself from GitHub releases |
+| 🔑 **Sign in** | Type your server's name or address and Marquee finds it, then pick yourself; password or Quick Connect (approve a 6-digit code in another Jellyfin app) |
 | 🔄 **Updates** | Windows: the installed version updates itself from GitHub releases; the portable one tells you when a new version is out |
 
 ## 🚀 Getting started
@@ -146,7 +147,7 @@ Pages have real addresses (`/item/…`, `/library/…`, `/search?q=…`), so the
 
 - **Same address scheme as your server.** A page served over https can't talk to an `http://` Jellyfin server, so serve both over https, or both over http on your own network.
 - **CORS.** The browser calls your Jellyfin server directly. Jellyfin allows this by default; a reverse proxy in front of it must pass the CORS headers through, video included (upscaling reads the video's frames, which a browser allows only with CORS).
-- **Playback.** Files the browser can decode play as they are; anything else (most MKV with DTS or TrueHD audio, 10-bit H.264, picture subtitles) is converted by the server, so its transcoding has to work.
+- **Playback.** Files the browser can decode play as they are; anything else (sound in AC-3, DTS or TrueHD, HEVC in most browsers, picture subtitles) is converted by the server, so its transcoding has to work.
 - **Sign-in** lasts until the tab is closed. Video and thumbnail addresses carry your access token, because a browser video can't send it any other way.
 
 ### 🤖 Android
@@ -162,16 +163,17 @@ Each release has the app as `Marquee-Android-<version>.apk` on [Releases](https:
 
 ## ⌨️ Player shortcuts
 
-The same on Windows and the web.
+The same in every app (Android with a keyboard). Change any of them in Settings › Player Keys on a computer.
 
 | Key | Action | Key | Action |
 |:---:|---|:---:|---|
 | <kbd>Space</kbd> | Play / pause | <kbd>A</kbd> | Cycle audio track |
 | <kbd>←</kbd> <kbd>→</kbd> | Seek 10 s (<kbd>Shift</kbd>: 1 min) | <kbd>S</kbd> | Cycle subtitles |
 | <kbd>↑</kbd> <kbd>↓</kbd> | Volume | <kbd>Z</kbd> <kbd>X</kbd> | Subtitle delay |
-| <kbd>M</kbd> | Mute | <kbd>Enter</kbd> | Skip intro |
-| <kbd>F</kbd> | Fullscreen | <kbd>N</kbd> | Next episode |
-| <kbd>I</kbd> | Stats overlay | <kbd>Esc</kbd> | Exit fullscreen / stop |
+| <kbd>M</kbd> | Mute | <kbd>Enter</kbd> | Skip, or play the next episode |
+| <kbd>F</kbd> | Fullscreen (Android: fill the screen) | <kbd>N</kbd> | Next episode |
+| <kbd>I</kbd> | Stats overlay | <kbd>Esc</kbd> | Exit fullscreen / close |
+| | | <kbd>Q</kbd> | Close |
 
 ## 🔧 How the players work
 
@@ -194,7 +196,9 @@ Design, UX and engineering rules shared by the desktop, web and Android clients 
 |---|---|
 | `npm run dev` | Run the desktop app with hot reload |
 | `npm run typecheck` | Type-check the project |
-| `npm run mock` | Start a fake Jellyfin on `http://127.0.0.1:8097` (user `tester`, password `test`) with sample movies and shows, a generated video, SRT/ASS subtitles, intro/outro markers, trickplay thumbnails, Quick Connect and progress tracking |
+| `npm test` | Run the unit tests for the code the desktop app and the web version share (`npm test -- names` for some of them) |
+| `npm run licenses` | Collect the licenses of everything inside Marquee again, after a dependency changed |
+| `npm run mock` | Start a fake Jellyfin on `http://127.0.0.1:8097` (user `tester`, password `test`) with sample movies and shows, a generated video, SRT/ASS subtitles, chapters, marks for every kind of skip, trickplay thumbnails, Quick Connect, downloads and progress tracking. The top of the script lists switches to slow it down or make it fail |
 | `npm run dist` | Build the Windows installer and portable exe |
 | `npm run mac` | Build the Mac app and install it in Applications, replacing the copy there (`-- --no-open` to leave it closed) |
 | `npm run mac:signing` | Make the "Marquee Local Signing" certificate in your login keychain, once, so `npm run mac` signs builds with it |
@@ -206,7 +210,7 @@ Design, UX and engineering rules shared by the desktop, web and Android clients 
 
 - Set `MARQUEE_USER_DATA` to a folder to test with a separate profile.
 - Set `MARQUEE_TEST_URL` to anything mpv can open (e.g. `av://lavfi:testsrc2`) before `npm run dev` / `npm start` to preview the player without Jellyfin.
-- From the Android emulator, the fake Jellyfin is at `http://10.0.2.2:8097`. Its artwork is SVG, which the Android app doesn't draw, so cards there show their placeholders.
+- From the Android emulator, the fake Jellyfin is at `http://10.0.2.2:8097`.
 
 <details>
 <summary><b>Project layout</b></summary>
@@ -215,26 +219,33 @@ Design, UX and engineering rules shared by the desktop, web and Android clients 
 electron/                desktop app's main process
 ├── main.ts              windows, settings, encrypted session storage (safeStorage)
 ├── mpv.ts               mpv process + JSON IPC over a named pipe
-├── playback.ts          stream resolution, track mapping, progress, skip intro, next episode, glass rects, thumbnails
+├── playback.ts          stream resolution, track mapping, progress, skipping, next episode, glass rects, thumbnails
 ├── playerWindow.ts      pins the controls window above mpv's window
+├── macControls.ts       the Mac player's controls and Liquid Glass (macGlass.ts)
+├── downloads.ts         downloads (fileFetch.ts fetches one file, downloadRules.ts has the rules)
 ├── updater.ts           updates from GitHub releases
 ├── win32.ts             Win32 calls via koffi
 ├── http.ts              requests to Jellyfin          ┐
-├── playerInfo.ts        player titles and thumbnails  ├ shared with the web player
+├── playerInfo.ts        player titles and thumbnails  │
+├── segments.ts          what can be skipped           ├ shared with the web player
+├── names.ts             languages, codecs, tracks     │
 └── tracks.ts            remembered audio/subtitles    ┘
 src/
 ├── api/jellyfin.ts      REST client and artwork helpers
 ├── screens/             app screens
 ├── components/          shared UI
-├── overlay/             player controls (bar, timeline, settings sheet), used by Windows and the web
+├── motion.css           lengths and curves of everything that moves (motion.tsx, transition.ts)
+├── overlay/             player controls (bar, timeline, settings sheet), used by Windows, the Mac and the web
 └── web/                 web version: browser player, window.marquee stand-in, routing
 web/index.html           web version's page (vite.web.config.ts builds it)
 android/
 ├── core/                Jellyfin client, models and playback rules (plain Kotlin, tested on any JVM)
 └── app/                 the Compose app, its player and the media session service
 resources/mpv/           Marquee's own mpv profile, key bindings and frosted-glass shader
-scripts/                 dev runner, mpv download, Electron build, Mac installer, icon renderer and the fake Jellyfin
-docs/STANDARDS.md        design and engineering rules for all three apps
+scripts/                 dev runner, mpv download, Electron build, Mac installer, icon renderer, licenses and the fake Jellyfin
+tests/                   unit tests for the shared TypeScript (Android's are in android/core/src/test)
+notices/                 what's inside Marquee and under which licenses; ships with every app
+docs/STANDARDS.md        design and engineering rules for all the apps
 docs/logo.svg            the logo (STANDARDS §2.7 lists the files made from it)
 ```
 
