@@ -189,7 +189,7 @@ fun SearchScreen() {
                 leading = { Icon(painterResource(R.drawable.ic_search), contentDescription = null, tint = MqColor.muted, modifier = Modifier.size(18.dp)) },
                 trailing = {
                     Row(verticalAlignment = Alignment.CenterVertically) {
-                        if (busy) MqSpinner(18.dp, Modifier.semantics { contentDescription = "Searching" })
+                        if (busy) MqSpinner(Modifier.semantics { contentDescription = "Searching" }, 18.dp)
                         if (term.isEmpty()) Spacer(Modifier.width(MqSpace.sp3))
                         else MqIconButton(R.drawable.ic_close, "Clear Search", { term = ""; runCatching { focus.requestFocus() } }, iconSize = 18.dp)
                     }
@@ -202,7 +202,7 @@ fun SearchScreen() {
                     .focusRequester(focus),
             )
         }
-        if (failed != null) item("failed") { Box(Modifier.padding(horizontal = layout.pad)) { ErrorBox("Search didn't work.", failed, model::again) } }
+        if (failed != null) item("failed") { Box(Modifier.padding(horizontal = layout.pad)) { ErrorBox("Search didn’t work.", failed, model::again) } }
         if (!enoughToSearch(q)) {
             item("start") {
                 if (recent.isEmpty()) {

@@ -2,6 +2,7 @@ package io.github.godyeh.marquee.download
 
 import android.Manifest
 import android.annotation.SuppressLint
+import android.app.Notification
 import android.content.Context
 import android.content.pm.PackageManager
 import android.net.ConnectivityManager
@@ -9,33 +10,47 @@ import android.net.Network
 import android.net.NetworkCapabilities
 import android.os.Build
 import android.os.Environment
+import android.os.Handler
+import android.os.Looper
+import android.os.PowerManager
 import android.os.StatFs
 import android.os.SystemClock
+import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import androidx.core.app.NotificationManagerCompat
 import androidx.core.content.ContextCompat
+import io.github.godyeh.marquee.core.CANT_SAVE
 import io.github.godyeh.marquee.core.DownloadEntry
 import io.github.godyeh.marquee.core.DownloadIndex
+import io.github.godyeh.marquee.core.DownloadPlaces
 import io.github.godyeh.marquee.core.DownloadState
+import io.github.godyeh.marquee.core.Fetched
+import io.github.godyeh.marquee.core.FileFetch
 import io.github.godyeh.marquee.core.Item
 import io.github.godyeh.marquee.core.Jellyfin
 import io.github.godyeh.marquee.core.MarqueeJson
+import io.github.godyeh.marquee.core.NO_ROOM
 import io.github.godyeh.marquee.core.PlaybackEvent
 import io.github.godyeh.marquee.core.PlaybackReport
 import io.github.godyeh.marquee.core.PositionSync
 import io.github.godyeh.marquee.core.SavedSubtitle
+import io.github.godyeh.marquee.core.Speed
 import io.github.godyeh.marquee.core.downloadError
 import io.github.godyeh.marquee.core.downloadFileName
+import io.github.godyeh.marquee.core.downloadFolderName
 import io.github.godyeh.marquee.core.episodeLabel
 import io.github.godyeh.marquee.core.formatBytes
+import io.github.godyeh.marquee.core.fromServer
 import io.github.godyeh.marquee.core.isDownloadable
-import io.github.godyeh.marquee.core.isoMillis
 import io.github.godyeh.marquee.core.positionSync
+import io.github.godyeh.marquee.core.readDownloads
+import io.github.godyeh.marquee.core.retryAfter
 import io.github.godyeh.marquee.core.subtitlesToSave
-import io.github.godyeh.marquee.data.Connection
 import io.github.godyeh.marquee.data.Prefs
+import io.github.godyeh.marquee.ui.theme.thisDevice
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -46,79 +61,114 @@ import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
 import kotlinx.coroutines.withTimeoutOrNull
-import okhttp3.Call
 import okhttp3.OkHttpClient
 import okhttp3.Request
 import java.io.File
 import java.io.FileOutputStream
-import java.io.IOException
 
 /** Room kept free on the phone beyond what the downloads need. */
 private const val SPARE_BYTES = 200_000_000L
 
-/** Tries in a row before a download that can't reach the server stops and waits for Try Again. */
+/** Times in a row the server may answer with an error before a download stops and waits for Try Again. */
 private const val MAX_TRIES = 6
+
+/** The phone stays awake for waits up to this long; for longer ones it may sleep. */
+private const val SHORT_WAIT_MS = 45_000L
+
+/** No longer than Android lets downloads run in a day. */
+private const val AWAKE_MS = 6 * 60 * 60 * 1000L
 
 /**
  * Titles saved on the phone to watch without a connection (§11, Android).
  *
- * Marquee fetches the file itself, one at a time, in a foreground service with its own notification
- * ([DownloadService]): Android's download service can't be used, because from Android 17 it may not
- * reach a server on the home network. A download picks up where it stopped (an HTTP range on the
- * partial file), waits for Wi-Fi unless mobile data is allowed, and tries again after a dropped
- * connection. Subtitles and artwork come down beside the video. Everything sits in the app's own
- * folder on the phone's storage, which Android removes with the app.
+ * Marquee fetches the files itself, one at a time, and asks Android to let it go on in the background
+ * ([keepGoing]): Android's own download service can't be used, because from Android 17 it may not
+ * reach a server on the home network. A download goes on from where it stopped ([FileFetch]), waits
+ * for Wi-Fi unless mobile data is allowed, and keeps trying while the server is away. Subtitles and
+ * artwork come down beside the video. Everything sits in the app's own folder on the phone's storage,
+ * which Android removes with the app.
+ *
+ * The list is read and changed on the main thread; only files are touched elsewhere.
  */
 class Downloads(
     private val context: Context,
     private val ok: OkHttpClient,
     private val prefs: Prefs,
     private val scope: CoroutineScope,
-    private val connection: Connection,
-    /** The signed-in account, to ask the server with. */
-    private val jellyfin: () -> Jellyfin?,
+    /** Who was signed in last, for when the player opens without the rest of the app. */
+    lastUser: String?,
 ) {
     private val cm = context.getSystemService(ConnectivityManager::class.java)
     private val indexFile = File(context.filesDir, "downloads.json")
+
+    /** Where titles were left, on its own: it changes every few seconds of watching, and the list is long. */
+    private val placesFile = File(context.filesDir, "downloads-places.json")
     private val writeLock = Mutex()
 
-    /** Wakes the worker: a network change, a new download, the mobile data setting. */
-    private val wake = Channel<Unit>(Channel.CONFLATED)
-    private var worker: Job? = null
-    private val tries = HashMap<String, Int>()
-    @Volatile private var call: Pair<String, Call>? = null
-
     /** Every download on the phone, whoever's account it came from. */
-    private var all by mutableStateOf(load())
+    private var all by mutableStateOf(emptyList<DownloadEntry>())
+    @Volatile private var latest = emptyList<DownloadEntry>()
 
-    /** The signed-in account (server, user). Each person sees, plays and continues only their own. */
-    private var account by mutableStateOf<Pair<String, String>?>(null)
-
-    private fun mine(e: DownloadEntry): Boolean = account?.let { e.server == it.first && e.userId == it.second } ?: false
+    /** The signed-in person. Each sees, plays and continues only their own; their id is theirs alone, whatever address the server has. */
+    private var account by mutableStateOf(lastUser)
+    private var jf: Jellyfin? = null
+    val signedIn: Boolean get() = jf != null
 
     /** The signed-in person's downloads. */
-    val entries: List<DownloadEntry> get() = all.filter { mine(it) }
+    val entries: List<DownloadEntry> by derivedStateOf { all.filter(::mine) }
 
-    @Volatile private var latest = all
+    /** False for a moment after the app starts, while the list is read. */
+    var loaded by mutableStateOf(false)
+        private set
+
+    /** Something is coming down, or will as soon as it can. */
+    var working by mutableStateOf(false)
+        private set
+
+    /** Bytes a second of the one coming down, or 0 while that can't be told. */
+    var perSecond by mutableLongStateOf(0L)
+        private set
+
+    /** Wakes the worker: another network, a new download, the mobile data setting, Try Again. */
+    private val wake = Channel<Unit>(Channel.CONFLATED)
+    private var worker: Job? = null
+    private var fetching: Pair<String, FileFetch>? = null
+    private val tries = HashMap<String, Int>()
+    private val starting = HashSet<String>()
+    private val awake = context.getSystemService(PowerManager::class.java)
+        .newWakeLock(PowerManager.PARTIAL_WAKE_LOCK, "Marquee:downloads").apply { setReferenceCounted(false) }
+
+    /** The network in use, and whether it's free to use as much of as we like. */
+    private var network: Pair<Network, Boolean>? = askNetwork()
+
+    private val loading: Job = scope.launch {
+        val saved = withContext(Dispatchers.IO) { load() }
+        all = saved
+        latest = saved
+        loaded = true
+        resume()
+    }
 
     init {
-        // One cut off when the app last closed picks up again from its partial file.
-        if (all.any { it.state == DownloadState.Downloading || it.state == DownloadState.Retrying }) {
-            update(all.map { if (it.state == DownloadState.Downloading || it.state == DownloadState.Retrying) it.copy(state = DownloadState.Queued) else it })
-        }
         runCatching {
             cm.registerDefaultNetworkCallback(object : ConnectivityManager.NetworkCallback() {
-                override fun onAvailable(network: Network) { wake.trySend(Unit) }
-                override fun onCapabilitiesChanged(network: Network, caps: NetworkCapabilities) { wake.trySend(Unit) }
-                override fun onLost(network: Network) { wake.trySend(Unit) }
-            })
+                override fun onCapabilitiesChanged(network: Network, caps: NetworkCapabilities) = networkIs(network to unmetered(caps))
+                override fun onLost(network: Network) = networkIs(null)
+            }, Handler(Looper.getMainLooper()))
         }
     }
+
+    private fun mine(e: DownloadEntry): Boolean = e.userId == account
+
+    private val device: String get() = thisDevice(context.resources.configuration)
+
+    /** Waits for the list to have been read. */
+    suspend fun ready() = loading.join()
 
     fun entry(itemId: String): DownloadEntry? = entries.firstOrNull { it.itemId == itemId }
 
     /** The saved video for [e], when it's finished and still on the phone. */
-    fun file(e: DownloadEntry): File? = e.takeIf { it.done }?.file?.let { File(e.folder, it) }?.takeIf { it.isFile }
+    private fun file(e: DownloadEntry): File? = e.takeIf { it.done }?.file?.let { File(e.folder, it) }?.takeIf { it.isFile }
 
     fun playable(itemId: String): Pair<DownloadEntry, File>? = entry(itemId)?.let { e -> file(e)?.let { e to it } }
 
@@ -129,294 +179,332 @@ class Downloads(
     /** Free space where downloads go. */
     fun freeBytes(): Long = root()?.let { runCatching { StatFs(it.path).availableBytes }.getOrNull() } ?: 0L
 
-    fun usedBytes(): Long = entries.filter { it.done }.sumOf { it.total }
-
-    /** Someone signed in: their downloads show, and any left unfinished carry on. */
-    fun signedIn(server: String, userId: String) {
-        account = server to userId
-        resume()
-    }
-
-    /** Signed out: the downloads stay on the phone for when they sign in again, and stop until then. */
-    fun signedOut() {
-        account = null
-        worker?.cancel()
-        call?.second?.cancel()
-    }
-
-    /** Carries on with what's left (the app came to the front, or the mobile data setting changed). */
-    fun resume() {
-        if (entries.any { it.state == DownloadState.Paused }) {
-            update(all.map { if (mine(it) && it.state == DownloadState.Paused) it.copy(state = DownloadState.Queued, error = null) else it })
-        }
-        if (entries.any { it.active }) kick() else wake.trySend(Unit)
-    }
-
-    /** Android stopped the service (its daily time for downloads ran out): they wait for the app. */
-    internal fun pauseAll(why: String) {
-        worker?.cancel()
-        call?.second?.cancel()
-        update(all.map { if (it.active) it.copy(state = DownloadState.Paused, error = why) else it })
-    }
-
-    // ---- Starting
-
-    /**
-     * Starts downloading [item] (the version [sourceId], or its first). Returns why it couldn't,
-     * or null once it's on its way. A title already downloading or downloaded is left as it is.
-     */
-    suspend fun start(jf: Jellyfin, item: Item, sourceId: String? = null): String? {
-        entry(item.id)?.let { e ->
-            if (e.state != DownloadState.Failed) return null
-            remove(e)
-        }
-        // The full details: the list a card came from doesn't carry the files or the permission.
-        val full = try {
-            if (item.mediaSources.isNotEmpty() && item.canDownload != null) item else jf.item(item.id)
-        } catch (e: CancellationException) {
-            throw e
-        } catch (e: Exception) {
-            return e.message ?: "Couldn't reach the server."
-        }
-        if (full.canDownload == false) return "The server doesn't allow downloads for your account."
-        if (!isDownloadable(full)) return "This title can't be downloaded."
-        val source = full.mediaSources.firstOrNull { it.id == sourceId && it.isRemote != true }
-            ?: full.mediaSources.first { it.isRemote != true }
-        val base = root() ?: return "The phone's storage isn't available."
-        val folder = File(base, full.id)
-        if (!folder.isDirectory && !folder.mkdirs()) return "The file couldn't be saved."
-
-        // Room for this one and what the others still have to bring.
-        val size = source.size ?: 0L
-        val pending = all.filter { it.active }.sumOf { (it.total - it.bytes).coerceAtLeast(0) }
-        val free = freeBytes()
-        if (size + pending + SPARE_BYTES > free) {
-            return "There isn't enough space on this phone: ${full.name} needs ${formatBytes(size)} and ${formatBytes((free - pending).coerceAtLeast(0))} is free."
-        }
-
-        val entry = DownloadEntry(
-            itemId = full.id,
-            server = jf.session.server,
-            userId = jf.session.userId,
-            item = full,
-            sourceId = source.id,
-            folder = folder.path,
-            file = downloadFileName(full, source),
-            total = size,
-            positionTicks = full.resumeTicks,
-            played = full.played,
-            addedAt = System.currentTimeMillis(),
-        )
-        update(all.filter { it.itemId != full.id } + entry)
-        kick()
-        scope.launch { fetchExtras(jf, entry) }
-        return null
-    }
+    /** What the downloads take up, those still coming down included. */
+    fun usedBytes(): Long = entries.sumOf { if (it.done) it.total else it.bytes }
 
     fun title(it: Item): String = when (it.type) {
         "Episode" -> listOfNotNull(it.seriesName, episodeLabel(it).ifEmpty { null }, it.name).joinToString(" · ")
         else -> it.name
     }
 
+    /** Someone signed in: their downloads show, and any left unfinished go on. */
+    fun signedIn(jf: Jellyfin) {
+        this.jf = jf
+        account = jf.session.userId
+        resume()
+    }
+
+    /** Signed out: the downloads stay on the phone for when they sign in again, and stop until then. */
+    fun signedOut() {
+        jf = null
+        account = null
+        worker?.cancel()
+        fetching?.second?.cancel()
+    }
+
+    // ---- Starting, pausing, removing
+
+    /**
+     * Starts downloading [item] (the version [sourceId], or its first). Returns why it couldn't, or
+     * null once it's on its way. One that stopped goes on from what's here; one that's already coming
+     * down, or here, is left as it is.
+     */
+    suspend fun start(jf: Jellyfin, item: Item, sourceId: String? = null): String? {
+        ready()
+        entry(item.id)?.let { e ->
+            if (e.state != DownloadState.Failed) return null
+            if (sourceId == null || sourceId == e.sourceId) {
+                resume(item.id)
+                return null
+            }
+            remove(e) // another version now
+        }
+        if (!starting.add(item.id)) return null
+        return try {
+            add(jf, item.id, sourceId)
+        } finally {
+            starting.remove(item.id)
+        }
+    }
+
+    private suspend fun add(jf: Jellyfin, id: String, sourceId: String?): String? {
+        // Everything its page shows, to have without the server too: a title from a list doesn't carry all of that.
+        val item = try {
+            fromServer { jf.item(id) }
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            return e.message ?: "Couldn’t reach the server."
+        }
+        if (item.canDownload == false) return "The server doesn’t allow downloads for your account."
+        if (!isDownloadable(item)) return "This title can’t be downloaded."
+        val files = item.mediaSources.filter { it.isRemote != true }
+        val source = files.firstOrNull { it.id == sourceId } ?: files.first()
+        val base = root() ?: return "The storage of $device isn’t available."
+
+        // Room for this one and what the others still have to bring.
+        val size = source.size ?: 0L
+        val pending = all.filter { !it.done && it.state != DownloadState.Failed }.sumOf { (it.total - it.bytes).coerceAtLeast(0) }
+        val free = freeBytes()
+        if (size + pending + SPARE_BYTES > free) {
+            return "There isn’t enough space on $device: ${item.name} needs ${formatBytes(size)} and ${formatBytes((free - pending).coerceAtLeast(0))} is free."
+        }
+        val folder = File(base, downloadFolderName(id) { name -> File(base, name).exists() || all.any { File(it.folder).name == name } })
+        if (!folder.mkdirs()) return CANT_SAVE
+
+        val now = System.currentTimeMillis()
+        val entry = DownloadEntry(
+            itemId = id,
+            server = jf.session.server,
+            userId = jf.session.userId,
+            item = item,
+            sourceId = source.id,
+            folder = folder.path,
+            file = downloadFileName(item, source),
+            total = size,
+            positionTicks = item.resumeTicks,
+            played = item.played,
+            positionAt = now,
+            addedAt = now,
+        )
+        update(all.filter { it.key != entry.key } + entry)
+        kick()
+        scope.launch { fetchExtras(jf, entry) }
+        return null
+    }
+
+    /** Goes on with what's left: the app came to the front, the server answers again, mobile data is allowed (or no longer). */
+    fun resume() {
+        if (!loaded || jf == null) return
+        if (entries.any { it.state == DownloadState.Stopped }) {
+            update(all.map { if (mine(it) && it.state == DownloadState.Stopped) it.copy(state = DownloadState.Queued, error = null) else it })
+        }
+        if (networkBlock() != null) fetching?.second?.cancel()
+        if (entries.any { it.active }) kick()
+    }
+
+    /** Goes on with one that was paused, or stopped, from what's here already. */
+    fun resume(itemId: String) {
+        val e = entry(itemId)?.takeIf { !it.done && it.state != DownloadState.Downloading } ?: return
+        tries.remove(e.key)
+        untell(e)
+        change(e) { it.copy(state = DownloadState.Queued, error = null) }
+        kick()
+    }
+
+    fun pause(itemId: String) {
+        val e = entry(itemId)?.takeIf { it.active } ?: return
+        change(e) { it.copy(state = DownloadState.Paused, error = null) }
+        if (fetching?.first == e.key) fetching?.second?.cancel()
+        // Another may be waiting behind it.
+        wake.trySend(Unit)
+    }
+
+    /** Android ended the service (its daily time for downloads ran out, [DownloadService]): they wait for the app. */
+    internal fun stopAll(why: String) {
+        worker?.cancel()
+        fetching?.second?.cancel()
+        update(all.map { if (it.active) it.copy(state = DownloadState.Stopped, error = why) else it })
+    }
+
+    fun remove(itemId: String) {
+        entry(itemId)?.let(::remove)
+    }
+
+    private fun remove(e: DownloadEntry) {
+        if (fetching?.first == e.key) fetching?.second?.cancel()
+        tries.remove(e.key)
+        untell(e)
+        update(all.filter { it.key != e.key })
+        // Only ever inside the app's own downloads folder.
+        val folder = File(e.folder)
+        if (folder.parentFile?.canonicalPath != root()?.canonicalPath) return
+        // Out of the way at once, so the same title can come down again; what's in it goes in the background.
+        val away = File(folder.parentFile, "${folder.name}.removed-${System.nanoTime()}")
+        val gone = if (folder.renameTo(away)) away else folder
+        scope.launch(Dispatchers.IO) { gone.deleteRecursively() }
+    }
+
     // ---- The worker: one download at a time while any is waiting
 
     private fun kick() {
+        val jf = jf ?: return
         wake.trySend(Unit)
-        if (worker?.isActive == true) return
-        DownloadService.start(context)
+        if (worker?.isActive == true) return hold()
+        val before = worker
         worker = scope.launch {
+            // One that was stopped lets go of its file first.
+            before?.join()
+            working = true
+            hold()
             try {
-                work()
+                work(jf)
             } finally {
-                DownloadService.stop(context)
+                sleepy()
+                working = false
             }
         }
     }
 
-    private suspend fun work() {
+    /** What's still to come, for Android to go by. */
+    private fun hold() = keepGoing(context, entries.filter { it.active }.sumOf { (it.total - it.bytes).coerceAtLeast(0) }, prefs.downloadOnMobileData)
+
+    private fun sleepy() {
+        if (awake.isHeld) awake.release()
+    }
+
+    private suspend fun work(jf: Jellyfin) {
         while (true) {
             // Only the signed-in person's: someone else's wait for them to sign in.
-            val next = entries.firstOrNull { it.active && it.state != DownloadState.Paused } ?: return
+            val next = entries.firstOrNull { it.active && it.state != DownloadState.Stopped } ?: return
             val blocked = networkBlock()
             if (blocked != null) {
-                update(all.map { if (mine(it) && it.active && it.state != DownloadState.Paused) it.copy(state = blocked) else it })
-                // Waits for the network or the setting to change (and looks again now and then).
-                withTimeoutOrNull(60_000) { wake.receive() }
+                sleepy()
+                if (entries.any { it.active && it.state != blocked && it.state != DownloadState.Stopped }) {
+                    update(all.map { if (mine(it) && it.active && it.state != DownloadState.Stopped) it.copy(state = blocked, error = null) else it })
+                }
+                rest(60_000)
                 continue
             }
-            val jf = jellyfin()?.takeIf { it.session.server == next.server && it.session.userId == next.userId } ?: return
-            change(next.itemId) { it.copy(state = DownloadState.Downloading, error = null) }
-            when (val r = withContext(Dispatchers.IO) { fetchVideo(jf, next) }) {
-                is Outcome.Done -> {
-                    tries.remove(next.itemId)
-                    change(next.itemId) { it.copy(state = DownloadState.Done, bytes = r.size, total = r.size, error = null) }
-                    entry(next.itemId)?.let { notifyDone(it) }
+            awake.acquire(AWAKE_MS)
+            change(next) { it.copy(state = DownloadState.Downloading, error = null) }
+            when (val r = fetchVideo(jf, next)) {
+                is Fetched.Done -> {
+                    tries.remove(next.key)
+                    change(next) { it.copy(state = DownloadState.Done, bytes = r.size, total = r.size, error = null) }
+                    if (all.any { it.key == next.key }) tell(next, DownloadNotes.done(context, title(next.item)))
                 }
-                Outcome.Gone -> Unit
-                is Outcome.Fail -> {
-                    tries.remove(next.itemId)
-                    change(next.itemId) { it.copy(state = DownloadState.Failed, error = r.why) }
-                }
-                Outcome.Retry -> {
-                    val n = (tries[next.itemId] ?: 0) + 1
-                    tries[next.itemId] = n
-                    if (n >= MAX_TRIES) {
-                        tries.remove(next.itemId)
-                        change(next.itemId) { it.copy(state = DownloadState.Failed, error = "Couldn't reach the server.") }
+                // Removed, paused, or the network isn't one to use now: the list says which.
+                Fetched.Cancelled -> Unit
+                is Fetched.Failed -> {
+                    tries.remove(next.key)
+                    if (r.status == 401) {
+                        // The others would hear the same. They go on once someone signs in.
+                        update(all.map { if (mine(it) && it.active) it.copy(state = DownloadState.Stopped, error = r.why) else it })
                     } else {
-                        change(next.itemId) { it.copy(state = DownloadState.Retrying) }
-                        // 5 s, 10 s, 20 s… or sooner if the network changes.
-                        withTimeoutOrNull(5_000L shl (n - 1)) { wake.receive() }
+                        fail(next, if (r.why == NO_ROOM) "There isn’t enough space on $device." else r.why)
+                    }
+                }
+                is Fetched.Dropped -> {
+                    // As long as more of it comes each time, it may be cut off as often as it likes.
+                    val n = if (r.moved) 1 else (tries[next.key] ?: 0) + 1
+                    tries[next.key] = n
+                    if (r.status != 0 && n >= MAX_TRIES) {
+                        tries.remove(next.key)
+                        fail(next, downloadError(r.status))
+                    } else {
+                        change(next) { if (it.active) it.copy(state = DownloadState.Retrying) else it }
+                        val wait = retryAfter(n)
+                        if (wait > SHORT_WAIT_MS) sleepy()
+                        rest(wait)
                     }
                 }
             }
         }
+    }
+
+    private fun fail(e: DownloadEntry, why: String) {
+        change(e) { it.copy(state = DownloadState.Failed, error = why) }
+        if (all.any { it.key == e.key }) tell(e, DownloadNotes.failed(context, title(e.item), why))
+    }
+
+    /** Waits, until something changes that may help. */
+    private suspend fun rest(ms: Long) {
+        while (wake.tryReceive().isSuccess) Unit // from before
+        withTimeoutOrNull(ms) { wake.receive() }
+    }
+
+    private fun askNetwork(): Pair<Network, Boolean>? =
+        cm.activeNetwork?.let { n -> cm.getNetworkCapabilities(n)?.let { n to unmetered(it) } }
+
+    private fun unmetered(caps: NetworkCapabilities): Boolean = caps.hasCapability(NetworkCapabilities.NET_CAPABILITY_NOT_METERED) ||
+        (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R && caps.hasCapability(NetworkCapabilities.NET_CAPABILITY_TEMPORARILY_NOT_METERED))
+
+    /** Android also tells of every change in signal strength: only another network, or another kind, counts. */
+    private fun networkIs(now: Pair<Network, Boolean>?) {
+        if (now == network) return
+        network = now
+        // Off Wi-Fi, when downloads are only for that: the one coming down stops and waits with the others.
+        if (networkBlock() != null) fetching?.second?.cancel()
+        wake.trySend(Unit)
     }
 
     /** Why downloads can't go now: no network, or only mobile data when that isn't allowed. */
     private fun networkBlock(): DownloadState? {
-        val n = cm.activeNetwork ?: return DownloadState.WaitingForNetwork
-        val caps = cm.getNetworkCapabilities(n) ?: return DownloadState.WaitingForNetwork
-        val unmetered = caps.hasCapability(NetworkCapabilities.NET_CAPABILITY_NOT_METERED) ||
-            (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R && caps.hasCapability(NetworkCapabilities.NET_CAPABILITY_TEMPORARILY_NOT_METERED))
-        if (!unmetered && !prefs.downloadOnMobileData) return DownloadState.WaitingForWifi
-        return null
+        val now = network ?: askNetwork().also { network = it } ?: return DownloadState.WaitingForNetwork
+        return if (now.second || prefs.downloadOnMobileData) null else DownloadState.WaitingForWifi
     }
 
-    private sealed interface Outcome {
-        data class Done(val size: Long) : Outcome
-        data object Retry : Outcome
-        data object Gone : Outcome
-        data class Fail(val why: String) : Outcome
-    }
-
-    /** Fetches the video into "<name>.part", from where it stopped, then gives it its name. Blocking. */
-    private fun fetchVideo(jf: Jellyfin, e: DownloadEntry): Outcome {
-        val name = e.file ?: return Outcome.Fail("The file couldn't be saved.")
-        val folder = File(e.folder)
-        if (!folder.isDirectory && !folder.mkdirs()) return Outcome.Fail("The file couldn't be saved.")
-        val target = File(folder, name)
-        val part = File(folder, "$name.part")
-        var have = if (part.isFile) part.length() else 0L
-        val req = Request.Builder()
-            .url(jf.downloadUrl(e.sourceId))
-            .header("Authorization", jf.authorization)
-            .apply { if (have > 0) header("Range", "bytes=$have-") }
-            .build()
-        val c = ok.newCall(req)
-        call = e.itemId to c
+    private suspend fun fetchVideo(jf: Jellyfin, e: DownloadEntry): Fetched {
+        val speed = Speed()
+        val fetch = FileFetch(
+            ok,
+            Request.Builder().url(jf.downloadUrl(e.sourceId)).header("Authorization", jf.authorization).build(),
+            File(e.folder, e.file ?: return Fetched.Failed(CANT_SAVE)),
+            stamp = e.stamp,
+            // Until the server has answered once, it's what the library says, which can be out of date.
+            size = if (e.stamp != null) e.total else 0,
+            room = { freeBytes() - SPARE_BYTES },
+            onAnswer = { total, stamp -> scope.launch { change(e) { it.copy(total = if (total > 0) total else it.total, stamp = stamp) } } },
+            onBytes = { bytes, _ -> scope.launch { progress(e, bytes, speed) } },
+        )
+        fetching = e.key to fetch
         try {
-            c.execute().use { res ->
-                if (res.code == 416 && have > 0 && e.total in 1..have) return finish(e, part, target)
-                if (!res.isSuccessful) {
-                    return if (res.code >= 500 || res.code == 408 || res.code == 429) Outcome.Retry else Outcome.Fail(downloadError(res.code))
-                }
-                val body = res.body ?: return Outcome.Retry
-                // The server may not pick up mid-file: then it starts again.
-                val append = res.code == 206 && have > 0
-                if (!append) have = 0
-                val length = body.contentLength()
-                val total = if (length > 0) have + length else e.total
-                if (length > 0 && length + SPARE_BYTES > freeBytes()) return Outcome.Fail("There isn't enough space on this phone.")
-                FileOutputStream(part, append).use { out ->
-                    val input = body.byteStream()
-                    val buf = ByteArray(256 * 1024)
-                    var bytes = have
-                    var shown = 0L
-                    while (true) {
-                        val n = input.read(buf)
-                        if (n < 0) break
-                        out.write(buf, 0, n)
-                        bytes += n
-                        val now = SystemClock.elapsedRealtime()
-                        if (now - shown > 500) {
-                            shown = now
-                            progress(e.itemId, bytes, total)
-                        }
-                    }
-                }
-                if (total > 0 && part.length() < total) return Outcome.Retry
-                return finish(e, part, target)
-            }
-        } catch (x: IOException) {
-            if (c.isCanceled()) return Outcome.Gone
-            if (x.message?.contains("ENOSPC") == true) return Outcome.Fail("There isn't enough space on this phone.")
-            return Outcome.Retry
+            return withContext(Dispatchers.IO) { fetch.run() }
         } finally {
-            call = null
+            fetching = null
+            perSecond = 0
         }
     }
 
-    private fun finish(e: DownloadEntry, part: File, target: File): Outcome {
-        if (target.exists()) target.delete()
-        if (!part.renameTo(target)) return Outcome.Fail("The file couldn't be saved.")
-        return Outcome.Done(target.length())
-    }
-
-    /** Progress, from the download's thread: shown at once, saved with the next change of state. */
-    private fun progress(itemId: String, bytes: Long, total: Long) {
-        scope.launch {
-            val next = all.map { if (it.itemId == itemId && it.state == DownloadState.Downloading) it.copy(bytes = bytes, total = total) else it }
-            all = next
-            latest = next
-        }
+    /** Shown at once, and saved with the next change of state. */
+    private fun progress(e: DownloadEntry, bytes: Long, speed: Speed) {
+        if (all.none { it.key == e.key && it.state == DownloadState.Downloading }) return
+        perSecond = speed.add(SystemClock.elapsedRealtime(), bytes)
+        all = all.map { if (it.key == e.key) it.copy(bytes = bytes) else it }
+        latest = all
     }
 
     @SuppressLint("MissingPermission")
-    private fun notifyDone(e: DownloadEntry) {
+    private fun tell(e: DownloadEntry, note: Notification) {
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU &&
             ContextCompat.checkSelfPermission(context, Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED
         ) return
-        runCatching { NotificationManagerCompat.from(context).notify(e.itemId.hashCode(), DownloadService.doneNotification(context, title(e.item))) }
+        val shade = NotificationManagerCompat.from(context)
+        runCatching {
+            shade.notify(e.key.hashCode(), note)
+            shade.notify(DownloadNotes.BUNDLE_ID, DownloadNotes.bundle(context))
+        }
     }
 
-    /** Subtitles and artwork, saved beside the video. Missing ones are fetched again on the next [sync]. */
+    /** Takes back what [tell] said. */
+    private fun untell(e: DownloadEntry) = NotificationManagerCompat.from(context).cancel(e.key.hashCode())
+
+    /** Subtitles and artwork, saved beside the video. Missing ones are fetched again by [sync]. */
     private suspend fun fetchExtras(jf: Jellyfin, e: DownloadEntry) {
         val source = e.source ?: return
         val folder = File(e.folder)
-        val saved = e.subtitles.toMutableList()
         for ((stream, ext) in subtitlesToSave(source)) {
-            if (saved.any { it.index == stream.index }) continue
+            if (e.subtitles.any { it.index == stream.index }) continue
             val file = "subtitle-${stream.index}.$ext"
-            if (fetchSmall(jf, jf.subtitleUrl(e.itemId, source.id, stream.index, ext), File(folder, file))) saved += SavedSubtitle(stream.index, file)
+            if (!fetchSmall(jf, jf.subtitleUrl(e.itemId, source.id, stream.index, ext), File(folder, file))) continue
+            change(e) { x -> x.copy(subtitles = x.subtitles.filter { it.index != stream.index } + SavedSubtitle(stream.index, file)) }
         }
-        var art = e.art
-        if (art == null) {
-            val url = jf.landscape(e.item, 640)?.url
-            if (url != null && fetchSmall(jf, url, File(folder, "art"))) art = "art"
-        }
-        if (all.any { it.itemId == e.itemId } && (saved != e.subtitles || art != e.art)) change(e.itemId) { it.copy(subtitles = saved, art = art) }
+        if (e.art != null) return
+        val url = jf.landscape(e.item, 640)?.url ?: return
+        if (fetchSmall(jf, url, File(folder, "art"))) change(e) { it.copy(art = "art") }
     }
 
     private suspend fun fetchSmall(jf: Jellyfin, url: String, to: File): Boolean = withContext(Dispatchers.IO) {
         runCatching {
             val req = Request.Builder().url(url).header("Authorization", jf.authorization).build()
             ok.newCall(req).execute().use { res ->
-                if (!res.isSuccessful) return@runCatching false
-                val body = res.body ?: return@runCatching false
+                val body = res.body?.takeIf { res.isSuccessful } ?: return@runCatching false
                 val tmp = File(to.path + ".part")
                 tmp.outputStream().use { out -> body.byteStream().copyTo(out) }
                 tmp.renameTo(to)
             }
         }.getOrDefault(false)
-    }
-
-    // ---- Removing
-
-    fun remove(itemId: String) {
-        entry(itemId)?.let { remove(it) }
-    }
-
-    private fun remove(e: DownloadEntry) {
-        call?.let { (id, c) -> if (id == e.itemId) c.cancel() }
-        tries.remove(e.itemId)
-        val folder = File(e.folder)
-        val base = root()
-        update(all.filter { it.itemId != e.itemId })
-        // Only ever inside the app's own downloads folder.
-        if (base != null && folder.canonicalPath.startsWith(base.canonicalPath + File.separator)) {
-            scope.launch(Dispatchers.IO) { folder.deleteRecursively() }
-        }
     }
 
     // ---- Watching
@@ -425,98 +513,119 @@ class Downloads(
      * Where a downloaded title was left on this phone. Reaching the credits (90%) counts as watched,
      * like the server. It stays [DownloadEntry.unsynced] until a report reaches the server.
      */
-    fun savePosition(itemId: String, positionTicks: Long, synced: Boolean) {
+    fun savePosition(itemId: String, positionTicks: Long) {
         val e = entry(itemId) ?: return
         val runtime = e.item.runTimeTicks ?: 0L
         val ended = runtime > 0 && positionTicks >= runtime * 9 / 10
-        change(itemId) {
-            it.copy(
-                positionTicks = if (ended) 0 else positionTicks,
-                played = it.played || ended,
-                unsynced = !synced,
-                positionAt = System.currentTimeMillis(),
-            )
+        place(e) {
+            it.copy(positionTicks = if (ended) 0 else positionTicks, played = it.played || ended, unsynced = true, positionAt = System.currentTimeMillis())
         }
     }
 
     fun markSynced(itemId: String) {
-        if (entry(itemId)?.unsynced == true) change(itemId) { it.copy(unsynced = false) }
+        entry(itemId)?.takeIf { it.unsynced }?.let { e -> place(e) { it.copy(unsynced = false) } }
     }
 
     /**
-     * Once the server answers: where downloads were left without a connection goes to it (unless the
-     * title was played somewhere else since, then the phone takes the server's place), and subtitles
-     * or artwork that didn't come down the first time are fetched. True when a place moved either
-     * way, so the screens showing it can reload.
+     * Once the server answers. Where downloads were left without a connection goes to it, and what was
+     * watched somewhere else since comes here: the newer place wins ([positionSync]). Subtitles and
+     * artwork that didn't come down the first time are fetched, and downloads waiting for the server go
+     * on. True when the server learned something, so the screens showing it can reload.
      */
     suspend fun sync(jf: Jellyfin): Boolean {
-        var moved = false
-        for (e in entries) {
-            if (connection.offline) return moved
-            if (e.server != jf.session.server || e.userId != jf.session.userId) continue
-            if (e.unsynced) {
-                // The server's side first: it may have been played somewhere else since.
-                val server = try {
-                    jf.item(e.itemId)
-                } catch (x: CancellationException) {
-                    throw x
-                } catch (x: Exception) {
-                    continue
-                }
-                // A kept answer (the server didn't reply) says nothing new.
-                if (connection.offline) return moved
-                when (positionSync(e, isoMillis(server.userData?.lastPlayedDate))) {
-                    PositionSync.Adopt -> {
-                        change(e.itemId) {
-                            it.copy(positionTicks = server.resumeTicks, played = server.played, unsynced = false, item = server.copy(mediaSources = it.item.mediaSources))
-                        }
-                        moved = true
+        ready()
+        if (jf.session.userId != account || entries.isEmpty()) return false
+        val asked = System.currentTimeMillis()
+        val there = try {
+            fromServer { jf.byIds(entries.map { it.itemId }) }
+        } catch (e: CancellationException) {
+            throw e
+        } catch (_: Exception) {
+            return false
+        }
+        resume()
+        var told = false
+        for (title in there) {
+            val e = entry(title.id) ?: continue
+            when (positionSync(e, title, asked)) {
+                PositionSync.Adopt -> place(e) { it.copy(positionTicks = title.resumeTicks, played = title.played, unsynced = false, positionAt = asked) }
+                PositionSync.Send -> {
+                    val heard = if (e.played && e.positionTicks == 0L) runCatching { jf.setPlayed(e.itemId, true) }.isSuccess
+                    else jf.report(
+                        PlaybackEvent.Stopped,
+                        PlaybackReport(itemId = e.itemId, mediaSourceId = e.sourceId, positionTicks = e.positionTicks, isPaused = true, playMethod = "DirectPlay"),
+                    )
+                    if (heard) {
+                        markSynced(e.itemId)
+                        told = true
                     }
-                    PositionSync.Send -> {
-                        val ok = if (e.played && e.positionTicks == 0L) runCatching { jf.setPlayed(e.itemId, true) }.isSuccess
-                        else jf.report(
-                            PlaybackEvent.Stopped,
-                            PlaybackReport(itemId = e.itemId, mediaSourceId = e.sourceId, positionTicks = e.positionTicks, isPaused = true, playMethod = "DirectPlay"),
-                        )
-                        if (ok) {
-                            markSynced(e.itemId)
-                            moved = true
-                        }
-                    }
-                    PositionSync.Nothing -> Unit
                 }
+                PositionSync.Nothing -> Unit
             }
+        }
+        for (e in entries) {
             val missing = (e.source?.let { subtitlesToSave(it).size } ?: 0) > e.subtitles.size
             if (missing || (e.done && e.art == null)) fetchExtras(jf, e)
         }
-        return moved
+        return told
     }
 
-    // ---- Saving the list
+    // ---- The list
 
-    private fun change(itemId: String, block: (DownloadEntry) -> DownloadEntry) {
-        update(all.map { if (it.itemId == itemId) block(it) else it })
+    private fun change(e: DownloadEntry, block: (DownloadEntry) -> DownloadEntry) {
+        if (all.any { it.key == e.key }) update(all.map { if (it.key == e.key) block(it) else it })
     }
 
     private fun update(next: List<DownloadEntry>) {
         all = next
         latest = next
-        save()
+        save(indexFile) { MarqueeJson.encodeToString(DownloadIndex.serializer(), DownloadIndex(it)) }
     }
 
-    private fun load(): List<DownloadEntry> =
-        runCatching { MarqueeJson.decodeFromString(DownloadIndex.serializer(), indexFile.readText()).entries }.getOrDefault(emptyList())
+    private fun place(e: DownloadEntry, block: (DownloadEntry) -> DownloadEntry) {
+        all = all.map { if (it.key == e.key) block(it) else it }
+        latest = all
+        save(placesFile) { MarqueeJson.encodeToString(DownloadPlaces.serializer(), DownloadPlaces.of(it)) }
+    }
 
-    /** Written whole to a new file that then takes the old one's place, so a crash can't leave half a list. */
-    private fun save() {
+    /** Written whole to a new file, on the storage for good before it takes the old one's place: a crash or a dead battery can't leave half a list. */
+    private fun save(file: File, text: (List<DownloadEntry>) -> String) {
         scope.launch(Dispatchers.IO) {
             writeLock.withLock {
                 runCatching {
-                    val tmp = File(indexFile.path + ".tmp")
-                    tmp.writeText(MarqueeJson.encodeToString(DownloadIndex.serializer(), DownloadIndex(latest)))
-                    tmp.renameTo(indexFile)
+                    val tmp = File(file.path + ".tmp")
+                    FileOutputStream(tmp).use { out ->
+                        out.write(text(latest).toByteArray())
+                        out.fd.sync()
+                    }
+                    tmp.renameTo(file)
                 }
             }
         }
+    }
+
+    private fun load(): List<DownloadEntry> {
+        val text = runCatching { indexFile.readText() }.getOrNull() ?: return emptyList()
+        val saved = readDownloads(text)
+        // The next change writes the list anew, so one that can't be read (all of) is kept aside.
+        if (!saved.whole) runCatching { indexFile.copyTo(File(indexFile.path + ".unreadable"), overwrite = true) }
+        val places = runCatching { MarqueeJson.decodeFromString(DownloadPlaces.serializer(), placesFile.readText()) }.getOrDefault(DownloadPlaces())
+        val base = root()?.takeIf { Environment.getExternalStorageState(it) == Environment.MEDIA_MOUNTED }
+        if (base != null && saved.whole) sweep(base, saved.entries)
+        return saved.entries.map(places::put).map { e ->
+            when {
+                e.done && base != null && file(e) == null -> e.copy(state = DownloadState.Failed, error = "The file isn’t on $device any more.", bytes = 0, stamp = null)
+                // Cut off when the app last closed: it goes on from its partial file.
+                e.state == DownloadState.Downloading || e.state == DownloadState.Retrying -> e.copy(state = DownloadState.Queued, error = null)
+                else -> e
+            }
+        }
+    }
+
+    /** Files of downloads that were removed, when the app was closed before they were gone. */
+    private fun sweep(base: File, entries: List<DownloadEntry>) {
+        val known = entries.mapTo(HashSet()) { File(it.folder).name }
+        val stray = base.listFiles().orEmpty().filter { it.name !in known }
+        if (stray.isNotEmpty()) scope.launch(Dispatchers.IO) { stray.forEach { it.deleteRecursively() } }
     }
 }

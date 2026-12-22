@@ -125,7 +125,7 @@ object MqSize {
     val header = 64.dp
     val phoneHeader = 56.dp
 
-    /** The name and the line under a card's picture. */
+    /** The name and the line under a card's picture, at the usual text size (see [textScale]). */
     val cardMeta = 48.dp
 
     /** Android raises every touch target to 48 dp (§2.4). */

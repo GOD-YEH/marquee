@@ -312,7 +312,7 @@ fun LibraryScreen(id: String, title: String, collectionType: String?) {
                 if (list == null) {
                     item(span = whole, key = "waiting") {
                         val e = model.error
-                        if (e != null) ErrorBox("Couldn't load this library.", e, model::again) else SkeletonGrid()
+                        if (e != null) ErrorBox("Couldn’t load this library.", e, model::again) else SkeletonGrid()
                     }
                 } else {
                     // Places, not titles, are what's counted: a title the server moved between two pages is
@@ -340,7 +340,7 @@ fun LibraryScreen(id: String, title: String, collectionType: String?) {
         // A part that fails says so where you are, and is asked for again from there.
         val e = model.error
         if (list != null && e != null) {
-            Box(Modifier.align(Alignment.BottomCenter).padding(horizontal = layout.pad).padding(bottom = bottomInset())) { ErrorBox("Couldn't load more.", e, model::again, floating = true) }
+            Box(Modifier.align(Alignment.BottomCenter).padding(horizontal = layout.pad).padding(bottom = bottomInset())) { ErrorBox("Couldn’t load more.", e, model::again, floating = true) }
         }
         AnimatedVisibility(
             byTitle && !model.stale,

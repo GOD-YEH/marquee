@@ -12,6 +12,7 @@ import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.interaction.collectIsFocusedAsState
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.Row
@@ -30,6 +31,7 @@ import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.foundation.selection.selectable
 import androidx.compose.foundation.selection.selectableGroup
 import androidx.compose.material3.Icon
+import androidx.compose.material3.LocalTextStyle
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
@@ -37,13 +39,15 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.rememberTextMeasurer
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
+import androidx.compose.ui.unit.TextUnit
 import androidx.compose.ui.unit.dp
 import androidx.navigation.NavBackStackEntry
 import androidx.navigation.compose.currentBackStackEntryAsState
@@ -111,7 +115,7 @@ fun TabBar(modifier: Modifier = Modifier) {
         exit = if (reduced) exit else exit + slideOutVertically(MqMotion.leaving()) { it / 2 },
         label = "tab bar",
     ) {
-        Box(
+        BoxWithConstraints(
             Modifier
                 .windowInsetsPadding(WindowInsets.navigationBars)
                 .padding(horizontal = MqSpace.sp4, vertical = MqSpace.sp2)
@@ -122,20 +126,38 @@ fun TabBar(modifier: Modifier = Modifier) {
             FloatShadow(MqShape.full, y = 12, radius = 36, alpha = 0.35f)
             Box(Modifier.matchParentSize().glass(MqShape.full, MqColor.barTint, MqColor.barTintSolid).glassSheen(MqShape.full))
             val choices = remember { Choices() }
+            val gaps = MqSpace.sp1 * (Tab.entries.size - 1)
+            // The names sit where the capsule's ends curve in, so they keep a little off its sides.
+            val size = nameSize((maxWidth - MqSpace.sp1 * 2 - gaps) / Tab.entries.size - 10.dp)
             Row(
                 Modifier.fillMaxSize().padding(MqSpace.sp1).glides(choices, current).selectableGroup(),
                 horizontalArrangement = Arrangement.spacedBy(MqSpace.sp1),
             ) {
                 Tab.entries.forEach { t ->
-                    TabItem(t, selected = t == current, onClick = { nav.tab(t) }, modifier = Modifier.weight(1f).choice(choices, t))
+                    TabItem(t, size, selected = t == current, onClick = { nav.tab(t) }, modifier = Modifier.weight(1f).choice(choices, t))
                 }
             }
         }
     }
 }
 
+/**
+ * One text size for all the names, at which the longest fits its place: smaller than usual on a narrow
+ * phone, or when the phone's own text size is large.
+ */
 @Composable
-private fun TabItem(tab: Tab, selected: Boolean, onClick: () -> Unit, modifier: Modifier) {
+private fun nameSize(room: Dp): TextUnit {
+    val measurer = rememberTextMeasurer(cacheSize = 0)
+    val density = LocalDensity.current
+    val style = LocalTextStyle.current.copy(fontSize = MqType.xs2, fontWeight = FontWeight.SemiBold)
+    return remember(room, density, style) {
+        val longest = Tab.entries.maxOf { measurer.measure(it.label, style, maxLines = 1).size.width }
+        MqType.xs2 * minOf(1f, with(density) { room.toPx() } / longest)
+    }
+}
+
+@Composable
+private fun TabItem(tab: Tab, size: TextUnit, selected: Boolean, onClick: () -> Unit, modifier: Modifier) {
     val source = remember { MutableInteractionSource() }
     val pressed by source.collectIsHeldAsState()
     val focused by source.collectIsFocusedAsState()
@@ -150,7 +172,6 @@ private fun TabItem(tab: Tab, selected: Boolean, onClick: () -> Unit, modifier: 
         modifier
             .fillMaxHeight()
             .focusRing(focused, MqShape.full)
-            .clip(MqShape.full)
             .selectable(selected = selected, interactionSource = source, indication = null, role = Role.Tab, onClick = onClick),
         horizontalAlignment = Alignment.CenterHorizontally,
         verticalArrangement = Arrangement.Center,
@@ -163,7 +184,7 @@ private fun TabItem(tab: Tab, selected: Boolean, onClick: () -> Unit, modifier: 
         Text(
             tab.label,
             color = tint,
-            fontSize = MqType.xs2,
+            fontSize = size,
             fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Medium,
             maxLines = 1,
             overflow = TextOverflow.Ellipsis,

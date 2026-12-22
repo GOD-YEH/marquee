@@ -48,6 +48,7 @@ import androidx.compose.material3.minimumInteractiveComponentSize
 import androidx.compose.material3.rememberTooltipState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -77,14 +78,17 @@ import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.contentType
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.semantics.stateDescription
+import androidx.compose.ui.text.TextRange
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.input.PasswordVisualTransformation
+import androidx.compose.ui.text.input.TextFieldValue
 import androidx.compose.ui.text.input.VisualTransformation
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
+import androidx.compose.ui.unit.DpOffset
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.util.lerp
 import io.github.godyeh.marquee.R
@@ -99,9 +103,10 @@ import io.github.godyeh.marquee.ui.theme.MqShape
 import io.github.godyeh.marquee.ui.theme.MqSize
 import io.github.godyeh.marquee.ui.theme.MqSpace
 import io.github.godyeh.marquee.ui.theme.MqType
+import io.github.godyeh.marquee.ui.theme.textScale
 
-/** 2 dp `focus` ring, 2 dp outside the control, only while it has keyboard / D-pad focus (§7). */
-fun Modifier.focusRing(focused: Boolean, shape: Shape): Modifier = drawWithContent {
+/** 2 dp `focus` ring (white over video), 2 dp outside the control, only while it has keyboard / D-pad focus (§7). */
+fun Modifier.focusRing(focused: Boolean, shape: Shape, color: Color = MqColor.focus): Modifier = drawWithContent {
     drawContent()
     if (focused) {
         val stroke = 2.dp.toPx()
@@ -120,7 +125,7 @@ fun Modifier.focusRing(focused: Boolean, shape: Shape): Modifier = drawWithConte
             shape
         }
         val outline = ring.createOutline(ringSize, layoutDirection, this)
-        translate(-out, -out) { drawOutline(outline, MqColor.focus, style = Stroke(stroke)) }
+        translate(-out, -out) { drawOutline(outline, color, style = Stroke(stroke)) }
     }
 }
 
@@ -138,7 +143,7 @@ fun pressScale(pressed: Boolean, to: Float = MqMotion.pressScale): Float {
 
 /** The ring that turns while something is on its way. */
 @Composable
-fun MqSpinner(size: Dp = 34.dp, modifier: Modifier = Modifier, dark: Boolean = false) {
+fun MqSpinner(modifier: Modifier = Modifier, size: Dp = 34.dp, dark: Boolean = false) {
     val turn by rememberInfiniteTransition(label = "spinner").animateFloat(0f, 360f, infiniteRepeatable(tween(800, easing = LinearEasing)), label = "turn")
     val width = if (size < 24.dp) 2.dp else 3.dp
     Canvas(modifier.size(size).clearAndSetSemantics {}) {
@@ -207,11 +212,11 @@ fun MqButton(
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.spacedBy(MqSpace.sp2),
         ) {
-            if (icon != null) Icon(painterResource(icon), contentDescription = null, tint = fg, modifier = Modifier.size(if (small) 16.dp else 18.dp))
+            if (icon != null) Icon(painterResource(icon), contentDescription = null, tint = fg, modifier = Modifier.size((if (small) 16.dp else 18.dp) * textScale()))
             Text(text, color = fg, style = if (small) MaterialTheme.typography.labelMedium else MaterialTheme.typography.labelLarge, maxLines = 1, overflow = TextOverflow.Ellipsis)
             if (sub != null) Text(sub, color = fg.copy(alpha = 0.6f), style = MaterialTheme.typography.bodySmall, maxLines = 1)
         }
-        if (busy) MqSpinner(18.dp, dark = kind == ButtonKind.Primary)
+        if (busy) MqSpinner(size = 18.dp, dark = kind == ButtonKind.Primary)
     }
 }
 
@@ -337,7 +342,7 @@ fun MqChip(text: String, on: Boolean?, onClick: () -> Unit, modifier: Modifier =
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(MqSpace.sp2),
     ) {
-        if (icon != null) Icon(painterResource(icon), contentDescription = null, tint = fg, modifier = Modifier.size(16.dp))
+        if (icon != null) Icon(painterResource(icon), contentDescription = null, tint = fg, modifier = Modifier.size(16.dp * textScale()))
         Text(text, color = fg, style = MaterialTheme.typography.labelMedium.copy(fontSize = MqType.md), maxLines = 1, overflow = TextOverflow.Ellipsis)
     }
 }
@@ -457,9 +462,16 @@ fun MqTextField(
 ) {
     val source = remember { MutableInteractionSource() }
     val focused by source.collectIsFocusedAsState()
+    // The cursor starts after what's there already, and goes there when that's changed from outside (a recent search).
+    var typed by remember { mutableStateOf(TextFieldValue(value, TextRange(value.length))) }
+    val field = if (typed.text == value) typed else TextFieldValue(value, TextRange(value.length))
+    SideEffect { typed = field }
     BasicTextField(
-        value = value,
-        onValueChange = onValueChange,
+        value = field,
+        onValueChange = { next ->
+            typed = next
+            if (next.text != value) onValueChange(next.text)
+        },
         enabled = enabled,
         singleLine = true,
         interactionSource = source,
@@ -508,7 +520,8 @@ fun MqSelect(
     selected: Int,
     onSelect: (Int) -> Unit,
     modifier: Modifier = Modifier,
-    showLabel: Boolean = false,
+    /** Where the label shows; screen readers always get it. */
+    labelAt: LabelAt = LabelAt.Nowhere,
     /** Over artwork the field is darker, so its text stays readable. */
     overArt: Boolean = false,
 ) {
@@ -517,8 +530,9 @@ fun MqSelect(
     val focused by source.collectIsFocusedAsState()
     val pressed by source.collectIsHeldAsState()
     val now = options.getOrElse(selected) { label }
+    val inside = if (labelAt == LabelAt.Inside) 88.dp * textScale() else 0.dp
     Column(modifier, verticalArrangement = Arrangement.spacedBy(MqSpace.sp2)) {
-        if (showLabel) {
+        if (labelAt == LabelAt.Above) {
             // Screen readers get the label with the choice, from the field.
             Text(
                 label, color = MqColor.muted, fontSize = MqType.xs2, fontWeight = FontWeight.SemiBold,
@@ -535,12 +549,15 @@ fun MqSelect(
                     .padding(start = MqSpace.sp5, end = MqSpace.sp4),
                 verticalAlignment = Alignment.CenterVertically,
             ) {
+                // The same width for each, so what's chosen lines up from one to the next.
+                if (inside > 0.dp) Text(label, color = MqColor.muted, fontSize = MqType.sm, fontWeight = FontWeight.SemiBold, maxLines = 1, modifier = Modifier.width(inside))
                 Text(now, color = MqColor.text, fontSize = if (overArt) MqType.sm else MqType.md, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f))
                 Spacer(Modifier.width(MqSpace.sp2))
                 val turn by animateFloatAsState(if (open) 270f else 90f, MqMotion.spring(), label = "chevron")
                 Icon(painterResource(R.drawable.ic_chevron_right), contentDescription = null, tint = MqColor.muted, modifier = Modifier.size(16.dp).rotate(turn))
             }
-            MqMenu(open, onDismiss = { open = false }) {
+            // The choices come up under the one that's chosen.
+            MqMenu(open, onDismiss = { open = false }, start = if (inside > 0.dp) inside + MqSpace.sp2 else 0.dp) {
                 options.forEachIndexed { i, o ->
                     MqMenuItem(o, onClick = { open = false; if (i != selected) onSelect(i) }, checked = i == selected)
                 }
@@ -549,14 +566,17 @@ fun MqSelect(
     }
 }
 
+enum class LabelAt { Nowhere, Above, Inside }
+
 private val SelectOverArt = Color(0x9914161C)
 
 /** Menu (§4): `surface-solid`, `r-md`. Items are 48 dp touch targets. */
 @Composable
-fun MqMenu(expanded: Boolean, onDismiss: () -> Unit, content: @Composable () -> Unit) {
+fun MqMenu(expanded: Boolean, onDismiss: () -> Unit, start: Dp = 0.dp, content: @Composable () -> Unit) {
     DropdownMenu(
         expanded = expanded,
         onDismissRequest = onDismiss,
+        offset = DpOffset(start, MqSpace.sp1),
         shape = MqShape.md,
         containerColor = MqColor.surfaceSolid,
         border = androidx.compose.foundation.BorderStroke(1.dp, MqColor.line),

@@ -176,11 +176,12 @@ class Choices {
 fun Modifier.choice(choices: Choices, key: Any): Modifier = onPlaced { choices.spots[key] = it.boundsInParent() }
 
 /**
- * Draws the highlight behind the [chosen] one of a row of [choices]: a capsule that glides from the
- * old choice to the new one on a spring. Goes on the row itself, inside anything that scrolls it.
+ * Draws the highlight behind the [chosen] one of a row of [choices]: a capsule (or with corners of
+ * [radius]) that glides from the old choice to the new one on a spring. Goes on the row itself, inside
+ * anything that scrolls it. [inset] is how much lower than the choices it is, above and below.
  */
 @Composable
-fun Modifier.glides(choices: Choices, chosen: Any?, color: Color = MqColor.fill2): Modifier {
+fun Modifier.glides(choices: Choices, chosen: Any?, color: Color = MqColor.fill2, radius: Dp? = null, inset: Dp = 0.dp): Modifier {
     val reduced = LocalReducedMotion.current
     val at = remember { Animatable(Rect.Zero, Rect.VectorConverter) }
     val alpha = remember { Animatable(0f) }
@@ -212,7 +213,9 @@ fun Modifier.glides(choices: Choices, chosen: Any?, color: Color = MqColor.fill2
         val r = if (first) choices.spots[chosen] ?: return@drawBehind else at.value
         val a = if (first) 1f else alpha.value
         if (r.width > 0f && a > 0f) {
-            drawRoundRect(color.copy(alpha = color.alpha * a), Offset(r.left, r.top), Size(r.width, r.height), CornerRadius(minOf(r.height, r.width) / 2))
+            val off = inset.toPx()
+            val h = r.height - off * 2
+            drawRoundRect(color.copy(alpha = color.alpha * a), Offset(r.left, r.top + off), Size(r.width, h), CornerRadius(radius?.toPx() ?: (minOf(h, r.width) / 2)))
         }
     }
 }
@@ -220,16 +223,25 @@ fun Modifier.glides(choices: Choices, chosen: Any?, color: Color = MqColor.fill2
 /**
  * Moves something over many seconds, about twenty times a second. Each step is a fraction of a pixel, so it looks the
  * same as drawing every frame does, for a third of the power: a screen that's only being looked at should cost little.
+ * Only time on screen counts: under the player, or with the phone asleep, it waits where it is.
  */
 suspend fun drift(from: Float, to: Float, millis: Int, easing: Easing = LinearEasing, set: (Float) -> Unit) {
     val slowed = currentCoroutineContext()[MotionDurationScale]?.scaleFactor ?: 1f
     val length = millis * slowed
     if (length <= 0f) return set(to)
-    val start = withFrameMillis { it }
-    do {
-        val gone = withFrameMillis { now -> ((now - start) / length).coerceIn(0f, 1f).also { set(from + (to - from) * easing.transform(it)) } }
+    var last = withFrameMillis { it }
+    var gone = 0f
+    while (gone < length) {
         delay(DRIFT_STEP_MS)
-    } while (gone < 1f)
+        withFrameMillis { now ->
+            gone = (gone + minOf(now - last, DRIFT_GAP_MS)).coerceAtMost(length)
+            last = now
+            set(from + (to - from) * easing.transform(gone / length))
+        }
+    }
 }
 
 private const val DRIFT_STEP_MS = 40L
+
+/** Frames stop while a screen is covered. A longer wait for one than this is that, not a slow phone. */
+private const val DRIFT_GAP_MS = 120L

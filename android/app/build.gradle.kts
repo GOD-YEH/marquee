@@ -107,6 +107,8 @@ dependencies {
     implementation(libs.media3.ui)
     // ASS/SSA subtitles drawn by libass, as the makers styled them (§11).
     implementation(libs.ass.media)
+    // Its libass wrapper, for the Size setting.
+    implementation(libs.ass.kt)
 
     // Installs the precompiled code profiles (Compose's own and baseline-prof.txt) on phones that
     // didn't get the app from Google Play, so scrolling is smooth from the first launch.

@@ -97,7 +97,7 @@ fun HomeScreen() {
             item("failed", contentType = "note") {
                 Box(Modifier.padding(horizontal = layout.pad).padding(bottom = rowGap())) {
                     if (saved > 0) OfflineNote(saved, app::reload)
-                    else ErrorBox(if (resume.data != null) "Couldn't reach your server. This is from last time." else "Couldn't load your library.", failed, app::reload)
+                    else ErrorBox(if (resume.data != null) "Couldn’t reach your server. This is from last time." else "Couldn’t load your library.", failed, app::reload)
                 }
             }
         }
@@ -140,7 +140,7 @@ private fun Latest(v: Item, load: Load<List<Item>>, quiet: Boolean, modifier: Mo
     val items = load.data
     val error = load.error
     if (items == null && error != null) {
-        if (!quiet) Box(modifier.padding(horizontal = LocalMqLayout.current.pad)) { ErrorBox("Couldn't load what's new in ${v.name}.", error, load::reload) }
+        if (!quiet) Box(modifier.padding(horizontal = LocalMqLayout.current.pad)) { ErrorBox("Couldn’t load what’s new in ${v.name}.", error, load::reload) }
         return
     }
     Arrives(items != null, modifier, waiting = { SkeletonRow(title) }) {

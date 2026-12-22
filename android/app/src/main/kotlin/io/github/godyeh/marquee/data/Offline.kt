@@ -8,13 +8,14 @@ import android.os.Looper
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
+import java.io.File
+import java.io.IOException
+import java.net.SocketTimeoutException
+import java.util.concurrent.TimeUnit
 import kotlinx.coroutines.flow.MutableSharedFlow
 import okhttp3.Cache
 import okhttp3.CacheControl
 import okhttp3.OkHttpClient
-import java.io.File
-import java.io.IOException
-import java.util.concurrent.TimeUnit
 
 /**
  * Whether the server answers. Goes offline when a request can't reach it and back online with the
@@ -39,10 +40,14 @@ class Connection(context: Context) {
         }
     }
 
+    /** Known before the answer (or the lack of one) is handed on, so whoever asked can go by it. */
     internal fun reached(server: Boolean) {
-        main.post { offline = !server }
+        offline = !server
     }
 }
+
+/** One request's way to the server: whether it got there. */
+private class Trip(@Volatile var there: Boolean = false)
 
 /**
  * The client for Jellyfin's API (not video or pictures), with the last answers kept on the phone:
@@ -57,16 +62,17 @@ fun offlineApiClient(base: OkHttpClient, dir: File, connection: Connection): OkH
             val req = chain.request()
             // Only what was kept (core's fromLastTime): says nothing about the server.
             if (req.cacheControl.onlyIfCached) return@addInterceptor chain.proceed(req)
+            val trip = Trip()
             try {
                 // While the server is out of reach there's something to show already, so don't wait long.
                 val soon = if (connection.offline && req.method == "GET") chain.withConnectTimeout(4, TimeUnit.SECONDS) else chain
-                soon.proceed(req).also { connection.reached(true) }
+                soon.proceed(req.newBuilder().tag(Trip::class.java, trip).build()).also { connection.reached(true) }
             } catch (e: IOException) {
-                if (chain.call().isCanceled() || req.method != "GET") {
-                    if (!chain.call().isCanceled()) connection.reached(false)
-                    throw e
-                }
-                connection.reached(false)
+                if (chain.call().isCanceled()) throw e
+                // One that takes too long to answer is still there.
+                if (!trip.there || e !is SocketTimeoutException) connection.reached(false)
+                // Some questions are only for the server itself (core's fromServer).
+                if (req.method != "GET" || req.cacheControl.noCache) throw e
                 // The last answer, however old; none kept → the original error.
                 val cached = chain.proceed(req.newBuilder().cacheControl(CacheControl.FORCE_CACHE).build())
                 if (cached.code == 504) {
@@ -77,6 +83,7 @@ fun offlineApiClient(base: OkHttpClient, dir: File, connection: Connection): OkH
             }
         }
         .addNetworkInterceptor { chain ->
+            chain.request().tag(Trip::class.java)?.there = true
             val res = chain.proceed(chain.request())
             val json = res.header("Content-Type")?.contains("json", ignoreCase = true) == true
             // Kept, but always asked for again online ("max-age=0"); anything else isn't kept.

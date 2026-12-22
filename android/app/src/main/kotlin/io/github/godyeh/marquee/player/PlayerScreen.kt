@@ -1,685 +1,378 @@
 package io.github.godyeh.marquee.player
 
+import android.content.Context
+import android.view.SurfaceView
 import android.view.View
+import android.view.ViewGroup
+import android.view.accessibility.AccessibilityManager
+import androidx.activity.compose.BackHandler
 import androidx.annotation.OptIn
-import androidx.compose.animation.AnimatedVisibility
-import androidx.compose.animation.core.animateDpAsState
+import androidx.compose.animation.core.animate
 import androidx.compose.animation.core.animateFloatAsState
-import androidx.compose.animation.core.tween
-import androidx.compose.animation.fadeIn
-import androidx.compose.animation.fadeOut
+import androidx.compose.animation.core.snap
 import androidx.compose.foundation.background
-import androidx.compose.foundation.border
-import androidx.compose.ui.draw.clipToBounds
-import androidx.compose.foundation.gestures.awaitEachGesture
-import androidx.compose.foundation.gestures.awaitFirstDown
-import androidx.compose.foundation.gestures.detectDragGestures
-import androidx.compose.foundation.gestures.drag
-import androidx.compose.foundation.gestures.detectTapGestures
-import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.focusable
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
-import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.layout.requiredSize
 import androidx.compose.foundation.layout.safeDrawing
-import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
-import androidx.compose.foundation.layout.windowInsetsPadding
-import androidx.compose.foundation.layout.wrapContentSize
-import androidx.compose.foundation.lazy.LazyColumn
-import androidx.compose.foundation.lazy.items
-import androidx.compose.material3.BottomSheetDefaults
-import androidx.compose.material3.CircularProgressIndicator
-import androidx.compose.material3.ExperimentalMaterial3Api
-import androidx.compose.material3.Icon
-import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.Text
-import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.MutableState
+import androidx.compose.runtime.SideEffect
+import androidx.compose.runtime.Stable
+import androidx.compose.runtime.State
+import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
+import androidx.compose.runtime.withFrameNanos
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.clip
-import androidx.compose.ui.draw.drawBehind
-import androidx.compose.ui.geometry.CornerRadius
-import androidx.compose.ui.geometry.Offset
-import androidx.compose.ui.geometry.Size
-import androidx.compose.ui.layout.onGloballyPositioned
-import androidx.compose.ui.layout.positionInRoot
-import androidx.compose.ui.layout.findRootCoordinates
+import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.focus.focusRequester
+import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.input.pointer.PointerEventPass
 import androidx.compose.ui.input.pointer.pointerInput
-import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.platform.LocalAccessibilityManager
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
-import androidx.compose.ui.res.painterResource
-import androidx.compose.ui.semantics.LiveRegionMode
-import androidx.compose.ui.semantics.ProgressBarRangeInfo
-import androidx.compose.ui.semantics.progressBarRangeInfo
-import androidx.compose.ui.semantics.setProgress
-import androidx.compose.ui.semantics.contentDescription
-import androidx.compose.ui.semantics.liveRegion
+import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.semantics
-import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.ui.text.font.FontWeight
-import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
-import androidx.compose.ui.unit.IntOffset
+import androidx.compose.ui.unit.Density
+import androidx.compose.ui.unit.Dp
+import androidx.compose.ui.unit.IntSize
+import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.viewinterop.AndroidView
+import androidx.compose.ui.zIndex
 import androidx.media3.common.util.UnstableApi
 import androidx.media3.ui.AspectRatioFrameLayout
 import androidx.media3.ui.PlayerView
+import io.github.godyeh.marquee.R
+import io.github.godyeh.marquee.core.SegmentAction
+import io.github.godyeh.marquee.ui.rememberHeld
+import io.github.godyeh.marquee.ui.theme.LocalReducedMotion
+import io.github.godyeh.marquee.ui.theme.MqMotion
+import io.github.godyeh.marquee.ui.theme.MqType
+import io.github.godyeh.marquee.ui.theme.textScale
 import io.github.peerless2012.ass.media.kt.withAssSupport
 import io.github.peerless2012.ass.media.widget.AssSubtitleView
-import coil3.compose.AsyncImage
-import io.github.godyeh.marquee.R
-import io.github.godyeh.marquee.core.PictureMode
-import io.github.godyeh.marquee.core.SegmentAction
-import io.github.godyeh.marquee.core.episodeLabel
-import io.github.godyeh.marquee.core.formatClock
-import io.github.godyeh.marquee.ui.components.ButtonKind
-import io.github.godyeh.marquee.ui.components.MqButton
-import io.github.godyeh.marquee.ui.components.MqIconButton
-import io.github.godyeh.marquee.ui.components.Pressable
-import io.github.godyeh.marquee.ui.theme.LocalReducedMotion
-import io.github.godyeh.marquee.ui.theme.MqColor
-import io.github.godyeh.marquee.ui.theme.MqMotion
-import io.github.godyeh.marquee.ui.theme.MqShape
-import io.github.godyeh.marquee.ui.theme.MqSpace
-import io.github.godyeh.marquee.ui.theme.MqType
+import kotlin.math.max
 import kotlinx.coroutines.delay
-import kotlin.math.abs
-import kotlin.math.roundToInt
 
-private enum class Sheet { Audio, Subtitles }
+/**
+ * The player (§8): the picture, its subtitles, and over them the same controls as on the desktop and
+ * the web. [settled] is false while the phone is still turning sideways, and [closing] is true once
+ * the player is on its way out: then there's only the picture, or its artwork.
+ */
+@Composable
+fun PlayerScreen(model: PlayerModel, levels: Levels, inPip: Boolean, settled: Boolean, closing: Boolean, hidePicture: Boolean, onPip: (() -> Unit)?) {
+    // Back closes the sheet, and then the video: its sound stops at once, whatever the screen does on its way out.
+    BackHandler { if (model.sheet != null) model.openSheet(null) else model.stop() }
 
+    val focus = remember { PlayerFocus(model) }
+    BoxWithConstraints(Modifier.fillMaxSize().background(Color.Black)) {
+        val edges = safeEdges()
+        val text = textScale()
+        val frame = remember(maxWidth, maxHeight, edges, text) { Frame(maxWidth, maxHeight, edges, text) }
+        val scrub = remember { mutableStateOf<Long?>(null) }
+        val zoom = remember(model) { Zoom(model.fit) }
+        LaunchedEffect(model.fit, zoom.held) {
+            if (!zoom.held) animate(zoom.at, if (model.fit) 0f else 1f, animationSpec = MqMotion.moving()) { v, _ -> zoom.at = v }
+        }
+
+        // On its way to or from picture in picture the window is a stamp for a moment, whatever it's called by then.
+        val bare = inPip || maxWidth < 200.dp || maxHeight < 160.dp
+        val here = settled && !closing && !bare
+        val busy = model.loading || model.buffering
+        val scrubbing by remember { derivedStateOf { scrub.value != null } }
+        val stay = model.paused || model.loading || scrubbing || model.sheet != null || touchExploring()
+        val controls = here && (model.controlsVisible || stay)
+        val dock = controls && model.error == null
+        HidesControls(model, stay)
+
+        val asking = model.prompt.takeIf { here && model.sheet == null && (it is SegmentAction.Button || it == SegmentAction.Next && model.next != null) }
+        val promptSize = remember { mutableStateOf(IntSize.Zero) }
+        val lift = subtitleLift(frame, dock, promptSize.value.takeIf { asking != null })
+
+        // The timeline's preview is right where the lines are, and shows another moment: they step aside while it's dragged.
+        val lines = animateFloatAsState(if (rememberHeld(scrubbing, 150)) 0f else 1f, MqMotion.fading(), label = "lines")
+
+        Picture(model, zoom, lift, lines, hidden = hidePicture)
+        // Beside the sheet on a phone held sideways, so a style can be judged while it's chosen.
+        val beside = if (here && frame.short && model.sheet != null) frame.sheetWidth + 24.dp + edges.right else 0.dp
+        // Far more black under the picture than a film's own bars (a window held upright): the lines stay
+        // with the picture there, as the styled ones do, and don't go to the bottom of the window.
+        val under = if (model.shape > 0) (maxHeight - maxWidth / model.shape) / 2 else 0.dp
+        val low = with(LocalDensity.current) { if (under > maxHeight * TALL) under.toPx() else 0f }
+        SubtitleLayer(model.cues, model.subtitleStyle, { low * (1 - zoom.at) }, { lift.value }, small = bare, Modifier.graphicsLayer { alpha = lines.value }, beside)
+        OpeningArt(model.backdrop, model.card, visible = !model.pictured && !closing)
+        if (bare) return@BoxWithConstraints
+
+        // Over the controls while they fade away, so a tap then is one on the picture.
+        Touch(model, frame, levels, scrub, zoom, controls, Modifier.zIndex(if (controls) 0f else 1f).focusRequester(focus.picture).focusable())
+        Controls(model, frame, controls, dock, scrub, focus, onPip)
+        focus.Follow(controls, asking != null, model.sheet != null, model.error != null)
+
+        Box(Modifier.fillMaxSize().zIndex(2f).onFocusChanged { focus.onOthers = it.hasFocus }) {
+            Waiting(busy && here && model.error == null, if (model.reconnecting) "Reconnecting…" else null)
+            Prompt(model, asking, frame) { promptSize.value = it }
+            model.stats?.let { if (here) Statistics(it, Modifier.offset(22.dp + edges.left, 124.dp + edges.top)) }
+            if (here) PlayerSheet(model, frame)
+            Notes(model, frame)
+            PlayerError(model.error.takeIf { here }, onRetry = { model.retry() }, onClose = { model.stop() })
+        }
+    }
+}
+
+/** The controls share the screen with the picture, so their words stop growing at 150 % of the usual size. */
+@Composable
+internal fun LimitedText(content: @Composable () -> Unit) {
+    val density = LocalDensity.current
+    val limited = remember(density) { if (density.fontScale <= 1.5f) density else Density(density.density, 1.5f) }
+    CompositionLocalProvider(LocalDensity provides limited, content = content)
+}
+
+/** This much of the window's height black under the picture makes it a tall one. */
+private const val TALL = 0.2f
+
+/**
+ * Where a keyboard's or a remote's focus is. The picture has it, so the arrows move through the video
+ * (PlayerActivity, "Keys"), until Tab or a remote's arrow takes it to the controls. It's back on the
+ * picture once those have gone.
+ */
+@Stable
+internal class PlayerFocus(private val model: PlayerModel) {
+    val picture = FocusRequester()
+    val play = FocusRequester()
+    var onControls by mutableStateOf(false)
+    var onOthers by mutableStateOf(false)
+
+    @Composable
+    fun Follow(vararg shown: Boolean) {
+        SideEffect { model.controlsFocused = onControls || onOthers }
+        LaunchedEffect(*shown.toTypedArray(), onControls, onOthers) {
+            // What had it may only have moved it on.
+            withFrameNanos { }
+            if (!onControls && !onOthers) runCatching { picture.requestFocus() }
+        }
+        LaunchedEffect(model.focusTick) {
+            if (model.focusTick == 0) return@LaunchedEffect
+            // The controls may only just be coming.
+            withFrameNanos { }
+            runCatching { play.requestFocus() }
+        }
+    }
+}
+
+/** The controls leave 2.8 s after the last touch while the video plays; longer for someone who has asked the phone for more time. */
+@Composable
+private fun HidesControls(model: PlayerModel, stay: Boolean) {
+    val wait = LocalAccessibilityManager.current?.calculateRecommendedTimeoutMillis(MqMotion.controlsHideMs, containsIcons = true, containsText = true, containsControls = true) ?: MqMotion.controlsHideMs
+    LaunchedEffect(model.inputTick, stay, model.controlsVisible, wait) {
+        if (!model.controlsVisible || stay) return@LaunchedEffect
+        delay(wait)
+        model.hideControls()
+    }
+}
+
+/** With a screen reader on, controls that vanish by themselves can't be found again. */
+@Composable
+private fun touchExploring(): Boolean {
+    val context = LocalContext.current
+    val service = remember(context) { context.getSystemService(AccessibilityManager::class.java) }
+    return service?.isTouchExplorationEnabled == true
+}
+
+@Composable
+private fun safeEdges(): Edges {
+    val insets = WindowInsets.safeDrawing
+    val density = LocalDensity.current
+    return with(density) {
+        Edges(
+            insets.getLeft(this, LayoutDirection.Ltr).toDp(), insets.getTop(this).toDp(),
+            insets.getRight(this, LayoutDirection.Ltr).toDp(), insets.getBottom(this).toDp(),
+        )
+    }
+}
+
+/** Any touch on the controls keeps them there a while longer. */
+internal fun Modifier.pokes(model: PlayerModel): Modifier = pointerInput(model) {
+    awaitPointerEventScope {
+        while (true) {
+            awaitPointerEvent(PointerEventPass.Initial)
+            model.poke()
+        }
+    }
+}
+
+// ---- The controls
+
+@Composable
+private fun Controls(model: PlayerModel, frame: Frame, shown: Boolean, dock: Boolean, scrub: MutableState<Long?>, focus: PlayerFocus, onPip: (() -> Unit)?) {
+    val top = rememberEntrance(shown)
+    val low = rememberEntrance(dock)
+    if (top.gone && low.gone) return
+    Box(Modifier.fillMaxSize().zIndex(0.5f).onFocusChanged { focus.onControls = it.hasFocus }) {
+        if (!top.gone) {
+            // A soft shade, so what's on it reads over bright scenes.
+            Box(Modifier.fillMaxWidth().height(150.dp).graphicsLayer { alpha = top.alpha.value }.background(TopShade))
+            Box(Modifier.comes(top, (-8).dp).pokes(model).padding(start = 18.dp + frame.edges.left, top = 14.dp + frame.edges.top)) {
+                GlassButton("Close", { model.stop() }, icon = R.drawable.ic_dismiss)
+            }
+            Column(Modifier.comes(top, (-8).dp).padding(start = 22.dp + frame.edges.left, top = 72.dp + frame.edges.top).widthIn(max = frame.width * 0.55f)) {
+                Text(model.title, color = Over.text, fontSize = TITLE, fontWeight = FontWeight.SemiBold, style = OnVideo, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.semantics { heading() })
+                if (model.line.isNotEmpty()) Text(model.line, color = Over.text2, fontSize = MqType.Overlay.sm, style = OnVideo, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.padding(top = 3.dp))
+            }
+        }
+        if (!low.gone) {
+            Dock(
+                model, frame, dock, scrub, focus.play, onPip,
+                Modifier.align(Alignment.BottomCenter).padding(bottom = frame.dockBottom).comes(low, 12.dp).pokes(model),
+            )
+        }
+    }
+}
+
+private val TITLE = MqType.xl
+
+private val TopShade = Brush.verticalGradient(
+    0f to Color.Black.copy(alpha = 0.5f),
+    0.55f to Color.Black.copy(alpha = 0.22f),
+    1f to Color.Transparent,
+)
+
+/** Coming up is quick and settles; going is quieter (src/overlay/overlay.css). */
+private class Entrance(val alpha: State<Float>, val away: State<Float>, private val shown: Boolean) {
+    val gone: Boolean get() = !shown && alpha.value == 0f
+}
+
+@Composable
+private fun rememberEntrance(shown: Boolean): Entrance {
+    val alpha = animateFloatAsState(if (shown) 1f else 0f, if (shown) MqMotion.arriving(MqMotion.base) else MqMotion.fading(MqMotion.slow), label = "controls")
+    val away = animateFloatAsState(if (shown) 0f else 1f, if (shown) MqMotion.arriving() else MqMotion.leaving(MqMotion.slow), label = "place")
+    return Entrance(alpha, away, shown)
+}
+
+@Composable
+private fun Modifier.comes(e: Entrance, from: Dp): Modifier {
+    val still = LocalReducedMotion.current
+    return graphicsLayer {
+        alpha = e.alpha.value
+        translationY = if (still) 0f else e.away.value * from.toPx()
+    }
+}
+
+// ---- The picture
+
+/**
+ * How far up from the bottom the subtitles have to be, in px: over the controls while they show, and
+ * then over what's offered (Skip, Up Next, this large) too, where that reaches in to where the lines
+ * are. With the controls gone there's room for them under it.
+ */
+@Composable
+private fun subtitleLift(frame: Frame, dock: Boolean, prompt: IntSize?): State<Float> {
+    val density = LocalDensity.current
+    val to = with(density) {
+        val offered = if (dock && prompt != null && frame.width - frame.promptEnd - prompt.width.toDp() < frame.width * 0.78f) frame.promptBottom + prompt.height.toDp() else 0.dp
+        val reach = maxOf(if (dock) frame.dockTop else 0.dp, offered)
+        if (reach > 0.dp) (reach + 12.dp).toPx() else 0f
+    }
+    // Down again only once what was there has almost faded, or they'd fall through it.
+    val after = if (to == 0f) MqMotion.base else 0
+    return animateFloatAsState(to, if (LocalReducedMotion.current) snap(after) else MqMotion.arriving(delay = after), label = "lift")
+}
+
+/**
+ * ExoPlayer's picture, with the subtitles that aren't plain text over it: libass draws the styled
+ * ones, and Media3 the ones that are pictures. The picture always fits the window; to fill it, its
+ * surface grows, and the subtitles stay where they can be read.
+ */
 @OptIn(UnstableApi::class)
 @Composable
-fun PlayerScreen(
-    model: PlayerModel,
-    inPip: Boolean,
-    onClose: () -> Unit,
-    onFinished: () -> Unit,
-    onPip: () -> Unit,
-    volume: () -> Float,
-    setVolume: (Float) -> Unit,
-    brightness: () -> Float,
-    setBrightness: (Float) -> Unit,
-    /** Closing, and already covered in black: the video's surface goes too, so it can't show through the fade. */
-    hideVideo: Boolean = false,
-) {
-    val reduced = LocalReducedMotion.current
-    var sheet by remember { mutableStateOf<Sheet?>(null) }
-    var scrubMs by remember { mutableStateOf<Long?>(null) }
-    // Where the dock is, so subtitles and Skip Intro clear it.
-    var dock by remember { mutableStateOf(DockSpot()) }
-    val controlsShown = (model.controlsVisible || !model.playing) && sheet == null
-    // Subtitles lift above the dock while it shows and drop back when it hides, like the desktop players.
-    val subLift by animateFloatAsState(
-        if (controlsShown && !inPip) dock.reach else 0f,
-        tween(if (reduced) 0 else MqMotion.fast, easing = MqMotion.easeOut),
-        label = "subLift",
+private fun Picture(model: PlayerModel, zoom: Zoom, lift: State<Float>, lines: State<Float>, hidden: Boolean) {
+    AndroidView(
+        factory = { context ->
+            VideoView(context).apply {
+                useController = false
+                resizeMode = AspectRatioFrameLayout.RESIZE_MODE_FIT
+                setShowBuffering(PlayerView.SHOW_BUFFERING_NEVER)
+                // The last picture stays until the next video has one, under its artwork.
+                setKeepContentOnPlayerReset(true)
+                setShutterBackgroundColor(android.graphics.Color.TRANSPARENT)
+                // The surface grows past its frame.
+                clipChildren = false
+                (subtitleView?.parent as? ViewGroup)?.clipChildren = false
+                importantForAccessibility = View.IMPORTANT_FOR_ACCESSIBILITY_NO_HIDE_DESCENDANTS
+                (subtitleView?.parent as? View)?.addOnLayoutChangeListener { frame, l, t, r, b, _, _, _, _ ->
+                    if (r > l && b > t) zoom.fill = max(width / (r - l).toFloat(), height / (b - t).toFloat()).coerceAtLeast(1f)
+                    place(zoom, lift.value, frame)
+                }
+            }
+        },
+        update = { v ->
+            val engine = model.engine
+            if (v.player !== engine.player) v.player = engine.player
+            v.shape = model.shape
+            val subtitles = v.subtitleView
+            if (subtitles != null) {
+                // Another engine (picture modes can bring one) has another libass, so its view is swapped too.
+                if (subtitles.tag !== engine.ass) {
+                    for (i in subtitles.childCount - 1 downTo 0) if (subtitles.getChildAt(i) is AssSubtitleView) subtitles.removeViewAt(i)
+                    subtitles.withAssSupport(engine.ass)
+                    subtitles.tag = engine.ass
+                }
+                subtitles.setCues(model.cues.filter { it.bitmap != null })
+                subtitles.alpha = lines.value
+            }
+            v.place(zoom, lift.value, subtitles?.parent as? View)
+            v.keepScreenOn = !model.paused && model.error == null
+            // On its way out it's covered in black, which a surface under the window would show through.
+            v.videoSurfaceView?.visibility = if (hidden) View.INVISIBLE else View.VISIBLE
+        },
+        modifier = Modifier.fillMaxSize(),
     )
-
-    LaunchedEffect(model.finished) { if (model.finished) onFinished() }
-
-    // Hide the controls 2.8 s after the last input while playing; keep them while paused (§8).
-    LaunchedEffect(model.inputTick, model.playing, model.controlsVisible, sheet, scrubMs) {
-        if (model.controlsVisible && model.playing && sheet == null && scrubMs == null) {
-            delay(MqMotion.controlsHideMs)
-            model.hideControls()
-        }
-    }
-    LaunchedEffect(model.feedback?.id) {
-        val f = model.feedback ?: return@LaunchedEffect
-        delay(1_200)
-        model.clearFeedback(f.id)
-    }
-
-    Box(Modifier.fillMaxSize().background(Color.Black)) {
-        AndroidView(
-            factory = { ctx ->
-                PlayerView(ctx).apply {
-                    useController = false
-                    player = model.player
-                    setShowBuffering(PlayerView.SHOW_BUFFERING_NEVER)
-                    subtitleView?.setUserDefaultStyle()
-                    subtitleView?.setUserDefaultTextSize()
-                }
-            },
-            update = { v ->
-                if (v.player !== model.player) v.player = model.player
-                // libass draws ASS subtitles in its own view inside the subtitle layer; a new player
-                // (picture modes can bring one) brings a new libass, so its view is swapped too.
-                val ass = model.ass
-                val subs = v.subtitleView
-                if (subs != null && subs.tag !== ass) {
-                    for (i in subs.childCount - 1 downTo 0) if (subs.getChildAt(i) is AssSubtitleView) subs.removeViewAt(i)
-                    ass?.let { subs.withAssSupport(it) }
-                    subs.tag = ass
-                }
-                // Lifting the whole layer also lifts a sign at the very top while the controls show, where
-                // the title covers it anyway; libass here has no way to lift only the bottom lines.
-                subs?.translationY = -subLift
-                v.resizeMode = if (model.fit) AspectRatioFrameLayout.RESIZE_MODE_FIT else AspectRatioFrameLayout.RESIZE_MODE_ZOOM
-                v.keepScreenOn = model.playing
-                v.videoSurfaceView?.visibility = if (hideVideo) View.INVISIBLE else View.VISIBLE
-            },
-            modifier = Modifier.fillMaxSize(),
-        )
-
-        if (!inPip) {
-            Gestures(model, volume, setVolume, brightness, setBrightness, onScrub = { scrubMs = it })
-        }
-
-        if (model.loading || model.buffering) {
-            CircularProgressIndicator(
-                Modifier.align(Alignment.Center).size(48.dp).semantics { contentDescription = "Loading" },
-                color = MqColor.text,
-                strokeWidth = 3.dp,
-            )
-        }
-
-        if (inPip) return@Box
-
-        model.error?.let { e -> PlayerError(e, onRetry = { model.retry() }, onClose = onClose) }
-
-        // Feedback pill, top centre.
-        model.feedback?.let { f ->
-            Text(
-                f.text,
-                color = MqColor.text,
-                fontSize = MqType.Overlay.lg,
-                fontWeight = FontWeight.SemiBold,
-                modifier = Modifier
-                    .align(Alignment.TopCenter)
-                    .windowInsetsPadding(WindowInsets.safeDrawing)
-                    .padding(top = MqSpace.sp8)
-                    .clip(MqShape.full)
-                    .background(MqColor.scrim)
-                    .padding(horizontal = MqSpace.sp5, vertical = MqSpace.sp2)
-                    .semantics { liveRegion = LiveRegionMode.Polite },
-            )
-        }
-
-        scrubMs?.let { ms -> ScrubPreview(model, ms, Modifier.align(Alignment.Center)) }
-
-        // The sheet covers the control bar, and through its glass the two would overlap: the controls
-        // step aside while it's open and come back when it closes.
-        AnimatedVisibility(
-            visible = controlsShown,
-            enter = fadeIn(tween(if (reduced) 0 else MqMotion.fast, easing = MqMotion.easeOut)),
-            exit = fadeOut(tween(if (reduced) 0 else MqMotion.fast, easing = MqMotion.easeOut)),
-            modifier = Modifier.fillMaxSize(),
-        ) {
-            Controls(model, onClose, onPip, onSheet = { sheet = it; model.poke() }, onScrub = { scrubMs = it }, onDock = { dock = it })
-        }
-
-        PromptButton(model, dock.takeIf { controlsShown }, modifier = Modifier.align(Alignment.BottomEnd))
-
-        sheet?.let { s -> TrackSheet(model, s) { sheet = null } }
-    }
 }
 
-@Composable
-private fun Gestures(
-    model: PlayerModel,
-    volume: () -> Float,
-    setVolume: (Float) -> Unit,
-    brightness: () -> Float,
-    setBrightness: (Float) -> Unit,
-    onScrub: (Long?) -> Unit,
-) {
-    BoxWithConstraints(Modifier.fillMaxSize()) {
-        val widthPx = constraints.maxWidth.toFloat().coerceAtLeast(1f)
-        val heightPx = constraints.maxHeight.toFloat().coerceAtLeast(1f)
-        Box(
-            Modifier
-                .fillMaxSize()
-                .pointerInput(Unit) {
-                    detectTapGestures(
-                        onTap = { model.toggleControls() },
-                        onDoubleTap = { o -> model.seekBy(if (o.x < widthPx / 2) -10 else 10) },
-                    )
-                }
-                .pointerInput(Unit) {
-                    var mode = 0 // 1 scrub, 2 volume, 3 brightness
-                    var startMs = 0L
-                    var target = 0L
-                    var level = 0f
-                    var dx = 0f
-                    var dy = 0f
-                    var startX = 0f
-                    detectDragGestures(
-                        onDragStart = { o ->
-                            mode = 0; dx = 0f; dy = 0f; startX = o.x
-                            startMs = model.positionMs
-                        },
-                        onDragEnd = {
-                            if (mode == 1) {
-                                model.seekTo(target)
-                                onScrub(null)
-                            }
-                            mode = 0
-                        },
-                        onDragCancel = {
-                            if (mode == 1) onScrub(null)
-                            mode = 0
-                        },
-                        onDrag = { change, amount ->
-                            change.consume()
-                            dx += amount.x
-                            dy += amount.y
-                            if (mode == 0) {
-                                mode = when {
-                                    abs(dx) > abs(dy) -> 1
-                                    startX > widthPx / 2 -> 2
-                                    else -> 3
-                                }
-                                level = when (mode) {
-                                    2 -> volume()
-                                    3 -> brightness()
-                                    else -> 0f
-                                }
-                            }
-                            when (mode) {
-                                1 -> {
-                                    // A full swipe across the screen covers up to 10 minutes.
-                                    val span = model.durationMs.coerceAtMost(600_000L).coerceAtLeast(60_000L)
-                                    target = (startMs + (dx / widthPx * span).toLong()).coerceIn(0, model.durationMs.coerceAtLeast(0))
-                                    onScrub(target)
-                                }
-                                2 -> {
-                                    level = (level - amount.y / heightPx).coerceIn(0f, 1f)
-                                    setVolume(level)
-                                    model.say("Volume ${(level * 100).roundToInt()}%")
-                                }
-                                3 -> {
-                                    level = (level - amount.y / heightPx).coerceIn(0.01f, 1f)
-                                    setBrightness(level)
-                                    model.say("Brightness ${(level * 100).roundToInt()}%")
-                                }
-                            }
-                        },
-                    )
-                },
-        )
-    }
-}
-
-@Composable
-private fun Controls(
-    model: PlayerModel,
-    onClose: () -> Unit,
-    onPip: () -> Unit,
-    onSheet: (Sheet) -> Unit,
-    onScrub: (Long?) -> Unit,
-    onDock: (DockSpot) -> Unit,
-) {
-    val (title, sub) = model.titles
-    val gap = with(LocalDensity.current) { MqSpace.sp2.toPx() }
-    Box(Modifier.fillMaxSize()) {
-        // Top: Close and the title, on a soft shade so they read over bright scenes (as on desktop).
-        Box(
-            Modifier.fillMaxWidth().align(Alignment.TopCenter)
-                .background(Brush.verticalGradient(listOf(Color.Black.copy(alpha = 0.55f), Color.Transparent))),
-        ) {
-            Row(
-                Modifier.windowInsetsPadding(WindowInsets.safeDrawing).padding(MqSpace.sp4).fillMaxWidth(),
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(MqSpace.sp4),
-            ) {
-                MqButton("Close", onClose, small = true, icon = R.drawable.ic_dismiss)
-                if (!model.loading && title.isNotEmpty()) {
-                    Column(Modifier.weight(1f)) {
-                        Text(title, color = MqColor.text, fontSize = MqType.Overlay.lg, fontWeight = FontWeight.SemiBold, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                        if (sub.isNotEmpty()) Text(sub, color = MqColor.text3, fontSize = MqType.Overlay.sm, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                    }
-                }
-            }
+/** Media3's view, told the picture's shape by the model: with a picture mode on, the player doesn't know it. */
+@OptIn(UnstableApi::class)
+private class VideoView(context: Context) : PlayerView(context) {
+    var shape = 0f
+        set(to) {
+            if (to == field) return
+            field = to
+            (subtitleView?.parent as? AspectRatioFrameLayout)?.setAspectRatio(to)
         }
 
-        Dock(
-            model, onPip, onSheet, onScrub,
-            Modifier
-                .align(Alignment.BottomCenter)
-                .windowInsetsPadding(WindowInsets.safeDrawing)
-                .padding(MqSpace.sp4)
-                .onGloballyPositioned { c ->
-                    val root = c.findRootCoordinates().size
-                    val at = c.positionInRoot()
-                    onDock(DockSpot(reach = root.height - at.y + gap, endInset = root.width - at.x - c.size.width))
-                },
-        )
-    }
+    // Called while the view is still being made, too.
+    override fun onContentAspectRatioChanged(contentFrame: AspectRatioFrameLayout?, aspectRatio: Float) =
+        super.onContentAspectRatioChanged(contentFrame, if (shape > 0) shape else aspectRatio)
 }
 
-/** The dock's place on screen, in px: how far up it reaches (plus a gap) and how far its end is from the screen's edge. */
-private data class DockSpot(val reach: Float = 0f, val endInset: Float = 0f)
-
-/**
- * The control bar (§8), the same as the desktop players' dock: a glass panel with the buttons
- * (mute · chapter, −10, play, +10, next · audio and picture, subtitles, fit/fill, PiP) over a thin
- * white timeline. Where the screen is too narrow for three groups, the buttons share one row.
- */
-@Composable
-private fun Dock(model: PlayerModel, onPip: () -> Unit, onSheet: (Sheet) -> Unit, onScrub: (Long?) -> Unit, modifier: Modifier) {
-    val hasChapters = model.item?.chapters.orEmpty().isNotEmpty()
-    val white = MqColor.text
-    BoxWithConstraints(modifier.widthIn(max = 720.dp).fillMaxWidth()) {
-        val roomy = maxWidth >= 600.dp
-        Column(
-            Modifier
-                .fillMaxWidth()
-                .clip(MqShape.panel)
-                .background(MqColor.glassTint)
-                .background(MqColor.glassSheen)
-                .border(0.5.dp, MqColor.hair, MqShape.panel)
-                // A tap on the glass between buttons keeps the controls up instead of hiding them.
-                .pointerInput(Unit) { detectTapGestures { model.poke() } }
-                .padding(start = MqSpace.sp3, end = MqSpace.sp3, top = MqSpace.sp1, bottom = MqSpace.sp3),
-        ) {
-            val mute: @Composable () -> Unit = {
-                MqIconButton(if (model.muted) R.drawable.ic_speaker_mute else R.drawable.ic_speaker_2, "Mute", { model.toggleMute(); model.poke() }, on = model.muted, onColor = white, restTint = white)
-            }
-            val transport: @Composable () -> Unit = {
-                MqIconButton(R.drawable.ic_previous, if (hasChapters) "Previous chapter" else "Restart", { model.chapter(false); model.poke() }, restTint = white)
-                MqIconButton(R.drawable.ic_back_10, "Back 10 s", { model.seekBy(-10); model.poke() }, restTint = white, iconSize = 22.dp)
-                MqIconButton(
-                    if (model.playing) R.drawable.ic_pause else R.drawable.ic_play,
-                    if (model.playing) "Pause" else "Play",
-                    { model.togglePlay(); model.poke() },
-                    round = true, size = 52.dp, iconSize = 26.dp,
-                )
-                MqIconButton(R.drawable.ic_forward_10, "Forward 10 s", { model.seekBy(10); model.poke() }, restTint = white, iconSize = 22.dp)
-                MqIconButton(R.drawable.ic_next, if (model.next != null) "Next episode" else "Next chapter", {
-                    if (model.next != null) model.playNext() else model.chapter(true)
-                    model.poke()
-                }, restTint = white)
-            }
-            val tools: @Composable () -> Unit = {
-                MqIconButton(R.drawable.ic_player_settings, "Audio and picture", { onSheet(Sheet.Audio) }, restTint = white)
-                MqIconButton(R.drawable.ic_subtitles, "Subtitles", { onSheet(Sheet.Subtitles) }, on = model.subtitleIndex >= 0, onColor = white, restTint = white)
-                MqIconButton(if (model.fit) R.drawable.ic_scale_fill else R.drawable.ic_scale_fit, if (model.fit) "Fill screen" else "Fit to screen", { model.toggleFit(); model.poke() }, restTint = white)
-                MqIconButton(R.drawable.ic_pip, "Picture in picture", onPip, restTint = white)
-            }
-            Row(Modifier.fillMaxWidth().heightIn(min = 56.dp), verticalAlignment = Alignment.CenterVertically) {
-                if (roomy) {
-                    Row(Modifier.weight(1f), verticalAlignment = Alignment.CenterVertically) { mute() }
-                    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(MqSpace.sp1)) { transport() }
-                    Row(Modifier.weight(1f), horizontalArrangement = Arrangement.End, verticalAlignment = Alignment.CenterVertically) { tools() }
-                } else {
-                    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
-                        mute(); transport(); tools()
-                    }
-                }
-            }
-            Timeline(model, onScrub, Modifier.padding(horizontal = MqSpace.sp2))
-        }
+/** Grows the picture as far as [zoom] says, and lifts the subtitles that are drawn on it clear of the controls. */
+@OptIn(UnstableApi::class)
+private fun PlayerView.place(zoom: Zoom, lift: Float, frame: View?) {
+    (videoSurfaceView as? SurfaceView)?.let {
+        it.scaleX = zoom.scale
+        it.scaleY = zoom.scale
     }
-}
-
-/**
- * Timeline (§8), drawn like the desktop's: a thin track that thickens while you drag, the loaded
- * part, chapter marks, a white played part and a round knob. Tap or drag anywhere on it to seek;
- * the scrub preview shows while dragging.
- */
-@Composable
-private fun Timeline(model: PlayerModel, onScrub: (Long?) -> Unit, modifier: Modifier = Modifier) {
-    var dragAt by remember { mutableStateOf<Float?>(null) }
-    val dur = model.durationMs.coerceAtLeast(1)
-    val shown = dragAt ?: (model.positionMs.toFloat() / dur).coerceIn(0f, 1f)
-    val loaded = (model.bufferedMs.toFloat() / dur).coerceIn(0f, 1f)
-    val posMs = (shown * dur).toLong()
-    val marks = model.item?.chapters.orEmpty().map { it.startPositionTicks / 10_000f / dur }.filter { it in 0.005f..0.995f }
-    val trackH by animateDpAsState(if (dragAt != null) 6.dp else 4.dp, tween(150, easing = MqMotion.easeOut), label = "track")
-    val knob by animateFloatAsState(if (dragAt != null) 1.2f else 1f, tween(120, easing = MqMotion.easeOut), label = "knob")
-    val timeStyle = Modifier.widthIn(min = 44.dp)
-    Row(modifier, verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(MqSpace.sp3)) {
-        Text(formatClock(posMs / 1000), color = MqColor.text.copy(alpha = 0.72f), fontSize = MqType.Overlay.xs, fontWeight = FontWeight.SemiBold, modifier = timeStyle)
-        Box(
-            Modifier
-                .weight(1f)
-                .height(32.dp)
-                .pointerInput(dur) {
-                    awaitEachGesture {
-                        val down = awaitFirstDown()
-                        fun at(x: Float) = (x / size.width).coerceIn(0f, 1f)
-                        var v = at(down.position.x)
-                        down.consume()
-                        dragAt = v
-                        onScrub((v * dur).toLong())
-                        model.poke()
-                        drag(down.id) { ch ->
-                            v = at(ch.position.x)
-                            ch.consume()
-                            dragAt = v
-                            onScrub((v * dur).toLong())
-                            model.poke()
-                        }
-                        model.seekTo((v * dur).toLong())
-                        dragAt = null
-                        onScrub(null)
-                    }
-                }
-                .semantics {
-                    contentDescription = "Timeline"
-                    stateDescription = "${formatClock(posMs / 1000)} of ${formatClock(dur / 1000)}"
-                    progressBarRangeInfo = ProgressBarRangeInfo(shown, 0f..1f)
-                    setProgress { t -> model.seekTo((t.coerceIn(0f, 1f) * dur).toLong()); true }
-                }
-                .drawBehind {
-                    val h = trackH.toPx()
-                    val top = size.height / 2 - h / 2
-                    val r = CornerRadius(h / 2)
-                    drawRoundRect(Color.White.copy(alpha = 0.26f), Offset(0f, top), Size(size.width, h), r)
-                    if (loaded > shown) drawRoundRect(Color.White.copy(alpha = 0.18f), Offset(0f, top), Size(size.width * loaded, h), r)
-                    drawRoundRect(Color.White, Offset(0f, top), Size(size.width * shown, h), r)
-                    val tick = 2.dp.toPx()
-                    marks.forEach { m -> drawRect(Color.Black.copy(alpha = 0.45f), Offset(size.width * m - tick / 2, top), Size(tick, h)) }
-                    val c = Offset(size.width * shown, size.height / 2)
-                    val rad = 6.dp.toPx() * knob
-                    drawCircle(Color.Black.copy(alpha = 0.3f), rad + 1.dp.toPx(), c + Offset(0f, 1.dp.toPx()))
-                    drawCircle(Color.White, rad, c)
-                },
-        )
-        Text(
-            "−" + formatClock((dur - posMs).coerceAtLeast(0) / 1000),
-            color = MqColor.text.copy(alpha = 0.72f),
-            fontSize = MqType.Overlay.xs,
-            fontWeight = FontWeight.SemiBold,
-            textAlign = TextAlign.End,
-            modifier = timeStyle,
-        )
-    }
-}
-
-/** Scrub thumbnail from Jellyfin's trickplay sheets, with the time under it. */
-@Composable
-private fun ScrubPreview(model: PlayerModel, ms: Long, modifier: Modifier) {
-    val it = model.item
-    val t = model.thumbs
-    val density = LocalDensity.current
-    Column(modifier.clip(MqShape.sm).background(MqColor.scrim).padding(MqSpace.sp2), horizontalAlignment = Alignment.CenterHorizontally) {
-        if (it != null && t != null && t.info.width > 0 && t.info.height > 0) {
-            val (sheet, col, row) = t.tileAt(ms / 1000.0)
-            val w = 200.dp
-            val h = w * t.info.height / t.info.width
-            val scale = with(density) { w.toPx() } / t.info.width
-            Box(Modifier.size(w, h).clip(MqShape.scrubThumb).clipToBounds()) {
-                AsyncImage(
-                    model.trickplayUrl(sheet),
-                    null,
-                    contentScale = ContentScale.FillBounds,
-                    modifier = Modifier
-                        .wrapContentSize(Alignment.TopStart, unbounded = true)
-                        .requiredSize(w * t.info.tileWidth, h * t.info.tileHeight)
-                        .offset { IntOffset((-col * t.info.width * scale).roundToInt(), (-row * t.info.height * scale).roundToInt()) },
-                )
-            }
-            Spacer(Modifier.height(MqSpace.sp1))
-        }
-        Text(formatClock(ms / 1000), color = MqColor.text, fontSize = MqType.Overlay.md, fontWeight = FontWeight.SemiBold)
-    }
-}
-
-/** Skip Intro and Up Next (§8). Sits above the dock while the controls show. */
-@Composable
-private fun PromptButton(model: PlayerModel, dock: DockSpot?, modifier: Modifier) {
-    val prompt = model.prompt
-    if (prompt == SegmentAction.None) return
-    val density = LocalDensity.current
-    // Over the dock's right end while the controls show, in the corner when they're hidden.
-    val placed = if (dock != null && dock.reach > 0f) {
-        with(density) { modifier.padding(end = dock.endInset.toDp(), bottom = dock.reach.toDp()) }
-    } else {
-        modifier.windowInsetsPadding(WindowInsets.safeDrawing).padding(end = MqSpace.sp6, bottom = MqSpace.sp6)
-    }
-    Box(placed) {
-        when (prompt) {
-            is SegmentAction.Button -> MqButton(prompt.seg.type.skip, { model.skipIntro() })
-            SegmentAction.Next, is SegmentAction.AutoNext -> {
-                val n = model.next ?: return@Box
-                Pressable(onClick = { model.playNext() }, label = "Up Next: ${n.name}", shape = MqShape.md) {
-                    Row(
-                        Modifier.widthIn(max = 360.dp).clip(MqShape.md).background(MqColor.fill2).border(1.dp, MqColor.line, MqShape.md).padding(MqSpace.sp3),
-                        horizontalArrangement = Arrangement.spacedBy(MqSpace.sp3),
-                        verticalAlignment = Alignment.CenterVertically,
-                    ) {
-                        Column {
-                            Text("Up Next", color = MqColor.muted, fontSize = MqType.Overlay.cap, fontWeight = FontWeight.SemiBold)
-                            Text(n.name, color = MqColor.text, fontSize = MqType.Overlay.md, fontWeight = FontWeight.SemiBold, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                            Text(episodeLabel(n), color = MqColor.text3, fontSize = MqType.Overlay.xs)
-                        }
-                    }
-                }
-            }
-            else -> Unit
-        }
-    }
-}
-
-@kotlin.OptIn(ExperimentalMaterial3Api::class)
-@Composable
-private fun TrackSheet(model: PlayerModel, sheet: Sheet, onDismiss: () -> Unit) {
-    val state = rememberModalBottomSheetState(skipPartiallyExpanded = true)
-    // The same glass as the desktop players' panels where nothing can blur behind them: their tint,
-    // a light sheen from the top and a hairline edge (src/overlay/overlay.css, .g).
-    ModalBottomSheet(
-        onDismissRequest = onDismiss,
-        sheetState = state,
-        containerColor = MqColor.glassTint,
-        shape = MqShape.panelTop,
-        dragHandle = null,
-        // The glass runs down behind the navigation bar; only the rows keep clear of it.
-        contentWindowInsets = { WindowInsets(0) },
-    ) {
-        Column(
-            Modifier.fillMaxWidth()
-                .background(MqColor.glassSheen)
-                .border(0.5.dp, MqColor.hair, MqShape.panelTop)
-                .windowInsetsPadding(BottomSheetDefaults.modalWindowInsets),
-        ) {
-            BottomSheetDefaults.DragHandle(Modifier.align(Alignment.CenterHorizontally))
-            val rows: List<Pair<Int, String>> = when (sheet) {
-                Sheet.Audio -> model.audioList.map { it.index to it.label }
-                Sheet.Subtitles -> listOf(-1 to "Off") + model.subtitleList.map { s ->
-                    s.index to (s.label + if (s.isExternal == true && !s.label.contains("external", ignoreCase = true)) " (external)" else "")
-                }
-            }
-            val selected = if (sheet == Sheet.Audio) model.audioIndex else model.subtitleIndex
-            Text(
-                if (sheet == Sheet.Audio) "Audio" else "Subtitles",
-                style = MaterialTheme.typography.titleMedium,
-                color = MqColor.text,
-                modifier = Modifier.padding(horizontal = MqSpace.sp6, vertical = MqSpace.sp2),
-            )
-            if (rows.isEmpty()) {
-                Text("This video has no other tracks.", color = MqColor.muted, modifier = Modifier.padding(MqSpace.sp6))
-            }
-            LazyColumn(Modifier.padding(bottom = MqSpace.sp6)) {
-                items(rows, key = { it.first }) { (index, label) ->
-                    SheetRow(label, selected = index == selected) {
-                        if (sheet == Sheet.Audio) model.setAudio(index) else model.setSubtitle(index)
-                        onDismiss()
-                    }
-                }
-                // The gear's sheet also holds the picture mode, the same three as the desktop players.
-                if (sheet == Sheet.Audio) {
-                    item(key = "picture") {
-                        Text(
-                            "Picture",
-                            style = MaterialTheme.typography.titleMedium,
-                            color = MqColor.text,
-                            modifier = Modifier.padding(start = MqSpace.sp6, end = MqSpace.sp6, top = MqSpace.sp4, bottom = MqSpace.sp2),
-                        )
-                        if (model.pictureModeBlocked) {
-                            Text("HDR video is shown as it is.", color = MqColor.muted, style = MaterialTheme.typography.bodyMedium, modifier = Modifier.padding(horizontal = MqSpace.sp6))
-                        }
-                    }
-                    items(PictureMode.entries, key = { "picture-${it.name}" }) { mode ->
-                        SheetRow(mode.label, selected = mode == model.pictureMode) {
-                            model.choosePictureMode(mode)
-                            onDismiss()
-                        }
-                    }
-                }
-            }
-        }
-    }
-}
-
-@Composable
-private fun SheetRow(label: String, selected: Boolean, onClick: () -> Unit) {
-    Pressable(
-        onClick = onClick,
-        label = null,
-        shape = MqShape.xs,
-        modifier = Modifier.fillMaxWidth().semantics { stateDescription = if (selected) "Selected" else "" },
-    ) {
-        Row(
-            Modifier.fillMaxWidth().heightIn(min = 52.dp).padding(horizontal = MqSpace.sp6, vertical = MqSpace.sp2),
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(MqSpace.sp4),
-        ) {
-            Box(Modifier.width(20.dp)) {
-                if (selected) Icon(painterResource(R.drawable.ic_checkmark), null, tint = MqColor.accent, modifier = Modifier.size(20.dp))
-            }
-            Text(label, color = MqColor.text, style = MaterialTheme.typography.bodyLarge, maxLines = 1, overflow = TextOverflow.Ellipsis)
-        }
-    }
-}
-
-@Composable
-private fun PlayerError(message: String, onRetry: () -> Unit, onClose: () -> Unit) {
-    Box(Modifier.fillMaxSize().background(Color.Black.copy(alpha = 0.7f)), contentAlignment = Alignment.Center) {
-        Column(
-            Modifier.widthIn(max = 420.dp).padding(MqSpace.sp6).semantics { liveRegion = LiveRegionMode.Assertive },
-            horizontalAlignment = Alignment.CenterHorizontally,
-            verticalArrangement = Arrangement.spacedBy(MqSpace.sp3),
-        ) {
-            Text("Couldn't play this title.", color = MqColor.danger, style = MaterialTheme.typography.titleMedium)
-            Text(message, color = MqColor.text3, style = MaterialTheme.typography.bodyMedium)
-            Row(horizontalArrangement = Arrangement.spacedBy(MqSpace.sp3)) {
-                MqButton("Try Again", onRetry, kind = ButtonKind.Primary, small = true)
-                MqButton("Close", onClose, small = true)
-            }
-        }
-    }
+    // Black under the picture already keeps them clear of some of it.
+    val below = if (frame != null) height - frame.bottom else 0
+    subtitleView?.translationY = -max(0f, lift - below)
 }

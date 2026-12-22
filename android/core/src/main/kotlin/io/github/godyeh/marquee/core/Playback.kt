@@ -102,6 +102,19 @@ fun deviceProfile(caps: DeviceCaps): JsonObject = buildJsonObject {
     }
 }
 
+/** How much of a video the server is asked to convert. */
+enum class Convert {
+    /** Only what this phone can't play. */
+    Needed,
+
+    /** The file as it is won't do (a sound track this phone can't play, a broken container), but its picture and sound may stay as they are. */
+    Container,
+
+    /** All of it: this phone couldn't decode it. */
+    All,
+}
+
+/** [subtitleIndex] is -1 for none: left out, the server would pick its own, and burn it in when it converts the picture. */
 fun playbackInfoRequest(
     userId: String,
     caps: DeviceCaps,
@@ -109,6 +122,7 @@ fun playbackInfoRequest(
     startTicks: Long,
     audioIndex: Int?,
     subtitleIndex: Int?,
+    convert: Convert = Convert.Needed,
 ): JsonObject = buildJsonObject {
     put("UserId", userId)
     mediaSourceId?.let { put("MediaSourceId", it) }
@@ -117,32 +131,75 @@ fun playbackInfoRequest(
     subtitleIndex?.let { put("SubtitleStreamIndex", it) }
     put("IsPlayback", true)
     put("AutoOpenLiveStream", true)
-    put("EnableDirectPlay", true)
-    put("EnableDirectStream", true)
+    put("EnableDirectPlay", convert == Convert.Needed)
+    put("EnableDirectStream", convert != Convert.All)
     put("EnableTranscoding", true)
-    put("AllowVideoStreamCopy", true)
-    put("AllowAudioStreamCopy", true)
+    put("AllowVideoStreamCopy", convert != Convert.All)
+    put("AllowAudioStreamCopy", convert != Convert.All)
     put("MaxStreamingBitrate", caps.maxBitrate)
     putJsonObject("DeviceProfile") { deviceProfile(caps).forEach { (k, v) -> put(k, v) } }
 }
 
-/** Per-show audio and subtitle choices, reused for the show's other episodes (STANDARDS §8). */
+/**
+ * Per-show audio and subtitle choices, reused for the show's other episodes (STANDARDS §8): the
+ * language first, then what tells its tracks apart. The same rules as electron/tracks.ts.
+ */
 @Serializable
-data class TrackMemory(val audioLanguage: String? = null, val subtitleLanguage: String? = null, val subtitlesOff: Boolean = false)
+data class TrackMemory(
+    val audioLanguage: String? = null,
+    val subtitleLanguage: String? = null,
+    val subtitlesOff: Boolean = false,
+    val audioTitle: String? = null,
+    val subtitleTitle: String? = null,
+    val subtitleCodec: String? = null,
+    val subtitleForced: Boolean = false,
+) {
+    /** With the audio track at [index] as the show's choice. */
+    fun withAudio(streams: List<MediaStream>, index: Int?): TrackMemory {
+        val s = streams.firstOrNull { it.type == "Audio" && it.index == index } ?: return this
+        return copy(audioLanguage = langKey(s.language), audioTitle = s.title)
+    }
+
+    /** With the subtitle track at [index] as the show's choice; -1 is off. */
+    fun withSubtitle(streams: List<MediaStream>, index: Int): TrackMemory {
+        if (index < 0) return copy(subtitlesOff = true)
+        val s = streams.firstOrNull { it.type == "Subtitle" && it.index == index } ?: return this
+        return copy(subtitlesOff = false, subtitleLanguage = langKey(s.language), subtitleTitle = s.title, subtitleCodec = s.codec, subtitleForced = s.isForced == true)
+    }
+}
 
 fun pickAudio(streams: List<MediaStream>, memory: TrackMemory?): Int? {
-    val lang = memory?.audioLanguage ?: return null
-    return streams.firstOrNull { it.type == "Audio" && it.language.equals(lang, ignoreCase = true) }?.index
+    val lang = langKey(memory?.audioLanguage ?: return null)
+    val same = streams.filter { it.type == "Audio" && langKey(it.language) == lang }
+    return (same.firstOrNull { memory.audioTitle != null && it.title == memory.audioTitle } ?: same.firstOrNull())?.index
 }
 
 /** -1 = subtitles off. null = no remembered choice. */
 fun pickSubtitle(streams: List<MediaStream>, memory: TrackMemory?): Int? {
     if (memory == null) return null
     if (memory.subtitlesOff) return -1
-    val lang = memory.subtitleLanguage ?: return null
-    val subs = streams.filter { it.type == "Subtitle" && it.language.equals(lang, ignoreCase = true) }
-    return (subs.firstOrNull { it.isForced != true } ?: subs.firstOrNull())?.index
+    val lang = langKey(memory.subtitleLanguage ?: return null)
+    val same = streams.filter { it.type == "Subtitle" && langKey(it.language) == lang && (it.isForced == true) == memory.subtitleForced }
+    return (
+        same.firstOrNull { memory.subtitleTitle != null && it.title == memory.subtitleTitle }
+            ?: same.firstOrNull { memory.subtitleCodec != null && it.codec == memory.subtitleCodec }
+            ?: same.firstOrNull()
+        )?.index
 }
+
+/** A comparable language code: files carry two- and three-letter ones, and two spellings of the longer kind. Empty when unknown. */
+fun langKey(code: String?): String {
+    val c = code.orEmpty().trim().lowercase().split('-', '_')[0]
+    return if (c == "und") "" else SAME_LANGUAGE[c] ?: c
+}
+
+private val SAME_LANGUAGE = mapOf(
+    "en" to "eng", "ja" to "jpn", "zh" to "chi", "zho" to "chi", "fr" to "fre", "fra" to "fre", "de" to "ger", "deu" to "ger", "es" to "spa", "it" to "ita",
+    "ko" to "kor", "pt" to "por", "ru" to "rus", "nl" to "dut", "nld" to "dut", "cs" to "cze", "ces" to "cze", "el" to "gre", "ell" to "gre", "ms" to "may",
+    "msa" to "may", "ar" to "ara", "hi" to "hin", "sv" to "swe", "no" to "nor", "nb" to "nor", "nob" to "nor", "da" to "dan", "fi" to "fin", "pl" to "pol",
+    "tr" to "tur", "th" to "tha", "vi" to "vie", "id" to "ind", "he" to "heb", "hu" to "hun", "uk" to "ukr", "ro" to "rum", "ron" to "rum", "fa" to "per",
+    "fas" to "per", "sk" to "slo", "slk" to "slo", "is" to "ice", "isl" to "ice", "tl" to "tgl", "fil" to "tgl",
+)
 
 enum class PlayMethod(val wire: String) { DirectPlay("DirectPlay"), Transcode("Transcode") }
 

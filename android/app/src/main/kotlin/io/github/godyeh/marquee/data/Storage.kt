@@ -14,6 +14,7 @@ import io.github.godyeh.marquee.core.SegmentType
 import io.github.godyeh.marquee.core.Session
 import io.github.godyeh.marquee.core.SkipMode
 import io.github.godyeh.marquee.core.SkipPrefs
+import io.github.godyeh.marquee.core.SubtitleStyle
 import io.github.godyeh.marquee.core.TrackMemory
 import java.security.KeyStore
 import java.util.UUID
@@ -58,6 +59,9 @@ class SessionStore(context: Context) {
             remove("server")
         }
     }
+
+    /** Whoever is signed in, without the (slower) token. */
+    val userId: String? get() = prefs.getString("userId", null)
 
     val lastServer: String? get() = prefs.getString("lastServer", null)
     val lastServerName: String? get() = prefs.getString("serverName", null)
@@ -133,6 +137,11 @@ class Prefs(context: Context) {
     fun setTracks(seriesId: String, m: TrackMemory) = prefs.edit {
         putString("tracks.$seriesId", MarqueeJson.encodeToString(TrackMemory.serializer(), m))
     }
+
+    /** How the player draws text subtitles (its sheet's Subtitles tab). */
+    var subtitleStyle: SubtitleStyle
+        get() = prefs.getString("player.subtitles", null)?.let { runCatching { MarqueeJson.decodeFromString(SubtitleStyle.serializer(), it) }.getOrNull() } ?: SubtitleStyle()
+        set(v) = prefs.edit { if (v == SubtitleStyle()) remove("player.subtitles") else putString("player.subtitles", MarqueeJson.encodeToString(SubtitleStyle.serializer(), v)) }
 
     /** Keep playing audio after leaving the player. Off by default (§11, Android). */
     var backgroundAudio: Boolean

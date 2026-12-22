@@ -83,7 +83,7 @@ class AppGraph(context: Context) {
     fun jellyfin(session: Session, titles: Titles = Titles(), onUnauthorized: () -> Unit = {}) = Jellyfin(session, http, titles, onUnauthorized)
 
     /** Titles saved on the phone to watch without a connection. */
-    val downloads = Downloads(context.applicationContext, ok, prefs, appScope, connection) { sessions.load()?.let { jellyfin(it) } }
+    val downloads = Downloads(context.applicationContext, ok, prefs, appScope, sessions.userId)
 
     /** Updates from GitHub releases, for copies installed from the APK. */
     val updater = Updater(context.applicationContext, ok, appScope)

@@ -202,7 +202,7 @@ class JellyfinClientTest {
             fail()
         } catch (e: ApiException) {
             assertEquals(401, e.status)
-            assertEquals("That username and password don't match.", e.message)
+            assertEquals("That username and password don’t match.", e.message)
         }
     }
 
@@ -243,7 +243,7 @@ class JellyfinClientTest {
             fail()
         } catch (e: ApiException) {
             assertEquals(0, e.status)
-            assertEquals("Couldn't reach the server.", e.message)
+            assertEquals("Couldn’t reach the server.", e.message)
         }
         assertFalse(http.answers(base))
     }

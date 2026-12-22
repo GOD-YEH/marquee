@@ -61,7 +61,7 @@ fun FavoritesScreen() {
     val come = rememberArrival(all != null)
     LazyColumn(state = list, contentPadding = listPadding(), modifier = Modifier.fillMaxSize()) {
         item("title") { PageTitle("Favorites", all?.takeIf { it.isNotEmpty() }?.let { countLabel(it.size, "item") } ?: "") }
-        fav.error?.let { e -> item("failed") { Box(Modifier.padding(horizontal = LocalMqLayout.current.pad)) { ErrorBox("Couldn't load your favorites.", e, fav::reload) } } }
+        fav.error?.let { e -> item("failed") { Box(Modifier.padding(horizontal = LocalMqLayout.current.pad)) { ErrorBox("Couldn’t load your favorites.", e, fav::reload) } } }
         if (all == null && fav.loading) {
             item("waiting") { SkeletonRow("Movies") }
             item("waiting too") { SkeletonRow("TV Shows") }
@@ -69,7 +69,7 @@ fun FavoritesScreen() {
         if (all?.isEmpty() == true) {
             item("empty") {
                 Box(Modifier.arriving(come)) {
-                    EmptyState("No favorites yet", text = "Add movies, shows and episodes with the heart on their pages, and they'll be here.", icon = R.drawable.ic_heart)
+                    EmptyState("No favorites yet", text = "Add movies, shows and episodes with the heart on their pages, and they’ll be here.", icon = R.drawable.ic_heart)
                 }
             }
         }

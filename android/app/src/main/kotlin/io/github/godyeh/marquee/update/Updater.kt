@@ -92,7 +92,7 @@ class Updater(private val context: Context, private val ok: OkHttpClient, privat
         val r = try {
             withContext(Dispatchers.IO) { latest() }
         } catch (e: Exception) {
-            state = UpdateState.Error("Couldn't check for updates: ${e.message ?: e.javaClass.simpleName}")
+            state = UpdateState.Error("Couldn’t check for updates: ${e.message ?: e.javaClass.simpleName}")
             return
         }
         if (r == null || !isNewerVersion(r.version, BuildConfig.VERSION_NAME)) {
@@ -124,7 +124,7 @@ class Updater(private val context: Context, private val ok: OkHttpClient, privat
             }
             state = UpdateState.Ready(r.version)
         } catch (e: Exception) {
-            state = UpdateState.Error("Couldn't download ${r.version}: ${e.message ?: e.javaClass.simpleName}")
+            state = UpdateState.Error("Couldn’t download ${r.version}: ${e.message ?: e.javaClass.simpleName}")
         }
     }
 
@@ -139,7 +139,7 @@ class Updater(private val context: Context, private val ok: OkHttpClient, privat
                 withContext(Dispatchers.IO) { commit(apk) }
                 // Android now replaces the app, which closes it, or asks the person first (InstallResult).
             } catch (e: Exception) {
-                state = UpdateState.Error("Couldn't install ${r.version}: ${e.message ?: e.javaClass.simpleName}")
+                state = UpdateState.Error("Couldn’t install ${r.version}: ${e.message ?: e.javaClass.simpleName}")
             }
         }
     }
@@ -151,8 +151,8 @@ class Updater(private val context: Context, private val ok: OkHttpClient, privat
             // Cancelled in Android's dialog: still ready for another try.
             PackageInstaller.STATUS_FAILURE_ABORTED -> UpdateState.Ready(r.version)
             PackageInstaller.STATUS_FAILURE_CONFLICT, PackageInstaller.STATUS_FAILURE_INCOMPATIBLE ->
-                UpdateState.Error("Couldn't install ${r.version}: it isn't signed like the Marquee on this phone. Uninstall Marquee and install ${r.version} from the releases page.")
-            else -> UpdateState.Error("Couldn't install ${r.version}${message?.let { ": $it" } ?: "."}")
+                UpdateState.Error("Couldn’t install ${r.version}: it isn’t signed like the Marquee on this phone. Uninstall Marquee and install ${r.version} from the releases page.")
+            else -> UpdateState.Error("Couldn’t install ${r.version}${message?.let { ": $it" } ?: "."}")
         }
     }
 
@@ -193,7 +193,7 @@ class Updater(private val context: Context, private val ok: OkHttpClient, privat
             part.delete()
             throw IllegalStateException("the download was damaged")
         }
-        if (!part.renameTo(file(r))) throw IllegalStateException("couldn't save it")
+        if (!part.renameTo(file(r))) throw IllegalStateException("couldn’t save it")
     }
 
     private fun commit(apk: File) {

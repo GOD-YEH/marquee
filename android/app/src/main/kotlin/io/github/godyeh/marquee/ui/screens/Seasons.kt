@@ -127,7 +127,7 @@ internal fun LazyListScope.seasons(s: SeasonsState) {
     val failed = s.seasons.error
     if (list == null) {
         item("seasons") {
-            if (failed != null) Box(Modifier.padding(horizontal = LocalMqLayout.current.pad)) { ErrorBox("Couldn't load the seasons.", failed, s.seasons::reload) }
+            if (failed != null) Box(Modifier.padding(horizontal = LocalMqLayout.current.pad)) { ErrorBox("Couldn’t load the seasons.", failed, s.seasons::reload) }
             else SkeletonSeasons()
         }
         return
@@ -141,7 +141,7 @@ internal fun LazyListScope.seasons(s: SeasonsState) {
     if (episodes == null) {
         item("episodes") {
             val e = s.load.error
-            if (e != null) Box(Modifier.padding(horizontal = LocalMqLayout.current.pad)) { ErrorBox("Couldn't load the episodes.", e, s.load::reload) }
+            if (e != null) Box(Modifier.padding(horizontal = LocalMqLayout.current.pad)) { ErrorBox("Couldn’t load the episodes.", e, s.load::reload) }
             else Column(Modifier.padding(horizontal = LocalMqLayout.current.pad)) { SkeletonEpisodes() }
         }
     } else {
@@ -199,12 +199,17 @@ private fun SeasonDownload(episodes: List<Item>) {
     if (can.isEmpty()) return
     val missing = can.filter { e -> downloads.entry(e.id).let { d -> d == null || d.state == DownloadState.Failed } }
     val going = can.count { e -> downloads.entry(e.id)?.active == true }
+    val paused = can.count { e -> downloads.entry(e.id)?.state == DownloadState.Paused }
     var starting by remember { mutableStateOf(false) }
     val episodesLabel = { n: Int -> if (n == 1) "1 episode" else "$n episodes" }
     Box(Modifier.padding(horizontal = LocalMqLayout.current.pad).padding(bottom = MqSpace.sp1)) {
         if (missing.isEmpty()) {
             Text(
-                if (going > 0) "Downloading ${episodesLabel(going)}" else "This season is on ${thisDevice()}",
+                when {
+                    going > 0 -> "Downloading ${episodesLabel(going)}"
+                    paused > 0 -> "${episodesLabel(paused)} paused"
+                    else -> "This season is on ${thisDevice()}"
+                },
                 color = MqColor.muted, style = MaterialTheme.typography.bodySmall, modifier = Modifier.padding(vertical = MqSpace.sp2),
             )
             return@Box
@@ -236,6 +241,7 @@ private fun savedLine(e: DownloadEntry?): String? = when {
     e == null || e.state == DownloadState.Failed -> null
     e.done -> "Downloaded"
     e.state == DownloadState.Downloading -> e.fraction?.let { f -> "Downloading ${(f * 100).toInt()}%" } ?: "Downloading"
+    e.state == DownloadState.Paused -> "Download paused"
     else -> "Waiting to download"
 }
 

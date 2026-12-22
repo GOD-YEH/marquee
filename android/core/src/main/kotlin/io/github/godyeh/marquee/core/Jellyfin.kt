@@ -55,9 +55,9 @@ fun serverCandidates(input: String): List<String> {
 
 /** A failure to reach the server at all, in words people can act on. */
 private fun unreachable(e: IOException) =
-    ApiException(0, if (e is InterruptedIOException) "The server took too long to answer." else "Couldn't reach the server.", e)
+    ApiException(0, if (e is InterruptedIOException) "The server took too long to answer." else "Couldn’t reach the server.", e)
 
-private const val UNREADABLE = "The server's reply couldn't be read."
+private const val UNREADABLE = "The server’s reply couldn’t be read."
 
 private val JSON_TYPE = "application/json".toMediaType()
 
@@ -72,6 +72,17 @@ private object Kept : CoroutineContext.Element, CoroutineContext.Key<Kept> {
  */
 suspend fun <T> fromLastTime(block: suspend () -> T): T = withContext(Kept) { block() }
 
+/** Marks calls that need the server itself ([fromServer]). */
+private object Fresh : CoroutineContext.Element, CoroutineContext.Key<Fresh> {
+    override val key get() = this
+}
+
+/** Runs [block] with answers from the server only: when it can't be reached that fails, instead of giving last time's. */
+suspend fun <T> fromServer(block: suspend () -> T): T = withContext(Fresh) { block() }
+
+/** What came back, null for nothing. [kept]: the server couldn't be reached (or wasn't asked), so it's what it said last time. */
+class Answer<T>(val value: T?, val kept: Boolean)
+
 /** The transport shared by signed-out (sign-in) and signed-in calls. */
 class JellyfinHttp(val ok: OkHttpClient, val client: ClientInfo) {
 
@@ -85,7 +96,7 @@ class JellyfinHttp(val ok: OkHttpClient, val client: ClientInfo) {
     }
 
     fun url(server: String, path: String, params: Map<String, Any?> = emptyMap()): HttpUrl {
-        val base = server.toHttpUrlOrNull() ?: throw ApiException(0, "That server address isn't valid.")
+        val base = server.toHttpUrlOrNull() ?: throw ApiException(0, "That server address isn’t valid.")
         val b = base.newBuilder().addPathSegments(path.trimStart('/'))
         for ((k, v) in params) if (v != null && v.toString().isNotEmpty()) b.addQueryParameter(k, v.toString())
         return b.build()
@@ -99,12 +110,26 @@ class JellyfinHttp(val ok: OkHttpClient, val client: ClientInfo) {
         method: String = "GET",
         body: String? = null,
         reader: DeserializationStrategy<T>?,
-    ): T? {
+    ): T? = answer(server, path, token, params, method, body, reader).value
+
+    suspend fun <T> answer(
+        server: String,
+        path: String,
+        token: String?,
+        params: Map<String, Any?> = emptyMap(),
+        method: String = "GET",
+        body: String? = null,
+        reader: DeserializationStrategy<T>?,
+    ): Answer<T> {
+        val whose = currentCoroutineContext()
         val req = Request.Builder()
             .url(url(server, path, params))
             .header("Authorization", authorization(token))
             .method(method, if (method == "GET") null else (body ?: "").toRequestBody(JSON_TYPE))
-            .apply { if (currentCoroutineContext()[Kept] != null) cacheControl(CacheControl.FORCE_CACHE) }
+            .apply {
+                if (whose[Kept] != null) cacheControl(CacheControl.FORCE_CACHE)
+                else if (whose[Fresh] != null) cacheControl(CacheControl.FORCE_NETWORK)
+            }
             .build()
         // Queued from the caller's thread, so requests go out in the order they're made (a playback
         // Start before its first Progress).
@@ -124,9 +149,9 @@ class JellyfinHttp(val ok: OkHttpClient, val client: ClientInfo) {
                 } catch (e: IOException) {
                     throw unreachable(e)
                 }
-                if (reader == null || text.isBlank()) return@withContext null
+                if (reader == null || text.isBlank()) return@withContext Answer(null, kept = false)
                 try {
-                    MarqueeJson.decodeFromString(reader, text)
+                    Answer(MarqueeJson.decodeFromString(reader, text), kept = r.networkResponse == null)
                 } catch (e: Exception) {
                     throw ApiException(r.code, UNREADABLE, e)
                 }
@@ -134,10 +159,12 @@ class JellyfinHttp(val ok: OkHttpClient, val client: ClientInfo) {
         }
     }
 
-    /** Whether the server is there at all. Any answer counts, but it has to come soon. */
+    /** Whether the server is there at all. Any answer counts, but it has to come from the server itself, and soon. */
     suspend fun answers(server: String): Boolean {
         val soon = ok.newBuilder().callTimeout(4, TimeUnit.SECONDS).build()
-        return runCatching { soon.newCall(Request.Builder().url(url(server, INFO_PATH)).build()).await().close() }.isSuccess
+        // Never kept, so an answer from last time can't stand in for a server that's gone.
+        val req = Request.Builder().url(url(server, INFO_PATH)).cacheControl(CacheControl.Builder().noStore().build()).build()
+        return runCatching { soon.newCall(req).await().close() }.isSuccess
     }
 
     /** Asks one address whether a Jellyfin server is there. */
@@ -148,7 +175,7 @@ class JellyfinHttp(val ok: OkHttpClient, val client: ClientInfo) {
             return soon.newCall(req).await().use { r ->
                 val text = withContext(Dispatchers.IO) { if (r.isSuccessful) r.body?.string() else null }
                 val info = text?.let { runCatching { MarqueeJson.decodeFromString(PublicInfo.serializer(), it) }.getOrNull() }
-                if (info == null || info.id.isEmpty() || info.version.isEmpty()) throw ApiException(r.code, "That address answers, but it isn't a Jellyfin server.")
+                if (info == null || info.id.isEmpty() || info.version.isEmpty()) throw ApiException(r.code, "That address answers, but it isn’t a Jellyfin server.")
                 // A server that moved (to https, usually) sends us on to its new address. Signing in has to
                 // go there directly: a request that is sent on doesn't take the username and password along.
                 val at = r.request.url.toString()
@@ -204,7 +231,7 @@ class JellyfinAuth(private val http: JellyfinHttp) {
             )
         }
         asking.forEach { it.cancel() }
-        best?.second ?: throw (error ?: ApiException(0, "Couldn't reach the server."))
+        best?.second ?: throw (error ?: ApiException(0, "Couldn’t reach the server."))
     }
 
     /** The people the server shows on its sign-in page; none when it shows nobody. */
@@ -220,7 +247,7 @@ class JellyfinAuth(private val http: JellyfinHttp) {
         val r = try {
             http.call(server, "Users/AuthenticateByName", null, method = "POST", body = body, reader = AuthResult.serializer())
         } catch (e: ApiException) {
-            if (e.status == 401) throw ApiException(401, "That username and password don't match.")
+            if (e.status == 401) throw ApiException(401, "That username and password don’t match.")
             throw e
         } ?: throw ApiException(0, UNREADABLE)
         return Session(server, r.accessToken, r.user.id, r.user.name)
@@ -262,6 +289,10 @@ data class Art(val url: String, val hash: String? = null)
 /** The first one not watched yet, or the first when all are. */
 private fun List<Item>.firstUnwatched(): Item? = firstOrNull { !it.played } ?: firstOrNull()
 
+/** Whether this, next in the server's list, follows on from [episode]: a show's specials come before its first season there. */
+internal fun Item.follows(episode: Item): Boolean =
+    id != episode.id && !(episode.parentIndexNumber == 0 && parentIndexNumber == 1 && indexNumber == 1)
+
 /** The one shared API layer for signed-in calls (STANDARDS §12). [titles] learns every title that comes back. */
 class Jellyfin(
     val session: Session,
@@ -273,8 +304,11 @@ class Jellyfin(
     private val uid get() = session.userId
 
     private suspend fun <T> call(path: String, params: Map<String, Any?> = emptyMap(), method: String = "GET", body: String? = null, reader: DeserializationStrategy<T>?): T? =
+        answer(path, params, method, body, reader).value
+
+    private suspend fun <T> answer(path: String, params: Map<String, Any?>, method: String, body: String?, reader: DeserializationStrategy<T>?): Answer<T> =
         try {
-            http.call(server, path, session.token, params, method, body, reader)
+            http.answer(server, path, session.token, params, method, body, reader)
         } catch (e: ApiException) {
             if (e.status == 401) onUnauthorized()
             throw e
@@ -286,17 +320,18 @@ class Jellyfin(
     /** A list of something other than titles (libraries, genres). */
     private suspend fun list(path: String, params: Map<String, Any?>): ItemsResult = get(path, params, ItemsResult.serializer())
 
-    /** When an answer was asked for; one kept from last time is older than anything heard since. */
-    private suspend fun asking(): Long = if (currentCoroutineContext()[Kept] != null) Long.MIN_VALUE else titles.now()
-
-    private suspend fun items(path: String, params: Map<String, Any?>): ItemsResult {
-        val asked = asking()
-        return list(path, params).also { titles.learn(it.items, asked) }
+    /** An answer with titles in it, which every screen learns. One kept from last time is older than anything heard since. */
+    private suspend fun <T> learning(path: String, params: Map<String, Any?>, reader: DeserializationStrategy<T>, everything: Boolean = false, items: (T) -> List<Item>): T {
+        val asked = titles.now()
+        val a = answer(path, params, "GET", null, reader)
+        return (a.value ?: throw ApiException(0, UNREADABLE)).also { titles.learn(items(it), if (a.kept) Titles.LAST_TIME else asked, everything) }
     }
 
+    private suspend fun items(path: String, params: Map<String, Any?>): ItemsResult = learning(path, params, ItemsResult.serializer()) { it.items }
+
     private suspend fun people(params: Map<String, Any?>): List<Item> {
-        val asked = asking()
-        return list("Persons", mapOf("userId" to uid) + params).items.map { it.copy(type = "Person") }.also { titles.learn(it, asked) }
+        fun people(r: ItemsResult) = r.items.map { it.copy(type = "Person") }
+        return people(learning("Persons", mapOf("userId" to uid) + params, ItemsResult.serializer(), items = ::people))
     }
 
     /** Header value for media requests (images, streams) so the token never goes in a URL. */
@@ -353,26 +388,19 @@ class Jellyfin(
     /** The episode a season's Play button plays. */
     suspend fun nextInSeason(season: Item): Item? = season.seriesId?.let { episodes(it, season.id).items.firstUnwatched() }
 
-    suspend fun latest(parentId: String, limit: Int = 20): List<Item> {
-        val asked = asking()
-        return get(
-            "Items/Latest",
-            mapOf("userId" to uid, "parentId" to parentId, "limit" to limit, "fields" to LIST_FIELDS, "groupItems" to true),
-            ListSerializer(Item.serializer()),
-        ).also { titles.learn(it, asked) }
-    }
+    suspend fun latest(parentId: String, limit: Int = 20): List<Item> = learning(
+        "Items/Latest",
+        mapOf("userId" to uid, "parentId" to parentId, "limit" to limit, "fields" to LIST_FIELDS, "groupItems" to true),
+        ListSerializer(Item.serializer()),
+    ) { it }
 
     suspend fun items(params: Map<String, Any?>) = items("Items", mapOf("userId" to uid, "fields" to LIST_FIELDS) + params)
 
     /** Titles by id, a hundred at a time (longer addresses are refused by some proxies). */
-    suspend fun byIds(ids: List<String>) {
-        for (some in ids.chunked(100)) items(mapOf("ids" to some.joinToString(",")))
-    }
+    suspend fun byIds(ids: List<String>): List<Item> = ids.chunked(100).flatMap { some -> items(mapOf("ids" to some.joinToString(","))).items }
 
-    suspend fun item(id: String, fields: String = ITEM_FIELDS): Item {
-        val asked = asking()
-        return get("Items/$id", mapOf("userId" to uid, "fields" to fields), Item.serializer()).also { titles.learn(listOf(it), asked, everything = true) }
-    }
+    suspend fun item(id: String, fields: String = ITEM_FIELDS): Item =
+        learning("Items/$id", mapOf("userId" to uid, "fields" to fields), Item.serializer(), everything = true) { listOf(it) }
 
     suspend fun seasons(seriesId: String) = items("Shows/$seriesId/Seasons", mapOf("userId" to uid, "fields" to LIST_FIELDS, "isMissing" to false))
 
@@ -387,7 +415,7 @@ class Jellyfin(
             "Shows/$seriesId/Episodes",
             mapOf("userId" to uid, "startItemId" to episode.id, "limit" to 2, "fields" to "$LIST_FIELDS,MediaSources", "isMissing" to false),
         )
-        return r.items.getOrNull(1)?.takeIf { it.id != episode.id }
+        return r.items.getOrNull(1)?.takeIf { it.follows(episode) }
     }
 
     suspend fun similar(id: String, limit: Int = 12) = items("Items/$id/Similar", mapOf("userId" to uid, "limit" to limit, "fields" to LIST_FIELDS))
@@ -427,6 +455,11 @@ class Jellyfin(
     suspend fun playbackInfo(itemId: String, request: JsonObject): PlaybackInfoResponse =
         call("Items/$itemId/PlaybackInfo", mapOf("userId" to uid), "POST", request.toString(), PlaybackInfoResponse.serializer())
             ?: PlaybackInfoResponse()
+
+    /** Tells the server it can stop converting a video this phone no longer plays. */
+    suspend fun stopConverting(playSessionId: String) {
+        runCatching { call<Unit>("Videos/ActiveEncodings", mapOf("deviceId" to http.client.deviceId, "playSessionId" to playSessionId), "DELETE", reader = null) }
+    }
 
     suspend fun segments(itemId: String): List<MediaSegment> =
         call("MediaSegments/$itemId", reader = MediaSegmentsResult.serializer())?.items.orEmpty()

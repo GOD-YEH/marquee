@@ -146,10 +146,16 @@ class Titles(private val clock: () -> Long = System::nanoTime, private val chang
         if (want.isNotEmpty()) jf.byIds(want.toList())
     }
 
-    private companion object {
+    companion object {
+        /** For [learn]: answers kept from last time, older than anything heard since. */
+        const val LAST_TIME = Long.MIN_VALUE
+
+        /** For [learn]: where downloads were left, the last word until the server is heard from. */
+        const val ON_THIS_DEVICE = Long.MIN_VALUE + 1
+
         /** Enough for every list of a long session; past this the ones seen longest ago go. */
-        const val MAX_SEEN = 5000
-        val GROUPS = setOf("Series", "Season", "BoxSet")
+        private const val MAX_SEEN = 5000
+        private val GROUPS = setOf("Series", "Season", "BoxSet")
     }
 }
 

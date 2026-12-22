@@ -48,11 +48,11 @@ import io.github.godyeh.marquee.R
 import io.github.godyeh.marquee.core.Art
 import io.github.godyeh.marquee.core.DownloadEntry
 import io.github.godyeh.marquee.core.DownloadState
-import io.github.godyeh.marquee.core.TICKS_PER_SECOND
 import io.github.godyeh.marquee.core.countLabel
 import io.github.godyeh.marquee.core.downloadLine
 import io.github.godyeh.marquee.core.episodeLabel
 import io.github.godyeh.marquee.core.formatBytes
+import io.github.godyeh.marquee.core.inProgress
 import io.github.godyeh.marquee.core.sortDownloads
 import io.github.godyeh.marquee.player.PlayRequest
 import io.github.godyeh.marquee.ui.LocalApp
@@ -98,7 +98,7 @@ fun DownloadsScreen() {
         item("title") {
             val sub = if (entries.isEmpty()) null else listOfNotNull(
                 "Offline".takeIf { app.graph.connection.offline },
-                countLabel(entries.count { it.done }, "title"),
+                entries.count { it.done }.takeIf { it > 0 }?.let { countLabel(it, "title") },
                 "${formatBytes(downloads.usedBytes())} on ${thisDevice()}",
                 "${formatBytes(downloads.freeBytes())} free",
             ).joinToString(" · ")
@@ -113,7 +113,7 @@ fun DownloadsScreen() {
                 )
             }
         }
-        if (entries.isEmpty()) {
+        if (entries.isEmpty() && downloads.loaded) {
             item("empty") {
                 Box(Modifier.animateItem()) {
                     EmptyState(
@@ -141,14 +141,15 @@ private fun DownloadRow(e: DownloadEntry, modifier: Modifier, onMore: () -> Unit
     val app = LocalApp.current
     val nav = LocalNav.current
     val layout = LocalMqLayout.current
-    val it = e.item
+    val it = e.asLeft
     val title = if (it.type == "Episode") it.seriesName ?: it.name else it.name
+    val line = downloadLine(e, app.graph.downloads.perSecond)
     val sub = if (it.type == "Episode") listOf(episodeLabel(it), it.name).filter { s -> s.isNotEmpty() }.joinToString(" · ") else it.productionYear?.toString()
     val runtime = it.runTimeTicks ?: 0L
     val watched = if (!e.played && runtime > 0) (e.positionTicks.toFloat() / runtime).coerceIn(0f, 1f) else 0f
     Pressable(
         onClick = { if (e.done) nav.play(it) else onMore() },
-        label = listOfNotNull(title, sub, downloadLine(e)).joinToString(", "),
+        label = listOfNotNull(title, sub, line).joinToString(", "),
         shape = RowShape, scale = 1f, lit = MqColor.panel2,
         onLongClick = onMore, longClickLabel = "Actions",
         modifier = modifier.fillMaxWidth().padding(horizontal = layout.pad - MqSpace.sp3).padding(bottom = MqSpace.sp1),
@@ -175,10 +176,10 @@ private fun DownloadRow(e: DownloadEntry, modifier: Modifier, onMore: () -> Unit
                 )
                 if (!sub.isNullOrEmpty()) Text(sub, color = MqColor.text2, style = MaterialTheme.typography.bodyMedium, maxLines = 1, overflow = TextOverflow.Ellipsis)
                 Text(
-                    downloadLine(e), color = if (e.state == DownloadState.Failed) MqColor.warn else MqColor.muted,
+                    line, color = if (e.state == DownloadState.Failed) MqColor.warn else MqColor.muted,
                     style = MaterialTheme.typography.bodyMedium, maxLines = 2, overflow = TextOverflow.Ellipsis,
                 )
-                if (e.active) DownloadBar(e.fraction)
+                if (!e.done && e.state != DownloadState.Failed) DownloadBar(e.fraction)
             }
             MqIconButton(R.drawable.ic_more, "More for $title", onMore)
         }
@@ -208,18 +209,20 @@ private fun DownloadSheet(e: DownloadEntry, onDismiss: () -> Unit) {
     val nav = LocalNav.current
     val downloads = app.graph.downloads
     val device = thisDevice()
-    val it = e.item
+    val it = e.asLeft
     MqSheet(listOfNotNull(it.seriesName, episodeLabel(it).ifEmpty { null }, it.name).joinToString(" · "), onDismiss) { sheet ->
         if (e.done) {
-            val resume = !e.played && e.positionTicks > 30 * TICKS_PER_SECOND
+            val resume = it.inProgress
             SheetItem(if (resume) "Resume" else "Play", R.drawable.ic_play) { sheet.close { nav.play(it) } }
             if (resume) SheetItem("Play from Start", R.drawable.ic_restart) { sheet.close { nav.play(it, PlayRequest(it.id, fromStart = true)) } }
         }
-        if (e.state == DownloadState.Failed) {
-            SheetItem("Try Again", R.drawable.ic_download) {
-                sheet.close {
-                    app.jf?.let { jf -> app.viewModelScopeLaunch { downloads.start(jf, it, e.sourceId)?.let { why -> app.notify(why, error = true) } } }
-                }
+        when (e.state) {
+            DownloadState.Done -> Unit
+            DownloadState.Paused -> SheetItem("Resume Download", R.drawable.ic_download) { sheet.close { downloads.resume(it.id) } }
+            DownloadState.Failed -> SheetItem("Try Again", R.drawable.ic_restart) { sheet.close { downloads.resume(it.id) } }
+            else -> {
+                if (e.state == DownloadState.Retrying) SheetItem("Try Now", R.drawable.ic_restart) { sheet.close { downloads.resume(it.id) } }
+                SheetItem("Pause Download", R.drawable.ic_pause) { sheet.close { downloads.pause(it.id) } }
             }
         }
         SheetItem("Open", R.drawable.ic_info) { sheet.close { nav.go(Routes.detail(it.id)) } }
@@ -241,11 +244,11 @@ fun OfflineNote(saved: Int, onRetry: () -> Unit) {
     val nav = LocalNav.current
     Column(Modifier.padding(horizontal = LocalMqLayout.current.pad).padding(bottom = MqSpace.sp8).widthIn(max = 640.dp)) {
         Text(
-            if (app.graph.connection.offline) "You're offline" else "Can't reach your server",
+            if (app.graph.connection.offline) "You’re offline" else "Can’t reach your server",
             color = MqColor.text, style = MaterialTheme.typography.titleLarge,
         )
         Text(
-            "Downloaded titles play as usual, and where you stop is sent to the server when it's back.",
+            "Downloaded titles play as usual, and where you stop is sent to the server when it’s back.",
             color = MqColor.text2, style = MaterialTheme.typography.bodyLarge.copy(lineHeight = 1.5.em), modifier = Modifier.padding(top = MqSpace.sp2, bottom = MqSpace.sp5),
         )
         FlowRow(horizontalArrangement = Arrangement.spacedBy(MqSpace.sp3), verticalArrangement = Arrangement.spacedBy(MqSpace.sp2)) {

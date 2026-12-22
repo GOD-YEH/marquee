@@ -85,7 +85,11 @@ fun Header(modifier: Modifier = Modifier) {
             Modifier.windowInsetsPadding(WindowInsets.statusBars).fillMaxWidth().height(layout.headerH),
             verticalAlignment = Alignment.CenterVertically,
         ) {
-            if (layout.compact) PhoneHeader(top, info) else TabletHeader(top)
+            // Upright too: a phone turned sideways gets the wide header, and that lights the place you're in.
+            val libraries = LocalApp.current.views.orEmpty().filter { it.collectionType in SUPPORTED_LIBRARIES }
+            val places = remember(libraries) { libraries.map { it.name to Routes.library(it.id, it.name, it.collectionType) } }
+            SideEffect { nav.places = places.mapTo(hashSetOf(Routes.FAVORITES, Routes.SEARCH, Routes.DOWNLOADS, Routes.SETTINGS)) { it.second } }
+            if (layout.compact) PhoneHeader(top, info) else TabletHeader(top, places)
         }
     }
 }
@@ -130,16 +134,13 @@ private fun androidx.compose.foundation.layout.RowScope.PhoneHeader(entry: NavBa
 }
 
 @Composable
-private fun androidx.compose.foundation.layout.RowScope.TabletHeader(entry: NavBackStackEntry) {
+private fun androidx.compose.foundation.layout.RowScope.TabletHeader(entry: NavBackStackEntry, places: List<Pair<String, String>>) {
     val app = LocalApp.current
     val nav = LocalNav.current
     val pad = LocalMqLayout.current.pad
     val section = Navigator.sectionOf(entry)
-    val libs = app.views.orEmpty().filter { it.collectionType in SUPPORTED_LIBRARIES }
     // Downloads joins the places once something has been downloaded (it also opens from Settings and title pages).
     val hasDownloads = app.graph.downloads.entries.isNotEmpty()
-    val places = remember(libs) { libs.map { it.name to Routes.library(it.id, it.name, it.collectionType) } }
-    SideEffect { nav.places = places.mapTo(hashSetOf(Routes.FAVORITES, Routes.SEARCH, Routes.DOWNLOADS, Routes.SETTINGS)) { it.second } }
 
     // Back sits in the page's margin, so nothing moves when it comes and goes.
     Box(Modifier.width(maxOf(pad, 52.dp) - MqSpace.sp2), contentAlignment = Alignment.Center) {

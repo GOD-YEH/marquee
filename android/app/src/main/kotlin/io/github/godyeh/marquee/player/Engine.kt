@@ -1,0 +1,202 @@
+package io.github.godyeh.marquee.player
+
+import android.content.Context
+import android.os.Handler
+import android.os.Looper
+import androidx.annotation.OptIn
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.setValue
+import androidx.media3.common.AudioAttributes
+import androidx.media3.common.C
+import androidx.media3.common.Effect
+import androidx.media3.common.MediaItem
+import androidx.media3.common.ParserException
+import androidx.media3.common.Player
+import androidx.media3.common.Tracks
+import androidx.media3.common.text.Cue
+import androidx.media3.common.text.CueGroup
+import androidx.media3.common.util.UnstableApi
+import androidx.media3.datasource.DataSource
+import androidx.media3.datasource.DataSourceException
+import androidx.media3.datasource.HttpDataSource
+import androidx.media3.exoplayer.DefaultRenderersFactory
+import androidx.media3.exoplayer.ExoPlayer
+import androidx.media3.exoplayer.ForwardingRenderer
+import androidx.media3.exoplayer.Renderer
+import androidx.media3.exoplayer.RenderersFactory
+import androidx.media3.exoplayer.audio.AudioRendererEventListener
+import androidx.media3.exoplayer.metadata.MetadataOutput
+import androidx.media3.exoplayer.source.DefaultMediaSourceFactory
+import androidx.media3.exoplayer.source.MediaSource
+import androidx.media3.exoplayer.text.TextOutput
+import androidx.media3.exoplayer.text.TextRenderer
+import androidx.media3.exoplayer.upstream.DefaultLoadErrorHandlingPolicy
+import androidx.media3.exoplayer.upstream.LoadErrorHandlingPolicy
+import androidx.media3.exoplayer.upstream.Loader
+import androidx.media3.exoplayer.video.VideoRendererEventListener
+import androidx.media3.extractor.DefaultExtractorsFactory
+import io.github.peerless2012.ass.AssTexType
+import io.github.peerless2012.ass.media.AssHandler
+import io.github.peerless2012.ass.media.kt.withAssMkvSupport
+import io.github.peerless2012.ass.media.kt.withAssSupport
+import io.github.peerless2012.ass.media.parser.AssSubtitleParserFactory
+import io.github.peerless2012.ass.media.render.AssRenderer
+import io.github.peerless2012.ass.media.type.AssRenderType
+import java.io.FileNotFoundException
+import java.io.IOException
+
+/**
+ * One ExoPlayer, and the libass that draws its styled subtitles over the video (§11), which keeps
+ * HDR and the picture modes' effects. ExoPlayer sets up its video effects only if it has them before
+ * it first prepares, so a picture mode chosen later takes a new one; [PlayerModel] swaps them.
+ */
+@OptIn(UnstableApi::class)
+class Engine(context: Context, val effects: List<Effect>?, private val subtitles: SubtitleFeed) {
+    val ass = AssHandler(AssRenderType.OVERLAY_OPEN_GL)
+
+    private val main = Handler(Looper.getMainLooper())
+
+    /** libass draws along with the video's frames; paused there are none, and what it drew last would stay. */
+    private val redraw = Runnable { ass.videoTimeCallback?.invoke(ass.videoTime) }
+
+    @Volatile private var playing = false
+
+    val player: ExoPlayer = ExoPlayer.Builder(context, Renderers(context, ass, subtitles) { if (!playing) main.post(redraw) })
+        .setAudioAttributes(AudioAttributes.Builder().setUsage(C.USAGE_MEDIA).setContentType(C.AUDIO_CONTENT_TYPE_MOVIE).build(), true)
+        .setHandleAudioBecomingNoisy(true)
+        // With the screen off and background sound on, the phone and its Wi-Fi stay awake for it.
+        .setWakeMode(C.WAKE_MODE_NETWORK)
+        .setSeekBackIncrementMs(10_000)
+        .setSeekForwardIncrementMs(10_000)
+        .build()
+
+    init {
+        ass.init(player)
+        ass.renderCallback = { it?.setFontScale(subtitles.scale) }
+        player.addListener(object : Player.Listener {
+            override fun onIsPlayingChanged(isPlaying: Boolean) {
+                playing = isPlaying
+            }
+
+            override fun onTracksChanged(tracks: Tracks) {
+                // libass says whether its lines differ from the last ones it drew, and the layer was wiped
+                // when they were switched off: drawing a moment without any makes it say yes again.
+                ass.render?.renderFrame(-1, AssTexType.BITMAP_ALPHA, ass.videoColorSpace)
+                redraw.run()
+            }
+        })
+        effects?.let(player::setVideoEffects)
+    }
+
+    /** Reads the media with libass's extractor and parser, so ASS tracks reach this player's libass. */
+    fun source(data: DataSource.Factory, item: MediaItem, patience: LoadErrorHandlingPolicy): MediaSource {
+        val parsers = AssSubtitleParserFactory(ass)
+        return DefaultMediaSourceFactory(data, DefaultExtractorsFactory().withAssMkvSupport(parsers, ass))
+            .setSubtitleParserFactory(parsers)
+            .setLoadErrorHandlingPolicy(patience)
+            .createMediaSource(item)
+    }
+
+    fun scaleSubtitles() {
+        ass.render?.setFontScale(subtitles.scale)
+        redraw.run()
+    }
+
+    fun release() {
+        main.removeCallbacks(redraw)
+        player.release()
+        ass.release()
+    }
+}
+
+/**
+ * Where the text subtitles come out: the player's own layer draws them (SubtitleLayer.kt), not
+ * Media3's. It also says how much later than the video both kinds are shown, and how large.
+ */
+@OptIn(UnstableApi::class)
+class SubtitleFeed : TextOutput {
+    var cues by mutableStateOf<List<Cue>>(emptyList())
+        private set
+
+    /** Later than the video, or earlier when negative. */
+    @Volatile var delayUs = 0L
+
+    /** The Size setting, for libass; the player's own layer reads it from the style. */
+    @Volatile var scale = 1f
+
+    override fun onCues(cueGroup: CueGroup) {
+        cues = cueGroup.cues
+    }
+
+    @Deprecated("Media3 still calls it next to onCues(CueGroup).")
+    override fun onCues(cues: List<Cue>) = Unit
+
+    fun clear() {
+        cues = emptyList()
+    }
+}
+
+/**
+ * ExoPlayer's renderers and libass's, with everything about subtitles able to run late or early.
+ * [worked] is called on the playback thread each time libass has been told the time, a paused player
+ * now and then too.
+ */
+@OptIn(UnstableApi::class)
+private class Renderers(context: Context, ass: AssHandler, private val feed: SubtitleFeed, private val worked: () -> Unit) : RenderersFactory {
+    // A decoder that won't start (some phones' hardware ones, for some files) makes way for the next one.
+    private val made = DefaultRenderersFactory(context).setEnableDecoderFallback(true).withAssSupport(ass)
+
+    override fun createRenderers(
+        eventHandler: Handler,
+        videoRendererEventListener: VideoRendererEventListener,
+        audioRendererEventListener: AudioRendererEventListener,
+        textRendererOutput: TextOutput,
+        metadataRendererOutput: MetadataOutput,
+    ): Array<Renderer> = made
+        .createRenderers(eventHandler, videoRendererEventListener, audioRendererEventListener, feed, metadataRendererOutput)
+        .map { r -> if (r is AssRenderer) Shifted(r, feed, worked) else if (r is TextRenderer) Shifted(r, feed) else r }
+        .toTypedArray()
+}
+
+/** A subtitle renderer that believes the video is somewhere else in time. */
+@OptIn(UnstableApi::class)
+private class Shifted(renderer: Renderer, private val feed: SubtitleFeed, private val worked: () -> Unit = {}) : ForwardingRenderer(renderer) {
+    override fun render(positionUs: Long, elapsedRealtimeUs: Long) {
+        super.render(positionUs - feed.delayUs, elapsedRealtimeUs)
+        worked()
+    }
+
+    // Shown late, the last lines would still be waiting for their time when the video is over.
+    override fun isEnded(): Boolean = true
+}
+
+/**
+ * Keeps asking for the next piece of a video while the server can't be reached, for as long as the
+ * model waits for it (PlayerModel, "The connection"): while there's enough loaded, a short break in
+ * the connection goes unnoticed. [onLost] hears about it, on a loading thread.
+ */
+@OptIn(UnstableApi::class)
+class Patience(private val onLost: () -> Unit) : DefaultLoadErrorHandlingPolicy(Int.MAX_VALUE) {
+    override fun getRetryDelayMsFor(info: LoadErrorHandlingPolicy.LoadErrorInfo): Long {
+        if (isConnectionTrouble(info.exception)) {
+            onLost()
+            return RETRY_MS[(info.errorCount - 1).coerceIn(RETRY_MS.indices)]
+        }
+        return if (info.errorCount > OTHER_TRIES) C.TIME_UNSET else super.getRetryDelayMsFor(info)
+    }
+
+    private companion object {
+        val RETRY_MS = longArrayOf(500, 1_000, 2_000, 4_000, 5_000)
+        const val OTHER_TRIES = 3
+    }
+}
+
+/** Whether a failure is about reaching the server rather than what it said or sent. */
+@OptIn(UnstableApi::class)
+fun isConnectionTrouble(e: Throwable?): Boolean = when (e) {
+    is HttpDataSource.InvalidResponseCodeException -> e.responseCode in 502..504 // a proxy whose server is away
+    is ParserException, is FileNotFoundException, is HttpDataSource.CleartextNotPermittedException, is HttpDataSource.InvalidContentTypeException, is Loader.UnexpectedLoaderException -> false
+    is IOException -> !DataSourceException.isCausedByPositionOutOfRange(e)
+    else -> false
+}

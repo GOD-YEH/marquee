@@ -21,11 +21,23 @@ fun formatRuntime(ticks: Long?): String {
     return if (h > 0) "${h}h ${m}m" else "${m}m"
 }
 
+/**
+ * Where a title carries on, in ticks: where it was left ([at]), or 0 (its start) when that's in its
+ * first half minute, or so near its end ([length]) that there's nothing left to see.
+ */
+fun carryOn(at: Long, length: Long?): Long {
+    val end = length?.takeIf { it > 0 } ?: Long.MAX_VALUE
+    return if (at > 30 * TICKS_PER_SECOND && at < end - 10 * TICKS_PER_SECOND) at else 0
+}
+
+/** Playing it carries on where it was left, so its button says Resume. */
+val Item.inProgress: Boolean get() = carryOn(resumeTicks, runTimeTicks) > 0
+
 fun remaining(it: Item): String {
     val pos = it.resumeTicks
     val run = it.runTimeTicks ?: return ""
     if (pos <= 0) return ""
-    return "${formatRuntime(max(0, run - pos))} left"
+    return "${formatRuntime(max(1, run - pos))} left"
 }
 
 fun episodeLabel(it: Item): String {
@@ -86,8 +98,8 @@ fun letterOf(name: String): String {
 /** What an error answer from the server means, in words people can act on (same as electron/http.ts). */
 fun httpMessage(status: Int): String = when {
     status == 401 -> "You were signed out by the server."
-    status == 403 -> "The server doesn't allow your account to do that."
-    status == 404 -> "The server couldn't find that. It may have been removed."
+    status == 403 -> "The server doesn’t allow your account to do that."
+    status == 404 -> "The server couldn’t find that. It may have been removed."
     status >= 500 -> "The server ran into a problem (error $status)."
     else -> "The server turned that down (error $status)."
 }
@@ -166,13 +178,13 @@ fun mediaBadges(src: MediaSource?): List<String> {
         range.contains("HDR10PLUS") -> out += "HDR10+"
         range.contains("HDR") || range.contains("HLG") || range.contains("PQ") -> out += "HDR"
     }
-    v?.codec?.let { out += it.uppercase().replace("H264", "H.264") }
+    v?.codec?.let { out += codecName(it) }
     val a = src.mediaStreams.firstOrNull { it.type == "Audio" && (it.isDefault ?: true) } ?: src.audioStreams.firstOrNull()
     if (a != null) {
         val t = "${a.displayTitle.orEmpty()} ${a.profile.orEmpty()}".lowercase()
         if (t.contains("atmos")) out += "Atmos"
-        else a.codec?.let { out += it.uppercase().replace("EAC3", "DD+").replace("AC3", "DD").replace("TRUEHD", "TrueHD") }
-        a.channels?.let { c -> out += if (c >= 8) "7.1" else if (c >= 6) "5.1" else if (c == 2) "Stereo" else "${c}ch" }
+        else a.codec?.let { out += codecName(it, a.profile) }
+        channelsName(a.channels).ifEmpty { null }?.let { out += it }
     }
     if (src.subtitleStreams.isNotEmpty()) out += "CC"
     return out.distinct()

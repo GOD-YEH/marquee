@@ -45,6 +45,7 @@ data class MediaStream(
     @SerialName("IsExternal") val isExternal: Boolean? = null,
     @SerialName("IsDefault") val isDefault: Boolean? = null,
     @SerialName("IsForced") val isForced: Boolean? = null,
+    @SerialName("IsHearingImpaired") val isHearingImpaired: Boolean? = null,
     @SerialName("IsTextSubtitleStream") val isTextSubtitleStream: Boolean? = null,
     @SerialName("DeliveryMethod") val deliveryMethod: String? = null,
     @SerialName("DeliveryUrl") val deliveryUrl: String? = null,
@@ -55,9 +56,7 @@ data class MediaStream(
     @SerialName("Channels") val channels: Int? = null,
     @SerialName("ChannelLayout") val channelLayout: String? = null,
     @SerialName("Profile") val profile: String? = null,
-) {
-    val label: String get() = displayTitle ?: title ?: language ?: codec?.uppercase() ?: "Track ${index + 1}"
-}
+)
 
 @Serializable
 data class MediaSource(

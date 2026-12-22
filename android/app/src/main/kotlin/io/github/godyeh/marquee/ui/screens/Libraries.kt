@@ -30,7 +30,7 @@ fun LibrariesScreen() {
     LazyColumn(state = list, contentPadding = listPadding(), modifier = Modifier.fillMaxSize()) {
         item("title") { PageTitle("Libraries") }
         if (libs == null && error != null) {
-            item("failed") { Box(Modifier.padding(horizontal = LocalMqLayout.current.pad)) { ErrorBox("Couldn't load your libraries.", error, app::reloadViews) } }
+            item("failed") { Box(Modifier.padding(horizontal = LocalMqLayout.current.pad)) { ErrorBox("Couldn’t load your libraries.", error, app::reloadViews) } }
         } else {
             item("tiles") {
                 Arrives(libs != null, waiting = { SkeletonTiles() }) {

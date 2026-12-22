@@ -15,8 +15,11 @@ import androidx.navigation.NavBackStackEntry
 import androidx.navigation.NavHostController
 import io.github.godyeh.marquee.R
 import io.github.godyeh.marquee.core.Item
+import io.github.godyeh.marquee.core.Jellyfin
+import io.github.godyeh.marquee.graph
 import io.github.godyeh.marquee.player.PlayRequest
 import io.github.godyeh.marquee.player.PlayerActivity
+import io.github.godyeh.marquee.player.previewOf
 import kotlinx.coroutines.flow.MutableSharedFlow
 
 /** Library types the app can browse (same set as desktop's Nav). */
@@ -58,7 +61,7 @@ class HeaderInfo {
  * tab bar switches with [tab]: a place opens over Home, so Back from it returns Home.
  */
 @Stable
-class Navigator(private val context: Context, val controller: NavHostController) {
+class Navigator(private val context: Context, val controller: NavHostController, private val jf: Jellyfin?) {
     /** Screens listen for this to scroll to the top. */
     val scrollTop = MutableSharedFlow<String>(extraBufferCapacity = 1)
 
@@ -68,7 +71,7 @@ class Navigator(private val context: Context, val controller: NavHostController)
     /** Artwork that goes along to title pages. */
     val carries = Carries()
 
-    /** The places the tablet's header offers. They light up there while you're in one, or in something opened from it. */
+    /** The places a wide window's header offers. They light up there while you're in one, or in something opened from it. */
     internal var places: Set<String> = emptySet()
 
     fun currentTarget(): String = targetOf(controller.currentBackStackEntry)
@@ -139,7 +142,9 @@ class Navigator(private val context: Context, val controller: NavHostController)
         // The player grows in over the app instead of the system's "another app opens" animation
         // (it runs in its own task, for picture-in-picture).
         val options = ActivityOptions.makeCustomAnimation(context, R.anim.player_open, R.anim.stay)
-        context.startActivity(PlayerActivity.intent(context, request.copy(itemId = it.id)), options.toBundle())
+        // What this screen knows about the title shows in the player at once.
+        val preview = previewOf(jf, context.graph.downloads, it, request.fromStart)
+        context.startActivity(PlayerActivity.intent(context, request.copy(itemId = it.id, preview = preview)), options.toBundle())
     }
 
     fun showActions(it: Item) {

@@ -1,6 +1,7 @@
 package io.github.godyeh.marquee.ui.theme
 
 import android.content.Context
+import android.content.res.Configuration
 import android.database.ContentObserver
 import android.os.Handler
 import android.os.Looper
@@ -22,6 +23,8 @@ import androidx.compose.runtime.setValue
 import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.platform.LocalWindowInfo
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
@@ -48,7 +51,9 @@ private fun layoutFor(width: Dp): MqLayout {
 
 /** "this phone" or "this tablet", for sentences about what's kept on it. */
 @Composable
-fun thisDevice(): String = if (LocalConfiguration.current.smallestScreenWidthDp >= 600) "this tablet" else "this phone"
+fun thisDevice(): String = thisDevice(LocalConfiguration.current)
+
+fun thisDevice(c: Configuration): String = if (c.smallestScreenWidthDp >= 600) "this tablet" else "this phone"
 
 /** Every Material colour role is set from Marquee tokens; none is left at its default (§11, Android). */
 private val MarqueeColors: ColorScheme = darkColorScheme(
@@ -112,6 +117,13 @@ private val MarqueeType = Typography(
     labelSmall = style(MqType.xs2, 600, 1.2f),
 )
 
+/**
+ * How much larger than usual the phone's text size makes small text; 1 or more. For what has to grow with
+ * the words: the room under a card, and marks that sit in a line of text.
+ */
+@Composable
+fun textScale(): Float = with(LocalDensity.current) { maxOf(1f, MqType.sm.toPx() / (MqType.sm.value * density)) }
+
 private val MarqueeShapes = Shapes(
     extraSmall = MqShape.xs,
     small = MqShape.sm,
@@ -152,7 +164,7 @@ private fun reducedMotion(): Boolean {
 
 @Composable
 fun MarqueeTheme(content: @Composable () -> Unit) {
-    val width = LocalConfiguration.current.screenWidthDp.dp
+    val width = with(LocalDensity.current) { LocalWindowInfo.current.containerSize.width.toDp() }
     MaterialTheme(colorScheme = MarqueeColors, motionScheme = MarqueeMotion, typography = MarqueeType, shapes = MarqueeShapes) {
         CompositionLocalProvider(LocalReducedMotion provides reducedMotion(), LocalMqLayout provides remember(width) { layoutFor(width) }, content = content)
     }

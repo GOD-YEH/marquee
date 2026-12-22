@@ -1,6 +1,7 @@
 package io.github.godyeh.marquee.ui
 
 import android.app.Application
+import android.os.SystemClock
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.MutableState
@@ -9,27 +10,33 @@ import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
+import androidx.compose.runtime.snapshotFlow
 import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import androidx.lifecycle.viewmodel.compose.viewModel
 import io.github.godyeh.marquee.MarqueeApp
+import io.github.godyeh.marquee.core.DownloadEntry
 import io.github.godyeh.marquee.core.Item
 import io.github.godyeh.marquee.core.Jellyfin
 import io.github.godyeh.marquee.core.Session
 import io.github.godyeh.marquee.core.Titles
 import io.github.godyeh.marquee.core.UserData
 import io.github.godyeh.marquee.core.fromLastTime
+import io.github.godyeh.marquee.core.fromServer
 import io.github.godyeh.marquee.player.PlaybackBus
+import java.util.concurrent.ConcurrentHashMap
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
-import java.util.concurrent.ConcurrentHashMap
+import kotlinx.coroutines.withTimeoutOrNull
 
 /** Who to sign back in after the server ended the session (§6: server and user already filled in). */
 data class Relogin(val server: String, val serverName: String?, val userName: String)
@@ -89,6 +96,12 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
     var openDownloads by mutableStateOf(false)
     private var toastId = 0L
     private var viewsJob: Job? = null
+    private val shown = MutableStateFlow(false)
+    private var leftAt = 0L
+
+    /** When the server last came back, and how long it's given if it goes again soon after. */
+    private var backAt = -AGAIN_MS
+    private var againIn = 0L
 
     init {
         viewModelScope.launch {
@@ -101,18 +114,45 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
         viewModelScope.launch {
             PlaybackBus.ended.collect { played ->
                 val client = jf ?: return@collect
-                launch { runCatching { titles.store.refresh(client, played) } }
+                launch {
+                    runCatching { titles.store.refresh(client, played) }
+                    learnDownloads(played.mapNotNull(graph.downloads::entry))
+                }
                 refreshKey++
             }
         }
-        // The phone has a network again: screens reload from the server, and offline watching syncs.
         viewModelScope.launch {
-            graph.connection.back.collect {
-                val client = jf ?: return@collect
-                loadViews(client)
-                refreshKey++
+            snapshotFlow { graph.connection.offline }.collect { gone ->
+                val client = jf
+                when {
+                    client == null -> Unit
+                    // Downloads that wait for the server needn't wait any longer.
+                    !gone -> graph.downloads.resume()
+                    // Asked again until it answers, so everything comes back by itself. One that drops out
+                    // again and again is given longer each time.
+                    viewsJob?.isActive != true -> {
+                        againIn = if (SystemClock.elapsedRealtime() - backAt < AGAIN_MS) (againIn * 2).coerceIn(5_000L, AGAIN_MS) else 0
+                        loadViews(client, stale = true, after = againIn)
+                    }
+                }
             }
         }
+        // The phone has a network again: no need to wait.
+        viewModelScope.launch {
+            graph.connection.back.collect { jf?.let { loadViews(it, stale = true) } }
+        }
+    }
+
+    /** Marquee is on screen, or no longer. After a while away, what it shows is asked for again. */
+    fun shown(on: Boolean) {
+        if (on == shown.value) return
+        if (on) {
+            graph.downloads.resume()
+            if (leftAt > 0 && SystemClock.elapsedRealtime() - leftAt > STALE_MS) reload()
+        } else {
+            leftAt = SystemClock.elapsedRealtime()
+        }
+        shown.value = on
     }
 
     private fun start(session: Session) {
@@ -120,34 +160,55 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
         titles = TitleStates()
         client = graph.jellyfin(session, titles.store) { expire(client) }
         jf = client
-        graph.downloads.signedIn(session.server, session.userId)
+        graph.downloads.signedIn(client)
+        viewModelScope.launch {
+            graph.downloads.ready()
+            if (jf === client) learnDownloads(graph.downloads.entries)
+        }
         views = null
         loadViews(client)
     }
 
     /**
-     * Libraries drive the header and Home: last time's first, then the server's. If it can't be
-     * reached, tries again after 5 s, doubling to 60 s (§6).
+     * Where downloads were left shows everywhere, not only in Downloads: without a connection in place
+     * of what the server said last time, and what it hasn't heard of yet until it has.
      */
-    private fun loadViews(client: Jellyfin) {
+    private fun learnDownloads(entries: List<DownloadEntry>) {
+        val (ours, told) = entries.partition { it.unsynced }
+        titles.store.learn(told.map { it.asLeft }, Titles.ON_THIS_DEVICE)
+        titles.store.learn(ours.map { it.asLeft }, titles.store.now())
+    }
+
+    /**
+     * Libraries drive the header and Home: last time's first, then the server's. While it can't be
+     * reached it's asked again after 5 s, doubling to 60 s (§6), and as soon as another request gets
+     * through. [stale]: what's on screen is from before, and is asked for again once the server answers.
+     */
+    private fun loadViews(client: Jellyfin, stale: Boolean = false, after: Long = 0) {
         viewsJob?.cancel()
         viewsError = null
         viewsJob = viewModelScope.launch {
             if (views == null) views = runCatching { fromLastTime { client.views().items } }.getOrNull()
+            delay(after)
+            var missed = stale
             var wait = 5_000L
             while (jf === client) {
+                shown.first { it }
                 try {
-                    views = client.views().items
+                    views = fromServer { client.views().items }
                     viewsError = null
-                    // The server answers: positions from downloads watched without a connection go to
-                    // it, and Continue Watching reloads to show them.
-                    if (graph.downloads.sync(client)) refreshKey++
+                    if (missed) backAt = SystemClock.elapsedRealtime()
+                    // Places from downloads watched without a connection go to the server first, so
+                    // Continue Watching shows them.
+                    if (graph.downloads.sync(client) || missed) refreshKey++
                     return@launch
                 } catch (e: CancellationException) {
                     throw e
                 } catch (e: Exception) {
-                    viewsError = e.message
-                    delay(wait)
+                    missed = true
+                    if (views == null) viewsError = e.message ?: WENT_WRONG
+                    if (graph.connection.offline) withTimeoutOrNull(wait) { snapshotFlow { graph.connection.offline }.first { !it } }
+                    else delay(wait)
                     wait = (wait * 2).coerceAtMost(60_000L)
                 }
             }
@@ -217,7 +278,7 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
             } catch (e: CancellationException) {
                 throw e
             } catch (e: Exception) {
-                notify("Couldn't update $what. ${e.message ?: ""}".trim(), error = true)
+                notify("Couldn’t update $what. ${e.message ?: ""}".trim(), error = true)
             }
         }
     }
@@ -230,6 +291,12 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
         if (toast?.id == id) toast = null
     }
 }
+
+/** What's on screen counts as out of date after this long away from it (as on the web, src/App.tsx). */
+private const val STALE_MS = 10 * 60_000L
+
+/** The longest a server that keeps dropping out is left alone before it's asked again. */
+private const val AGAIN_MS = 5 * 60_000L
 
 val LocalApp = staticCompositionLocalOf<AppViewModel> { error("No AppViewModel") }
 

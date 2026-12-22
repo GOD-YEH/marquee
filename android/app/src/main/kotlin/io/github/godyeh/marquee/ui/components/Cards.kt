@@ -29,8 +29,8 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
-import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.runtime.snapshots.Snapshot
+import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -71,6 +71,7 @@ import io.github.godyeh.marquee.ui.theme.MqShape
 import io.github.godyeh.marquee.ui.theme.MqSize
 import io.github.godyeh.marquee.ui.theme.MqSpace
 import io.github.godyeh.marquee.ui.theme.MqType
+import io.github.godyeh.marquee.ui.theme.textScale
 
 /** Called when a title is opened from the cards inside: Search remembers what was looked for. */
 val LocalOnOpen = staticCompositionLocalOf<() -> Unit> { {} }
@@ -89,7 +90,7 @@ fun ArtMarks(item: Item, modifier: Modifier = Modifier) {
             }
         } else if (left > 0) {
             Box(
-                Modifier.align(Alignment.TopEnd).padding(MqSpace.sp2).height(24.dp).widthIn(min = 24.dp).clip(MqShape.full).background(CountFill).padding(horizontal = MqSpace.sp2),
+                Modifier.align(Alignment.TopEnd).padding(MqSpace.sp2).height(24.dp * textScale()).widthIn(min = 24.dp * textScale()).clip(MqShape.full).background(CountFill).padding(horizontal = MqSpace.sp2),
                 contentAlignment = Alignment.Center,
             ) {
                 Text(left.toString(), color = Color.White, fontSize = MqType.xs2, fontWeight = FontWeight.ExtraBold, maxLines = 1)
@@ -175,7 +176,7 @@ fun ItemCard(item: Item, modifier: Modifier = Modifier, landscape: Boolean = fal
             }
         }
         // Always two lines high, so cards beside each other end level.
-        Column(Modifier.height(MqSize.cardMeta).padding(start = 2.dp, end = 2.dp, top = MqSpace.sp2)) {
+        Column(Modifier.height(MqSize.cardMeta * textScale()).padding(start = 2.dp, end = 2.dp, top = MqSpace.sp2)) {
             Text(title, color = MqColor.text, style = MaterialTheme.typography.titleSmall, maxLines = 1, overflow = TextOverflow.Ellipsis)
             if (meta.isNotEmpty()) Text(meta, color = MqColor.muted, style = MaterialTheme.typography.bodySmall, maxLines = 1, overflow = TextOverflow.Ellipsis)
         }

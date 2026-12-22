@@ -56,14 +56,14 @@ class ServerSearchTest {
 
     @Test fun saysWhenSomethingElseAnswers() {
         server.enqueue(MockResponse().setBody("<html>router</html>"))
-        assertEquals("That address answers, but it isn't a Jellyfin server.", wrong(server.url("/").toString()))
+        assertEquals("That address answers, but it isn’t a Jellyfin server.", wrong(server.url("/").toString()))
         server.enqueue(MockResponse().setResponseCode(404))
-        assertEquals("That address answers, but it isn't a Jellyfin server.", wrong(server.url("/").toString()))
+        assertEquals("That address answers, but it isn’t a Jellyfin server.", wrong(server.url("/").toString()))
     }
 
     @Test fun saysWhenNothingAnswers() {
         val url = server.url("/").toString()
         server.shutdown()
-        assertEquals("Couldn't reach the server.", wrong(url))
+        assertEquals("Couldn’t reach the server.", wrong(url))
     }
 }

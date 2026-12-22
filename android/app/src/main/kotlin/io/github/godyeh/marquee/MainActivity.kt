@@ -56,8 +56,12 @@ class MainActivity : ComponentActivity() {
     override fun onStart() {
         super.onStart()
         graph.updater.checkIfDue()
-        // Downloads that were waiting (or paused by Android) carry on.
-        graph.downloads.resume()
+        app.shown(true)
+    }
+
+    override fun onStop() {
+        app.shown(false)
+        super.onStop()
     }
 
     companion object {

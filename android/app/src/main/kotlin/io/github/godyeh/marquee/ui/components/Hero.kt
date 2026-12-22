@@ -174,7 +174,7 @@ fun heroHeight(): Dp {
 
 /** How far up the page's rows start into the picks, where their shade has turned into the page. */
 @Composable
-fun heroOverlap(): Dp = windowHeight() * if (LocalMqLayout.current.compact) 0.04f else 0.08f
+fun heroOverlap(): Dp = heroHeight() * if (LocalMqLayout.current.compact) 0.055f else 0.097f
 
 /**
  * The picks at the top of Home (components/Hero.tsx), each for 9 seconds. The lit dot fills up as the

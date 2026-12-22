@@ -198,7 +198,7 @@ fun LoginScreen(given: Relogin?) {
                 throw ApiException(
                     e.status,
                     if (e.status != 0) "${e.message} Check the address and port."
-                    else "Couldn't reach a Jellyfin server at $typed. Check the address, and that $device is on the same network.",
+                    else "Couldn’t reach a Jellyfin server at $typed. Check the address, and that $device is on the same network.",
                 )
             }
             val users = runCatching { auth.publicUsers(found.server) }.getOrDefault(emptyList())
@@ -212,9 +212,9 @@ fun LoginScreen(given: Relogin?) {
         }
     }
 
-    fun signIn(name: String, password: String, from: String) = work(from, "Couldn't sign in.") { done(auth.login(server, name, password)) }
+    fun signIn(name: String, password: String, from: String) = work(from, "Couldn’t sign in.") { done(auth.login(server, name, password)) }
 
-    fun startQuick() = work(QUICK, "Couldn't start Quick Connect.") {
+    fun startQuick() = work(QUICK, "Couldn’t start Quick Connect.") {
         quick = try {
             auth.quickConnectStart(server)
         } catch (e: ApiException) {
@@ -326,7 +326,7 @@ fun LoginScreen(given: Relogin?) {
                                 val focus = remember { FocusRequester() }
                                 LaunchedEffect(Unit) { runCatching { focus.requestFocus() } }
                                 Title("Connect to Jellyfin")
-                                Said("Enter your server's address.")
+                                Said("Enter your server’s address.")
                                 MqTextField(
                                     server, { server = it }, "Server address", placeholder = "192.168.1.10 or jellyfin.example.com",
                                     keyboardType = KeyboardType.Uri, imeAction = ImeAction.Go, onIme = ::connect,
@@ -340,7 +340,7 @@ fun LoginScreen(given: Relogin?) {
                                 val firstPerson = remember { FocusRequester() }
                                 val keys = LocalInputModeManager.current.inputMode == InputMode.Keyboard
                                 LaunchedEffect(people != null, keys) { if (keys) runCatching { firstPerson.requestFocus() } }
-                                Title("Who's Watching?")
+                                Title("Who’s Watching?")
                                 Said(where)
                                 FlowRow(
                                     Modifier.fillMaxWidth().heightIn(max = 340.dp).verticalScroll(rememberScrollState()).padding(vertical = MqSpace.sp2),
@@ -409,7 +409,7 @@ fun LoginScreen(given: Relogin?) {
                                 Said(where)
                                 Text(
                                     buildAnnotatedString {
-                                        append("On a phone or computer where you're signed in to Jellyfin, open your user settings, choose ")
+                                        append("On a phone or computer where you’re signed in to Jellyfin, open your user settings, choose ")
                                         withStyle(SpanStyle(fontWeight = FontWeight.Bold)) { append("Quick Connect") }
                                         append(" and enter this code:")
                                     },
@@ -419,7 +419,7 @@ fun LoginScreen(given: Relogin?) {
                                 if (c != null) {
                                     Code(c.code)
                                     Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(MqSpace.sp3)) {
-                                        MqSpinner(18.dp)
+                                        MqSpinner(size = 18.dp)
                                         Text("Waiting for approval…", color = MqColor.muted, style = MaterialTheme.typography.bodySmall)
                                     }
                                 } else {
@@ -577,6 +577,6 @@ private fun Avatar(server: String, user: PublicUser, busy: Boolean = false) {
                 Text(user.name.take(1).uppercase(), color = MqColor.onAccent, fontSize = MqType.xl3, fontWeight = FontWeight.SemiBold)
             }
         }
-        if (busy) MqSpinner(34.dp)
+        if (busy) MqSpinner()
     }
 }

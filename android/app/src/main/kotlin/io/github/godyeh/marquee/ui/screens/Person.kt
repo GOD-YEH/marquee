@@ -97,7 +97,7 @@ fun PersonScreen(id: String, title: String) {
         ) {
             // Over what follows it: the photo crosses the page on its way here from where it was tapped.
             item("head", span = { GridItemSpan(maxLineSpan) }, contentType = "head") { Box(Modifier.zIndex(1f)) { PersonHead(id, title, p, loading = person.loading, flight) } }
-            person.error?.takeIf { p == null }?.let { e -> whole("failed") { ErrorBox("Couldn't load more about $title.", e, person::reload) } }
+            person.error?.takeIf { p == null }?.let { e -> whole("failed") { ErrorBox("Couldn’t load more about $title.", e, person::reload) } }
             whole("section") {
                 Text(
                     "In Your Library", style = MaterialTheme.typography.headlineMedium, color = MqColor.text,
@@ -107,7 +107,7 @@ fun PersonScreen(id: String, title: String) {
             if (credits.data == null) {
                 whole("waiting") {
                     val e = credits.error
-                    if (e != null) ErrorBox("Couldn't load $title's titles.", e, credits::reload) else SkeletonGrid(words, rows = 2)
+                    if (e != null) ErrorBox("Couldn’t load $title’s titles.", e, credits::reload) else SkeletonGrid(words, rows = 2)
                 }
             } else if (titles.isEmpty()) {
                 whole("empty") { EmptyState("Not in your library", text = "None of the movies or shows with $title are in your library.") }

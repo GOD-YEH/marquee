@@ -61,7 +61,7 @@ import androidx.navigation.navArgument
 import io.github.godyeh.marquee.R
 import io.github.godyeh.marquee.core.DownloadState
 import io.github.godyeh.marquee.core.Item
-import io.github.godyeh.marquee.core.TICKS_PER_SECOND
+import io.github.godyeh.marquee.core.inProgress
 import io.github.godyeh.marquee.core.itemLabel
 import io.github.godyeh.marquee.player.PlayRequest
 import io.github.godyeh.marquee.ui.components.MqSheet
@@ -84,8 +84,8 @@ import io.github.godyeh.marquee.ui.theme.MqMotion
 import io.github.godyeh.marquee.ui.theme.MqSpace
 import io.github.godyeh.marquee.ui.theme.thisDevice
 import io.github.godyeh.marquee.update.UpdateNote
-import kotlinx.coroutines.delay
 import kotlin.math.roundToInt
+import kotlinx.coroutines.delay
 
 @Composable
 fun AppRoot() {
@@ -109,7 +109,8 @@ private fun Signed() {
     val app = LocalApp.current
     val context = LocalContext.current
     val controller = rememberNavController()
-    val nav = remember(controller) { Navigator(context, controller) }
+    val jf = LocalJf.current
+    val nav = remember(controller, jf) { Navigator(context, controller, jf) }
     val compact = LocalMqLayout.current.compact
     val backdrop = rememberBackdrop()
     val slide = with(LocalDensity.current) { 28.dp.toPx().roundToInt() }
@@ -172,8 +173,10 @@ private fun NavGraphBuilder.screen(route: String, arguments: List<NamedNavArgume
         }
     }
 
-private suspend fun androidx.compose.ui.input.pointer.PointerInputScope.swallowTouches() = awaitPointerEventScope {
-    while (true) awaitPointerEvent().changes.forEach { it.consume() }
+private suspend fun androidx.compose.ui.input.pointer.PointerInputScope.swallowTouches() {
+    awaitPointerEventScope {
+        while (true) awaitPointerEvent().changes.forEach { it.consume() }
+    }
 }
 
 /**
@@ -280,7 +283,7 @@ private fun ActionsSheet(item: Item, onDismiss: () -> Unit) {
     val canDownload = it.type in Item.DIRECT_PLAY_TYPES && it.canDownload != false
     MqSheet(itemLabel(it), onDismiss) { sheet ->
         if (it.isPlayable) {
-            val resume = it.resumeTicks > 30 * TICKS_PER_SECOND
+            val resume = it.inProgress
             SheetItem(if (resume) "Resume" else "Play", R.drawable.ic_play) { sheet.close { nav.play(it) } }
             if (resume) SheetItem("Play from Start", R.drawable.ic_restart) { sheet.close { nav.play(it, PlayRequest(it.id, fromStart = true)) } }
         }

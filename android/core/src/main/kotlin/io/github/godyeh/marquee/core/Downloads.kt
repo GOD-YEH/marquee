@@ -2,10 +2,21 @@ package io.github.godyeh.marquee.core
 
 import kotlinx.serialization.SerialName
 import kotlinx.serialization.Serializable
+import kotlinx.serialization.json.jsonArray
+import kotlinx.serialization.json.jsonObject
 
-/** Where a download stands, as the Downloads screen shows it. Paused: Android stopped it until the app opens. */
+/** Where a download stands, as the Downloads screen shows it. The names in the saved list are the first version's. */
 @Serializable
-enum class DownloadState { Queued, Downloading, WaitingForWifi, WaitingForNetwork, Retrying, Paused, Done, Failed }
+enum class DownloadState {
+    Queued, Downloading, WaitingForWifi, WaitingForNetwork, Retrying,
+
+    /** Android stopped it until the app opens. */
+    @SerialName("Paused") Stopped,
+
+    /** The person paused it. */
+    @SerialName("Held") Paused,
+    Done, Failed,
+}
 
 /** One subtitle file saved next to a downloaded video, for a Jellyfin stream index. */
 @Serializable
@@ -33,6 +44,8 @@ data class DownloadEntry(
     @SerialName("bytes") val bytes: Long = 0,
     @SerialName("total") val total: Long = 0,
     @SerialName("error") val error: String? = null,
+    /** What tells the server's file apart ([FileFetch]), to go on with the same one after a break. */
+    @SerialName("stamp") val stamp: String? = null,
     @SerialName("subtitles") val subtitles: List<SavedSubtitle> = emptyList(),
     @SerialName("art") val art: String? = null,
     @SerialName("positionTicks") val positionTicks: Long = 0,
@@ -42,9 +55,17 @@ data class DownloadEntry(
     @SerialName("positionAt") val positionAt: Long = 0,
     @SerialName("addedAt") val addedAt: Long = 0,
 ) {
+    /** One person's copy of one title: two people on a phone each have their own. */
+    val key: String get() = "$userId/$itemId"
+
     val done: Boolean get() = state == DownloadState.Done
-    val active: Boolean get() = state != DownloadState.Done && state != DownloadState.Failed
+
+    /** Goes on by itself, now or once it can. */
+    val active: Boolean get() = !done && state != DownloadState.Failed && state != DownloadState.Paused
     val source: MediaSource? get() = item.mediaSources.firstOrNull { it.id == sourceId } ?: item.mediaSources.firstOrNull()
+
+    /** The title as it was left on this phone. */
+    val asLeft: Item get() = item.copy(userData = (item.userData ?: UserData()).copy(playbackPositionTicks = positionTicks, playedPercentage = null, played = played))
 
     /** 0–1 while downloading; null when the size isn't known yet. */
     val fraction: Float? get() = if (total > 0) (bytes.toFloat() / total).coerceIn(0f, 1f) else null
@@ -54,23 +75,67 @@ data class DownloadEntry(
 @Serializable
 data class DownloadIndex(@SerialName("entries") val entries: List<DownloadEntry> = emptyList())
 
+/** Where downloaded titles were left, by [DownloadEntry.key]: saved apart from the list, which is long. */
+@Serializable
+data class DownloadPlaces(@SerialName("places") val places: Map<String, Place> = emptyMap()) {
+    @Serializable
+    data class Place(
+        @SerialName("ticks") val ticks: Long = 0,
+        @SerialName("played") val played: Boolean = false,
+        @SerialName("unsynced") val unsynced: Boolean = false,
+        @SerialName("at") val at: Long = 0,
+    )
+
+    /** [e] with its place, unless the list knows a newer one. */
+    fun put(e: DownloadEntry): DownloadEntry = places[e.key]?.takeIf { it.at >= e.positionAt }
+        ?.let { e.copy(positionTicks = it.ticks, played = it.played, unsynced = it.unsynced, positionAt = it.at) } ?: e
+
+    companion object {
+        fun of(entries: List<DownloadEntry>) = DownloadPlaces(entries.associate { it.key to Place(it.positionTicks, it.played, it.unsynced, it.positionAt) })
+    }
+}
+
+/** What [readDownloads] could read, and whether that's all there was. */
+class SavedDownloads(val entries: List<DownloadEntry>, val whole: Boolean)
+
+/** Reads the Downloads file. One title that can't be read doesn't take the others with it. */
+fun readDownloads(text: String): SavedDownloads {
+    val list = runCatching { MarqueeJson.parseToJsonElement(text).jsonObject.getValue("entries").jsonArray }.getOrNull()
+        // An empty list leaves its (default) entries out.
+        ?: return SavedDownloads(emptyList(), whole = runCatching { MarqueeJson.decodeFromString(DownloadIndex.serializer(), text) }.isSuccess)
+    val read = list.mapNotNull { runCatching { MarqueeJson.decodeFromJsonElement(DownloadEntry.serializer(), it) }.getOrNull() }
+    return SavedDownloads(read, whole = read.size == list.size)
+}
+
+/** A folder name for the title [id] that isn't [taken] (someone else's copy of it, or one being removed). */
+fun downloadFolderName(id: String, taken: (String) -> Boolean): String =
+    generateSequence(1) { it + 1 }.map { if (it == 1) id else "$id-$it" }.first { !taken(it) }
+
 /** Why a download stopped, from the server's HTTP status. */
 fun downloadError(status: Int): String = when (status) {
     401 -> "You were signed out by the server."
-    403 -> "The server doesn't allow downloads for your account."
-    404 -> "The server couldn't find the file."
+    403 -> "The server doesn’t allow downloads for your account."
+    404 -> "The server couldn’t find the file."
     else -> "The server returned an error (HTTP $status)."
 }
 
-/** What a download's line says: "Downloading 42% · 1.2 of 2.8 GB", "Waiting for Wi-Fi"… */
-fun downloadLine(e: DownloadEntry): String = when (e.state) {
+/** "42% of 2.8 GB", or "1.2 GB so far" when the whole size isn't known. */
+private fun soFar(e: DownloadEntry): String =
+    e.fraction?.let { f -> "${(f * 100).toInt()}% of ${formatBytes(e.total)}" } ?: "${formatBytes(e.bytes)} so far"
+
+/** "3m left", "1h 20m left", at [perSecond] bytes a second; empty while that can't be told. */
+fun timeLeft(bytes: Long, perSecond: Long): String =
+    if (bytes <= 0 || perSecond <= 0) "" else formatRuntime((bytes / perSecond).coerceAtLeast(60) * TICKS_PER_SECOND) + " left"
+
+/** What a download's line says: "42% of 2.8 GB · 3m left" (at [perSecond] bytes a second), "Waiting for Wi-Fi"… */
+fun downloadLine(e: DownloadEntry, perSecond: Long = 0): String = when (e.state) {
     DownloadState.Queued -> "Waiting to start"
-    DownloadState.Downloading -> e.fraction?.let { f -> "Downloading ${(f * 100).toInt()}% · ${formatBytes(e.bytes)} of ${formatBytes(e.total)}" }
-        ?: "Downloading · ${formatBytes(e.bytes)}"
+    DownloadState.Downloading -> listOf(soFar(e), timeLeft(e.total - e.bytes, perSecond)).filter { it.isNotEmpty() }.joinToString(" · ")
     DownloadState.WaitingForWifi -> "Waiting for Wi-Fi"
     DownloadState.WaitingForNetwork -> "Waiting for a connection"
-    DownloadState.Retrying -> "Trying again soon"
-    DownloadState.Paused -> e.error ?: "Paused"
+    DownloadState.Retrying -> "Waiting for the server"
+    DownloadState.Stopped -> e.error ?: "Paused"
+    DownloadState.Paused -> if (e.bytes > 0) "Paused · ${soFar(e)}" else "Paused"
     DownloadState.Done -> listOfNotNull(formatRuntime(e.item.runTimeTicks).ifEmpty { null }, formatBytes(e.total)).joinToString(" · ")
     DownloadState.Failed -> e.error ?: "The download stopped."
 }
@@ -125,11 +190,10 @@ fun isDownloadable(item: Item): Boolean =
     item.type in Item.DIRECT_PLAY_TYPES && item.canDownload != false &&
         item.mediaSources.any { it.isRemote != true }
 
-/** Downloads in the order the screen lists them: still downloading first, then by show and episode, or name. */
+/** Downloads in the order the screen lists them: those not here yet first, as they'll come down; then by show and episode, or name. */
 fun sortDownloads(entries: List<DownloadEntry>): List<DownloadEntry> =
-    entries.sortedWith(
-        compareBy<DownloadEntry> { if (it.active || it.state == DownloadState.Failed) 0 else 1 }
-            .thenBy { (it.item.seriesName ?: it.item.name).lowercase() }
+    entries.filter { !it.done }.sortedBy { it.addedAt } + entries.filter { it.done }.sortedWith(
+        compareBy<DownloadEntry> { (it.item.seriesName ?: it.item.name).lowercase() }
             .thenBy { it.item.parentIndexNumber ?: 0 }
             .thenBy { it.item.indexNumber ?: 0 },
     )
@@ -138,14 +202,18 @@ fun sortDownloads(entries: List<DownloadEntry>): List<DownloadEntry> =
 enum class PositionSync { Send, Adopt, Nothing }
 
 /**
- * The newer place wins: what was watched on this phone without a connection goes to the server,
- * unless the title was played somewhere else since, in which case the phone takes the server's.
- * [serverPlayedAt] is the server's last-played time (ms), if it has one.
+ * The newer place wins. What was watched on this phone without a connection goes to the server, unless
+ * the title was played somewhere else since; what was watched elsewhere comes to the phone. [there] is
+ * the server's title, asked for at [asked] (ms): what was played here since then is newer.
  */
-fun positionSync(e: DownloadEntry, serverPlayedAt: Long?): PositionSync = when {
-    !e.unsynced -> PositionSync.Nothing
-    serverPlayedAt != null && serverPlayedAt > e.positionAt -> PositionSync.Adopt
-    else -> PositionSync.Send
+fun positionSync(e: DownloadEntry, there: Item, asked: Long): PositionSync {
+    val data = there.userData ?: return PositionSync.Nothing
+    val playedAt = isoMillis(data.lastPlayedDate)
+    return when {
+        e.unsynced -> if (playedAt != null && playedAt > e.positionAt) PositionSync.Adopt else PositionSync.Send
+        e.positionAt >= asked || (there.resumeTicks == e.positionTicks && there.played == e.played) -> PositionSync.Nothing
+        else -> PositionSync.Adopt
+    }
 }
 
 /** Jellyfin's dates ("2026-12-19T08:00:15.7580000Z") in ms, or null. */
@@ -162,7 +230,8 @@ fun nextDownloadedEpisode(entries: List<DownloadEntry>, episode: Item): Item? {
         .filter { e ->
             val s = e.parentIndexNumber ?: return@filter false
             val i = e.indexNumber ?: return@filter false
-            s > season || (s == season && i > index)
+            // After the last special there's nothing, rather than the show from its start.
+            (season != 0 && s > season) || (s == season && i > index)
         }
         .minWithOrNull(compareBy<Item> { it.parentIndexNumber }.thenBy { it.indexNumber })
 }

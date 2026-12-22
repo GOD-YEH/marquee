@@ -1,0 +1,9 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- The app icon's M alone, for the status bar and notifications (the system tints it). -->
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="24dp" android:height="24dp"
+    android:viewportWidth="52" android:viewportHeight="52">
+    <path android:pathData="M9.78,40.15 L9.78,11.85 L26,31.74 L42.22,11.85 L42.22,40.15"
+        android:strokeColor="#FFFFFFFF" android:strokeWidth="12.3"
+        android:strokeLineCap="round" android:strokeLineJoin="round" />
+</vector>

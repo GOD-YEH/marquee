@@ -3,6 +3,7 @@ package io.github.godyeh.marquee.ui
 import androidx.compose.animation.EnterExitState
 import androidx.compose.animation.core.Transition
 import androidx.compose.animation.core.animateFloat
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.SideEffect
@@ -11,6 +12,7 @@ import androidx.compose.runtime.State
 import androidx.compose.runtime.compositionLocalOf
 import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
@@ -29,7 +31,6 @@ import androidx.compose.ui.unit.Constraints
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.util.lerp
-import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.navigation.NavBackStackEntry
 import io.github.godyeh.marquee.core.Art
 import io.github.godyeh.marquee.ui.theme.MqMotion
@@ -213,12 +214,12 @@ fun rememberFlight(corner: Dp = 0.dp): Flight {
     val screen = LocalScreen.current
     val carried = remember(screen) { screen?.let { carries.of(it.entry.id) } }
     if (screen == null) {
-        val one = remember { mutableStateOf(1f) }
+        val one = remember { mutableFloatStateOf(1f) }
         return remember { Flight(carries, null, null, one, one, one, rounded) { false } }
     }
     val t = screen.transition
     val going = t.animateFloat({ MqMotion.moving() }, label = "artwork") { if (it == EnterExitState.Visible) 1f else 0f }
-    val cover = t.animateFloat({ MqMotion.fading(MqMotion.base) }, label = "card's picture") { if (it == EnterExitState.Visible) 0f else 1f }
+    val cover = t.animateFloat({ MqMotion.fading(MqMotion.base) }, label = "card’s picture") { if (it == EnterExitState.Visible) 0f else 1f }
     val words = t.animateFloat(
         { if (targetState == EnterExitState.Visible) MqMotion.arriving(delay = 100) else MqMotion.fading(MqMotion.press) },
         label = "words",

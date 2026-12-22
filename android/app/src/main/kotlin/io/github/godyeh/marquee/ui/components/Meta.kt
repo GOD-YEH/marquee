@@ -55,6 +55,7 @@ import io.github.godyeh.marquee.ui.theme.MqMotion
 import io.github.godyeh.marquee.ui.theme.MqShape
 import io.github.godyeh.marquee.ui.theme.MqSpace
 import io.github.godyeh.marquee.ui.theme.MqType
+import io.github.godyeh.marquee.ui.theme.textScale
 import java.util.Locale
 import kotlin.math.roundToInt
 
@@ -81,7 +82,7 @@ fun MetaLine(it: Item, modifier: Modifier = Modifier, whole: Boolean = false, ge
         it.communityRating?.takeIf { r -> r > 0 }?.let { r ->
             val v = String.format(Locale.US, "%.1f", r)
             Row(Modifier.clearAndSetSemantics { contentDescription = "Rated $v" }, verticalAlignment = Alignment.CenterVertically) {
-                Icon(painterResource(R.drawable.ic_star), contentDescription = null, tint = MqColor.accent, modifier = Modifier.size(14.dp))
+                Icon(painterResource(R.drawable.ic_star), contentDescription = null, tint = MqColor.accent, modifier = Modifier.size(14.dp * textScale()))
                 Spacer(Modifier.width(MqSpace.sp1))
                 Text(v, color = MqColor.accent, fontSize = MqType.sm, fontWeight = FontWeight.Bold)
             }
