@@ -7,6 +7,7 @@ import okhttp3.Response
 import java.io.File
 import java.io.FileOutputStream
 import java.io.IOException
+import java.io.RandomAccessFile
 import kotlin.math.exp
 
 /** How fetching a file ended. */
@@ -27,6 +28,12 @@ const val CANT_SAVE = "The file couldn’t be saved."
 
 private const val PART = ".part"
 private const val TELL_NS = 500_000_000L
+
+/**
+ * What came down goes onto the storage for good each time this much has. When the phone goes off all of
+ * a sudden, the end of a partial file can be blank, so then this much of it is fetched again ([cutLooseEnd]).
+ */
+private const val LOOSE_BYTES = 32_000_000L
 private val CONTENT_RANGE = Regex("""bytes (\d+)-\d+/(\d+|\*)""")
 
 /**
@@ -119,6 +126,7 @@ class FileFetch(
             val input = body.byteStream()
             val buffer = ByteArray(256 * 1024)
             var bytes = from
+            var safe = from
             var told = System.nanoTime()
             while (true) {
                 val n = input.read(buffer)
@@ -126,10 +134,14 @@ class FileFetch(
                 // What goes wrong here is the storage, not the connection.
                 try {
                     out.write(buffer, 0, n)
+                    bytes += n
+                    if (bytes - safe >= LOOSE_BYTES) {
+                        out.fd.sync()
+                        safe = bytes
+                    }
                 } catch (e: IOException) {
                     return Fetched.Failed(if (isFull(e)) NO_ROOM else CANT_SAVE)
                 }
-                bytes += n
                 got += n
                 val now = System.nanoTime()
                 if (now - told >= TELL_NS) {
@@ -160,6 +172,15 @@ class FileFetch(
 
     private fun isFull(e: IOException): Boolean = e.message?.let { "ENOSPC" in it || "No space left" in it } == true
 }
+
+/** The partial file of [target], after the app was cut off in the middle of it: its end may never have reached the storage. */
+fun cutLooseEnd(target: File) {
+    val part = File(target.path + PART)
+    if (part.length() > 0) runCatching { RandomAccessFile(part, "rw").use { it.setLength((it.length() - LOOSE_BYTES).coerceAtLeast(0)) } }
+}
+
+/** How much of [target] has come down so far. */
+fun partSize(target: File): Long = File(target.path + PART).length()
 
 /** How fast a file comes down, evened out over some seconds. */
 class Speed {

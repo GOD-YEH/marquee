@@ -11,6 +11,7 @@ import { Updater } from './updater';
 import { PICTURE_MODES, type AppCommand, type GlassLayout, type OverlayCommand, type OverlayState, type PlayRequest, type PlayerEvent, type PictureMode, type Session, type Settings, type WindowState } from './types';
 import { withChoice, type AudioChoice, type SubChoice } from './tracks';
 import { mpvInputConf } from './keys';
+import { saveFile } from './saveFile';
 import { MacControls } from './macControls';
 import { glassAvailable } from './macGlass';
 
@@ -84,20 +85,9 @@ function loadSettings(): Settings {
   return full;
 }
 
-/**
- * Written beside the old file, then renamed over it, so a crash or a full disk halfway can't leave
- * half a file (which would read as a first run, and lose every setting).
- */
 function saveSettings(s: Settings) {
   settingsCache = s;
-  const next = `${settingsFile()}.new`;
-  try {
-    fs.mkdirSync(dataDir(), { recursive: true });
-    fs.writeFileSync(next, JSON.stringify(s, null, 2));
-    fs.renameSync(next, settingsFile());
-  } catch (e) {
-    console.error('Saving the settings failed:', e);
-  }
+  saveFile(settingsFile(), JSON.stringify(s, null, 2));
 }
 
 /** Saves a show's audio and/or subtitle choice. */
@@ -275,10 +265,25 @@ const downloads = new Downloads({
   authHeader,
   // The Mac app's in-page player can't read subtitles from inside the file; mpv can.
   saveEmbeddedSubtitles: process.platform === 'darwin',
-  emit: (info) => {
-    if (win && !win.isDestroyed()) win.webContents.send('downloads:changed', info);
+  emit: (info) => tellDownloads('downloads:changed', info),
+  patch: (patch) => tellDownloads('downloads:patch', patch),
+  busy: (on) => {
+    if (on) downloading ??= powerSaveBlocker.start('prevent-app-suspension');
+    else if (downloading != null) {
+      powerSaveBlocker.stop(downloading);
+      downloading = undefined;
+    }
   },
 });
+/** Keeps the computer from falling asleep while a file comes down (its screen may). */
+let downloading: number | undefined;
+
+function tellDownloads(what: string, news: unknown) {
+  if (!win || win.isDestroyed()) return;
+  win.webContents.send(what, news);
+  // How far they are, on the Dock icon or the taskbar button.
+  win.setProgressBar(downloads.progress());
+}
 
 const playback = new Playback({
   version: app.getVersion(),
@@ -586,13 +591,15 @@ ipcMain.handle('session:get', async () => {
 });
 ipcMain.handle('session:set', (_e, s: Session | null) => {
   const saved = saveSession(s);
-  // Someone else's downloads wait for them; the new person's carry on.
-  if (s) downloads.kick();
+  // Someone else's downloads wait for them; the new person's go on.
+  if (s) downloads.resume();
   else downloads.stop();
   return saved;
 });
 ipcMain.handle('downloads:info', () => downloads.info());
 ipcMain.handle('downloads:start', (_e, itemId: string, sourceId?: string) => downloads.start(String(itemId), sourceId ? String(sourceId) : undefined));
+ipcMain.handle('downloads:pause', (_e, itemId: string) => downloads.pause(String(itemId)));
+ipcMain.handle('downloads:resume', (_e, itemId: string) => downloads.resumeOne(String(itemId)));
 ipcMain.handle('downloads:remove', (_e, itemId: string) => downloads.remove(String(itemId)));
 ipcMain.handle('downloads:sync', () => downloads.sync());
 ipcMain.handle('downloads:local', (_e, itemId: string) => downloads.local(String(itemId)));
@@ -601,7 +608,7 @@ ipcMain.on('downloads:position', (_e, itemId: string, ticks: number, synced: boo
   if (Number.isFinite(ticks)) downloads.savePosition(String(itemId), Number(ticks), !!synced);
 });
 ipcMain.handle('downloads:show', async (_e, itemId?: string): Promise<string | null> => {
-  const local = itemId ? downloads.local(String(itemId)) : null;
+  const local = itemId ? await downloads.local(String(itemId)) : null;
   if (local) return (shell.showItemInFolder(local.path), null);
   const e = itemId ? downloads.entry(String(itemId)) : undefined;
   const folder = e?.folder && fs.existsSync(e.folder) ? e.folder : downloadFolder();
@@ -629,7 +636,7 @@ ipcMain.handle('downloads:choose-folder', async () => {
     return { folder: null, error: `Marquee can’t save to ${folder}. Choose a folder you can change.` };
   }
   saveSettings({ ...loadSettings(), downloadFolder: folder });
-  win?.webContents.send('downloads:changed', downloads.info());
+  tellDownloads('downloads:changed', downloads.info());
   return { folder };
 });
 ipcMain.handle('tracks:get', (_e, seriesId: string) => loadSettings().trackMemory?.[seriesId] ?? null);
@@ -789,16 +796,20 @@ if (isFirstInstance)
     // keychain may ask for a password first, and nothing would show until it was answered.
     // Downloads left waiting when Marquee last closed carry on after that.
     sessionReady = loadSession();
-    void sessionReady.then(() => downloads.kick());
+    void sessionReady.then(() => downloads.resume());
     setAppMenu();
     createWindow();
     started = true;
     updater.start();
     powerMonitor.on('shutdown', () => (poweringOff = true));
+    // One that was cut off by the computer falling asleep needn't wait its turn to try again.
+    powerMonitor.on('resume', () => downloads.resume());
     // Dev-only: preview the player UI with any URL/file mpv can open, no Jellyfin needed.
     const testUrl = process.env.MARQUEE_TEST_URL;
     if (testUrl) playback.playTest(testUrl, 'Big Test Pattern').catch((e) => console.error(e));
   });
+// A drive may have come or gone meanwhile, or a downloaded file been moved.
+app.on('browser-window-focus', () => void downloads.look());
 // On a Mac an app stays open without a window (downloads carry on, and the Dock icon opens it again).
 app.on('window-all-closed', () => {
   if (process.platform !== 'darwin') app.quit();
@@ -825,6 +836,6 @@ app.on('before-quit', (e) => {
 // mpv is a separate program: never leave it running after Marquee has gone.
 app.on('will-quit', () => {
   playback.kill();
-  // The download in progress carries on from where it stopped next time.
+  // The download in progress goes on from where it stopped next time.
   downloads.stop();
 });

@@ -1,5 +1,5 @@
 import { contextBridge, ipcRenderer } from 'electron';
-import type { AppCommand, DownloadsInfo, GlassLayout, LocalMedia, OverlayCommand, OverlayState, PlayRequest, PlayerEvent, Session, Settings } from './types';
+import type { AppCommand, DownloadPatch, DownloadsInfo, GlassLayout, LocalMedia, OverlayCommand, OverlayState, PlayRequest, PlayerEvent, Session, Settings } from './types';
 import type { TrackMemory } from './tracks';
 import type { UpdateState } from './types';
 
@@ -56,6 +56,9 @@ const api = {
     info: (): Promise<DownloadsInfo> => ipcRenderer.invoke('downloads:info'),
     /** Starts downloading an item (or tries a stopped one again). Resolves to why it couldn't, or null. */
     start: (itemId: string, sourceId?: string): Promise<string | null> => ipcRenderer.invoke('downloads:start', itemId, sourceId),
+    pause: (itemId: string): Promise<void> => ipcRenderer.invoke('downloads:pause', itemId),
+    /** Goes on with one that was paused or stopped, or tries again now instead of later. */
+    resume: (itemId: string): Promise<void> => ipcRenderer.invoke('downloads:resume', itemId),
     /** Removes a download, or cancels one on its way. */
     remove: (itemId: string): Promise<void> => ipcRenderer.invoke('downloads:remove', itemId),
     /** Asks where new downloads should go. Resolves to the folder chosen, null if the dialog was closed, or an error. */
@@ -66,7 +69,7 @@ const api = {
     sync: (): Promise<boolean> => ipcRenderer.invoke('downloads:sync'),
     /** The in-page player (Mac): a downloaded title's files, or null. */
     local: (itemId: string): Promise<LocalMedia | null> => ipcRenderer.invoke('downloads:local', itemId),
-    /** The in-page player (Mac): where a downloaded title was left, and whether the server heard. */
+    /** The in-page player (Mac): where a downloaded title was left, told again once the server has heard. */
     savePosition: (itemId: string, positionTicks: number, synced: boolean) => ipcRenderer.send('downloads:position', itemId, positionTicks, synced),
     /** The in-page player (Mac): the downloaded episode after this one, for Up Next offline. */
     nextEpisode: (item: unknown): Promise<any | null> => ipcRenderer.invoke('downloads:next', item),
@@ -75,6 +78,14 @@ const api = {
       ipcRenderer.on('downloads:changed', fn);
       return () => {
         ipcRenderer.off('downloads:changed', fn);
+      };
+    },
+    /** One came further down, or was left somewhere else: twice a second while a file comes, so it's sent on its own. */
+    onPatch: (cb: (patch: DownloadPatch) => void) => {
+      const fn = (_: unknown, patch: DownloadPatch) => cb(patch);
+      ipcRenderer.on('downloads:patch', fn);
+      return () => {
+        ipcRenderer.off('downloads:patch', fn);
       };
     },
   },

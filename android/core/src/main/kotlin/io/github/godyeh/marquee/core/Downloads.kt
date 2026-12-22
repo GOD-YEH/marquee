@@ -48,6 +48,8 @@ data class DownloadEntry(
     @SerialName("stamp") val stamp: String? = null,
     @SerialName("subtitles") val subtitles: List<SavedSubtitle> = emptyList(),
     @SerialName("art") val art: String? = null,
+    /** Its intro, credits and so on as the server marked them, for Skip without a connection. Null until it has been asked. */
+    @SerialName("segments") val segments: List<MediaSegment>? = null,
     @SerialName("positionTicks") val positionTicks: Long = 0,
     @SerialName("played") val played: Boolean = false,
     @SerialName("unsynced") val unsynced: Boolean = false,
@@ -113,10 +115,9 @@ fun downloadFolderName(id: String, taken: (String) -> Boolean): String =
 
 /** Why a download stopped, from the server's HTTP status. */
 fun downloadError(status: Int): String = when (status) {
-    401 -> "You were signed out by the server."
     403 -> "The server doesn’t allow downloads for your account."
     404 -> "The server couldn’t find the file."
-    else -> "The server returned an error (HTTP $status)."
+    else -> httpMessage(status)
 }
 
 /** "42% of 2.8 GB", or "1.2 GB so far" when the whole size isn't known. */

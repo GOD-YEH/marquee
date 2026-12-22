@@ -1,10 +1,10 @@
 // Downloads on the desktop (docs/STANDARDS.md §11): movies and episodes saved to a folder the user
-// picks, to watch without a connection. One file at a time, from where it stopped (an HTTP range on
-// "<name>.part"), with its subtitles and artwork beside it. The list lives in userData/downloads.json;
-// each person signed in sees only their own. Where a download was left is kept here and sent to the
-// server once it answers ("the newer place wins"). The same design as Android's download/Downloads.kt.
+// picks, to watch without a connection. One file at a time, going on from where it stopped
+// (electron/fileFetch.ts) and trying as long as it takes while the server is away, with subtitles,
+// artwork and what can be skipped beside it. The list lives in userData/downloads.json; each person
+// signed in sees only their own. Where a download was left is kept here and sent to the server once it
+// answers ("the newer place wins"). The same design as Android's download/Downloads.kt.
 import { net } from 'electron';
-import { once } from 'node:events';
 import fs from 'node:fs';
 import path from 'node:path';
 import { Readable } from 'node:stream';
@@ -12,59 +12,80 @@ import {
   containerExt,
   downloadBaseName,
   downloadError,
-  downloadTitle,
+  downloadKey,
   formatBytes,
   isActive,
+  isComing,
   isDownloadable,
   nextDownloadedEpisode,
+  placeOf,
   positionSync,
+  readDownloads,
   subtitlesToSave,
+  withPlace,
 } from './downloadRules';
-import { REQUEST_TIMEOUT_MS, fetchJson } from './http';
-import type { DownloadEntry, DownloadsInfo, LocalMedia, Session } from './types';
+import { cutLooseEnd, FileFetch, partSize, patiently, retryAfter, sizeOf, Speed, type Fetched } from './fileFetch';
+import { fetchJson, isUnreachable, REQUEST_TIMEOUT_MS } from './http';
+import { saveFile } from './saveFile';
+import type { DownloadEntry, DownloadPatch, DownloadPlace, DownloadsInfo, LocalMedia, Session } from './types';
 
 /** The address scheme the app serves downloaded files on (videos, subtitles, artwork). */
 export const MEDIA_SCHEME = 'marquee-media';
 
 /** Kept free on the disk beyond what downloads need. */
 const SPARE_BYTES = 500e6;
-/** Tries before a download that can't reach the server is marked as stopped. */
+/** Times in a row the server may answer with an error before a download stops and waits for Try Again. */
 const MAX_TRIES = 6;
-/** No data for this long means the connection has stalled: it's dropped and tried again. */
-const STALL_MS = 60_000;
+/** A place saved this recently is still being watched: the player tells the server itself. */
+const WATCHING_MS = 15_000;
+/** How long after a download its intro and credits may still turn up on the server, which looks for them overnight. */
+const MARKING_MS = 7 * 24 * 60 * 60_000;
 /** The details a download keeps, for its page offline and for matching tracks. */
 const ITEM_FIELDS = 'Overview,Genres,MediaSources,MediaStreams,Chapters,CanDownload,PrimaryImageAspectRatio';
 
-type Outcome = { kind: 'done'; size: number } | { kind: 'retry' } | { kind: 'gone' } | { kind: 'fail'; why: string };
+const GONE = 'The file isn’t on this computer any more.';
+
+interface Options {
+  /** downloads.json */
+  file: string;
+  /** Where new downloads go. */
+  folder: () => string;
+  session: () => Session | null;
+  authHeader: (s: Session) => string;
+  /** The player can't read subtitles from inside the file (the Mac app's in-page player), so those are saved too. */
+  saveEmbeddedSubtitles: boolean;
+  /** The list changed: tell the screens. */
+  emit: (info: DownloadsInfo) => void;
+  /** One came further down, or was left somewhere else. */
+  patch: (patch: DownloadPatch) => void;
+  /** A file is coming down (or no longer): the computer shouldn't fall asleep over it. */
+  busy: (on: boolean) => void;
+}
 
 export class Downloads {
-  private all: DownloadEntry[];
+  private all: DownloadEntry[] = [];
   private running = false;
-  /** kick() was called while the worker ran, so it looks once more before it rests. */
-  private again = false;
   private wakeUp?: () => void;
   private tries = new Map<string, number>();
-  /** The download being fetched, so removing it (or quitting) can stop it. */
-  private current?: { itemId: string; ctl: AbortController; why?: 'gone' | 'stop' | 'stall' };
-  /** Set by stop() (quitting, signing out) until the next kick(). */
+  /** The download being fetched, so pausing or removing it (or quitting) can stop it. */
+  private current?: { key: string; fetch: FileFetch; over: Promise<unknown> };
+  private perSecond = 0;
+  private free = 0;
+  /** Set by stop() (quitting, signing out) until the next resume(). */
   private stopped = false;
-  private emitTimer?: NodeJS.Timeout;
+  private starting = new Set<string>();
+  private removing = new Set<Promise<void>>();
+  private looking?: Promise<void>;
+  private syncing?: Promise<boolean>;
+  /** Titles whose subtitles and artwork are coming down now. */
+  private extras = new Map<string, Promise<void>>();
+  /** Subtitles, artwork and segments the server had none of: not asked for again until the next start. */
+  private noLuck = new Set<string>();
+  /** The partial files can be gone on with. */
+  private ready: Promise<unknown>;
 
-  constructor(
-    private opts: {
-      /** downloads.json */
-      file: string;
-      /** Where new downloads go. */
-      folder: () => string;
-      session: () => Session | null;
-      authHeader: (s: Session) => string;
-      /** The player can't read subtitles from inside the file (the Mac app's in-page player), so those are saved too. */
-      saveEmbeddedSubtitles: boolean;
-      /** The list changed: tell the screens. */
-      emit: (info: DownloadsInfo) => void;
-    },
-  ) {
-    this.all = this.load().map((e) => (e.state === 'done' || e.state === 'failed' ? e : { ...e, state: 'queued' as const }));
+  constructor(private opts: Options) {
+    this.ready = Promise.all(this.load().map(cutLooseEnd)).then(() => this.look());
   }
 
   // ---------- Reading the list ----------
@@ -86,25 +107,39 @@ export class Downloads {
     return this.entries().find((e) => e.itemId === itemId);
   }
 
-  info(): DownloadsInfo {
-    return { entries: this.entries(), folder: this.opts.folder(), freeBytes: freeBytes(this.opts.folder()) };
+  private snapshot(): DownloadsInfo {
+    return { entries: this.entries(), perSecond: this.perSecond, folder: this.opts.folder(), freeBytes: this.free };
   }
 
-  /** A downloaded title ready to play, or null when it isn't here (yet). */
-  local(itemId: string): LocalMedia | null {
+  /** As it's known now. A drive can take its time to answer: what it says comes after. */
+  info(): DownloadsInfo {
+    void this.look().then(() => this.measure());
+    return this.snapshot();
+  }
+
+  /** How much of what's still coming is here, 0 to 1, or -1 when nothing is on its way. */
+  progress(): number {
+    const coming = this.entries().filter(isActive);
+    const total = coming.reduce((n, e) => n + e.total, 0);
+    return total > 0 ? coming.reduce((n, e) => n + e.bytes, 0) / total : -1;
+  }
+
+  /** A downloaded title ready to play, or null when it isn't here (yet, or any more). */
+  async local(itemId: string): Promise<LocalMedia | null> {
     const e = this.entry(itemId);
     if (!e || e.state !== 'done') return null;
     const file = path.join(e.folder, e.file);
-    if (!isFile(file)) return null;
+    if (!(await isFile(file))) {
+      void this.look();
+      return null;
+    }
     const url = (name: string) => `${MEDIA_SCHEME}://dl/${encodeURIComponent(e.itemId)}/${encodeURIComponent(name)}`;
-    return {
-      entry: e,
-      url: url(e.file),
-      path: file,
-      subtitles: e.subtitles
-        .filter((x) => isFile(path.join(e.folder, x.file)))
-        .map((x) => ({ index: x.index, url: url(x.file), path: path.join(e.folder, x.file), format: path.extname(x.file).slice(1) })),
-    };
+    const subtitles: LocalMedia['subtitles'] = [];
+    for (const x of e.subtitles) {
+      const at = path.join(e.folder, x.file);
+      if (await isFile(at)) subtitles.push({ index: x.index, url: url(x.file), path: at, format: path.extname(x.file).slice(1) });
+    }
+    return { entry: e, url: url(e.file), path: file, subtitles };
   }
 
   /** The downloaded episode after this one, for Up Next without a connection. */
@@ -112,22 +147,36 @@ export class Downloads {
     return nextDownloadedEpisode(this.entries(), item);
   }
 
-  // ---------- Starting ----------
+  // ---------- Starting, pausing, removing ----------
 
-  /** Starts downloading an item (the version `sourceId`, or its first). Returns why it couldn't, or null once it's on its way. */
+  /**
+   * Starts downloading an item (the version `sourceId`, or its first). Returns why it couldn't, or null
+   * once it's on its way. One that stopped or was paused goes on from what's here; one that's already
+   * coming down, or here, is left as it is.
+   */
   async start(itemId: string, sourceId?: string): Promise<string | null> {
     const s = this.opts.session();
     if (!s) return 'Sign in to download.';
     const had = this.entry(itemId);
-    if (had && had.state !== 'failed') return null;
-    // Trying a stopped one again carries on from what it already has.
     if (had) {
-      this.tries.delete(itemId);
-      this.change(itemId, (e) => ({ ...e, state: 'queued', error: undefined }));
-      this.kick();
-      return null;
+      if (had.state !== 'failed' && had.state !== 'paused') return null;
+      if (!sourceId || sourceId === had.sourceId) {
+        this.resumeOne(itemId);
+        return null;
+      }
+      this.forget(had); // another version now
     }
+    const key = downloadKey({ userId: s.userId, itemId });
+    if (this.starting.has(key)) return null;
+    this.starting.add(key);
+    try {
+      return await this.add(s, itemId, sourceId);
+    } finally {
+      this.starting.delete(key);
+    }
+  }
 
+  private async add(s: Session, itemId: string, sourceId?: string): Promise<string | null> {
     let item: any;
     try {
       item = await this.api(s, `/Items/${encodeURIComponent(itemId)}?userId=${s.userId}&fields=${ITEM_FIELDS}`);
@@ -136,31 +185,32 @@ export class Downloads {
     }
     if (item?.CanDownload === false) return 'The server doesn’t allow downloads for your account.';
     if (!isDownloadable(item)) return 'This title can’t be downloaded.';
-    const sources: any[] = item.MediaSources || [];
-    const source = sources.find((m) => m.Id === sourceId && !m.IsRemote) || sources.find((m) => !m.IsRemote);
+    const files: any[] = (item.MediaSources || []).filter((m: any) => !m.IsRemote);
+    const source = files.find((m) => m.Id === sourceId) || files[0];
 
     const root = this.opts.folder();
+    const cant = `Marquee can’t save to ${root}. Choose another folder in Settings.`;
     try {
-      fs.mkdirSync(root, { recursive: true });
+      await fs.promises.mkdir(root, { recursive: true });
     } catch {
-      return `Marquee can’t save to ${root}. Choose another folder in Settings.`;
+      return cant;
     }
     // Room for this one and what the others still have to bring.
     const size = Number(source.Size) || 0;
-    const pending = this.entries()
-      .filter(isActive)
-      .reduce((n, e) => n + Math.max(0, e.total - e.bytes), 0);
-    const free = freeBytes(root);
+    const pending = this.all.filter(isComing).reduce((n, e) => n + Math.max(0, e.total - e.bytes), 0);
+    const free = await freeBytes(root);
     if (size + pending + SPARE_BYTES > free)
       return `There isn’t enough space: ${item.Name} needs ${formatBytes(size)} and ${formatBytes(Math.max(0, free - pending))} is free.`;
 
     const base = downloadBaseName(item);
-    const folder = this.freeFolder(root, base);
+    let folder: string;
     try {
-      fs.mkdirSync(folder, { recursive: true });
+      folder = await this.freeFolder(root, base);
+      await fs.promises.mkdir(folder, { recursive: true });
     } catch {
-      return `Marquee can’t save to ${root}. Choose another folder in Settings.`;
+      return cant;
     }
+    if (this.opts.session()?.userId !== s.userId) return null; // signed out meanwhile
     const entry: DownloadEntry = {
       itemId: item.Id,
       server: s.server,
@@ -179,239 +229,44 @@ export class Downloads {
       positionAt: Date.now(),
       addedAt: Date.now(),
     };
-    this.update([...this.all.filter((e) => !(this.mine(e, s) && e.itemId === item.Id)), entry]);
+    this.update([...this.all.filter((e) => downloadKey(e) !== downloadKey(entry)), entry]);
     this.kick();
-    // Artwork now, for the Downloads page; subtitles once the video is here (the server may have to read the whole file for them).
-    void this.fetchArt(s, entry);
+    void this.fetchExtras(s, entry);
     return null;
   }
 
-  /** A folder named after the title in `root` that no other download uses: "Low Tide (2023)", else "Low Tide (2023) 2"… */
-  private freeFolder(root: string, base: string): string {
+  /**
+   * A folder in `root` for the title: "Low Tide (2023)", else "Low Tide (2023) 2"… Never one that
+   * something else is in: the folder may be the person's own library, with a file of the same name.
+   */
+  private async freeFolder(root: string, base: string): Promise<string> {
+    // One just removed may be about to go.
+    await Promise.all(this.removing);
     const taken = new Set(this.all.map((e) => path.resolve(e.folder)));
     for (let n = 1; ; n++) {
       const dir = path.join(root, n === 1 ? base : `${base} ${n}`);
-      if (!taken.has(path.resolve(dir))) return dir;
+      const inIt = await fs.promises.readdir(dir).catch((e) => (e?.code === 'ENOENT' ? [] : ['?']));
+      if (!inIt.length && !taken.has(path.resolve(dir))) return dir;
     }
   }
 
-  // ---------- The worker: one download at a time while any is waiting ----------
+  /** Goes on with one that was paused, stopped or is waiting to try again, from what's here already. */
+  resumeOne(itemId: string) {
+    const e = this.entry(itemId);
+    if (!e || e.state === 'done' || e.state === 'downloading') return;
+    this.tries.delete(downloadKey(e));
+    this.change(downloadKey(e), { state: 'queued', error: undefined });
+    this.kick();
+  }
 
-  /** Starts the worker if it isn't running, or wakes it (sign-in, a new download, the network back). */
-  kick() {
-    this.stopped = false;
+  pause(itemId: string) {
+    const e = this.entry(itemId);
+    if (!e || !isActive(e)) return;
+    this.change(downloadKey(e), { state: 'paused', error: undefined });
+    if (this.current?.key === downloadKey(e)) this.current.fetch.cancel();
+    // Another may be waiting behind it.
     this.wakeUp?.();
-    if (this.running) {
-      this.again = true;
-      return;
-    }
-    this.running = true;
-    this.again = false;
-    this.work().then(
-      () => {
-        this.running = false;
-        // Something was added just as the worker found nothing left to do.
-        if (this.again && !this.stopped) this.kick();
-      },
-      (e) => {
-        this.running = false;
-        console.error('Downloads stopped:', e);
-      },
-    );
   }
-
-  private sleep(ms: number) {
-    return new Promise<void>((resolve) => {
-      const t = setTimeout(done, ms);
-      function done() {
-        clearTimeout(t);
-        resolve();
-      }
-      this.wakeUp = done;
-    });
-  }
-
-  private async work() {
-    for (;;) {
-      if (this.stopped) return;
-      // Only the signed-in person's: someone else's wait for them to sign in.
-      const s = this.opts.session();
-      if (!s) return;
-      const next = this.entries().find(isActive);
-      if (!next) return;
-      if (!net.isOnline()) {
-        this.update(this.all.map((e) => (this.mine(e, s) && isActive(e) ? { ...e, state: 'waiting' as const } : e)));
-        await this.sleep(30_000);
-        continue;
-      }
-      this.change(next.itemId, (e) => ({ ...e, state: 'downloading', error: undefined }));
-      const r = await this.fetchVideo(s, next);
-      if (r.kind === 'done') {
-        this.tries.delete(next.itemId);
-        this.change(next.itemId, (e) => ({ ...e, state: 'done', bytes: r.size, total: r.size, error: undefined }));
-        const e = this.entry(next.itemId);
-        if (e) await this.fetchExtras(s, e);
-      } else if (r.kind === 'fail') {
-        this.tries.delete(next.itemId);
-        this.change(next.itemId, (e) => ({ ...e, state: 'failed', error: r.why }));
-      } else if (r.kind === 'retry') {
-        const n = (this.tries.get(next.itemId) || 0) + 1;
-        this.tries.set(next.itemId, n);
-        if (n >= MAX_TRIES) {
-          this.tries.delete(next.itemId);
-          this.change(next.itemId, (e) => ({ ...e, state: 'failed', error: 'Couldn’t reach the server.' }));
-        } else {
-          this.change(next.itemId, (e) => ({ ...e, state: 'retrying' }));
-          // 5 s, 10 s, 20 s… or sooner if something changes.
-          await this.sleep(5_000 * 2 ** (n - 1));
-        }
-      } else if (this.stopped || !this.opts.session()) {
-        // Stopped for quitting or signing out: it carries on from here next time.
-        this.change(next.itemId, (e) => (isActive(e) ? { ...e, state: 'queued' } : e));
-        return;
-      }
-      // Otherwise it was removed: on to the next.
-    }
-  }
-
-  /** Fetches the video into "<name>.part", from where it stopped, then gives it its name. */
-  private async fetchVideo(s: Session, e: DownloadEntry): Promise<Outcome> {
-    try {
-      fs.mkdirSync(e.folder, { recursive: true });
-    } catch {
-      return { kind: 'fail', why: `Marquee can’t save to ${path.dirname(e.folder)}. Choose another folder in Settings.` };
-    }
-    const target = path.join(e.folder, e.file);
-    const part = `${target}.part`;
-    let have = fileSize(part);
-    const ctl = new AbortController();
-    const cur: NonNullable<Downloads['current']> = { itemId: e.itemId, ctl };
-    this.current = cur;
-    let stall: NodeJS.Timeout | undefined;
-    const watch = () => {
-      clearTimeout(stall);
-      stall = setTimeout(() => {
-        cur.why = 'stall';
-        ctl.abort();
-      }, STALL_MS);
-    };
-    try {
-      watch();
-      const res = await fetch(`${s.server}/Items/${encodeURIComponent(e.sourceId)}/Download`, {
-        headers: { Authorization: this.opts.authHeader(s), ...(have > 0 ? { Range: `bytes=${have}-` } : {}) },
-        signal: ctl.signal,
-      });
-      if (res.status === 416 && have > 0 && e.total > 0 && have >= e.total) return this.finish(part, target);
-      if (!res.ok) {
-        await res.body?.cancel().catch(() => undefined);
-        return res.status >= 500 || res.status === 408 || res.status === 429 ? { kind: 'retry' } : { kind: 'fail', why: downloadError(res.status) };
-      }
-      // The server may not pick up mid-file: then it starts again.
-      const append = res.status === 206 && have > 0;
-      if (!append) have = 0;
-      const length = Number(res.headers.get('content-length')) || 0;
-      const total = length > 0 ? have + length : e.total;
-      if (length > 0 && length + SPARE_BYTES > freeBytes(e.folder)) {
-        await res.body?.cancel().catch(() => undefined);
-        return { kind: 'fail', why: 'There isn’t enough space on this computer.' };
-      }
-      const out = fs.createWriteStream(part, { flags: append ? 'a' : 'w' });
-      // A failed write (the disk gone or full, no permission) stops the download with its reason.
-      let writeError: NodeJS.ErrnoException | undefined;
-      out.on('error', (err) => {
-        writeError = err;
-        ctl.abort();
-      });
-      const closed = once(out, 'close').catch(() => undefined);
-      let bytes = have;
-      let shown = 0;
-      try {
-        for await (const chunk of res.body as unknown as AsyncIterable<Uint8Array>) {
-          watch();
-          if (writeError) break;
-          if (!out.write(chunk)) await Promise.race([once(out, 'drain'), closed]);
-          bytes += chunk.length;
-          const now = Date.now();
-          if (now - shown > 500) {
-            shown = now;
-            this.progress(e.itemId, bytes, total);
-          }
-        }
-      } catch (x) {
-        throw writeError ?? x;
-      } finally {
-        out.end();
-        await closed;
-      }
-      if (writeError) throw writeError;
-      if (total > 0 && fileSize(part) < total) return { kind: 'retry' };
-      return this.finish(part, target);
-    } catch (x: any) {
-      if (cur.why === 'gone' || cur.why === 'stop') return { kind: 'gone' };
-      if (x?.code === 'ENOSPC') return { kind: 'fail', why: 'There isn’t enough space on this computer.' };
-      if (x?.code === 'EACCES' || x?.code === 'EPERM' || x?.code === 'EROFS')
-        return { kind: 'fail', why: `Marquee can’t save to ${path.dirname(e.folder)}. Choose another folder in Settings.` };
-      return { kind: 'retry' };
-    } finally {
-      clearTimeout(stall);
-      if (this.current === cur) this.current = undefined;
-    }
-  }
-
-  private finish(part: string, target: string): Outcome {
-    try {
-      fs.renameSync(part, target);
-      return { kind: 'done', size: fileSize(target) };
-    } catch {
-      return { kind: 'fail', why: 'The file couldn’t be saved.' };
-    }
-  }
-
-  private progress(itemId: string, bytes: number, total: number) {
-    this.change(itemId, (e) => ({ ...e, bytes, total }), true);
-  }
-
-  /** Subtitles and artwork, saved beside the video. Missing ones are fetched again by sync(). */
-  private async fetchExtras(s: Session, e: DownloadEntry) {
-    const source = (e.item?.MediaSources || []).find((m: any) => m.Id === e.sourceId);
-    const saved = [...e.subtitles];
-    for (const sub of subtitlesToSave(source, this.opts.saveEmbeddedSubtitles)) {
-      if (saved.some((x) => x.index === sub.index)) continue;
-      const file = `subtitle-${sub.index}.${sub.format}`;
-      const url = `${s.server}/Videos/${encodeURIComponent(e.itemId)}/${encodeURIComponent(e.sourceId)}/Subtitles/${sub.index}/0/Stream.${sub.format}`;
-      if (await this.fetchSmall(s, url, file, e.folder)) saved.push({ index: sub.index, file });
-      if (!this.entry(e.itemId)) return; // removed meanwhile
-    }
-    if (saved.length !== e.subtitles.length) this.change(e.itemId, (x) => ({ ...x, subtitles: saved }));
-    if (!e.art) await this.fetchArt(s, e);
-  }
-
-  private async fetchArt(s: Session, e: DownloadEntry) {
-    const url = landscape(s.server, e.item);
-    if (!url) return;
-    // Named for what arrives: servers send JPEG, some pictures are PNG or SVG.
-    const name = await this.fetchSmall(s, url, (type) => `art.${/png/.test(type) ? 'png' : /svg/.test(type) ? 'svg' : 'jpg'}`, e.folder);
-    if (name && this.entry(e.itemId)) this.change(e.itemId, (x) => ({ ...x, art: name }));
-  }
-
-  /** Saves a small file (a subtitle, the artwork) into `folder`. Resolves to its name, or null. */
-  private async fetchSmall(s: Session, url: string, name: string | ((type: string) => string), folder: string): Promise<string | null> {
-    try {
-      const res = await fetch(url, { headers: { Authorization: this.opts.authHeader(s) }, signal: AbortSignal.timeout(REQUEST_TIMEOUT_MS * 4) });
-      if (!res.ok) return null;
-      const data = Buffer.from(await res.arrayBuffer());
-      const file = typeof name === 'string' ? name : name(res.headers.get('content-type') || '');
-      const to = path.join(folder, file);
-      fs.mkdirSync(folder, { recursive: true });
-      fs.writeFileSync(`${to}.part`, data);
-      fs.renameSync(`${to}.part`, to);
-      return file;
-    } catch {
-      return null;
-    }
-  }
-
-  // ---------- Removing and stopping ----------
 
   /** Removes a download (or cancels it): its files go, and its folder if nothing else is in it. */
   remove(itemId: string) {
@@ -420,113 +275,317 @@ export class Downloads {
   }
 
   private forget(e: DownloadEntry) {
-    if (this.current?.itemId === e.itemId) {
-      this.current.why = 'gone';
-      this.current.ctl.abort();
-    }
-    this.tries.delete(e.itemId);
-    this.update(this.all.filter((x) => x !== e && !(x.itemId === e.itemId && x.server === e.server && x.userId === e.userId)));
-    // Only the files Marquee made: the folder is somewhere the user chose, so nothing else in it is touched.
-    const files = [e.file, `${e.file}.part`, ...e.subtitles.map((x) => x.file), ...['jpg', 'png', 'svg'].flatMap((x) => [`art.${x}`, `art.${x}.part`])];
-    // A moment first, so a stopped download has closed its file (Windows won't delete an open one).
-    setTimeout(() => {
-      try {
-        for (const f of files) fs.rmSync(path.join(e.folder, f), { force: true });
-        // Subtitles still on their way when it was removed.
-        for (const d of fs.readdirSync(e.folder, { withFileTypes: true }))
-          if (d.isFile() && /^subtitle-\d+\.(srt|ass)(\.part)?$/.test(d.name)) fs.rmSync(path.join(e.folder, d.name), { force: true });
-        fs.rmdirSync(e.folder); // only if empty
-      } catch {
-        /* already gone, or the user keeps other things there */
-      }
-    }, 300);
+    const key = downloadKey(e);
+    const cur = this.current?.key === key ? this.current : undefined;
+    cur?.fetch.cancel();
+    this.tries.delete(key);
+    this.update(this.all.filter((x) => downloadKey(x) !== key));
+    this.wakeUp?.();
+    const gone: Promise<void> = (async () => {
+      // A stopped download closes its file first (Windows won't delete an open one).
+      await cur?.over;
+      await deleteFiles(e);
+      await this.measure();
+    })()
+      .catch((err) => console.error('Removing a download’s files failed:', err))
+      .finally(() => this.removing.delete(gone));
+    this.removing.add(gone);
   }
 
-  /** Stops the download in progress (quitting, signing out); it carries on from there next time. */
+  // ---------- The worker: one download at a time while any is waiting ----------
+
+  /** Goes on with what's left: someone signed in, the server answers again, the computer woke up. */
+  resume() {
+    this.stopped = false;
+    if (this.entries().some((e) => e.state === 'stopped'))
+      this.update(this.all.map((e) => (this.mine(e) && e.state === 'stopped' ? { ...e, state: 'queued' as const, error: undefined } : e)));
+    this.kick();
+  }
+
+  /** Stops the download in progress (quitting, signing out); it goes on from there next time. */
   stop() {
     this.stopped = true;
+    const cur = this.current;
+    cur?.fetch.cancel();
+    // Quitting doesn't wait for the worker to say so.
+    if (cur) this.change(cur.key, { state: 'queued' });
     this.wakeUp?.();
-    if (this.current) {
-      this.current.why = 'stop';
-      this.current.ctl.abort();
+  }
+
+  private next(): DownloadEntry | undefined {
+    // Only the signed-in person's: someone else's wait for them to sign in.
+    return this.stopped ? undefined : this.entries().find((e) => isActive(e) && e.state !== 'stopped');
+  }
+
+  /** Starts the worker, or wakes it. */
+  private kick() {
+    this.wakeUp?.();
+    if (this.running || !this.next()) return;
+    this.running = true;
+    this.work().then(
+      () => {
+        this.running = false;
+        this.kick(); // one may have been added just as it found nothing left to do
+      },
+      (e) => {
+        this.running = false;
+        console.error('Downloads stopped:', e);
+      },
+    );
+  }
+
+  /** Waits, until something changes that may help. */
+  private rest(ms: number) {
+    return new Promise<void>((resolve) => {
+      const done = () => {
+        clearTimeout(timer);
+        this.wakeUp = undefined;
+        resolve();
+      };
+      const timer = setTimeout(done, ms);
+      this.wakeUp = done;
+    });
+  }
+
+  private async work() {
+    await this.ready;
+    for (;;) {
+      const s = this.opts.session();
+      const next = this.next();
+      if (!s || !next) return;
+      if (!net.isOnline()) {
+        const waits = (e: DownloadEntry) => this.mine(e, s) && isActive(e) && e.state !== 'stopped';
+        if (this.all.some((e) => waits(e) && e.state !== 'waiting')) this.update(this.all.map((e) => (waits(e) ? { ...e, state: 'waiting' as const, error: undefined } : e)));
+        await this.rest(60_000);
+        continue;
+      }
+      const key = downloadKey(next);
+      this.change(key, { state: 'downloading', error: undefined });
+      const r = await this.fetchVideo(s, next);
+      const now = this.all.find((e) => downloadKey(e) === key);
+      if (r.kind === 'done') {
+        this.tries.delete(key);
+        this.change(key, { state: 'done', bytes: r.size, total: r.size, error: undefined });
+        if (now) void this.fetchExtras(s, now);
+      } else if (r.kind === 'cancelled') {
+        // Paused, removed, signed out or quitting: the list says which.
+        if (now?.state === 'downloading') this.change(key, { state: 'queued' });
+      } else if (r.kind === 'failed') {
+        this.tries.delete(key);
+        // The others would hear the same. They go on once someone signs in.
+        if (r.why === 'server' && r.status === 401)
+          this.update(this.all.map((e) => (e.userId === next.userId && isActive(e) ? { ...e, state: 'stopped' as const, error: downloadError(401) } : e)));
+        else
+          this.change(key, {
+            state: 'failed',
+            error:
+              r.why === 'server'
+                ? downloadError(r.status)
+                : r.why === 'space'
+                  ? 'There isn’t enough space on this computer.'
+                  : `Marquee can’t save to ${path.dirname(next.folder)}. Check that its drive is connected.`,
+          });
+      } else {
+        // As long as more of it comes each time, it may be cut off as often as it likes.
+        const n = r.moved ? 1 : (this.tries.get(key) ?? 0) + 1;
+        this.tries.set(key, n);
+        if (r.status && n >= MAX_TRIES) {
+          this.tries.delete(key);
+          this.change(key, { state: 'failed', error: downloadError(r.status) });
+        } else if (now && isActive(now)) {
+          this.change(key, { state: 'retrying' });
+          await this.rest(retryAfter(n));
+        }
+      }
+    }
+  }
+
+  private async fetchVideo(s: Session, e: DownloadEntry): Promise<Fetched> {
+    const key = downloadKey(e);
+    const speed = new Speed();
+    let measured = Date.now();
+    const fetch = new FileFetch({
+      url: `${s.server}/Items/${encodeURIComponent(e.sourceId)}/Download`,
+      headers: { Authorization: this.opts.authHeader(s) },
+      target: path.join(e.folder, e.file),
+      stamp: e.stamp,
+      // Until the server has answered once, it's what the library says, which can be out of date.
+      size: e.stamp ? e.total : 0,
+      room: async () => (await freeBytes(e.folder)) - SPARE_BYTES,
+      onAnswer: (total, stamp) => this.change(key, { total: total || e.total, stamp }),
+      onBytes: (bytes) => {
+        this.perSecond = speed.add(performance.now(), bytes);
+        this.patch(key, { bytes });
+        if (Date.now() - measured < 10_000) return;
+        measured = Date.now();
+        void this.measure();
+      },
+    });
+    const over = fetch.run();
+    this.current = { key, fetch, over };
+    this.opts.busy(true);
+    try {
+      const r = await over;
+      this.perSecond = 0;
+      // The last of it was never told.
+      if (r.kind !== 'done') this.patch(key, { bytes: await partSize(path.join(e.folder, e.file)) });
+      return r;
+    } finally {
+      this.opts.busy(false);
+      this.current = undefined;
+    }
+  }
+
+  // ---------- What comes with a video ----------
+
+  /** Artwork, what can be skipped and subtitles, saved with the video. What didn't come is fetched again by sync(). */
+  private fetchExtras(s: Session, e: DownloadEntry): Promise<void> {
+    const key = downloadKey(e);
+    const before = this.extras.get(key);
+    const all = (before ?? Promise.resolve())
+      .then(() => this.fetchExtrasNow(s, key))
+      .finally(() => {
+        if (this.extras.get(key) === all) this.extras.delete(key);
+      });
+    this.extras.set(key, all);
+    return all;
+  }
+
+  private async fetchExtrasNow(s: Session, key: string) {
+    const here = () => this.all.find((x) => downloadKey(x) === key);
+    let e = here();
+    if (e && !e.art) await this.fetchArt(s, e);
+    if ((e = here())) await this.fetchSegments(s, e);
+    if (!(e = here())) return; // removed meanwhile
+    const source = (e.item?.MediaSources || []).find((m: any) => m.Id === e!.sourceId);
+    // For those inside the file the server has to read all of it, so they wait until the video is here.
+    for (const sub of subtitlesToSave(source, this.opts.saveEmbeddedSubtitles && e.state === 'done')) {
+      if (e.subtitles.some((x) => x.index === sub.index)) continue;
+      const file = `subtitle-${sub.index}.${sub.format}`;
+      const url = `${s.server}/Videos/${encodeURIComponent(e.itemId)}/${encodeURIComponent(e.sourceId)}/Subtitles/${sub.index}/0/Stream.${sub.format}`;
+      const saved = await this.fetchSmall(s, url, file, e.folder);
+      if (!(e = here())) return;
+      if (saved) this.change(key, { subtitles: [...e.subtitles.filter((x) => x.index !== sub.index), { index: sub.index, file }] });
+    }
+  }
+
+  private async fetchArt(s: Session, e: DownloadEntry) {
+    const url = landscape(s.server, e.item);
+    if (!url) return;
+    // Named for what arrives: servers send JPEG, some pictures are PNG or SVG.
+    const name = await this.fetchSmall(s, url, (type) => `art.${/png/.test(type) ? 'png' : /svg/.test(type) ? 'svg' : 'jpg'}`, e.folder);
+    if (name) this.change(downloadKey(e), { art: name });
+  }
+
+  /** Where the intro, the credits and so on are, for Skip without a connection. */
+  private async fetchSegments(s: Session, e: DownloadEntry) {
+    if (e.segments && (e.segments.length || Date.now() - e.addedAt > MARKING_MS)) return;
+    const what = `segments ${e.itemId}`;
+    if (this.noLuck.has(what)) return;
+    try {
+      const items: any[] = (await this.api(s, `/MediaSegments/${encodeURIComponent(e.itemId)}`))?.Items ?? [];
+      if (!items.length) this.noLuck.add(what);
+      this.change(downloadKey(e), { segments: items.map(({ Type, StartTicks, EndTicks }) => ({ Type, StartTicks, EndTicks })) });
+    } catch (err) {
+      // An answer that says no comes from a server without them (before 10.10).
+      if (!isUnreachable(err)) this.noLuck.add(what);
+    }
+  }
+
+  /** Saves a small file (a subtitle, the artwork) into `folder`. Resolves to its name, or null. */
+  private async fetchSmall(s: Session, url: string, name: string | ((type: string) => string), folder: string): Promise<string | null> {
+    if (this.noLuck.has(url)) return null;
+    try {
+      const res = await fetch(url, { headers: { Authorization: this.opts.authHeader(s) }, signal: AbortSignal.timeout(REQUEST_TIMEOUT_MS * 4) });
+      if (!res.ok) {
+        this.noLuck.add(url);
+        await res.body?.cancel();
+        return null;
+      }
+      const data = Buffer.from(await res.arrayBuffer());
+      const file = typeof name === 'string' ? name : name(res.headers.get('content-type') || '');
+      const to = path.join(folder, file);
+      await fs.promises.writeFile(`${to}.part`, data);
+      await patiently(() => fs.promises.rename(`${to}.part`, to));
+      return file;
+    } catch {
+      return null;
     }
   }
 
   // ---------- Watching ----------
 
   /**
-   * Where a downloaded title was left here. Reaching the credits (90%) counts as watched, like the
-   * server. It stays unsynced until a report reaches the server.
+   * Where a downloaded title was left here, as the player reports it: first with `synced` false, then
+   * again once the server has heard. Reaching the credits (90%) counts as watched, like the server.
    */
   savePosition(itemId: string, positionTicks: number, synced: boolean) {
     const e = this.entry(itemId);
     if (!e) return;
     const runtime = Number(e.item?.RunTimeTicks) || 0;
     const ended = runtime > 0 && positionTicks >= runtime * 0.9;
-    this.change(itemId, (x) => ({
-      ...x,
-      positionTicks: ended ? 0 : Math.round(positionTicks),
-      played: x.played || ended,
-      unsynced: !synced,
-      positionAt: Date.now(),
-    }));
+    const at = ended ? 0 : Math.round(positionTicks);
+    if (!synced) this.place(e, { positionTicks: at, played: e.played || ended, unsynced: true, positionAt: Date.now() });
+    // It may have gone on since, which the server hears next.
+    else if (e.unsynced && e.positionTicks === at) this.place(e, { ...placeOf(e), unsynced: false });
   }
 
   /**
-   * Once the server answers: where downloads were left without a connection goes to it (unless the
-   * title was played somewhere else since; then this computer takes the server's place), and
-   * subtitles or artwork that didn't come down the first time are fetched. True when a place moved
-   * either way, so the screens showing it can reload.
+   * Once the server answers. Where downloads were left without a connection goes to it, and what was
+   * watched somewhere else since comes here: the newer place wins (positionSync). Subtitles and artwork
+   * that didn't come down the first time are fetched, and downloads waiting for the server go on. True
+   * when the server learned something, so the screens showing it can reload.
    */
-  async sync(): Promise<boolean> {
+  sync(): Promise<boolean> {
+    return (this.syncing ??= this.syncNow().finally(() => (this.syncing = undefined)));
+  }
+
+  private async syncNow(): Promise<boolean> {
     const s = this.opts.session();
     if (!s) return false;
-    let moved = false;
-    for (const e of this.entries()) {
-      if (e.unsynced) {
-        let server: any;
+    await this.look();
+    const ids = this.entries().map((e) => e.itemId);
+    if (!ids.length) return false;
+    const asked = Date.now();
+    const there: any[] = [];
+    try {
+      // An address has room for about two hundred ids.
+      for (let i = 0; i < ids.length; i += 100) there.push(...((await this.api(s, `/Items?userId=${s.userId}&ids=${ids.slice(i, i + 100).join(',')}`))?.Items ?? []));
+    } catch {
+      return false;
+    }
+    this.resume();
+    let told = false;
+    for (const item of there) {
+      const e = this.entry(item.Id);
+      if (!e || (e.unsynced && Date.now() - e.positionAt < WATCHING_MS)) continue;
+      const what = positionSync(e, item, asked);
+      if (what === 'adopt')
+        this.place(e, { positionTicks: item.UserData.PlaybackPositionTicks || 0, played: !!item.UserData.Played, unsynced: false, positionAt: asked });
+      else if (what === 'send') {
         try {
-          server = await this.api(s, `/Items/${encodeURIComponent(e.itemId)}?userId=${s.userId}`);
+          if (e.played && e.positionTicks === 0) await this.api(s, `/UserPlayedItems/${encodeURIComponent(e.itemId)}?userId=${s.userId}`, { method: 'POST' });
+          else
+            await this.api(s, '/Sessions/Playing/Stopped', {
+              method: 'POST',
+              body: JSON.stringify({ ItemId: e.itemId, MediaSourceId: e.sourceId, PositionTicks: e.positionTicks, IsPaused: true, PlayMethod: 'DirectPlay' }),
+            });
+          const now = this.entry(e.itemId);
+          if (now?.positionAt === e.positionAt) this.place(now, { ...placeOf(now), unsynced: false });
+          told = true;
         } catch {
-          return moved; // still offline
-        }
-        const playedAt = Date.parse(server?.UserData?.LastPlayedDate || '');
-        const what = positionSync(e, Number.isFinite(playedAt) ? playedAt : undefined);
-        if (what === 'adopt') {
-          this.change(e.itemId, (x) => ({
-            ...x,
-            positionTicks: server.UserData?.PlaybackPositionTicks || 0,
-            played: !!server.UserData?.Played,
-            unsynced: false,
-            item: { ...server, MediaSources: x.item?.MediaSources, CanDownload: x.item?.CanDownload },
-          }));
-          moved = true;
-        } else if (what === 'send') {
-          try {
-            if (e.played && e.positionTicks === 0) await this.api(s, `/UserPlayedItems/${encodeURIComponent(e.itemId)}?userId=${s.userId}`, { method: 'POST' });
-            else
-              await this.api(s, '/Sessions/Playing/Stopped', {
-                method: 'POST',
-                body: JSON.stringify({ ItemId: e.itemId, MediaSourceId: e.sourceId, PositionTicks: e.positionTicks, IsPaused: true, PlayMethod: 'DirectPlay' }),
-              });
-            this.change(e.itemId, (x) => ({ ...x, unsynced: false }));
-            moved = true;
-          } catch {
-            /* next time */
-          }
+          /* next time */
         }
       }
-      const source = (e.item?.MediaSources || []).find((m: any) => m.Id === e.sourceId);
-      const missing = subtitlesToSave(source, this.opts.saveEmbeddedSubtitles).length > e.subtitles.length;
-      if (e.state === 'done' && (missing || !e.art)) await this.fetchExtras(s, e);
     }
-    return moved;
+    for (const e of this.entries()) if (e.state === 'done' && !e.away) await this.fetchExtras(s, e);
+    return told;
   }
 
   // ---------- Serving files to the page (marquee-media://dl/<item>/<file>) ----------
 
   /** Serves a downloaded file to the in-page player and the Downloads page, with ranges for seeking. Only files a download made. */
-  serve(req: Request): Response {
+  async serve(req: Request): Promise<Response> {
     const u = new URL(req.url);
     let itemId: string | undefined, name: string | undefined;
     try {
@@ -537,8 +596,8 @@ export class Downloads {
     const e = u.host === 'dl' && itemId ? this.entry(itemId) : undefined;
     const allowed = e && name && (name === e.file || name === e.art || e.subtitles.some((x) => x.file === name));
     const file = allowed ? path.join(e.folder, name) : '';
-    if (!file || !isFile(file)) return new Response('Not found', { status: 404 });
-    const size = fileSize(file);
+    if (!file || !(await isFile(file))) return new Response('Not found', { status: 404 });
+    const size = await sizeOf(file);
     const type = contentType(name);
     const head = { 'Content-Type': type, 'Accept-Ranges': 'bytes', 'Access-Control-Allow-Origin': '*' };
     const m = /^bytes=(\d*)-(\d*)$/.exec(req.headers.get('range') || '');
@@ -554,87 +613,128 @@ export class Downloads {
     return new Response(Readable.toWeb(fs.createReadStream(file)) as ReadableStream, { status: 200, headers: { ...head, 'Content-Length': String(size) } });
   }
 
-  // ---------- Saving the list ----------
+  // ---------- The list ----------
 
-  private change(itemId: string, fn: (e: DownloadEntry) => DownloadEntry, progressOnly = false) {
-    const s = this.opts.session();
-    this.update(
-      this.all.map((e) => (e.itemId === itemId && this.mine(e, s) ? fn(e) : e)),
-      progressOnly,
-    );
+  private change(key: string, now: Partial<DownloadEntry>) {
+    if (this.all.some((e) => downloadKey(e) === key)) this.update(this.all.map((e) => (downloadKey(e) === key ? { ...e, ...now } : e)));
   }
 
-  private update(next: DownloadEntry[], progressOnly = false) {
+  private update(next: DownloadEntry[]) {
     this.all = next;
-    // Progress alone isn't written to disk every half second; the next state change saves it.
-    if (!progressOnly) this.save();
-    // Screens hear at most every 300 ms while it downloads, at once for anything else.
-    if (progressOnly) {
-      if (this.emitTimer) return;
-      this.emitTimer = setTimeout(() => {
-        this.emitTimer = undefined;
-        this.opts.emit(this.info());
-      }, 300);
-    } else {
-      clearTimeout(this.emitTimer);
-      this.emitTimer = undefined;
-      this.opts.emit(this.info());
-    }
+    saveFile(this.opts.file, JSON.stringify({ entries: next }, null, 1));
+    this.opts.emit(this.snapshot());
   }
 
-  private load(): DownloadEntry[] {
+  private place(e: DownloadEntry, place: DownloadPlace) {
+    this.patch(downloadKey(e), place);
+    saveFile(this.placesFile, JSON.stringify({ places: Object.fromEntries(this.all.map((x) => [downloadKey(x), placeOf(x)])) }));
+  }
+
+  /** Changes one without saving the list, which is long: how far it is, or where it was left. */
+  private patch(key: string, change: Partial<DownloadEntry>) {
+    this.all = this.all.map((e) => (downloadKey(e) === key ? { ...e, ...change } : e));
+    const e = this.all.find((x) => downloadKey(x) === key);
+    if (e && this.mine(e)) this.opts.patch({ itemId: e.itemId, change, perSecond: this.perSecond });
+  }
+
+  /** The room left where new downloads go: told when it's no longer what the screens show. */
+  async measure() {
+    const before = formatBytes(this.free);
+    this.free = await freeBytes(this.opts.folder());
+    if (formatBytes(this.free) !== before) this.opts.emit(this.snapshot());
+  }
+
+  /** Where titles were left, on its own: it changes every few seconds of watching, and the list is long. */
+  private get placesFile() {
+    return path.join(path.dirname(this.opts.file), 'downloads-places.json');
+  }
+
+  /** Reads the list. Returns the files Marquee was cut off in the middle of. */
+  private load(): string[] {
+    let text: string;
     try {
-      const list = JSON.parse(fs.readFileSync(this.opts.file, 'utf8'))?.entries;
-      return Array.isArray(list) ? list : [];
+      text = fs.readFileSync(this.opts.file, 'utf8');
     } catch {
-      return [];
+      return []; // none yet
     }
+    const saved = readDownloads(text);
+    // The next change writes the list anew, so one that can't be read (all of) is kept aside.
+    if (!saved.whole) fs.copyFile(this.opts.file, `${this.opts.file}.unreadable`, () => undefined);
+    let places: Record<string, DownloadPlace> = {};
+    try {
+      places = JSON.parse(fs.readFileSync(this.placesFile, 'utf8')).places ?? {};
+    } catch {
+      /* none yet */
+    }
+    const entries = saved.entries.map((e) => withPlace(e, places[downloadKey(e)]));
+    this.all = entries.map((e) => (isActive(e) ? { ...e, state: 'queued' as const, error: undefined } : e));
+    return entries.filter((e) => e.state === 'downloading').map((e) => path.join(e.folder, e.file));
   }
 
-  private save() {
-    try {
-      fs.mkdirSync(path.dirname(this.opts.file), { recursive: true });
-      fs.writeFileSync(`${this.opts.file}.tmp`, JSON.stringify({ entries: this.all }, null, 1));
-      fs.renameSync(`${this.opts.file}.tmp`, this.opts.file);
-    } catch (e) {
-      console.error('Couldn’t save the downloads list:', e);
+  /** Resolves once the list agrees with what's on the disks: drives come and go, and people move and delete files. */
+  look(): Promise<void> {
+    return (this.looking ??= this.lookNow().finally(() => (this.looking = undefined)));
+  }
+
+  private async lookNow() {
+    const found = new Map<DownloadEntry, Partial<DownloadEntry>>();
+    for (const e of this.all) {
+      const file = path.join(e.folder, e.file);
+      if (isComing(e)) {
+        if (e.state === 'downloading') continue;
+        const bytes = await partSize(file);
+        if (bytes !== e.bytes) found.set(e, { bytes });
+      } else if (await isFile(file)) {
+        // Back again: its drive is connected, or the file was put back.
+        if (e.state === 'failed' && (await sizeOf(file)) === e.total) found.set(e, { state: 'done', bytes: e.total, error: undefined });
+        else if (e.away) found.set(e, { away: undefined });
+      } else if (e.state === 'done') {
+        const connected = await fs.promises.stat(driveOf(e.folder)).then(
+          () => true,
+          () => false,
+        );
+        if (connected) found.set(e, { state: 'failed', error: GONE, bytes: 0, stamp: undefined, away: undefined, subtitles: [], art: undefined });
+        else if (!e.away) found.set(e, { away: true });
+      }
     }
+    if (found.size) this.update(this.all.map((e) => (found.has(e) ? { ...e, ...found.get(e) } : e)));
   }
 
   private api(s: Session, p: string, init: RequestInit = {}) {
     return fetchJson(s.server + p, { ...init, headers: { Authorization: this.opts.authHeader(s), 'Content-Type': 'application/json', ...(init.headers || {}) } });
   }
-
-  /** For messages: "Harbor Lights · S1 · E2 · Signal Fire". */
-  title(itemId: string): string {
-    return downloadTitle(this.entry(itemId)?.item);
-  }
 }
 
 // ---------- Files ----------
 
-function isFile(p: string) {
-  try {
-    return fs.statSync(p).isFile();
-  } catch {
-    return false;
-  }
-}
+const isFile = (p: string) =>
+  fs.promises.stat(p).then(
+    (st) => st.isFile(),
+    () => false,
+  );
 
-function fileSize(p: string) {
-  try {
-    return fs.statSync(p).size;
-  } catch {
-    return 0;
-  }
+/** The drive `p` is on: "E:\" or a network share on Windows, "/Volumes/Films" for another drive on a Mac. */
+const driveOf = (p: string) => (process.platform === 'win32' ? path.parse(p).root : (/^\/(Volumes|mnt|(run\/)?media\/[^/]+)\/[^/]+/.exec(p)?.[0] ?? '/'));
+
+/**
+ * Deletes what Marquee saved for `e`, and its folder if that leaves it empty. Nothing else in there is
+ * touched: the folder is somewhere the person chose.
+ */
+async function deleteFiles(e: DownloadEntry) {
+  const own = new Set([e.file, `${e.file}.part`]);
+  // Subtitles and artwork may still have been on their way when it was removed, so they go by their names.
+  const extra = /^(subtitle-\d+\.(srt|ass)|art\.(jpg|png|svg))(\.part)?$/;
+  for (const d of await fs.promises.readdir(e.folder, { withFileTypes: true }).catch(() => []))
+    if (d.isFile() && (own.has(d.name) || extra.test(d.name))) await patiently(() => fs.promises.rm(path.join(e.folder, d.name), { force: true }));
+  await fs.promises.rmdir(e.folder).catch(() => undefined);
 }
 
 /** Free space on the disk holding `dir` (or the nearest folder above it that exists). */
-export function freeBytes(dir: string): number {
+async function freeBytes(dir: string): Promise<number> {
   let d = path.resolve(dir);
   for (;;) {
     try {
-      const st = fs.statfsSync(d);
+      const st = await fs.promises.statfs(d);
       return st.bavail * st.bsize;
     } catch {
       const up = path.dirname(d);

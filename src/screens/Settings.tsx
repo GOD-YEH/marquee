@@ -5,7 +5,7 @@ import { updateText, useUpdateState } from '../components/UpdateBanner';
 import { BUILD_COMMIT, IN_PAGE_PLAYER, IS_MAC_APP, IS_WEB } from '../platform';
 import PlayerKeys from './PlayerKeys';
 import { HAS_DOWNLOADS, HERE, showDownloads, useDownloads } from '../downloads';
-import { formatBytes } from '../../electron/downloadRules';
+import { formatBytes, isComing } from '../../electron/downloadRules';
 import { SHOW_IN } from './Downloads';
 import { FolderIcon } from '../components/Icons';
 import { SEGMENT_NAMES, SEGMENT_TYPES, skipMode, type SkipMode } from '../../electron/segments';
@@ -53,18 +53,19 @@ const HAS_KEYS = !IS_WEB || matchMedia('(any-pointer: fine)').matches;
 
 /** Where downloads are saved (desktop app): the folder, a way to change it, and to see it. */
 function DownloadSettings() {
-  const d = useDownloads();
+  const folder = useDownloads((d) => d.folder);
+  const free = useDownloads((d) => formatBytes(d.freeBytes));
+  const going = useDownloads((d) => d.entries.some(isComing));
   const choose = async () => {
     const r = await window.marquee.downloads!.chooseFolder();
     if (r.error) notify(r.error, 'error');
     else if (r.folder) notify('New downloads go to that folder now.');
   };
-  const going = d.entries.some((e) => e.state !== 'done' && e.state !== 'failed');
   return (
     <section className="panel">
       <h2>Downloads</h2>
       <Row label="Save downloads in">
-        <span className="set-path">{d.folder}</span>
+        <span className="set-path">{folder}</span>
       </Row>
       <Row>
         <button className="btn glass" onClick={choose}>
@@ -75,7 +76,7 @@ function DownloadSettings() {
         </button>
       </Row>
       <Row label="Space">
-        {formatBytes(d.freeBytes)} free there.{' '}
+        {free} free there.{' '}
         {going ? 'Downloads on their way finish where they started; new ones go to the new folder.' : `Titles already on ${HERE} stay where they are.`}
       </Row>
     </section>

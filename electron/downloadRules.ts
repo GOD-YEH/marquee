@@ -1,8 +1,8 @@
 // Download rules shared by the main process (electron/downloads.ts) and the screens: names, what
-// comes with a video, what a download's line says. The same rules as Android's core/Downloads.kt.
-// No Node or browser APIs here, so both sides can use it.
+// comes with a video, what a download's line says, whose place counts. The same rules as Android's
+// core/Downloads.kt. No Node or browser APIs here, so both sides can use it.
 import { httpMessage } from './http';
-import type { DownloadEntry } from './types';
+import type { DownloadEntry, DownloadPlace } from './types';
 
 /** "740 MB", "9.8 GB", "48 GB". */
 export function formatBytes(bytes: number): string {
@@ -18,12 +18,6 @@ function episodeCode(it: any): string {
   const s = it.ParentIndexNumber != null ? `S${it.ParentIndexNumber}` : '';
   const e = it.IndexNumber != null ? `E${it.IndexNumber}` : '';
   return [s, e].filter(Boolean).join(' · ');
-}
-
-/** What a download is called in lists and messages: "Harbor Lights · S1 · E2 · Signal Fire", "Low Tide". */
-export function downloadTitle(it: any): string {
-  if (it?.Type === 'Episode') return [it.SeriesName, episodeCode(it), it.Name].filter(Boolean).join(' · ');
-  return it?.Name || '';
 }
 
 /** Windows refuses these as file names, whatever the extension. */
@@ -90,32 +84,56 @@ export function isDownloadable(it: any): boolean {
   );
 }
 
-export const isActive = (e: DownloadEntry) => e.state !== 'done' && e.state !== 'failed';
+/** On its way, or paused: not here yet. */
+export const isComing = (e: Pick<DownloadEntry, 'state'>) => e.state !== 'done' && e.state !== 'failed';
+
+/** Goes on by itself, now or once it can. */
+export const isActive = (e: Pick<DownloadEntry, 'state'>) => isComing(e) && e.state !== 'paused';
+
+/** Won't come right by itself: shown in the warning colour. */
+export const needsHelp = (e: DownloadEntry) => e.state === 'failed' || !!e.away;
+
+/** One person's copy of one title: two people on a computer each have their own. */
+export const downloadKey = (e: { userId: string; itemId: string }) => `${e.userId}/${e.itemId}`;
 
 /** 0–1 while downloading; undefined while the size isn't known. */
 export const fraction = (e: DownloadEntry) => (e.total > 0 ? Math.min(1, Math.max(0, e.bytes / e.total)) : undefined);
 
-/** "1h 52m", "42m". */
+/** "1h 52m", "42m"; at least "1m". */
 function runtime(ticks?: number): string {
   if (!ticks) return '';
-  const min = Math.round(ticks / 600_000_000);
+  const min = Math.max(1, Math.round(ticks / 600_000_000));
   return min >= 60 ? `${Math.floor(min / 60)}h ${min % 60}m` : `${min}m`;
 }
 
-/** What a download's line says: "Downloading 42% · 1.2 GB of 2.8 GB", "Waiting for a connection"… */
-export function downloadLine(e: DownloadEntry): string {
+/** "42% of 2.8 GB", or "1.2 GB so far" when the whole size isn't known. */
+function soFar(e: DownloadEntry): string {
+  const f = fraction(e);
+  return f != null ? `${Math.floor(f * 100)}% of ${formatBytes(e.total)}` : `${formatBytes(e.bytes)} so far`;
+}
+
+/** "3m left", "1h 20m left", at `perSecond` bytes a second; empty while that can't be told. */
+export function timeLeft(bytes: number, perSecond: number): string {
+  return bytes > 0 && perSecond > 0 ? `${runtime(Math.max(60, bytes / perSecond) * 10_000_000)} left` : '';
+}
+
+/** What a download's line says: "42% of 2.8 GB · 3m left" (at `perSecond` bytes a second), "Waiting for a connection"… */
+export function downloadLine(e: DownloadEntry, perSecond = 0): string {
   switch (e.state) {
     case 'queued':
       return 'Waiting to start';
-    case 'downloading': {
-      const f = fraction(e);
-      return f != null ? `Downloading ${Math.floor(f * 100)}% · ${formatBytes(e.bytes)} of ${formatBytes(e.total)}` : `Downloading · ${formatBytes(e.bytes)}`;
-    }
+    case 'downloading':
+      return [soFar(e), timeLeft(e.total - e.bytes, perSecond)].filter(Boolean).join(' · ');
     case 'waiting':
       return 'Waiting for a connection';
     case 'retrying':
-      return 'Trying again soon';
+      return 'Waiting for the server';
+    case 'stopped':
+      return e.error || 'Waiting to start';
+    case 'paused':
+      return e.bytes > 0 ? `Paused · ${soFar(e)}` : 'Paused';
     case 'done':
+      if (e.away) return 'Its drive isn’t connected';
       return [runtime(e.item?.RunTimeTicks), formatBytes(e.total)].filter(Boolean).join(' · ');
     case 'failed':
       return e.error || 'The download stopped.';
@@ -129,27 +147,56 @@ export function downloadError(status: number): string {
   return httpMessage(status);
 }
 
-/** The order the Downloads page lists them: still downloading (or stopped) first, then by show and episode, or name. */
+/** The order the Downloads page lists them: those not here yet first, as they'll come down; then by show and episode, or name. */
 export function sortDownloads(entries: DownloadEntry[]): DownloadEntry[] {
   const key = (e: DownloadEntry) => String(e.item?.SeriesName || e.item?.Name || '').toLowerCase();
-  return [...entries].sort(
-    (a, b) =>
-      Number(a.state === 'done') - Number(b.state === 'done') ||
-      key(a).localeCompare(key(b)) ||
-      (a.item?.ParentIndexNumber ?? 0) - (b.item?.ParentIndexNumber ?? 0) ||
-      (a.item?.IndexNumber ?? 0) - (b.item?.IndexNumber ?? 0),
-  );
+  const coming = entries.filter((e) => e.state !== 'done').sort((a, b) => a.addedAt - b.addedAt);
+  const here = entries
+    .filter((e) => e.state === 'done')
+    .sort(
+      (a, b) =>
+        key(a).localeCompare(key(b)) ||
+        (a.item?.ParentIndexNumber ?? 0) - (b.item?.ParentIndexNumber ?? 0) ||
+        (a.item?.IndexNumber ?? 0) - (b.item?.IndexNumber ?? 0),
+    );
+  return [...coming, ...here];
 }
 
 /**
- * The newer place wins: what was watched here without a connection goes to the server, unless the
- * title was played somewhere else since, in which case this computer takes the server's.
- * `serverPlayedAt` is the server's last-played time (ms), if it has one.
+ * The newer place wins. What was watched here without a connection goes to the server, unless the
+ * title was played somewhere else since; what was watched elsewhere comes here. `there` is the
+ * server's title, asked for at `asked` (ms): what was played here since then is newer.
  */
-export function positionSync(e: DownloadEntry, serverPlayedAt: number | undefined): 'send' | 'adopt' | 'nothing' {
-  if (!e.unsynced) return 'nothing';
-  if (serverPlayedAt != null && serverPlayedAt > e.positionAt) return 'adopt';
-  return 'send';
+export function positionSync(e: DownloadEntry, there: any, asked: number): 'send' | 'adopt' | 'nothing' {
+  const data = there?.UserData;
+  if (!data) return 'nothing';
+  if (e.unsynced) return Date.parse(data.LastPlayedDate || '') > e.positionAt ? 'adopt' : 'send';
+  const same = (data.PlaybackPositionTicks || 0) === e.positionTicks && !!data.Played === e.played;
+  return e.positionAt >= asked || same ? 'nothing' : 'adopt';
+}
+
+/** Reads the saved list. One title that can't be read doesn't take the others with it; `whole` is false when there was one. */
+export function readDownloads(text: string): { entries: DownloadEntry[]; whole: boolean } {
+  let list: unknown;
+  try {
+    list = JSON.parse(text)?.entries;
+  } catch {
+    /* half a file */
+  }
+  if (!Array.isArray(list)) return { entries: [], whole: false };
+  const words = ['itemId', 'userId', 'server', 'sourceId', 'folder', 'file', 'state'];
+  const entries = list
+    .filter((e) => e && typeof e.item === 'object' && e.item && words.every((k) => typeof e[k] === 'string' && e[k]))
+    .map((e) => ({ ...e, bytes: Number(e.bytes) || 0, total: Number(e.total) || 0, subtitles: Array.isArray(e.subtitles) ? e.subtitles : [], positionTicks: Number(e.positionTicks) || 0, positionAt: Number(e.positionAt) || 0 }));
+  return { entries, whole: entries.length === list.length };
+}
+
+/** Where a download was left, saved apart from the list, which is long. */
+export const placeOf = (e: DownloadEntry): DownloadPlace => ({ positionTicks: e.positionTicks, played: e.played, unsynced: e.unsynced, positionAt: e.positionAt });
+
+/** `e` with its saved place, unless the list knows a newer one. */
+export function withPlace(e: DownloadEntry, saved: DownloadPlace | undefined): DownloadEntry {
+  return saved && saved.positionAt >= e.positionAt ? { ...e, ...saved } : e;
 }
 
 /** The downloaded episode after `episode` in the same show, for Up Next without a connection. */
@@ -159,7 +206,7 @@ export function nextDownloadedEpisode(entries: DownloadEntry[], episode: any): a
   const index = episode?.IndexNumber;
   if (!series || season == null || index == null) return undefined;
   return entries
-    .filter((e) => e.state === 'done' && e.item?.SeriesId === series && e.item.ParentIndexNumber != null && e.item.IndexNumber != null)
+    .filter((e) => e.state === 'done' && !e.away && e.item?.SeriesId === series && e.item.ParentIndexNumber != null && e.item.IndexNumber != null)
     .map((e) => e.item)
     // After the last special there's nothing, rather than the show from its start.
     .filter((it) => (season !== 0 && it.ParentIndexNumber > season) || (it.ParentIndexNumber === season && it.IndexNumber > index))

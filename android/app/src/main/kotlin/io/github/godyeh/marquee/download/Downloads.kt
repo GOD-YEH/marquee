@@ -22,6 +22,7 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import androidx.core.app.NotificationManagerCompat
 import androidx.core.content.ContextCompat
+import io.github.godyeh.marquee.core.ApiException
 import io.github.godyeh.marquee.core.CANT_SAVE
 import io.github.godyeh.marquee.core.DownloadEntry
 import io.github.godyeh.marquee.core.DownloadIndex
@@ -38,6 +39,7 @@ import io.github.godyeh.marquee.core.PlaybackReport
 import io.github.godyeh.marquee.core.PositionSync
 import io.github.godyeh.marquee.core.SavedSubtitle
 import io.github.godyeh.marquee.core.Speed
+import io.github.godyeh.marquee.core.cutLooseEnd
 import io.github.godyeh.marquee.core.downloadError
 import io.github.godyeh.marquee.core.downloadFileName
 import io.github.godyeh.marquee.core.downloadFolderName
@@ -45,12 +47,15 @@ import io.github.godyeh.marquee.core.episodeLabel
 import io.github.godyeh.marquee.core.formatBytes
 import io.github.godyeh.marquee.core.fromServer
 import io.github.godyeh.marquee.core.isDownloadable
+import io.github.godyeh.marquee.core.partSize
 import io.github.godyeh.marquee.core.positionSync
 import io.github.godyeh.marquee.core.readDownloads
 import io.github.godyeh.marquee.core.retryAfter
 import io.github.godyeh.marquee.core.subtitlesToSave
 import io.github.godyeh.marquee.data.Prefs
 import io.github.godyeh.marquee.ui.theme.thisDevice
+import java.io.File
+import java.io.FileOutputStream
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -63,14 +68,18 @@ import kotlinx.coroutines.withContext
 import kotlinx.coroutines.withTimeoutOrNull
 import okhttp3.OkHttpClient
 import okhttp3.Request
-import java.io.File
-import java.io.FileOutputStream
 
 /** Room kept free on the phone beyond what the downloads need. */
 private const val SPARE_BYTES = 200_000_000L
 
 /** Times in a row the server may answer with an error before a download stops and waits for Try Again. */
 private const val MAX_TRIES = 6
+
+/** A place saved this recently is still being watched: the player tells the server itself. */
+private const val WATCHING_MS = 15_000L
+
+/** How long after a download its intro and credits may still turn up on the server, which looks for them overnight. */
+private const val MARKING_MS = 7 * 24 * 60 * 60 * 1000L
 
 /** The phone stays awake for waits up to this long; for longer ones it may sleep. */
 private const val SHORT_WAIT_MS = 45_000L
@@ -135,6 +144,10 @@ class Downloads(
     private var fetching: Pair<String, FileFetch>? = null
     private val tries = HashMap<String, Int>()
     private val starting = HashSet<String>()
+    private val extras = Mutex()
+
+    /** Subtitles, artwork and segments the server had none of: not asked for again until the app's next start. */
+    private val noLuck = HashSet<String>()
     private val awake = context.getSystemService(PowerManager::class.java)
         .newWakeLock(PowerManager.PARTIAL_WAKE_LOCK, "Marquee:downloads").apply { setReferenceCounted(false) }
 
@@ -200,6 +213,7 @@ class Downloads(
         account = null
         worker?.cancel()
         fetching?.second?.cancel()
+        if (all.any { it.state == DownloadState.Downloading }) update(all.map { if (it.state == DownloadState.Downloading) it.copy(state = DownloadState.Queued) else it })
     }
 
     // ---- Starting, pausing, removing
@@ -480,31 +494,60 @@ class Downloads(
     /** Takes back what [tell] said. */
     private fun untell(e: DownloadEntry) = NotificationManagerCompat.from(context).cancel(e.key.hashCode())
 
-    /** Subtitles and artwork, saved beside the video. Missing ones are fetched again by [sync]. */
-    private suspend fun fetchExtras(jf: Jellyfin, e: DownloadEntry) {
-        val source = e.source ?: return
+    /** Artwork, what can be skipped and subtitles, saved with the video. What didn't come is fetched again by [sync]. */
+    private suspend fun fetchExtras(jf: Jellyfin, wanted: DownloadEntry) = extras.withLock {
+        fun here() = all.firstOrNull { it.key == wanted.key }
+        var e = here() ?: return@withLock
         val folder = File(e.folder)
+        val art = if (e.art == null) jf.landscape(e.item, 640)?.url else null
+        if (art != null && fetchSmall(jf, art, File(folder, "art"))) change(e) { it.copy(art = "art") }
+        e = here() ?: return@withLock
+        fetchSegments(jf, e)
+        val source = e.source ?: return@withLock
         for ((stream, ext) in subtitlesToSave(source)) {
+            e = here() ?: return@withLock // removed meanwhile
             if (e.subtitles.any { it.index == stream.index }) continue
             val file = "subtitle-${stream.index}.$ext"
             if (!fetchSmall(jf, jf.subtitleUrl(e.itemId, source.id, stream.index, ext), File(folder, file))) continue
             change(e) { x -> x.copy(subtitles = x.subtitles.filter { it.index != stream.index } + SavedSubtitle(stream.index, file)) }
         }
-        if (e.art != null) return
-        val url = jf.landscape(e.item, 640)?.url ?: return
-        if (fetchSmall(jf, url, File(folder, "art"))) change(e) { it.copy(art = "art") }
     }
 
-    private suspend fun fetchSmall(jf: Jellyfin, url: String, to: File): Boolean = withContext(Dispatchers.IO) {
-        runCatching {
-            val req = Request.Builder().url(url).header("Authorization", jf.authorization).build()
-            ok.newCall(req).execute().use { res ->
-                val body = res.body?.takeIf { res.isSuccessful } ?: return@runCatching false
-                val tmp = File(to.path + ".part")
-                tmp.outputStream().use { out -> body.byteStream().copyTo(out) }
-                tmp.renameTo(to)
-            }
-        }.getOrDefault(false)
+    /** Where the intro, the credits and so on are, for Skip without a connection. */
+    private suspend fun fetchSegments(jf: Jellyfin, e: DownloadEntry) {
+        val known = e.segments
+        if (known != null && (known.isNotEmpty() || System.currentTimeMillis() - e.addedAt > MARKING_MS)) return
+        val what = "segments ${e.itemId}"
+        if (what in noLuck) return
+        val found = try {
+            fromServer { jf.segments(e.itemId) }
+        } catch (x: CancellationException) {
+            throw x
+        } catch (x: Exception) {
+            // An answer that says no comes from a server without them (before 10.10).
+            if (x is ApiException && x.status != 0) noLuck += what
+            return
+        }
+        if (found.isEmpty()) noLuck += what
+        change(e) { it.copy(segments = found) }
+    }
+
+    private suspend fun fetchSmall(jf: Jellyfin, url: String, to: File): Boolean {
+        if (url in noLuck) return false
+        val saved = withContext(Dispatchers.IO) {
+            runCatching {
+                val req = Request.Builder().url(url).header("Authorization", jf.authorization).build()
+                ok.newCall(req).execute().use { res ->
+                    val body = res.body?.takeIf { res.isSuccessful } ?: return@runCatching false
+                    val tmp = File(to.path + ".part")
+                    tmp.outputStream().use { out -> body.byteStream().copyTo(out) }
+                    tmp.renameTo(to)
+                }
+            }.getOrNull()
+        }
+        // Null: the server couldn't be reached.
+        if (saved == false) noLuck += url
+        return saved == true
     }
 
     // ---- Watching
@@ -515,16 +558,21 @@ class Downloads(
      */
     fun savePosition(itemId: String, positionTicks: Long) {
         val e = entry(itemId) ?: return
-        val runtime = e.item.runTimeTicks ?: 0L
-        val ended = runtime > 0 && positionTicks >= runtime * 9 / 10
         place(e) {
-            it.copy(positionTicks = if (ended) 0 else positionTicks, played = it.played || ended, unsynced = true, positionAt = System.currentTimeMillis())
+            it.copy(positionTicks = left(e, positionTicks), played = it.played || ended(e, positionTicks), unsynced = true, positionAt = System.currentTimeMillis())
         }
     }
 
-    fun markSynced(itemId: String) {
-        entry(itemId)?.takeIf { it.unsynced }?.let { e -> place(e) { it.copy(unsynced = false) } }
+    /** The server has heard that it was left at [positionTicks]. It may have gone on since, which the server hears next. */
+    fun markSynced(itemId: String, positionTicks: Long) {
+        val e = entry(itemId)?.takeIf { it.unsynced } ?: return
+        if (e.positionTicks == left(e, positionTicks)) place(e) { it.copy(unsynced = false) }
     }
+
+    /** What [positionTicks] is kept as: the start again once it reached the credits. */
+    private fun left(e: DownloadEntry, positionTicks: Long): Long = if (ended(e, positionTicks)) 0 else positionTicks
+
+    private fun ended(e: DownloadEntry, positionTicks: Long): Boolean = (e.item.runTimeTicks ?: 0L).let { it > 0 && positionTicks >= it * 9 / 10 }
 
     /**
      * Once the server answers. Where downloads were left without a connection goes to it, and what was
@@ -547,6 +595,7 @@ class Downloads(
         var told = false
         for (title in there) {
             val e = entry(title.id) ?: continue
+            if (e.unsynced && System.currentTimeMillis() - e.positionAt < WATCHING_MS) continue
             when (positionSync(e, title, asked)) {
                 PositionSync.Adopt -> place(e) { it.copy(positionTicks = title.resumeTicks, played = title.played, unsynced = false, positionAt = asked) }
                 PositionSync.Send -> {
@@ -556,17 +605,14 @@ class Downloads(
                         PlaybackReport(itemId = e.itemId, mediaSourceId = e.sourceId, positionTicks = e.positionTicks, isPaused = true, playMethod = "DirectPlay"),
                     )
                     if (heard) {
-                        markSynced(e.itemId)
+                        markSynced(e.itemId, e.positionTicks)
                         told = true
                     }
                 }
                 PositionSync.Nothing -> Unit
             }
         }
-        for (e in entries) {
-            val missing = (e.source?.let { subtitlesToSave(it).size } ?: 0) > e.subtitles.size
-            if (missing || (e.done && e.art == null)) fetchExtras(jf, e)
-        }
+        for (e in entries) fetchExtras(jf, e)
         return told
     }
 
@@ -613,11 +659,16 @@ class Downloads(
         val base = root()?.takeIf { Environment.getExternalStorageState(it) == Environment.MEDIA_MOUNTED }
         if (base != null && saved.whole) sweep(base, saved.entries)
         return saved.entries.map(places::put).map { e ->
+            val target = File(e.folder, e.file.orEmpty())
+            // The phone went off, or Android ended Marquee, in the middle of it.
+            if (e.state == DownloadState.Downloading) cutLooseEnd(target)
             when {
-                e.done && base != null && file(e) == null -> e.copy(state = DownloadState.Failed, error = "The file isn’t on $device any more.", bytes = 0, stamp = null)
-                // Cut off when the app last closed: it goes on from its partial file.
-                e.state == DownloadState.Downloading || e.state == DownloadState.Retrying -> e.copy(state = DownloadState.Queued, error = null)
-                else -> e
+                e.done && base != null && file(e) == null ->
+                    e.copy(state = DownloadState.Failed, error = "The file isn’t on $device any more.", bytes = 0, stamp = null, subtitles = emptyList(), art = null)
+                e.done || e.state == DownloadState.Failed -> e
+                // It goes on from its partial file.
+                e.state == DownloadState.Downloading || e.state == DownloadState.Retrying -> e.copy(state = DownloadState.Queued, error = null, bytes = partSize(target))
+                else -> e.copy(bytes = partSize(target))
             }
         }
     }

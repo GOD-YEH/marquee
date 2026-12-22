@@ -22,7 +22,7 @@ import Libraries from './screens/Libraries';
 import Person from './screens/Person';
 import Settings from './screens/Settings';
 import Downloads from './screens/Downloads';
-import { refreshDownloads } from './downloads';
+import { followDownloads } from './downloads';
 import { clearSearches } from './recent';
 import { clearKept, keep, recall } from './kept';
 import { useExit, useHeld } from './motion';
@@ -239,21 +239,7 @@ function SignedIn({ session, onSignOut, onExpired }: { session: Session; onSignO
 
   // Downloads (desktop): the signed-in person's list, and where downloaded titles were watched without
   // a connection sent to the server once it answers (at sign-in, after playing, when the network is back).
-  useEffect(() => {
-    const dl = window.marquee.downloads;
-    if (!dl) return;
-    refreshDownloads();
-    const sync = () => dl.sync().then((moved) => moved && changed());
-    void sync();
-    const off = window.marquee.player.onEvent((e) => {
-      if (e.type === 'ended') void sync();
-    });
-    window.addEventListener('online', sync);
-    return () => {
-      off();
-      window.removeEventListener('online', sync);
-    };
-  }, [jf, changed]);
+  useEffect(() => followDownloads(changed), [jf, changed]);
 
   const find = useCallback(() => {
     place({ name: 'search' });

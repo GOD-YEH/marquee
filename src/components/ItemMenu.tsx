@@ -2,7 +2,7 @@ import { useState } from 'react';
 import { carryOn } from '../../electron/playerInfo';
 import { itemLabel, type Item } from '../api/jellyfin';
 import { useApp } from '../ctx';
-import { findDownload, HAS_DOWNLOADS, HERE, useDownloads } from '../downloads';
+import { HAS_DOWNLOADS, HERE, useDownload } from '../downloads';
 import { useMarks } from '../marks';
 import { useCurrent } from '../titles';
 import { notify } from '../toast';
@@ -17,11 +17,10 @@ export default function ItemMenu({ at, leaving, onClose }: { at: MenuAt; leaving
   const { play, go } = useApp();
   const open = useOpen();
   const marks = useMarks(at.item);
-  const downloads = useDownloads();
   // As things stood when it opened: what the chosen item changes shouldn't rewrite the menu as it leaves.
   const [it] = useState(useCurrent(at.item));
   const [{ played, favorite }] = useState(marks);
-  const [saved] = useState(findDownload(downloads, it.Id));
+  const [saved] = useState(useDownload(it.Id));
   // Single videos the server lets this account download (the main process checks the file too).
   const canDownload = HAS_DOWNLOADS && ['Movie', 'Episode', 'Video', 'MusicVideo'].includes(it.Type) && it.CanDownload !== false;
   const playable = isPlayable(it);

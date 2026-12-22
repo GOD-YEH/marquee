@@ -4,6 +4,7 @@
 //     before the server has answered, and is taken back if the server says no.
 import { useCallback, useSyncExternalStore } from 'react';
 import type { Item, Jellyfin, UserData } from './api/jellyfin';
+import type { DownloadEntry } from '../electron/types';
 
 /** Enough for every list of a long session; past this the ones seen longest ago go. */
 const MAX_SEEN = 5000;
@@ -45,6 +46,14 @@ export function learn(items: Item[], asked: number, everything = false) {
     seen.delete(id);
     whole.delete(id);
   }
+}
+
+/** Where a downloaded title was left on this computer, known at `at` like everything else here. */
+export function learnDownload(e: DownloadEntry, at: number) {
+  const now = state.get(e.itemId);
+  if (changing.has(e.itemId) || at < (now?.at ?? 0)) return;
+  const { PlayedPercentage: _, ...rest } = now?.data ?? seen.get(e.itemId)?.UserData ?? e.item?.UserData ?? NONE;
+  put(e.itemId, { ...rest, PlaybackPositionTicks: e.positionTicks, Played: e.played }, at);
 }
 
 /** A title seen before in any list, and whether everything its page shows is there. */

@@ -8,7 +8,7 @@ import ErrorBox from '../components/ErrorBox';
 import Empty from '../components/Empty';
 import { SkeletonRow } from '../components/Skeleton';
 import { DownloadIcon, LibrariesIcon } from '../components/Icons';
-import { HAS_DOWNLOADS, useDownloads } from '../downloads';
+import { useDownloads } from '../downloads';
 import { keep, recall, useKept } from '../kept';
 import { useOnline } from './Downloads';
 
@@ -32,8 +32,7 @@ export default function Home() {
   }, [resume.data, nextUp.data]);
 
   // Without the server, what's downloaded still plays (desktop app).
-  const downloads = useDownloads();
-  const saved = HAS_DOWNLOADS ? downloads.entries.filter((e) => e.state === 'done').length : 0;
+  const saved = useDownloads((d) => d.entries.filter((e) => e.state === 'done' && !e.away).length);
   const failed = views.error ?? resume.failed;
   const retry = () => {
     views.reload();

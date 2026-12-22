@@ -23,9 +23,9 @@ import { SkeletonDetail, SkeletonEpisodes, SkeletonPeople, SkeletonRow } from '.
 import Row, { Scroller } from '../components/Row';
 import { CheckIcon, DownloadedIcon, DownloadIcon, HeartIcon, PlayIcon, RestartIcon, StarIcon } from '../components/Icons';
 import Empty from '../components/Empty';
-import { downloadLine, formatBytes, fraction, isActive, isDownloadable } from '../../electron/downloadRules';
-import type { DownloadEntry } from '../../electron/types';
-import { findDownload, HAS_DOWNLOADS, HERE, mediaUrl, savedItem, useDownloads } from '../downloads';
+import { downloadLine, formatBytes, fraction, isActive, isComing, isDownloadable, needsHelp } from '../../electron/downloadRules';
+import type { DownloadEntry, DownloadState } from '../../electron/types';
+import { findDownload, HAS_DOWNLOADS, HERE, mediaUrl, savedItem, useDownload, useDownloads } from '../downloads';
 import { useMarks } from '../marks';
 import { Glide, reducedMotion, useSwap } from '../motion';
 import { isMenuKey, useMenuPress } from '../press';
@@ -85,9 +85,9 @@ export default function Detail({ id, seasonId }: { id: string; seasonId?: string
 
 function Backdrop({ item }: { item: Saved }) {
   const { jf } = useApp();
-  const downloads = useDownloads();
+  const download = useDownload(item.Id);
   // Without the server, a download's own artwork.
-  const saved = item.offline ? findDownload(downloads, item.Id) : undefined;
+  const saved = item.offline ? download : undefined;
   const wide = saved ? saved.art && { src: mediaUrl(saved, saved.art) } : jf.backdrop(item);
   // A home video or a title without a backdrop: its own picture, softened to sit behind text.
   const art = wide || (item.offline ? undefined : jf.landscape(item, 640));
@@ -286,12 +286,9 @@ function Marks({ item }: { item: Item }) {
  */
 function DownloadButton({ item: it, sourceId }: { item: Item; sourceId?: string }) {
   const { place } = useApp();
-  const downloads = useDownloads();
+  const e = useDownload(it.Id);
   const [starting, setStarting] = useState(false);
-  if (!HAS_DOWNLOADS) return null;
-  const e = findDownload(downloads, it.Id);
-  if (!e && !isDownloadable(it)) return null;
-  const going = !!e && isActive(e);
+  if (!HAS_DOWNLOADS || (!e && !isDownloadable(it))) return null;
   const f = e ? fraction(e) : undefined;
   const label = !e ? 'Download' : e.state === 'done' ? `Downloaded to ${HERE}` : e.state === 'failed' ? 'Try the Download Again' : downloadLine(e);
   const start = async () => {
@@ -309,7 +306,7 @@ function DownloadButton({ item: it, sourceId }: { item: Item; sourceId?: string 
       aria-label={label}
     >
       {e?.state === 'done' ? <DownloadedIcon size={18} /> : <DownloadIcon size={18} />}
-      {going && (
+      {e && isComing(e) && (
         <svg className="dl-ring" viewBox="0 0 40 40" aria-hidden="true">
           <circle cx="20" cy="20" r="18.5" pathLength={100} strokeDasharray={`${Math.max(2, (f ?? 0) * 100)} 100`} />
         </svg>
@@ -320,28 +317,32 @@ function DownloadButton({ item: it, sourceId }: { item: Item; sourceId?: string 
 
 /** The line under the buttons once a title is downloaded or on its way: "Downloaded to this computer · 2.8 GB". */
 function DownloadStatus({ itemId }: { itemId: string }) {
-  const downloads = useDownloads();
-  const e = HAS_DOWNLOADS ? findDownload(downloads, itemId) : undefined;
+  const e = useDownload(itemId);
+  const perSecond = useDownloads((d) => (e?.state === 'downloading' ? d.perSecond : 0));
   if (!e) return null;
   return (
-    <div className={`dl-status ${e.state === 'failed' ? 'warn' : ''}`}>{e.state === 'done' ? `Downloaded to ${HERE} · ${formatBytes(e.total)}` : downloadLine(e)}</div>
+    <div className={`dl-status ${needsHelp(e) ? 'warn' : ''}`}>
+      {e.state === 'done' && !e.away ? `Downloaded to ${HERE} · ${formatBytes(e.total)}` : downloadLine(e, perSecond)}
+    </div>
   );
 }
 
+const episodesLabel = (n: number) => (n === 1 ? '1 episode' : `${n} episodes`);
+
 /** "Download Season" for the episodes not on this computer yet; once they all are, says so. */
 function SeasonDownload({ episodes }: { episodes: Item[] }) {
-  const downloads = useDownloads();
-  const [starting, setStarting] = useState(false);
-  if (!HAS_DOWNLOADS) return null;
   const can = episodes.filter(isDownloadable);
-  if (!can.length) return null;
-  const saved = (ep: Item): DownloadEntry | undefined => findDownload(downloads, ep.Id);
-  const missing = can.filter((ep) => !saved(ep) || saved(ep)!.state === 'failed');
-  const going = can.filter((ep) => saved(ep) && isActive(saved(ep)!)).length;
+  // As one piece of text, which stays the same while only how far they are changes.
+  const states = useDownloads((d) => can.map((ep) => findDownload(d, ep.Id)?.state ?? 'none').join()).split(',') as (DownloadState | 'none')[];
+  const [starting, setStarting] = useState(false);
+  if (!HAS_DOWNLOADS || !can.length) return null;
+  const missing = can.filter((_, i) => states[i] === 'none' || states[i] === 'failed');
+  const going = states.filter((state) => state !== 'none' && isActive({ state })).length;
+  const paused = states.filter((state) => state === 'paused').length;
   if (!missing.length)
     return (
       <div className="season-download muted small">
-        {going ? (going === 1 ? 'Downloading 1 episode' : `Downloading ${going} episodes`) : `This season is on ${HERE}`}
+        {going ? `Downloading ${episodesLabel(going)}` : paused ? `${episodesLabel(paused)} paused` : `This season is on ${HERE}`}
       </div>
     );
   const size = missing.reduce((n, ep) => n + (ep.MediaSources?.[0]?.Size || 0), 0);
@@ -355,14 +356,14 @@ function SeasonDownload({ episodes }: { episodes: Item[] }) {
       else why ??= r;
     }
     setStarting(false);
-    if (why) notify(started > 0 ? `Downloading ${started} episodes. ${why}` : why, 'error');
-    else notify(started === 1 ? 'Downloading 1 episode' : `Downloading ${started} episodes`);
+    if (why) notify(started > 0 ? `Downloading ${episodesLabel(started)}. ${why}` : why, 'error');
+    else notify(`Downloading ${episodesLabel(started)}`);
   };
   return (
     <div className="season-download">
       <button className="btn glass sm" onClick={start} disabled={starting}>
         <DownloadIcon size={16} /> Download Season
-        <span className="btn-sub">{[missing.length === 1 ? '1 episode' : `${missing.length} episodes`, size > 0 && formatBytes(size)].filter(Boolean).join(' · ')}</span>
+        <span className="btn-sub">{[episodesLabel(missing.length), size > 0 && formatBytes(size)].filter(Boolean).join(' · ')}</span>
       </button>
     </div>
   );
@@ -502,6 +503,7 @@ function Episodes({ seriesId, seasonId }: { seriesId: string; seasonId: string }
 function savedLine(e?: DownloadEntry) {
   if (!e || e.state === 'failed') return '';
   if (e.state === 'done') return 'Downloaded';
+  if (e.state === 'paused') return 'Download paused';
   if (e.state !== 'downloading') return 'Waiting to download';
   const f = fraction(e);
   return f == null ? 'Downloading' : `Downloading ${Math.floor(f * 100)}%`;
@@ -509,7 +511,7 @@ function savedLine(e?: DownloadEntry) {
 
 function EpisodeRow({ episode }: { episode: Item }) {
   const { jf, play, go, openMenu } = useApp();
-  const downloads = useDownloads();
+  const download = useDownload(episode.Id);
   const ep = useCurrent(episode);
   const pct = progressPct(ep);
   const open = (el: HTMLElement) => go({ name: 'detail', id: ep.Id }, el.querySelector('.episode-art'));
@@ -546,7 +548,7 @@ function EpisodeRow({ episode }: { episode: Item }) {
             formatRuntime(ep.RunTimeTicks),
             formatDate(ep.PremiereDate),
             pct > 0 && pct < 100 ? remaining(ep) : '',
-            HAS_DOWNLOADS ? savedLine(findDownload(downloads, ep.Id)) : '',
+            savedLine(download),
           ]
             .filter(Boolean)
             .join(' · ')}

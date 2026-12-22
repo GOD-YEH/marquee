@@ -30,7 +30,8 @@ class DownloadsTest {
     fun failuresSayWhatHappened() {
         assertEquals("The server doesn’t allow downloads for your account.", downloadError(403))
         assertEquals("The server couldn’t find the file.", downloadError(404))
-        assertEquals("The server returned an error (HTTP 500).", downloadError(500))
+        assertEquals("You were signed out by the server.", downloadError(401))
+        assertEquals("The server ran into a problem (error 500).", downloadError(500))
     }
 
     @Test

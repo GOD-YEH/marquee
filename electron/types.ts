@@ -64,8 +64,15 @@ export interface Settings {
 
 // ---------- Downloads (electron/downloads.ts; docs/STANDARDS.md §11) ----------
 
-/** Where a download stands, as the Downloads page shows it. */
-export type DownloadState = 'queued' | 'downloading' | 'waiting' | 'retrying' | 'done' | 'failed';
+/**
+ * Where a download stands, as the Downloads page shows it.
+ * - queued: waits for its turn.
+ * - waiting: for a network connection. retrying: for the server, which is asked again by itself.
+ * - stopped: until someone signs in again; `error` says why.
+ * - paused: by the person, until they resume it.
+ * - failed: `error` says why, and Try Again goes on from what's here.
+ */
+export type DownloadState = 'queued' | 'downloading' | 'waiting' | 'retrying' | 'stopped' | 'paused' | 'done' | 'failed';
 
 /** A subtitle saved beside a downloaded video, for a Jellyfin stream index. */
 export interface SavedSubtitle {
@@ -91,6 +98,12 @@ export interface DownloadEntry {
   bytes: number;
   total: number;
   error?: string;
+  /** What tells the server's file apart (electron/fileFetch.ts), to go on with the same one after a break. */
+  stamp?: string;
+  /** Finished, but its drive isn't connected now. */
+  away?: boolean;
+  /** Its intro, credits and so on as the server marked them, for Skip without a connection. Missing until it has been asked. */
+  segments?: { Type: string; StartTicks: number; EndTicks: number }[];
   subtitles: SavedSubtitle[];
   /** The artwork's file name in the folder, once saved. */
   art?: string;
@@ -102,9 +115,20 @@ export interface DownloadEntry {
   addedAt: number;
 }
 
+export type DownloadPlace = Pick<DownloadEntry, 'positionTicks' | 'played' | 'unsynced' | 'positionAt'>;
+
+/** How far a download is, or where it was left: it changes too often to send the whole list each time. */
+export interface DownloadPatch {
+  itemId: string;
+  change: Partial<DownloadEntry>;
+  perSecond: number;
+}
+
 /** The signed-in person's downloads and where they go. */
 export interface DownloadsInfo {
   entries: DownloadEntry[];
+  /** Bytes a second of the one coming down, or 0 while that can't be told. */
+  perSecond: number;
   /** Where new downloads are saved. */
   folder: string;
   /** Free space where new downloads go, in bytes. */

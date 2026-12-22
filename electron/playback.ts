@@ -100,7 +100,7 @@ export class Playback {
       windows: PlayerWindows;
       emit: (e: PlayerEvent) => void;
       /** The downloaded copy of an item, if there is one. */
-      local?: (itemId: string) => LocalMedia | null;
+      local?: (itemId: string) => Promise<LocalMedia | null>;
       /** Where a downloaded title was left, and whether the server heard. */
       savePosition?: (itemId: string, positionTicks: number, synced: boolean) => void;
       /** The downloaded episode after this one, for Up Next without a connection. */
@@ -135,15 +135,19 @@ export class Playback {
   private report(path: string, body: Record<string, unknown>): Promise<void> {
     const c = this.cur;
     if (!c) return Promise.resolve();
+    this.keepPlace(c, body, false);
     const send = () =>
       this.api(c.req.session, path, { method: 'POST', body: JSON.stringify(body) }).then(
         () => this.keepPlace(c, body, true),
-        () => this.keepPlace(c, body, false),
+        () => undefined,
       );
     return this.reports.add(send, body.EventName === 'TimeUpdate');
   }
 
-  /** A downloaded title remembers where it was left, and whether the server heard (it's sent later if not). */
+  /**
+   * A downloaded title remembers where it was left at once, however long the server takes to answer,
+   * and then that it has heard (it's sent later if not).
+   */
   private keepPlace(c: Current, body: Record<string, unknown>, synced: boolean) {
     if (c.local && typeof body.PositionTicks === 'number') this.opts.savePosition?.(c.item.Id, body.PositionTicks, synced);
   }
@@ -692,7 +696,8 @@ export class Playback {
     this.pushState({});
 
     // A downloaded title plays from this computer, with or without the server.
-    const local = this.opts.local?.(req.itemId) ?? undefined;
+    const local = (await this.opts.local?.(req.itemId)) ?? undefined;
+    this.still(seq);
     if (local) {
       const item = await this.localDetails(s, local);
       this.still(seq);
@@ -955,7 +960,8 @@ export class Playback {
     const s = c.req.session;
     this.api(s, `/MediaSegments/${c.item.Id}`).then(
       (r) => void (c.segments = segmentsFrom(r?.Items)),
-      () => undefined, // a server older than 10.10, or none marked
+      // Offline a download has its own. There are none from a server older than 10.10.
+      () => void (c.segments = segmentsFrom(c.local?.entry.segments)),
     );
     if (c.item.Type !== 'Episode' || !c.item.SeriesId) return;
     let next: any;

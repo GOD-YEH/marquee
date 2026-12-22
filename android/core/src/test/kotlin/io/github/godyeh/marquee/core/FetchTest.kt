@@ -19,6 +19,7 @@ import org.junit.Rule
 import org.junit.Test
 import org.junit.rules.TemporaryFolder
 import java.io.File
+import java.io.RandomAccessFile
 import java.util.concurrent.TimeUnit
 import kotlin.concurrent.thread
 import kotlin.random.Random
@@ -185,6 +186,20 @@ class FetchTest {
         val gone = fetch()
         server.shutdown()
         assertEquals(Fetched.Dropped(moved = false), gone.run())
+    }
+
+    @Test fun fetchesTheEndAgainAfterACrash() {
+        part.parentFile!!.mkdirs()
+        RandomAccessFile(part, "rw").use { it.setLength(40_000_000) }
+        assertEquals(40_000_000L, partSize(target))
+        cutLooseEnd(target)
+        assertEquals("the last of it may never have been written", 8_000_000L, partSize(target))
+        cutLooseEnd(target)
+        assertEquals(0L, partSize(target))
+        assertTrue(part.delete())
+        cutLooseEnd(target)
+        assertFalse("nothing to cut", part.exists())
+        assertEquals(0L, partSize(target))
     }
 
     @Test fun tellsHowFastItGoes() {

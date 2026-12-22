@@ -520,7 +520,8 @@ class PlayerModel(app: Application) : AndroidViewModel(app) {
     private fun findExtras(jf: Jellyfin, it: Item, online: Boolean) {
         extras?.cancel()
         extras = viewModelScope.launch {
-            launch { segments = attempt { segmentsFrom(jf.segments(it.id)) }.orEmpty() }
+            // Offline a download has its own.
+            launch { segments = segmentsFrom(attempt { jf.segments(it.id) } ?: graph.downloads.entry(it.id)?.segments.orEmpty()) }
             if (it.type != "Episode") return@launch
             // Without the server, Up Next is the next episode on the phone.
             next = (if (online) attempt { jf.episodeAfter(it) } else null) ?: nextDownloadedEpisode(graph.downloads.entries, it)
@@ -1315,7 +1316,7 @@ class PlayerModel(app: Application) : AndroidViewModel(app) {
         // A download also keeps its place on the phone, for watching without a connection.
         val saved = graph.downloads.entry(it.id) != null
         if (saved) graph.downloads.savePosition(it.id, body.positionTicks)
-        return reports.add(regular) { if (jf.report(event, body) && saved) graph.downloads.markSynced(it.id) }
+        return reports.add(regular) { if (jf.report(event, body) && saved) graph.downloads.markSynced(it.id, body.positionTicks) }
     }
 
     override fun onCleared() {

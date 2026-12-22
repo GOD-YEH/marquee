@@ -303,18 +303,23 @@ export class WebPlayer {
   private report(path: string, body: Record<string, unknown>): Promise<void> {
     const c = this.cur;
     if (!c) return Promise.resolve();
+    this.keepPlace(c, body, false);
     return this.reports.add(() => this.send(c, path, body), body.EventName === 'TimeUpdate');
   }
 
   private send(c: Current, path: string, body: Record<string, unknown>, keepalive = false): Promise<void> {
-    // A downloaded title remembers where it was left, and whether the server heard (it's sent later if not).
-    const keep = (synced: boolean) => {
-      if (c.local && typeof body.PositionTicks === 'number') this.opts.savePosition?.(c.item.Id, body.PositionTicks, synced);
-    };
     return this.api(c.req.session, path, { method: 'POST', body: JSON.stringify(body), keepalive }).then(
-      () => keep(true),
-      () => keep(false),
+      () => this.keepPlace(c, body, true),
+      () => undefined,
     );
+  }
+
+  /**
+   * A downloaded title remembers where it was left at once, however long the server takes to answer,
+   * and then that it has heard (it's sent later if not).
+   */
+  private keepPlace(c: Current, body: Record<string, unknown>, synced: boolean) {
+    if (c.local && typeof body.PositionTicks === 'number') this.opts.savePosition?.(c.item.Id, body.PositionTicks, synced);
   }
 
   private progressBody(extra: Record<string, unknown> = {}) {
@@ -807,7 +812,8 @@ export class WebPlayer {
     const s = c.req.session;
     this.api(s, `/MediaSegments/${c.item.Id}`).then(
       (r) => void (c.segments = segmentsFrom(r?.Items)),
-      () => undefined, // a server older than 10.10, or none marked
+      // Offline a download has its own. There are none from a server older than 10.10.
+      () => void (c.segments = segmentsFrom(c.local?.entry.segments)),
     );
     if (c.item.Type !== 'Episode' || !c.item.SeriesId) return;
     let next: any;
