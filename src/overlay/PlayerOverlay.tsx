@@ -323,6 +323,7 @@ export default function PlayerOverlay() {
         visible ? 'show' : 'idle',
         s.opening && 'opening',
         s.glass && 'glass-on',
+        s.glass && s.tracks.some((t) => t.type === 'sub' && t.selected) && 'subs-on',
         IS_MAC_APP && 'mac',
         NATIVE_GLASS && 'native-glass',
         IS_MAC_APP && !s.fullscreen && 'mac-buttons',

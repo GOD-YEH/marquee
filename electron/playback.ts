@@ -6,10 +6,10 @@ import { net } from 'electron';
 import { answers, fetchJson, REQUEST_TIMEOUT_MS } from './http';
 import { Mpv } from './mpv';
 import { segmentAt, segmentKey, segmentsFrom, skipLabel, skippedLabel, type Segment, type SkipPrefs } from './segments';
-import { trackNotice } from './names';
+import { codecName, fileLine, pictureModeLine, soundLine, trackNotice } from './names';
 import {
-  blankState, carryOn, chapterAt, chapterFrom, chaptersOf, followsOn, isHdr, previewOf, QUIET_MS, RECONNECTING, ReportQueue, RETRY_MS, STALL_MS, Superseded, TICKS,
-  titles, trickplayFor,
+  blankState, carryOn, chapterAt, chapterFrom, chaptersOf, followsOn, isHdr, previewOf, QUIET_MS, RECONNECTING, REPORT_MS, ReportQueue, RETRY_MS, STALL_MS, Superseded,
+  TICKS, titles, trickplayFor,
 } from './playerInfo';
 import type { PlayerWindows } from './playerWindow';
 import { PICTURE_MODES, PLAYER_DEFAULTS, REMEMBERED_PROPS } from './types';
@@ -54,6 +54,11 @@ const CUT_OFF_S = 10;
 /** What mpv says about the video it has open. While another is being opened they're still about the last one, or nothing: see load(). */
 const ABOUT_THE_VIDEO = ['duration', 'demuxer-cache-time', 'chapter-list', 'track-list'];
 
+/** How the picture is drawn: the best mpv has, and then lighter on the graphics each time (profiles in mpv.conf). */
+const DRAWING = ['', 'marquee-lighter', 'marquee-lightest'];
+/** Too slow: this share of the frames came too late to be shown, this many checks in a row. */
+export const TOO_SLOW = { ms: 1_500, share: 0.2, times: 2 };
+
 const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
 
 export class Playback {
@@ -72,6 +77,7 @@ export class Playback {
   private seekTimer?: NodeJS.Timeout;
   private stateTimer?: NodeJS.Timeout;
   private stallTimer?: NodeJS.Timeout;
+  private statsTimer?: NodeJS.Timeout;
   /** mpv has the video open, with its sound and subtitles chosen. */
   private loaded = false;
   /** The connection has gone, and reconnect() is getting the video back. `at`: where it stopped. `ended`: mpv has given up on it. */
@@ -81,6 +87,10 @@ export class Playback {
   private starved = false;
   /** mpv is at the end of what it can get. */
   private atEnd = false;
+  /** Which of DRAWING this computer's graphics can keep up with, found out while playing. Marquee starts with the best. */
+  private drawing = 0;
+  /** Another video, or another place in it, since the frames were last counted. */
+  private jumped = false;
   private state: OverlayState = blankState();
   /** Where the picture sits inside mpv's window (letterbox margins), from osd-dimensions. */
   private osd = { w: 0, h: 0, ml: 0, mt: 0 };
@@ -161,7 +171,7 @@ export class Playback {
     if (!c) return Promise.resolve();
     this.keepPlace(c, body, false);
     const send = () =>
-      this.api(c.req.session, path, { method: 'POST', body: JSON.stringify(body) }).then(
+      this.api(c.req.session, path, { method: 'POST', body: JSON.stringify(body), signal: AbortSignal.timeout(REPORT_MS) }).then(
         () => this.keepPlace(c, body, true),
         () => undefined,
       );
@@ -243,6 +253,7 @@ export class Playback {
     const cfg = this.opts.configDir();
     // Our config dir also holds our shaders: the frosted glass behind the controls, and picture modes.
     if (cfg) args.unshift(`--config-dir=${cfg}`, '--config=yes', '--glsl-shaders=~~/shaders/marquee-glass.glsl', '--glsl-shaders-append=~~/shaders/marquee-colour.glsl');
+    if (cfg && this.drawing) args.push(`--profile=${DRAWING[this.drawing]}`);
     // Keys come from Settings > Player Keys; mpv's own default keys stay off, so a key the user
     // took away from an action (q to close, say) doesn't fall back to mpv quitting itself.
     const keys = this.opts.inputConf();
@@ -280,6 +291,7 @@ export class Playback {
     this.state.glass = this.shaders.glass;
     this.applySubPos(); // the controls may have come up before mpv did
     await mpv.command('request_log_messages', 'error').catch(() => undefined);
+    if (cfg) this.watchDrawing(mpv);
     return mpv;
   }
 
@@ -418,6 +430,8 @@ export class Playback {
       if (name === 'marquee-next') this.playNext();
       // Keys pressed while mpv's own window has focus are forwarded to the controls.
       if (name === 'marquee-key' && msg.args[1]) this.opts.windows.send('overlay:key', String(msg.args[1]));
+    } else if (msg.event === 'file-loaded' || msg.event === 'playback-restart') {
+      this.jumped = true;
     } else if (msg.event === 'seek') {
       clearTimeout(this.seekTimer);
       this.seekTimer = setTimeout(() => {
@@ -480,6 +494,7 @@ export class Playback {
     this.glassLayout = undefined;
     // Until the next mpv says which of our shaders it runs.
     this.shaders = { glass: false, picture: false };
+    this.hideStats();
     this.opts.windows.close();
     mpv?.quit();
     // Screens refresh on 'ended', so it waits until the server has the new resume point.
@@ -618,6 +633,42 @@ export class Playback {
     this.pushState({ props: { ...this.state.props, 'sub-pos': this.subPosBase } });
   }
 
+  // ---------- Slow graphics ----------
+
+  /**
+   * Counts the frames that came too late to be shown. When they're many, and it isn't a jump or the
+   * connection, this computer's graphics can't keep up, and the picture is drawn in a lighter way
+   * until Marquee quits.
+   */
+  private watchDrawing(mpv: Mpv) {
+    let last: { at: number; dropped: number } | undefined;
+    let slow = 0;
+    const timer = setInterval(async () => {
+      if (this.mpv !== mpv || this.drawing === DRAWING.length - 1) return clearInterval(timer);
+      const playing = this.ready && !this.state.paused && !this.waiting && !this.atEnd;
+      const [dropped, fps, screen, minimized] = await Promise.all(
+        ['frame-drop-count', 'container-fps', 'display-fps', 'window-minimized'].map((p) => mpv.get<any>(p).catch(() => undefined)),
+      );
+      const was = this.jumped ? undefined : last;
+      this.jumped = false;
+      last = playing && !minimized && typeof dropped === 'number' ? { at: Date.now(), dropped } : undefined;
+      if (!was || !last || last.dropped < was.dropped) return void (slow = 0);
+      const seconds = (last.at - was.at) / 1000;
+      const rate = (fps || 24) * (this.state.props.speed || 1);
+      // A screen slower than the video leaves some out, however fast they're drawn.
+      const shown = Math.min(rate, screen || rate);
+      const late = last.dropped - was.dropped - (rate - shown) * seconds;
+      slow = late > shown * seconds * TOO_SLOW.share ? slow + 1 : 0;
+      if (slow < TOO_SLOW.times) return;
+      // Hopelessly slow: straight to the lightest.
+      this.drawing = late > shown * seconds * 0.5 ? DRAWING.length - 1 : this.drawing + 1;
+      slow = 0;
+      last = undefined;
+      console.log(`The picture is drawn more lightly from here on (${DRAWING[this.drawing]}): ${Math.round(late)} of ${Math.round(shown * seconds)} frames came too late.`);
+      mpv.command('apply-profile', DRAWING[this.drawing]).catch(() => undefined);
+    }, TOO_SLOW.ms);
+  }
+
   // ---------- Our shaders: frosted glass and picture modes ----------
 
   /** The overlay reports where its glass controls are; mpv blurs the video behind them. */
@@ -753,7 +804,7 @@ export class Playback {
         this.pushState({ prompt: undefined });
         break;
       case 'stats':
-        mpv.command('script-binding', 'stats/display-stats-toggle').catch(ignore);
+        this.toggleStats();
         break;
       case 'picture-mode':
         this.opts.savePictureMode(c.mode);
@@ -810,6 +861,50 @@ export class Playback {
     const { mpv, pauses } = this;
     const paused = await mpv!.get<boolean>('pause').catch(() => undefined);
     if (paused !== undefined && this.mpv === mpv && this.pauses === pauses && this.ready) this.setPaused(paused);
+  }
+
+  /** The statistics box, refreshed every second while it's shown. It stays for the next episode. */
+  private toggleStats() {
+    if (this.statsTimer) return this.hideStats();
+    const tick = async () => {
+      const lines = await this.statsLines();
+      if (lines && this.statsTimer) this.pushState({ stats: lines });
+    };
+    this.statsTimer = setInterval(tick, 1000);
+    void tick();
+  }
+
+  private hideStats() {
+    clearInterval(this.statsTimer);
+    this.statsTimer = undefined;
+    this.pushState({ stats: undefined });
+  }
+
+  private async statsLines(): Promise<string[] | undefined> {
+    const { mpv, cur: c } = this;
+    if (!mpv || !c || !this.loaded) return undefined;
+    const get = (name: string) => mpv.get<any>(name).catch(() => undefined);
+    const [video, fps, decoder, screen, late, skipped] = await Promise.all(
+      ['video-params', 'container-fps', 'hwdec-current', 'display-fps', 'frame-drop-count', 'decoder-frame-drop-count'].map(get),
+    );
+    if (this.cur !== c) return undefined;
+    const stream = (type: string, index?: number) => (c.source.MediaStreams || []).find((x: any) => x.Type === type && (index === undefined || x.Index === index));
+    const [vs, as] = [stream('Video'), stream('Audio', c.audioIndex)];
+    const range = { pq: 'HDR', hlg: 'HLG' }[video?.gamma as string];
+    const rate = (n: unknown, unit: string) => (typeof n === 'number' && n > 0 ? `${Number(n.toFixed(3))} ${unit}` : '');
+    const mode = this.pictureModeState();
+    return [
+      `Playback: ${c.local ? 'the downloaded file' : 'direct (the original file)'}`,
+      `Picture: ${[video && `${video.w}×${video.h}`, codecName(vs?.Codec), rate(fps, 'fps'), range].filter(Boolean).join(' · ') || 'none'}`,
+      `Shown at: ${[`${this.osd.w - this.osd.ml * 2}×${this.osd.h - this.osd.mt * 2}`, rate(screen, 'Hz')].filter(Boolean).join(' · ')}`,
+      decoder && `Decoded by: ${decoder === 'no' ? 'the processor' : `the graphics card (${decoder})`}`,
+      `Audio: ${as ? soundLine(as) : 'none'}`,
+      `File: ${fileLine(c.source)}`,
+      `Buffered ahead: ${Math.max(0, (this.state.bufferedTo ?? 0) - this.state.position).toFixed(1)} s`,
+      `Dropped frames: ${(late ?? 0) + (skipped ?? 0)}`,
+      this.drawing && `Drawn: ${this.drawing === 1 ? 'more lightly' : 'as lightly as possible'}, for this computer’s graphics`,
+      mode && `Picture mode: ${pictureModeLine(mode)}`,
+    ].filter(Boolean);
   }
 
   /** Moves to `to` seconds, or has it go on from there once it's open. */
@@ -885,6 +980,7 @@ export class Playback {
       muted: on ? this.state.muted : volume.muted,
       fullscreen: on ? this.state.fullscreen : this.opts.fullscreen(),
       props: this.state.props,
+      stats: this.state.stats,
       glass: this.shaders.glass,
       pictureMode: this.pictureModeState(),
       position: (req.startTicks ?? 0) / TICKS,

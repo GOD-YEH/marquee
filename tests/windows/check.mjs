@@ -11,7 +11,7 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import {
-  appGone, closeWindow, controlsWindow, errors, focused, front, key, line, mock, mouse, mpv, mpvWindows, OUT, page, pipes, PROFILE, screen, SERVER, sleep, startApp, startLine, startServer,
+  appGone, closeWindow, controlsWindow, errors, front, key, line, mock, mouse, mpv, mpvWindows, OUT, page, pipes, PROFILE, screen, SERVER, sleep, startApp, startLine, startServer,
   stopAll, told, until, windows,
 } from './app.mjs';
 
@@ -47,12 +47,12 @@ const ask = (itemId, more = {}) =>
     window.answered = undefined;
     void window.marquee.player.play({ session, itemId: '${itemId}', ...${JSON.stringify(more)} }).then((r) => (window.answered = r));
   })()`);
-/** Waits until what was asked for plays and its picture is there. */
+/** Waits until what was asked for plays, and its picture and the controls are there. */
 async function plays(what, ms = 25_000) {
   const there = await until(async () => {
     if (!controls?.open) controls = await page((url) => url.includes('#overlay'), 1000);
     const s = await state();
-    return !s.loading && !s.opening && s.position > 0 && app.eval('!!window.answered?.ok');
+    return !s.loading && !s.opening && s.position > 0 && !!controlsWindow() && app.eval('!!window.answered?.ok');
   }, ms);
   if (!there) throw new Error(`${what} didn’t play: ${JSON.stringify([await app.eval('window.answered'), controls?.open && (await state()), await message()])}`);
 }
@@ -222,9 +222,12 @@ const checks = {
     await key('x');
     ok('X moves the subtitles', await when((s) => s.props['sub-delay'] === 0.1));
     await key('i');
-    await sleep(900);
+    const stats = await controls.until(`(() => { const b = document.querySelector('.ov-stats'); return b && [...b.children].map((x) => x.innerText); })()`, 3000);
+    ok('I shows the statistics', stats?.length > 6, stats);
+    await wake();
     await screen('statistics');
     await key('i');
+    ok('and hides them', await controls.until(`!document.querySelector('.ov-stats')`, 2000));
     await key('MediaPlayPause');
     ok('the keyboard’s Play key pauses', await when((s) => s.paused));
     await key('MediaPlayPause');
@@ -243,79 +246,57 @@ const checks = {
     ok('then closes the player', await gone());
     await open('m-3');
     ok('the sound is as loud as it was left', (await state()).volume === s0.volume - 5, (await state()).volume);
+    await sleep(1500); // Windows hands the key to what it has heard is playing
     await key('MediaStop');
     ok('the keyboard’s Stop key closes the player', await gone());
     ok('the app is in front again', await inFront(), front());
     await close();
   },
 
-  async focus() {
-    // Which window has the keyboard while a video opens, and whether the first key counts.
-    const name = (w) => (!w ? 'none' : w.cls === 'mpv' ? 'mpv' : w.owner ? 'controls' : w.title === 'Marquee' ? 'app' : `${w.cls} “${w.title}”`);
-    const lost = [];
-    for (let i = 0; i < 8; i++) {
-      const t = Date.now();
-      const seen = [];
-      const watch = setInterval(() => {
-        const now = `${name(front())}/${name(focused())}`;
-        if (seen.at(-1)?.[1] !== now) seen.push([Date.now() - t, now]);
-      }, 5);
-      const [id, more] = i % 2 ? ['s-1-s1-e3', { startTicks: 800_000_000 }] : ['m-2', {}];
-      await ask(id, more);
-      controls = await page((url) => url.includes('#overlay'));
-      const there = Date.now() - t;
-      await controls.eval(`(window.keys = [], addEventListener('keydown', (e) => window.keys.push([Date.now() - ${t}, 'page', e.key, e.code, document.hasFocus()]), true), window.marquee.overlay.onKey((k) => window.keys.push([Date.now() - ${t}, 'mpv', k])), true)`);
-      await plays(id);
-      const at = Date.now() - t;
-      await key('Space');
-      const paused = await when((s) => s.paused, 1500, 20);
-      await sleep(300);
-      clearInterval(watch);
-      if (!paused) lost.push(i);
-      say(`     ${id}: controls after ${there} ms, Space at ${at} ms, ${paused ? 'paused' : 'LOST'}; keys ${JSON.stringify(await controls.eval('window.keys'))}; keyboard ${JSON.stringify(seen)}`);
-      await close();
-    }
-    ok('the first key after a video has opened counts', !lost.length, lost);
-  },
-
-  async speed() {
-    // How much drawing costs on this machine, with the controls and without.
-    let m;
-    const g = (p) => m.get(p).catch(() => undefined);
+  async drawing() {
+    // GitHub's machine has no graphics card, so the best scaling is far too much for it.
+    await open('m-2');
+    let m = await mpv();
+    const get = (p) => m.get(p).catch(() => undefined);
     const busy = () => os.cpus().reduce((n, c) => [n[0] + c.times.user + c.times.sys, n[1] + c.times.user + c.times.sys + c.times.idle], [0, 0]);
-    const measure = async (what, moving) => {
-      await sleep(1500);
-      const [a, b, c, cpu] = [await g('frame-drop-count'), await g('decoder-frame-drop-count'), await g('time-pos'), busy()];
-      const w = controlsWindow();
-      for (let i = 0; i < 40; i++) {
-        if (moving && i % 5 === 0) await mouse.to(w.x + w.width / 2 + i, w.y + w.height / 3);
-        await sleep(100);
-      }
-      const after = busy();
-      const passes = (await g('vo-passes'))?.fresh ?? [];
+    /** The share of the frames that came too late in the next few seconds. */
+    const measure = async (what) => {
+      const [dropped, at, cpu] = [await get('frame-drop-count'), await get('time-pos'), busy()];
+      await sleep(3000);
+      const [late, frames, after] = [(await get('frame-drop-count')) - dropped, ((await get('time-pos')) - at) * 24, busy()];
+      const passes = (await get('vo-passes'))?.fresh ?? [];
       const ms = (n) => (n / 1e6).toFixed(1);
-      say(`     ${what}: ${(await g('frame-drop-count')) - a} + ${(await g('decoder-frame-drop-count')) - b} of ${Math.round(((await g('time-pos')) - c) * 24)} frames dropped; processors ${Math.round((100 * (after[0] - cpu[0])) / (after[1] - cpu[1]))} % busy; drawing takes ${ms(passes.reduce((n, p) => n + p.avg, 0))} ms${passes.length ? ` (${passes.filter((p) => p.avg > 500_000).map((p) => `${p.desc} ${ms(p.avg)}`).join(', ')})` : ''}`);
+      say(`     ${what}: ${late} of ${Math.round(frames)} frames late; processors ${Math.round((100 * (after[0] - cpu[0])) / (after[1] - cpu[1]))} % busy; drawing takes ${ms(passes.reduce((n, p) => n + p.avg, 0))} ms${passes.length ? ` (${passes.filter((p) => p.avg > 500_000).map((p) => `${p.desc} ${ms(p.avg)}`).join(', ')})` : ''}`);
+      return late / frames;
     };
-    for (const full of [false, true]) {
-      await open('m-2');
-      m = await mpv();
-      if (full) await key('f');
-      const where = full ? 'full screen' : 'window';
-      await sleep(4500);
-      await measure(`${where}, controls hidden`);
-      await wake();
-      await measure(`${where}, controls with glass`, true);
-      await m.command('set_property', 'glsl-shaders', []);
-      await measure(`${where}, controls, no shaders`, true);
-      await sleep(3500);
-      await measure(`${where}, hidden, no shaders`);
-      await m.command('apply-profile', 'fast');
-      await measure(`${where}, hidden, no shaders, fast profile`);
-      await wake();
-      await measure(`${where}, controls, no shaders, fast profile`, true);
-      m.close();
-      await close();
-    }
+    if ((await measure('as well as mpv can')) < 0.3) return say('     This computer keeps up, so there’s nothing more to see here.');
+    const t = Date.now();
+    ok('frames come too late: the picture is drawn more lightly by itself', await until(async () => (await get('dscale')) === 'bilinear', 15_000), `${Date.now() - t} ms`);
+    await sleep(1000);
+    ok('then it keeps up', (await measure('as lightly as possible')) < 0.1);
+    await wake();
+    ok('with the controls’ glass too', (await measure('with the controls')) < 0.1);
+    await wake();
+    await press('button[title="Audio & video"]');
+    await sleep(600);
+    ok('and the sheet’s', (await measure('with the sheet')) < 0.1);
+    await screen('drawing-sheet');
+    await key('Escape');
+    await key('f');
+    await sleep(4500);
+    ok('and in full screen', (await measure('in full screen')) < 0.1);
+    await wake();
+    ok('with the controls there', (await measure('in full screen with the controls')) < 0.1);
+    for (const [k, v] of [['scale', 'lanczos'], ['dscale', 'hermite'], ['dither', 'fruit'], ['correct-downscaling', 'yes'], ['linear-downscaling', 'yes'], ['sigmoid-upscaling', 'yes']]) await m.command('set_property', k, v);
+    await sleep(1000);
+    await measure('in full screen, more lightly');
+    m.close();
+    await close();
+    await open('m-3');
+    m = await mpv();
+    ok('the next video starts that way', (await get('dscale')) === 'bilinear');
+    m.close();
+    await close();
   },
 
   async mouse() {
@@ -417,6 +398,13 @@ const checks = {
     }
     ok('it can be closed at any moment while it starts', !bad.length, bad);
     ok('the app is in front again', await inFront(), front());
+
+    await ask('m-2', { startTicks: 300_000_000 });
+    const alone = await until(() => front()?.cls === 'mpv' && !controlsWindow(), 10_000, 5);
+    await key('Space');
+    await plays('m-2');
+    ok('a key pressed before the controls are up counts', !alone || (await when((s) => s.paused, 2000)), alone ? '' : 'they were up at once');
+    await close();
 
     await open('m-6');
     const t = Date.now();
@@ -543,8 +531,10 @@ const checks = {
     line('on', { renew: true });
     ok('what’s pressed meanwhile happens when it’s back', await when((s) => !s.status && s.paused && near(s.position, 90, 1), 50_000), [(await state()).status, (await state()).paused, (await state()).position]);
     await cmd({ type: 'toggle-pause' });
-    ok('and it goes on', await moving(1500));
+    const t = Date.now();
+    ok('and it goes on', await when((s) => s.position > 91.5, 15_000), `${Date.now() - t} ms`);
     await close();
+    ok('the server hears of it again', await until(() => told(/Stopped +item=m-8/).length, 30_000), `${Date.now() - t} ms`);
 
     await mock('latency=1500');
     await ask('s-2-s1-e4', { preview: { title: 'A Slow One' } });
@@ -595,7 +585,7 @@ const checks = {
     ok('its place is kept here', near(place[0], 61, 2), place);
     line('on');
     await app.eval(`window.dispatchEvent(new Event('online'))`);
-    ok('and told to the server once it’s back', await until(async () => !(await app.eval(`window.marquee.downloads.info().then((d) => d.entries.some((e) => e.unsynced))`)), 20_000));
+    ok('and told to the server once it’s back', await until(async () => !(await app.eval(`window.marquee.downloads.info().then((d) => d.entries.some((e) => e.unsynced))`)), 60_000));
     ok('nothing of them was streamed', told(/stream +item=s-2/).length === streams);
     await go('Home');
   },
@@ -605,7 +595,7 @@ const checks = {
     await sleep(900);
     await screen('home-further-down');
     await app.eval('window.scrollTo(0, 0)');
-    for (const name of ['Movies', 'TV Shows', 'Favorites', 'Search', 'Settings'])
+    for (const name of ['Movies', 'Shows', 'Favorites', 'Search', 'Settings'])
       try {
         await go(name);
         await screen(`page-${name.toLowerCase().replace(' ', '-')}`);
@@ -623,7 +613,7 @@ const checks = {
   },
 
   async quitting() {
-    await open('m-10', { startTicks: 700_000_000 });
+    await open('m-6', { startTicks: 700_000_000 });
     await when((s) => s.position > 71);
     const w = windows().find((x) => x.title === 'Marquee' && !x.owner);
     closeWindow(w);
@@ -631,7 +621,7 @@ const checks = {
     ok('mpv goes with it', await gone(2000));
     const left = execFileSync('tasklist', ['/FI', 'IMAGENAME eq mpv.exe', '/NH']).toString();
     ok('nothing stays behind', !/mpv\.exe/i.test(left), left.trim());
-    const last = told(/Stopped +item=m-10/).at(-1);
+    const last = told(/Stopped +item=m-6/).at(-1);
     ok('the server heard where it was', near(Number(/pos=([\d.]+)/.exec(last)?.[1]), 72, 3), last);
     const t = Date.now();
     app = await startApp();

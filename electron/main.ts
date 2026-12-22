@@ -693,7 +693,11 @@ ipcMain.handle('update:check', () => updater.check());
 ipcMain.on('update:install', () => updater.install());
 
 // The controls talk to mpv on Windows, and to the page's player through MacControls on a Mac.
-ipcMain.handle('overlay:get-state', (e) => (macControls?.owns(e.sender) ? macControls.getState() : playback.getState()));
+ipcMain.handle('overlay:get-state', (e) => {
+  if (macControls?.owns(e.sender)) return macControls.getState();
+  setImmediate(() => playerWindows.listening()); // after this answer
+  return playback.getState();
+});
 ipcMain.on('overlay:cmd', (e, c: OverlayCommand) => (macControls?.owns(e.sender) ? macControls.command(c) : playback.command(c)));
 ipcMain.on('overlay:glass', (e, layout: GlassLayout) => (macControls?.owns(e.sender) ? macControls.setGlass(layout) : playback.setGlass(layout)));
 ipcMain.on('overlay:pass-through', (e, on: boolean) => macControls?.owns(e.sender) && macControls.passThrough(!!on));

@@ -2,17 +2,20 @@
 // Stands in for mpv in the tests of the Windows player (tests/playback.test.ts): takes the same
 // arguments, speaks the same JSON pipe, and plays a video that it really streams. Its videos are
 // 1000 bytes a second, so how far it can play is what has arrived. The device id in a video's address
-// says how it's to behave: "50x300" plays 50 seconds of video in one, and takes 300 ms to end when told
-// to, after its pipe has closed.
+// says how it's to behave: "50x300x30" plays 50 seconds of video in one, takes 300 ms to end when told
+// to, after its pipe has closed, and shows 30 frames in a hundred too late until it's drawn as lightly
+// as possible.
 import http from 'node:http';
 import net from 'node:net';
 
 const BYTES = 1000;
 let speed = 1;
 let quitMs = 0;
+let late = 0;
+let dropped = 0;
 const arg = (name) => process.argv.find((a) => a.startsWith(`--${name}=`))?.slice(name.length + 3);
 
-const options = { pause: false, volume: Number(arg('volume') ?? 100), mute: arg('mute') === 'yes', fullscreen: process.argv.includes('--fs'), aid: 1, sid: 1, 'http-header-fields': [] };
+const options = { pause: false, volume: Number(arg('volume') ?? 100), mute: arg('mute') === 'yes', fullscreen: process.argv.includes('--fs'), aid: 1, sid: 1, 'http-header-fields': [], profile: arg('profile') };
 let entry = 0;
 /** The open file: `from`..`to` is what's here of it, in seconds. */
 let file;
@@ -36,8 +39,15 @@ function prop(name) {
   if (name === 'idle-active') return idle;
   if (name === 'current-vo') return 'gpu-next';
   if (name === 'glsl-shaders') return [];
+  if (name === 'osd-dimensions') return { w: 1920, h: 1080, ml: 0, mr: 0, mt: 140, mb: 140 };
+  if (name === 'display-fps') return 60;
   if (name in options) return options[name];
   if (!file?.open) return undefined;
+  if (name === 'video-params') return { w: 1920, h: 1080, gamma: 'pq' };
+  if (name === 'container-fps') return 23.976024;
+  if (name === 'hwdec-current') return 'd3d11va';
+  if (name === 'frame-drop-count') return Math.round(dropped * 100) / 100;
+  if (name === 'decoder-frame-drop-count') return 0;
   if (name === 'time-pos') return Math.round(file.at * 100) / 100;
   if (name === 'duration') return file.duration;
   if (name === 'demuxer-cache-time') return Math.round(file.to * 100) / 100;
@@ -93,7 +103,7 @@ function close(reason, error) {
 }
 
 async function load({ url, options: o = {} }, id) {
-  [speed, quitMs] = (/deviceId=(\d+)x(\d+)/.exec(url) ?? [0, speed, quitMs]).slice(1).map(Number);
+  [speed, quitMs, late] = (/deviceId=(\d+)x(\d+)x(\d+)/.exec(url) ?? [0, speed, quitMs, late]).slice(1).map(Number);
   close('stop');
   idle = false;
   const f = (file = { id, url, open: false, added: [], at: 0, from: 0, to: 0, duration: 0, seeking: false, starved: false, eof: false });
@@ -133,6 +143,7 @@ setInterval(() => {
     if (f.starved && (f.to > f.at + 1 || f.done)) f.starved = false;
     if (!options.pause && !f.starved) {
       f.at = Math.min(f.to, f.at + (TICK / 1000) * speed);
+      if (options.profile !== 'marquee-lightest') dropped += (TICK / 1000) * 24 * (late / 100);
       if (f.at >= f.to) f.done ? (f.eof = true) : (f.starved = true);
     }
   }
@@ -161,6 +172,9 @@ function run(command) {
       setTimeout(() => load(a[0], id));
       return { playlist_entry_id: id };
     }
+    case 'apply-profile':
+      options.profile = a[0];
+      return;
     case 'cycle':
       options[a[0]] = !options[a[0]];
       return void setTimeout(tellAll);

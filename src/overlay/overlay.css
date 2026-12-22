@@ -569,6 +569,13 @@ html.overlay-mode body {
     transform: translateY(10px) scale(0.96);
   }
 }
+/* mpv draws the subtitles over its blurred picture, so behind the sheet they'd be as sharp as its own
+   words. It gets denser down where they are. */
+.ov.glass-on.subs-on .sheet {
+  background:
+    linear-gradient(180deg, rgba(255, 255, 255, 0.1), rgba(255, 255, 255, 0.025) 55%, rgba(255, 255, 255, 0)),
+    linear-gradient(0deg, rgba(26, 26, 30, 0.8) 14vh, rgba(26, 26, 30, 0) 28vh), var(--tint);
+}
 /* Behind these the glass is drawn elsewhere (see the controls' own fade, above). */
 .ov:is(.glass-on, .native-glass) .sheet:not(.leaving) {
   animation-name: fade-in;
@@ -1241,6 +1248,30 @@ html.overlay-mode body {
 .ov.mac .ov-top {
   height: 96px;
   background: linear-gradient(180deg, rgba(0, 0, 0, 0.36), rgba(0, 0, 0, 0));
+}
+
+/* The statistics box (I key). */
+.ov .ov-stats {
+  position: absolute;
+  /* Under the title, which comes and goes with the controls. */
+  top: calc(122px + var(--in-t));
+  left: calc(22px + var(--in-l));
+  max-width: min(520px, calc(100% - 44px));
+  padding: 10px 14px;
+  border-radius: var(--r-ctl);
+  font: var(--fs-cap) / 1.5 ui-monospace, 'Cascadia Mono', Consolas, monospace;
+  color: var(--text-1);
+  pointer-events: none;
+}
+.ov.mac .ov-stats {
+  top: 88px;
+  left: 16px;
+}
+@media (max-height: 480px) {
+  .ov .ov-stats {
+    padding: 8px 14px;
+    line-height: 1.4;
+  }
 }
 
 /* Real Liquid Glass (macOS 26+): AppKit draws the glass behind each [data-glass] control

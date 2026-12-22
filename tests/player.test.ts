@@ -75,7 +75,7 @@ test('chapters', () => {
 
 test('titles', () => {
   const ep = { Type: 'Episode', Name: 'Signal Fire', SeriesName: 'Harbor Lights', ParentIndexNumber: 1, IndexNumber: 2 };
-  assert.deepEqual(titles(ep), { title: 'Harbor Lights', subtitle: 'S1 · E2  Signal Fire' });
+  assert.deepEqual(titles(ep), { title: 'Harbor Lights', subtitle: 'S1 · E2 · Signal Fire' });
   assert.deepEqual(titles({ ...ep, IndexNumber: undefined }), { title: 'Harbor Lights', subtitle: 'Signal Fire' });
   assert.deepEqual(titles({ Type: 'Movie', Name: 'Low Tide', ProductionYear: 2023 }), { title: 'Low Tide', subtitle: '2023' });
 });

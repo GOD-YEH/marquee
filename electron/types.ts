@@ -291,7 +291,7 @@ export interface OverlayState {
   unsupported?: PlayerProp[];
   /** Loudest volume the player allows, in percent (mpv 130, browsers 100). */
   maxVolume?: number;
-  /** Lines for the playback stats box, when the player draws stats itself (web). Undefined = hidden. */
+  /** The lines of the statistics box. Undefined = hidden. */
   stats?: string[];
   /** Upscaling, for players that have it (the in-page player); undefined hides the setting. */
   upscaling?: UpscalingState;

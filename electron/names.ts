@@ -1,7 +1,7 @@
 // What's in a file, named the way people know it: languages, codecs, channels and tracks. Plain
 // functions with no Electron or DOM imports, shared by the pages, the player's controls and both
 // players. Android has the same ones (core, Names.kt).
-import type { TrackInfo } from './types';
+import type { PictureModeState, TrackInfo } from './types';
 
 /** Three-letter codes from before the ones Intl reads. Many files still have them. */
 const OLD_LANGUAGES: Record<string, string> = {
@@ -96,4 +96,20 @@ export function streamTrack(s: any): Omit<TrackInfo, 'id' | 'type'> {
     forced: !!s.IsForced,
     sdh: !!s.IsHearingImpaired,
   };
+}
+
+// ---------- The statistics box: what both players say in the same words ----------
+
+/** "DD+ · 5.1 · English", for a soundtrack as Jellyfin lists it. */
+export const soundLine = (stream: any): string => [codecName(stream.Codec, stream.Profile), channelsName(stream.Channels), languageName(stream.Language)].filter(Boolean).join(' · ');
+
+/** "mkv · 8.2 Mbps", for a Jellyfin media source. */
+export const fileLine = (source: any): string =>
+  [source.Container, source.Bitrate ? `${(source.Bitrate / 1e6).toFixed(1)} Mbps` : ''].filter(Boolean).join(' · ') || 'unknown';
+
+export function pictureModeLine(m: PictureModeState): string {
+  const name = { standard: 'Standard', vivid: 'Vivid', cinema: 'Cinema' }[m.mode];
+  if (m.blocked === 'hdr') return `${name}, not used for HDR video`;
+  if (m.blocked) return `${name}, not available for this video`;
+  return name;
 }

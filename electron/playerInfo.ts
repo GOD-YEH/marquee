@@ -42,6 +42,9 @@ export function isHdr(source: any): boolean {
 /** Jellyfin counts time in ticks of 100 ns. */
 export const TICKS = 10_000_000;
 
+/** A report without an answer after this long is given up: the ones behind it may have a connection that works. */
+export const REPORT_MS = 10_000;
+
 // When the connection drops, in both players (docs/STANDARDS.md §8, "When something goes wrong").
 /** The waits between tries, in ms: a little under two minutes in all. */
 export const RETRY_MS = [500, 1_000, 2_000, 4_000, 8_000, 15_000, 15_000, 30_000, 30_000];
@@ -106,7 +109,7 @@ export function blankState(extra: Partial<OverlayState> = {}): OverlayState {
 export function titles(item: any): { title: string; subtitle?: string } {
   if (item.Type === 'Episode') {
     const code = item.ParentIndexNumber != null && item.IndexNumber != null ? `S${item.ParentIndexNumber} · E${item.IndexNumber}` : '';
-    return { title: item.SeriesName || item.Name, subtitle: [code, item.Name].filter(Boolean).join('  ') };
+    return { title: item.SeriesName || item.Name, subtitle: [code, item.Name].filter(Boolean).join(' · ') };
   }
   return { title: item.Name, subtitle: item.ProductionYear ? String(item.ProductionYear) : undefined };
 }

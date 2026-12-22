@@ -8,7 +8,7 @@
 // drawing surface sometimes ends up above mpv's and the video goes black.)
 import { BrowserWindow, screen } from 'electron';
 import type { OverlayState } from './types';
-import { clientRect, dressWindow, findWindowByPid, handleOf, hideWindow, isWindow, setOwner } from './win32';
+import { clientRect, dressWindow, findWindowByPid, handleOf, hideWindow, isWindow, setOwner, showInUse } from './win32';
 
 const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
 /** How long mpv's window may take to appear, on a slow computer. */
@@ -19,6 +19,8 @@ export class PlayerWindows {
   private mpvHwnd = 0;
   private syncTimer?: NodeJS.Timeout;
   private lastBounds = '';
+  /** Keys pressed in mpv's window while the controls are still loading, until they can take them. */
+  private early?: string[];
 
   constructor(private preload: string, private appId: string, private loadRenderer: (w: BrowserWindow, hash: string) => void) {}
 
@@ -54,6 +56,7 @@ export class PlayerWindows {
       webPreferences: { preload: this.preload, contextIsolation: true, sandbox: true, nodeIntegration: false },
     });
     this.overlay = overlay;
+    this.early = [];
     setOwner(handleOf(overlay.getNativeWindowHandle()), this.mpvHwnd);
     this.loadRenderer(overlay, 'overlay');
     overlay.once('ready-to-show', () => {
@@ -64,6 +67,9 @@ export class PlayerWindows {
     overlay.on('closed', () => {
       if (this.overlay === overlay) this.overlay = undefined;
     });
+    // The keyboard is with the controls, but the title bar is on mpv's window.
+    overlay.on('focus', () => showInUse(hwnd, true));
+    overlay.on('blur', () => showInUse(hwnd, false));
 
     // Follow mpv's window (move / resize / fullscreen). Cheap: one Win32 call per tick.
     this.syncTimer = setInterval(() => this.sync(), 16);
@@ -96,7 +102,15 @@ export class PlayerWindows {
   }
 
   send(channel: 'overlay:state' | 'overlay:key', payload: OverlayState | string) {
-    if (this.isOpen) this.overlay!.webContents.send(channel, payload);
+    if (channel === 'overlay:key' && this.early) this.early.push(payload as string);
+    else if (this.isOpen) this.overlay!.webContents.send(channel, payload);
+  }
+
+  /** The controls have loaded and are listening: they get what was pressed before. */
+  listening() {
+    const keys = this.early ?? [];
+    this.early = undefined;
+    for (const k of keys) this.send('overlay:key', k);
   }
 
   /** Takes the player off the screen. mpv's window goes with it, which mpv itself may take a while over. */
@@ -107,6 +121,6 @@ export class PlayerWindows {
     if (isWindow(this.mpvHwnd)) hideWindow(this.mpvHwnd);
     this.mpvHwnd = 0;
     if (this.isOpen) this.overlay!.destroy();
-    this.overlay = undefined;
+    this.overlay = this.early = undefined;
   }
 }

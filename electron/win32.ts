@@ -23,6 +23,7 @@ function bind() {
     SetWindowLongPtrW: user32.func('intptr __stdcall SetWindowLongPtrW(intptr hwnd, int index, intptr value)'),
     ShowWindowAsync: user32.func('bool __stdcall ShowWindowAsync(intptr hwnd, int how)'),
     PostMessageW: user32.func('bool __stdcall PostMessageW(intptr hwnd, uint32 msg, intptr w, intptr l)'),
+    GetForegroundWindow: user32.func('intptr __stdcall GetForegroundWindow()'),
     ExtractIconExW: shell32.func('uint32 __stdcall ExtractIconExW(str16 file, int index, _Out_ intptr *big, _Out_ intptr *small, uint32 count)'),
     DwmSetWindowAttribute: dwmapi.func('int32 __stdcall DwmSetWindowAttribute(intptr hwnd, uint32 what, const uint32 *value, uint32 size)'),
     SHGetPropertyStoreForWindow: shell32.func('int32 __stdcall SHGetPropertyStoreForWindow(intptr hwnd, const void *iid, _Out_ void **store)'),
@@ -71,6 +72,13 @@ export function setOwner(hwnd: number, owner: number) {
 
 /** Takes a window off the screen at once, whatever its program is busy with. */
 export const hideWindow = (hwnd: number) => void w32().ShowWindowAsync(hwnd, 0);
+
+const WM_NCACTIVATE = 0x0086;
+
+/** Draws a window's title bar as that of the window in use, or not. One that has the keyboard itself needs no telling. */
+export function showInUse(hwnd: number, on: boolean) {
+  if (Number(w32().GetForegroundWindow()) !== hwnd) w32().PostMessageW(hwnd, WM_NCACTIVATE, on ? 1 : 0, 0);
+}
 
 /**
  * Makes mpv's window look and act like one of Marquee's: a black title bar, Marquee's icon (taken

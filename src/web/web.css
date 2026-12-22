@@ -150,30 +150,6 @@
   -webkit-font-smoothing: antialiased;
 }
 
-/* The stats box (I key): mpv draws its own on desktop. */
-.ov .ov-stats {
-  position: absolute;
-  /* Under the title, which comes and goes with the controls. */
-  top: calc(122px + var(--in-t));
-  left: calc(22px + var(--in-l));
-  max-width: min(520px, calc(100% - 44px));
-  padding: 10px 14px;
-  border-radius: var(--r-ctl);
-  font: var(--fs-cap) / 1.5 ui-monospace, 'Cascadia Mono', Consolas, monospace;
-  color: var(--text-1);
-  pointer-events: none;
-}
-.ov.mac .ov-stats {
-  top: 88px;
-  left: 16px;
-}
-@media (max-height: 480px) {
-  .ov .ov-stats {
-    padding: 8px 14px;
-    line-height: 1.4;
-  }
-}
-
 /* While the player is open the page underneath doesn't scroll. */
 html.player-open,
 html.player-open body {

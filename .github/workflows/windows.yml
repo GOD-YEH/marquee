@@ -18,7 +18,7 @@ jobs:
       fail-fast: false
       matrix:
         # Side by side, each on a machine of its own.
-        checks: ['player keys mouse', 'starting skipping', 'connection', 'offline pages quitting', 'focus speed']
+        checks: ['player keys mouse', 'starting skipping', 'connection', 'offline pages quitting', 'drawing']
     steps:
       - uses: actions/checkout@v4
 
@@ -40,7 +40,7 @@ jobs:
 
       # These machines start with a small screen, and have no sound card.
       - run: Set-DisplayResolution -Width 1920 -Height 1080 -Force
-      - run: Add-Content resources/mpv/mpv.conf "`nao=null"
+      - run: Set-Content resources/mpv/mpv.conf (@('ao=null') + (Get-Content resources/mpv/mpv.conf))
 
       - run: node tests/windows/check.mjs ${{ matrix.checks }}
 
@@ -75,7 +75,7 @@ jobs:
 
       # A version above any release, so the last one always has something to update to.
       - run: npm run build
-      - run: npx electron-builder --publish never -c.extraMetadata.version=99.0.0
+      - run: npx electron-builder --publish never "-c.extraMetadata.version=99.0.0"
       - run: gh release download --repo ${{ github.repository }} --pattern "Marquee-Setup-*.exe" --dir last
 
       - run: Set-DisplayResolution -Width 1920 -Height 1080 -Force

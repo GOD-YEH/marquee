@@ -3,7 +3,7 @@
 // It installs for real and uses Marquee's usual profile, so it only runs on a machine nobody uses
 // (.github/workflows/windows.yml).
 //
-//   npm run build; npx electron-builder --publish never -c.extraMetadata.version=99.0.0
+//   npm run build; npx electron-builder --publish never "-c.extraMetadata.version=99.0.0"
 //   gh release download --pattern "Marquee-Setup-*.exe" --dir last
 //   node tests/windows/update.mjs last
 import { execFileSync } from 'node:child_process';

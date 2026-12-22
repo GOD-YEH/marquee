@@ -3,7 +3,8 @@
 // The controls are drawn in a transparent window above mpv's window, and a
 // window can't blur what is underneath it. So mpv blurs the video itself,
 // only inside the controls' rounded rectangles. The app updates the rectangles
-// (in output-image pixels) at runtime through --glsl-shader-opts.
+// (in output-image pixels) at runtime through --glsl-shader-opts. While there are
+// none, because the controls are hidden, both passes are left out (WHEN).
 
 //!PARAM mq_sigma
 //!DESC Blur strength (Gaussian sigma, output pixels)
@@ -159,6 +160,7 @@
 //!HOOK OUTPUT
 //!BIND HOOKED
 //!SAVE MQBLURX
+//!WHEN mq0a mq0w * mq1a mq1w * + mq2a mq2w * + mq3a mq3w * +
 //!DESC marquee glass (horizontal blur)
 
 // Coverage (0..1, anti-aliased) of pixel p by a rounded rectangle.
@@ -215,6 +217,7 @@ vec4 hook() {
 //!HOOK OUTPUT
 //!BIND HOOKED
 //!BIND MQBLURX
+//!WHEN mq0a mq0w * mq1a mq1w * + mq2a mq2w * + mq3a mq3w * +
 //!DESC marquee glass (vertical blur + frost)
 
 // Coverage (0..1, anti-aliased) of pixel p by a rounded rectangle.

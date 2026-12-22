@@ -5,7 +5,7 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { after, describe, test, type TestContext } from 'node:test';
-import { Playback } from '../electron/playback';
+import { Playback, TOO_SLOW } from '../electron/playback';
 import { RECONNECTING, RETRY_MS, Superseded, TICKS } from '../electron/playerInfo';
 import type { OverlayState, PlayerEvent, PlayRequest } from '../electron/types';
 import { json, serve, until } from './support/server';
@@ -20,9 +20,10 @@ after(() => {
   fs.rmSync(dir, { recursive: true, force: true });
 });
 RETRY_MS.splice(0, RETRY_MS.length, 20, 40, 80);
+TOO_SLOW.ms = 100;
 
-const stream = (Index: number, Type: string, Language?: string) => ({ Index, Type, Language, IsExternal: false });
-const STREAMS = [stream(0, 'Video'), stream(1, 'Audio', 'eng'), stream(2, 'Audio', 'fre'), stream(3, 'Subtitle', 'eng'), stream(4, 'Subtitle', 'ger')];
+const stream = (Index: number, Type: string, Codec: string, Language?: string) => ({ Index, Type, Codec, Language, IsExternal: false, ...(Type === 'Audio' && { Channels: 2 }) });
+const STREAMS = [stream(0, 'Video', 'h264'), stream(1, 'Audio', 'aac', 'eng'), stream(2, 'Audio', 'aac', 'fre'), stream(3, 'Subtitle', 'subrip', 'eng'), stream(4, 'Subtitle', 'ass', 'ger')];
 const episode = (n: number) => ({ Type: 'Episode', Name: `Part ${n}`, SeriesId: 's', SeriesName: 'The Show', ParentIndexNumber: 1, IndexNumber: n });
 
 /** A server with a movie "m" and a show of two episodes, "e1" and "e2". Videos are 1000 bytes a second. */
@@ -69,7 +70,7 @@ async function jellyfin(t: TestContext) {
     }
     if (part[1] === 'Shows') return json(res, { Items: [item('e1'), item('e2')].slice(asked.path.includes('startItemId=e2') ? 1 : 0) });
     if (part[1] === 'MediaSegments') return json(res, { Items: [] });
-    if (part[3] === 'PlaybackInfo') return json(res, { PlaySessionId: 'p', MediaSources: [{ Id: part[2], MediaStreams: STREAMS, DefaultAudioStreamIndex: 2 }] });
+    if (part[3] === 'PlaybackInfo') return json(res, { PlaySessionId: 'p', MediaSources: [{ Id: part[2], Container: 'mkv', Bitrate: 8_200_000, MediaStreams: STREAMS, DefaultAudioStreamIndex: 2 }] });
     if (part[1] === 'Items') return json(res, item(part[2]));
     json(res, {});
   });
@@ -77,8 +78,8 @@ async function jellyfin(t: TestContext) {
   return it;
 }
 
-/** The player, `speed` times as fast as life, with everything it told the app. Its mpv takes `quitMs` to end. */
-function player(t: TestContext, server: { url: string }, speed = 1, quitMs = 0) {
+/** The player, `speed` times as fast as life, with everything it told the app. Its mpv takes `quitMs` to end, and shows `late` % of the frames too late. */
+function player(t: TestContext, server: { url: string }, speed = 1, quitMs = 0, late = 0) {
   const it = {
     state: {} as OverlayState,
     statuses: [] as string[],
@@ -96,9 +97,9 @@ function player(t: TestContext, server: { url: string }, speed = 1, quitMs = 0) 
   it.playback = new Playback({
     version: '0',
     mpvExe: () => MPV,
-    configDir: () => undefined,
+    configDir: () => dir,
     inputConf: () => undefined,
-    deviceId: () => `${speed}x${quitMs}`,
+    deviceId: () => `${speed}x${quitMs}x${late}`,
     fullscreen: () => false,
     prefs: () => ({}),
     savePref: () => undefined,
@@ -396,6 +397,59 @@ describe('the Windows player', { skip: process.platform === 'win32', concurrency
     assert.deepEqual(server.at('Stopped'), [20]);
     await p.play('m');
     assert.ok(running(p.pids[1]));
+  });
+
+  test('the statistics box, which stays for the next episode', async (t) => {
+    const server = await jellyfin(t);
+    const p = player(t, server);
+    const toggle = () => p.playback.command({ type: 'stats' });
+    await p.play('e1');
+    toggle();
+    await until(() => p.state.stats);
+    assert.deepEqual(p.state.stats, [
+      'Playback: direct (the original file)',
+      'Picture: 1920×1080 · H.264 · 23.976 fps · HDR',
+      'Shown at: 1920×800 · 60 Hz',
+      'Decoded by: the graphics card (d3d11va)',
+      'Audio: AAC · Stereo · French',
+      'File: mkv · 8.2 Mbps',
+      'Buffered ahead: 100.0 s',
+      'Dropped frames: 0',
+    ]);
+    await p.play('e2');
+    assert.ok(p.state.stats);
+    toggle();
+    assert.equal(p.state.stats, undefined);
+    await moment();
+    assert.equal(p.state.stats, undefined);
+  });
+
+  test('a computer that can’t keep up gets a lighter picture, the next video from its start', async (t) => {
+    const server = await jellyfin(t);
+    const p = player(t, server, 1, 0, 30);
+    const profile = () => (p.playback as any).mpv.get('profile').catch(() => undefined);
+    await p.play('m');
+    assert.equal(await profile(), undefined);
+    await until(async () => (await profile()) === 'marquee-lighter');
+    await until(async () => (await profile()) === 'marquee-lightest');
+    p.playback.command({ type: 'stats' });
+    await until(() => p.state.stats?.includes('Drawn: as lightly as possible, for this computer’s graphics'));
+    p.playback.stop();
+    await p.play('e1');
+    assert.equal(await profile(), 'marquee-lightest');
+  });
+
+  test('frames that come late after a jump don’t count, nor do paused ones', async (t) => {
+    const server = await jellyfin(t);
+    const p = player(t, server, 1, 0, 30);
+    await p.play('m');
+    for (let i = 0; i < 10; i++) {
+      p.playback.command({ type: 'seek-rel', by: 1 });
+      await moment(60);
+    }
+    p.playback.command({ type: 'toggle-pause' });
+    await moment(500);
+    assert.equal(await (p.playback as any).mpv.get('profile').catch(() => undefined), undefined);
   });
 
   test('the volume is kept, however soon it’s closed', async (t) => {

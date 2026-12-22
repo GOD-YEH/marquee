@@ -32,10 +32,10 @@ import { answers, fetchJson, isUnreachable, unreachable } from '../../electron/h
 import { PLAYER_DEFAULTS, REMEMBERED_PROPS } from '../../electron/types';
 import type { LocalMedia, OverlayCommand, OverlayState, PictureMode, PictureModeState, PlayRequest, PlayerEvent, PlayerProp, PlayerProps, Session, TrackInfo, UpscalingState } from '../../electron/types';
 // HDR video: a canvas can only show it in standard range, so it isn't upscaled or given a picture mode.
-import { channelsName, codecName, languageName, streamTrack, trackNotice } from '../../electron/names';
+import { codecName, fileLine, pictureModeLine, soundLine, streamTrack, trackNotice } from '../../electron/names';
 import {
-  blankState as sharedBlankState, carryOn, chapterAt, chapterFrom, chaptersOf, followsOn, isHdr, previewOf, QUIET_MS, RECONNECTING, ReportQueue, RETRY_MS, STALL_MS,
-  Superseded, TICKS, titles, trickplayFor,
+  blankState as sharedBlankState, carryOn, chapterAt, chapterFrom, chaptersOf, followsOn, isHdr, previewOf, QUIET_MS, RECONNECTING, REPORT_MS, ReportQueue, RETRY_MS,
+  STALL_MS, Superseded, TICKS, titles, trickplayFor,
 } from '../../electron/playerInfo';
 import { audioChoice, pickAudio, pickSub, placeInFile, standIn, subChoice, trackAfter, type AudioChoice, type SubChoice, type TrackMemory } from '../../electron/tracks';
 import { parseAssText, parseVtt, type Cue } from './vtt';
@@ -320,7 +320,7 @@ export class WebPlayer {
   }
 
   private send(c: Current, path: string, body: Record<string, unknown>, keepalive = false): Promise<void> {
-    return this.api(c.req.session, path, { method: 'POST', body: JSON.stringify(body), keepalive }).then(
+    return this.api(c.req.session, path, { method: 'POST', body: JSON.stringify(body), keepalive, signal: AbortSignal.timeout(REPORT_MS) }).then(
       () => this.keepPlace(c, body, true),
       () => undefined,
     );
@@ -1601,12 +1601,12 @@ export class WebPlayer {
     return [
       `Playback: ${this.howLine(c)}${c.burnedIn ? ', subtitles burned in' : ''}`,
       `Picture: ${v.videoWidth}×${v.videoHeight}${vs?.Codec ? ` · source ${codecName(vs.Codec)} ${vs.Width ?? ''}×${vs.Height ?? ''}` : ''}`,
-      `Audio: ${as ? [codecName(as.Codec, as.Profile), channelsName(as.Channels), languageName(as.Language)].filter(Boolean).join(' · ') : c.audioIndex === NO_SOUND ? 'none' : 'default'}`,
-      `File: ${[src.Container, src.Bitrate ? `${(src.Bitrate / 1e6).toFixed(1)} Mbps` : ''].filter(Boolean).join(' · ') || 'unknown'}`,
+      `Audio: ${as ? soundLine(as) : c.audioIndex === NO_SOUND ? 'none' : 'default'}`,
+      `File: ${fileLine(src)}`,
       `Buffered ahead: ${ahead.toFixed(1)} s`,
       q ? `Dropped frames: ${q.droppedVideoFrames} of ${q.totalVideoFrames}` : '',
       `Upscaling: ${this.upscalingLine()}`,
-      `Picture mode: ${this.pictureModeLine()}`,
+      `Picture mode: ${pictureModeLine(this.pictureModeState())}`,
     ].filter(Boolean);
   }
 
@@ -1617,14 +1617,6 @@ export class WebPlayer {
     const reasons = why.split(',').filter(Boolean);
     const soundOnly = !c.forceTranscode && !c.burnedIn && !!reasons.length && reasons.every((r) => /^(Audio|SecondaryAudio|Container)/.test(r));
     return soundOnly ? 'sound converted by the server, picture as it is' : 'converted by the server';
-  }
-
-  private pictureModeLine(): string {
-    const m = this.pictureModeState();
-    const name = { standard: 'Standard', vivid: 'Vivid', cinema: 'Cinema' }[m.mode];
-    if (m.blocked === 'hdr') return `${name}, not used for HDR video`;
-    if (m.blocked) return `${name}, not available for this video`;
-    return name;
   }
 
   private upscalingLine(): string {
