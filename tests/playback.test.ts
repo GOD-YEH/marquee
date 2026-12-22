@@ -1,0 +1,383 @@
+// The Windows player's engine (electron/playback.ts). It plays with a stand-in for mpv
+// (support/mpv.mjs), from a small server whose connection can be cut, slowed and stalled.
+import assert from 'node:assert/strict';
+import fs from 'node:fs';
+import os from 'node:os';
+import path from 'node:path';
+import { after, describe, test, type TestContext } from 'node:test';
+import { Playback } from '../electron/playback';
+import { RECONNECTING, RETRY_MS, Superseded, TICKS } from '../electron/playerInfo';
+import type { OverlayState, PlayerEvent, PlayRequest } from '../electron/types';
+import { json, serve, until } from './support/server';
+
+const MPV = path.resolve('tests/support/mpv.mjs');
+
+// Off Windows a pipe's name is that of a socket file in the current folder.
+const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'marquee-mpv-'));
+process.chdir(dir);
+after(() => {
+  process.chdir(os.tmpdir());
+  fs.rmSync(dir, { recursive: true, force: true });
+});
+RETRY_MS.splice(0, RETRY_MS.length, 20, 40, 80);
+
+const stream = (Index: number, Type: string, Language?: string) => ({ Index, Type, Language, IsExternal: false });
+const STREAMS = [stream(0, 'Video'), stream(1, 'Audio', 'eng'), stream(2, 'Audio', 'fre'), stream(3, 'Subtitle', 'eng'), stream(4, 'Subtitle', 'ger')];
+const episode = (n: number) => ({ Type: 'Episode', Name: `Part ${n}`, SeriesId: 's', SeriesName: 'The Show', ParentIndexNumber: 1, IndexNumber: n });
+
+/** A server with a movie "m" and a show of two episodes, "e1" and "e2". Videos are 1000 bytes a second. */
+async function jellyfin(t: TestContext) {
+  const it = {
+    url: '',
+    /** The length it gives, in seconds. */
+    length: 100,
+    /** The connection breaks here (seconds), the first time or `always`; or goes quiet instead. */
+    cut: undefined as undefined | { at: number; always?: boolean; quiet?: boolean; down?: boolean },
+    /** It doesn't answer anything. */
+    down: false,
+    /** How long a video takes to begin. */
+    wait: 0,
+    /** Where each request for the video began, in seconds. */
+    from: [] as number[],
+    authorization: '',
+    reports: [] as { what: string; [field: string]: any }[],
+    at: (what: string) => it.reports.filter((r) => r.what === what).map((r) => Math.round(r.PositionTicks / TICKS)),
+  };
+  const items: Record<string, any> = { m: { Type: 'Movie', Name: 'The Movie' }, e1: episode(1), e2: episode(2) };
+  const item = (id: string) => ({ Id: id, RunTimeTicks: it.length * TICKS, ...items[id] });
+  const server = await serve(t, async (asked, res) => {
+    const { pathname } = new URL(asked.path, 'http://x');
+    if (it.down) return void res.destroy();
+    const part = pathname.split('/');
+    if (part[1] === 'Videos') {
+      const total = it.length * 1000;
+      const from = Number(/bytes=(\d+)/.exec(asked.headers.range || '')?.[1] ?? 0);
+      it.from.push(from / 1000);
+      it.authorization = asked.headers.authorization ?? '';
+      await new Promise((r) => setTimeout(r, it.wait));
+      res.writeHead(206, { 'Content-Range': `bytes ${from}-${total - 1}/${total}`, 'Content-Length': total - from });
+      const cut = it.cut;
+      if (!cut || (from >= cut.at * 1000 && !cut.always)) return void res.end(Buffer.alloc(total - from));
+      res.write(Buffer.alloc(Math.max(0, cut.at * 1000 - from)));
+      if (cut.down) it.down = true;
+      if (!cut.quiet) setTimeout(() => res.destroy(), 30);
+      return;
+    }
+    if (part[1] === 'Sessions') {
+      it.reports.push({ what: part[3] || 'Playing', ...JSON.parse(asked.body) });
+      return void res.writeHead(204).end();
+    }
+    if (part[1] === 'Shows') return json(res, { Items: [item('e1'), item('e2')].slice(asked.path.includes('startItemId=e2') ? 1 : 0) });
+    if (part[1] === 'MediaSegments') return json(res, { Items: [] });
+    if (part[3] === 'PlaybackInfo') return json(res, { PlaySessionId: 'p', MediaSources: [{ Id: part[2], MediaStreams: STREAMS, DefaultAudioStreamIndex: 2 }] });
+    if (part[1] === 'Items') return json(res, item(part[2]));
+    json(res, {});
+  });
+  it.url = server.url;
+  return it;
+}
+
+/** The player, `speed` times as fast as life, with everything it told the app. Its mpv takes `quitMs` to end. */
+function player(t: TestContext, server: { url: string }, speed = 1, quitMs = 0) {
+  const it = {
+    state: {} as OverlayState,
+    statuses: [] as string[],
+    events: [] as PlayerEvent[],
+    /** Every mpv there has been, by its process. */
+    pids: [] as number[],
+    onScreen: false,
+    volume: { level: 100, muted: false },
+    remembered: [] as object[],
+    count: (type: PlayerEvent['type']) => it.events.filter((e) => e.type === type).length,
+    play: (itemId: string, more: Partial<PlayRequest> = {}) =>
+      it.playback.play({ session: { server: server.url, token: 'secret', userId: 'u' } as PlayRequest['session'], itemId, ...more }),
+    playback: undefined as unknown as Playback,
+  };
+  it.playback = new Playback({
+    version: '0',
+    mpvExe: () => MPV,
+    configDir: () => undefined,
+    inputConf: () => undefined,
+    deviceId: () => `${speed}x${quitMs}`,
+    fullscreen: () => false,
+    prefs: () => ({}),
+    savePref: () => undefined,
+    volume: () => it.volume,
+    saveVolume: (v) => (it.volume = v),
+    trackMemory: () => undefined,
+    rememberTracks: (_series, patch) => it.remembered.push(patch),
+    pictureMode: () => 'standard',
+    savePictureMode: () => undefined,
+    autoplayNext: () => true,
+    windows: {
+      attach: async (pid) => {
+        it.pids.push(pid);
+        it.onScreen = true;
+      },
+      send: (channel, state) => {
+        if (channel !== 'overlay:state') return;
+        it.state = structuredClone(state as OverlayState);
+        const status = it.state.status ?? '';
+        if (it.statuses.at(-1) !== status) it.statuses.push(status);
+      },
+      focus: () => undefined,
+      close: () => (it.onScreen = false),
+    },
+    emit: (e) => it.events.push(e),
+  });
+  t.after(() => it.playback.kill());
+  return it;
+}
+
+const running = (pid: number) => {
+  try {
+    return process.kill(pid, 0);
+  } catch {
+    return false;
+  }
+};
+/** What the video does by itself takes this long to show. */
+const moment = (ms = 60) => new Promise((r) => setTimeout(r, ms));
+
+// A script can't take mpv.exe's place on Windows. There the real one is tested (tests/windows).
+describe('the Windows player', { skip: process.platform === 'win32', concurrency: true }, () => {
+  test('a video plays from where it was left to its end, and the server hears of it', async (t) => {
+    const server = await jellyfin(t);
+    const p = player(t, server, 50);
+    await p.play('m', { startTicks: 40 * TICKS });
+    assert.equal(p.state.loading, false);
+    assert.equal(p.state.title, 'The Movie');
+    assert.equal(p.state.duration, 100);
+    assert.deepEqual(server.from, [40]);
+    assert.equal(server.authorization, 'MediaBrowser Token="secret"');
+    await until(() => p.state.opening === false);
+    await until(() => p.count('ended'));
+    assert.equal(p.count('started'), 1);
+    assert.equal(p.count('error'), 0);
+    assert.deepEqual(server.at('Playing'), [40]);
+    assert.deepEqual(server.at('Stopped'), [100]);
+    assert.equal(p.onScreen, false);
+    await until(() => !running(p.pids[0]));
+  });
+
+  test('a video started right after closing another one plays', async (t) => {
+    const server = await jellyfin(t);
+    const p = player(t, server, 1, 300);
+    await p.play('m');
+    p.playback.stop();
+    assert.equal(p.onScreen, false, 'the player goes at once');
+    await p.play('e1');
+    assert.equal(p.state.title, 'The Show');
+    await until(() => !running(p.pids[0]));
+    await moment();
+    assert.equal(p.pids.length, 2);
+    assert.ok(running(p.pids[1]) && p.onScreen, 'the first one ending doesn’t take the second with it');
+    assert.equal(p.count('started'), 2);
+    assert.equal(p.count('ended'), 1);
+  });
+
+  test('two started at once share one player, and the last one plays', async (t) => {
+    const server = await jellyfin(t);
+    const p = player(t, server);
+    const first = assert.rejects(p.play('m'), Superseded);
+    await p.play('e2');
+    await first;
+    assert.equal(p.pids.length, 1);
+    assert.equal(p.state.subtitle?.includes('Part 2'), true);
+    await until(() => server.reports.length);
+    await moment();
+    assert.deepEqual(server.reports.map((r) => `${r.what} ${r.ItemId}`), ['Playing e2']);
+  });
+
+  test('closed while it’s still starting', async (t) => {
+    const server = await jellyfin(t);
+    const p = player(t, server);
+    for (const ms of [0, 30, 60, 120]) {
+      const gone = p.play('m').catch((e) => assert.ok(e instanceof Superseded, String(e)));
+      await moment(ms);
+      p.playback.stop();
+      await gone;
+      assert.equal(p.onScreen, false);
+    }
+    await until(() => !p.pids.some(running));
+    assert.equal(p.count('error'), 0);
+  });
+
+  test('a connection that drops for a moment: the video goes on from there', async (t) => {
+    const server = await jellyfin(t);
+    server.cut = { at: 30, down: true };
+    const p = player(t, server, 50);
+    await p.play('m');
+    await until(() => p.state.status === RECONNECTING);
+    assert.equal(p.state.buffering, true);
+    assert.equal(Math.round(p.state.position), 30);
+    server.down = false;
+    await until(() => p.count('ended'));
+    assert.deepEqual(p.statuses, ['', RECONNECTING, '']);
+    assert.deepEqual(server.from, [0, 30]);
+    assert.deepEqual(server.at('Stopped'), [100]);
+    assert.equal(p.count('error'), 0);
+    assert.equal(p.pids.length, 1);
+  });
+
+  test('paused and moved while the connection is down', async (t) => {
+    const server = await jellyfin(t);
+    server.cut = { at: 30, down: true };
+    const p = player(t, server, 50);
+    await p.play('m');
+    await until(() => p.state.status === RECONNECTING);
+    p.playback.command({ type: 'toggle-pause' });
+    p.playback.command({ type: 'seek', to: 60 });
+    assert.equal(p.state.paused, true);
+    server.down = false;
+    await until(() => !p.state.status);
+    await moment();
+    assert.equal(p.state.paused, true);
+    assert.equal(p.state.position, 60);
+    p.playback.command({ type: 'toggle-pause' });
+    await until(() => p.count('ended'));
+    assert.deepEqual(server.at('Stopped'), [100]);
+  });
+
+  test('a server that stays away: the player says so, and where it was', async (t) => {
+    const server = await jellyfin(t);
+    server.cut = { at: 30, down: true };
+    const p = player(t, server, 50);
+    await p.play('m');
+    await until(() => p.count('error'));
+    const e = p.events.find((x) => x.type === 'error')!;
+    assert.deepEqual(e, { type: 'error', message: 'The connection to the server was lost.', at: { itemId: 'm', positionTicks: 30 * TICKS } });
+    assert.equal(p.onScreen, false);
+  });
+
+  test('a video that’s shorter than it says ends where it ends', async (t) => {
+    const server = await jellyfin(t);
+    server.cut = { at: 40, always: true };
+    const p = player(t, server, 100);
+    await p.play('m');
+    await until(() => p.count('ended'));
+    assert.equal(p.count('error'), 0);
+    assert.deepEqual(server.from, [0, 40, 40], 'read on from there, then opened again there');
+  });
+
+  test('a connection that goes quiet', async (t) => {
+    const server = await jellyfin(t);
+    server.cut = { at: 30, quiet: true, down: true };
+    const p = player(t, server, 50);
+    await p.play('m');
+    await until(() => p.state.buffering);
+    assert.equal(p.state.status, undefined, 'only the spinner at first');
+    await until(() => p.state.status === RECONNECTING, 8_000);
+    server.down = false;
+    await until(() => p.count('ended'));
+    assert.deepEqual(server.from, [0, 30]);
+    assert.deepEqual(server.at('Stopped'), [100]);
+  });
+
+  test('what’s pressed while a video opens is how it starts', async (t) => {
+    const server = await jellyfin(t);
+    server.wait = 200;
+    const p = player(t, server);
+    const playing = p.play('m');
+    await until(() => server.from.length); // mpv is asking for it
+    p.playback.command({ type: 'toggle-pause' });
+    p.playback.command({ type: 'seek-rel', by: 50 });
+    await playing;
+    await moment();
+    assert.equal(p.state.paused, true);
+    assert.equal(p.state.position, 50);
+    assert.equal(server.reports[0].IsPaused, true);
+    assert.deepEqual(server.at('Playing'), [50]);
+  });
+
+  test('the sound it starts with isn’t taken for the person’s choice; one picked is', async (t) => {
+    const server = await jellyfin(t);
+    const p = player(t, server);
+    await p.play('e1');
+    await moment();
+    const selected = () => p.state.tracks.filter((x) => x.selected).map((x) => `${x.type} ${x.lang}`);
+    assert.deepEqual(selected(), ['audio fre'], 'the server’s choice, without subtitles');
+    assert.equal(server.reports.length, 1);
+    assert.equal(server.reports[0].AudioStreamIndex, 2);
+    assert.deepEqual(p.remembered, []);
+    p.playback.command({ type: 'aid', id: 1 });
+    await until(() => server.reports.length === 2);
+    p.playback.command({ type: 'sid', id: 2 });
+    await until(() => server.reports.length === 3);
+    assert.deepEqual(selected(), ['audio eng', 'sub ger']);
+    assert.deepEqual(server.reports.slice(1).map((r) => [r.EventName, r.AudioStreamIndex, r.SubtitleStreamIndex]), [
+      ['AudioTrackChange', 1, -1],
+      ['SubtitleTrackChange', 1, 4],
+    ]);
+    assert.equal(p.remembered.length, 2);
+  });
+
+  test('the next episode follows in the same player', async (t) => {
+    const server = await jellyfin(t);
+    const p = player(t, server, 100);
+    await p.play('e1');
+    await until(() => p.count('ended'));
+    assert.equal(p.pids.length, 1);
+    assert.deepEqual(server.reports.filter((r) => /Playing|Stopped/.test(r.what)).map((r) => `${r.what} ${r.ItemId}`), ['Playing e1', 'Stopped e1', 'Playing e2', 'Stopped e2']);
+    assert.deepEqual(server.at('Stopped'), [100, 100]);
+  });
+
+  test('the Stop key of a keyboard closes the player, also while a video opens', async (t) => {
+    const server = await jellyfin(t);
+    const p = player(t, server);
+    const stopKey = () => (p.playback as any).mpv.command('stop');
+    await p.play('m');
+    await stopKey();
+    await until(() => p.count('ended') === 1);
+    server.wait = 5_000;
+    const opening = assert.rejects(p.play('m'), Superseded);
+    await until(() => server.from.length === 2);
+    await stopKey();
+    await opening;
+    assert.equal(p.onScreen, false);
+    assert.equal(p.count('error'), 0);
+  });
+
+  test('a video that can’t be opened says why', async (t) => {
+    const server = await jellyfin(t);
+    const p = player(t, server);
+    await p.play('m');
+    server.down = true;
+    // The server's own answers come from what it said before; only the video fails.
+    const mpv = (p.playback as any).mpv;
+    await assert.rejects(mpv.open(`${server.url}/Videos/m/stream`, {}, 2_000), /loading failed/);
+  });
+
+  test('a player that breaks down', async (t) => {
+    const server = await jellyfin(t);
+    const p = player(t, server);
+    await p.play('m', { startTicks: 20 * TICKS });
+    process.kill(p.pids[0], 'SIGKILL');
+    await until(() => p.count('ended'));
+    const e = p.events.find((x) => x.type === 'error') as any;
+    assert.equal(e.message, 'The video player stopped unexpectedly.');
+    assert.equal(e.at.itemId, 'm');
+    assert.deepEqual(server.at('Stopped'), [20]);
+    await p.play('m');
+    assert.ok(running(p.pids[1]));
+  });
+
+  test('the volume is kept, however soon it’s closed', async (t) => {
+    const server = await jellyfin(t);
+    const p = player(t, server);
+    await p.play('m');
+    p.playback.command({ type: 'volume', value: 55 });
+    await until(() => p.state.volume === 55);
+    p.playback.stop();
+    assert.deepEqual(p.volume, { level: 55, muted: false });
+  });
+
+  test('quitting: nothing stays behind, and the server hears where it was', async (t) => {
+    const server = await jellyfin(t);
+    const p = player(t, server, 1, 5_000);
+    await p.play('m', { startTicks: 20 * TICKS });
+    await p.playback.finish();
+    assert.deepEqual(server.at('Stopped'), [20]);
+    await until(() => !running(p.pids[0]), 1_000);
+  });
+});

@@ -1,0 +1,207 @@
+#!/usr/bin/env node
+// Stands in for mpv in the tests of the Windows player (tests/playback.test.ts): takes the same
+// arguments, speaks the same JSON pipe, and plays a video that it really streams. Its videos are
+// 1000 bytes a second, so how far it can play is what has arrived. The device id in a video's address
+// says how it's to behave: "50x300" plays 50 seconds of video in one, and takes 300 ms to end when told to.
+import http from 'node:http';
+import net from 'node:net';
+
+const BYTES = 1000;
+let speed = 1;
+let quitMs = 0;
+const arg = (name) => process.argv.find((a) => a.startsWith(`--${name}=`))?.slice(name.length + 3);
+
+const options = { pause: false, volume: Number(arg('volume') ?? 100), mute: arg('mute') === 'yes', fullscreen: process.argv.includes('--fs'), aid: 1, sid: 1, 'http-header-fields': [] };
+let entry = 0;
+/** The open file: `from`..`to` is what's here of it, in seconds. */
+let file;
+let idle = true;
+let sock;
+
+const say = (msg) => sock?.write(JSON.stringify(msg) + '\n');
+const tracks = () =>
+  [
+    { id: 1, type: 'video', selected: true },
+    { id: 1, type: 'audio', lang: 'eng', codec: 'aac' },
+    { id: 2, type: 'audio', lang: 'fre', codec: 'ac3' },
+    { id: 1, type: 'sub', lang: 'eng', codec: 'subrip' },
+    { id: 2, type: 'sub', lang: 'ger', codec: 'ass' },
+    ...file.added,
+  ].map((t) => (t.type === 'video' ? t : { ...t, selected: options[t.type === 'sub' ? 'sid' : 'aid'] === t.id }));
+
+/** Every property that can be asked for. Undefined: unavailable, as without a file. */
+function prop(name) {
+  if (name === 'idle-active') return idle;
+  if (name === 'current-vo') return 'gpu-next';
+  if (name === 'glsl-shaders') return [];
+  if (name in options) return options[name];
+  if (!file?.open) return undefined;
+  if (name === 'time-pos') return Math.round(file.at * 100) / 100;
+  if (name === 'duration') return file.duration;
+  if (name === 'demuxer-cache-time') return Math.round(file.to * 100) / 100;
+  if (name === 'seeking') return file.seeking;
+  if (name === 'paused-for-cache') return file.starved;
+  if (name === 'eof-reached') return file.eof;
+  if (name === 'track-list') return tracks();
+  if (name === 'chapter-list') return [];
+  return undefined;
+}
+
+const observed = [];
+function tell(o) {
+  const now = JSON.stringify(prop(o.name));
+  if (o.said && now === o.last) return;
+  o.said = true;
+  o.last = now;
+  say({ event: 'property-change', id: o.id, name: o.name, ...(now !== undefined && { data: JSON.parse(now) }) });
+}
+const tellAll = () => observed.forEach(tell);
+const event = (name, more = {}) => {
+  say({ event: name, ...more });
+  tellAll();
+};
+
+/** Streams the file from `from` seconds on. */
+function fetchFrom(f, from) {
+  f.req?.destroy();
+  Object.assign(f, { from, to: from, done: false });
+  const headers = Object.fromEntries(options['http-header-fields'].map((h) => [h.slice(0, h.indexOf(':')), h.slice(h.indexOf(':') + 1).trim()]));
+  const req = (f.req = http.get(f.url, { headers: { ...headers, Range: `bytes=${Math.round(from * BYTES)}-` } }));
+  const over = () => f.req === req && (f.done = true);
+  return new Promise((resolve, reject) => {
+    req.on('response', (res) => {
+      if (res.statusCode >= 400) return reject(new Error(`HTTP ${res.statusCode}`));
+      const total = /\/(\d+)$/.exec(res.headers['content-range'] || '')?.[1] ?? res.headers['content-length'];
+      f.duration = Number(total) / BYTES;
+      res.on('data', (d) => f.req === req && (f.to += d.length / BYTES));
+      res.on('error', over);
+      res.on('close', over);
+      resolve();
+    });
+    req.on('error', (e) => (over(), reject(e)));
+  });
+}
+
+function close(reason, error) {
+  const f = file;
+  if (!f) return;
+  file = undefined;
+  f.req?.destroy();
+  event('end-file', { reason, playlist_entry_id: f.id, ...(error && { file_error: error }) });
+}
+
+async function load({ url, options: o = {} }, id) {
+  [speed, quitMs] = (/deviceId=(\d+)x(\d+)/.exec(url) ?? [0, speed, quitMs]).slice(1).map(Number);
+  close('stop');
+  idle = false;
+  const f = (file = { id, url, open: false, added: [], at: 0, from: 0, to: 0, duration: 0, seeking: false, starved: false, eof: false });
+  Object.assign(options, { aid: 1, sid: 1 });
+  event('start-file', { playlist_entry_id: id });
+  try {
+    await fetchFrom(f, Number(o.start || 0));
+  } catch {
+    if (file !== f) return;
+    close('error', 'loading failed');
+    idle = true;
+    return event('idle');
+  }
+  if (file !== f) return;
+  f.at = f.from;
+  f.open = true;
+  event('file-loaded');
+  setTimeout(() => file === f && event('playback-restart'), 10);
+}
+
+function seek(f, to) {
+  f.at = Math.max(0, f.duration ? Math.min(to, f.duration) : to);
+  Object.assign(f, { seeking: true, eof: false, starved: false });
+  event('seek');
+  if (f.at < f.from || f.at > f.to) fetchFrom(f, f.at).catch(() => undefined);
+  setTimeout(() => {
+    if (file !== f) return;
+    f.seeking = false;
+    event('playback-restart');
+  }, 10);
+}
+
+const TICK = 10;
+setInterval(() => {
+  const f = file;
+  if (f?.open && !f.seeking && !f.eof) {
+    if (f.starved && (f.to > f.at + 1 || f.done)) f.starved = false;
+    if (!options.pause && !f.starved) {
+      f.at = Math.min(f.to, f.at + (TICK / 1000) * speed);
+      if (f.at >= f.to) f.done ? (f.eof = true) : (f.starved = true);
+    }
+  }
+  tellAll();
+}, TICK);
+
+function run(command) {
+  const [name, ...a] = Array.isArray(command) ? command : [command.name, command];
+  const f = file;
+  switch (name) {
+    case 'get_property': {
+      const v = prop(a[0]);
+      if (v === undefined) throw new Error('property unavailable');
+      return v;
+    }
+    case 'set_property':
+      options[a[0]] = a[1] === 'no' && a[0] !== 'sid' ? false : a[1];
+      return void setTimeout(tellAll);
+    case 'observe_property': {
+      const o = { id: a[0], name: a[1] };
+      observed.push(o);
+      return void setTimeout(() => tell(o));
+    }
+    case 'loadfile': {
+      const id = ++entry;
+      setTimeout(() => load(a[0], id));
+      return { playlist_entry_id: id };
+    }
+    case 'cycle':
+      options[a[0]] = !options[a[0]];
+      return void setTimeout(tellAll);
+    case 'add':
+      options[a[0]] += a[1];
+      return void setTimeout(tellAll);
+    case 'seek':
+      if (!f?.open) throw new Error('error running command');
+      return void setTimeout(() => file === f && seek(f, String(a[1]).startsWith('relative') ? f.at + a[0] : a[0]));
+    case 'drop-buffers':
+      if (f) Object.assign(f, { from: -1, to: -1 });
+      return;
+    case 'sub-add':
+      f?.added.push({ id: 3 + f.added.length, type: 'sub', title: a[2], lang: a[3], external: true, 'external-filename': a[0] });
+      return void setTimeout(tellAll);
+    case 'stop': // what the Stop key of a keyboard does
+      return void setTimeout(() => {
+        close('stop');
+        idle = true;
+        event('idle');
+      });
+    case 'quit':
+      return void setTimeout(() => process.exit(0), quitMs);
+  }
+}
+
+net
+  .createServer((s) => {
+    sock = s;
+    let buf = '';
+    s.setEncoding('utf8');
+    s.on('data', (d) => {
+      buf += d;
+      for (let nl; (nl = buf.indexOf('\n')) >= 0; buf = buf.slice(nl + 1)) {
+        const { command, request_id } = JSON.parse(buf.slice(0, nl));
+        try {
+          say({ request_id, error: 'success', data: run(command) });
+        } catch (e) {
+          say({ request_id, error: e.message });
+        }
+      }
+    });
+    s.on('error', () => undefined);
+    s.on('close', () => process.exit(0)); // the test has gone
+  })
+  .listen(arg('input-ipc-server'));

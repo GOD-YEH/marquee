@@ -1,4 +1,6 @@
-import { app, BrowserWindow, dialog, ipcMain, Menu, net, powerMonitor, powerSaveBlocker, protocol, safeStorage, screen, session as electronSession, shell } from 'electron';
+import {
+  app, BrowserWindow, dialog, ipcMain, Menu, nativeTheme, net, powerMonitor, powerSaveBlocker, protocol, safeStorage, screen, session as electronSession, shell,
+} from 'electron';
 import fs from 'node:fs';
 import path from 'node:path';
 import { pathToFileURL } from 'node:url';
@@ -17,6 +19,11 @@ import { glassAvailable } from './macGlass';
 
 // Dev/testing: use a separate profile (settings, saved sign-in) when set, so tests never touch the real one.
 if (process.env.MARQUEE_USER_DATA) app.setPath('userData', process.env.MARQUEE_USER_DATA);
+
+// Windows: the installed app's id (appId in electron-builder.yml), so its windows share the taskbar
+// button of its shortcut. The player's window gets it too (playerWindow.ts).
+const APP_ID = 'app.marquee.player';
+if (process.platform === 'win32') app.setAppUserModelId(APP_ID);
 
 // One Marquee per profile: launching it again brings the open window forward instead.
 const isFirstInstance = app.requestSingleInstanceLock();
@@ -193,9 +200,7 @@ function showMainWindow() {
 }
 
 const emit = (e: PlayerEvent) => {
-  if (!win || win.isDestroyed()) return;
-  win.webContents.send('player:event', e);
-  if (e.type === 'ended' || e.type === 'error') showMainWindow();
+  if (win && !win.isDestroyed()) win.webContents.send('player:event', e);
 };
 
 /** Loads the renderer (dev server or built files) into a window, at a given #hash route. */
@@ -211,7 +216,7 @@ function loadRenderer(w: BrowserWindow, hash = '') {
   else w.loadURL(hash ? `${APP_URL}#${hash}` : APP_URL);
 }
 
-const playerWindows = new PlayerWindows(path.join(__dirname, 'preload.js'), loadRenderer);
+const playerWindows = new PlayerWindows(path.join(__dirname, 'preload.js'), APP_ID, loadRenderer);
 
 // ---------- Downloads ----------
 
@@ -325,6 +330,7 @@ const playback = new Playback({
   savePictureMode: (mode) => saveSettings({ ...loadSettings(), pictureMode: mode }),
   windows: playerWindows,
   emit,
+  closing: () => win && showMainWindow(),
   local: (itemId) => downloads.local(itemId),
   savePosition: (itemId, ticks, synced) => downloads.savePosition(itemId, ticks, synced),
   nextDownloaded: (item) => downloads.nextEpisode(item),
@@ -792,6 +798,8 @@ let started = false;
 
 if (isFirstInstance)
   app.whenReady().then(async () => {
+    // The app is dark whatever the computer's own look: so are its tooltips, menus and dialogs.
+    nativeTheme.themeSource = 'dark';
     protocol.handle(THUMBS_SCHEME, (req) => playback.thumbnailSheet(req.url));
     protocol.handle(APP_SCHEME, serveApp);
     protocol.handle(MEDIA_SCHEME, (req) => downloads.serve(req));

@@ -1,7 +1,7 @@
 name: Windows
 
 # Runs the real app with the real mpv on a Windows machine, against the fake server, with real keys and
-# mouse (tests/windows/check.mjs). Its pictures of the screen are in the run's "check-windows" file.
+# mouse (tests/windows/check.mjs). Its pictures of the screen are in the run's "check-windows" files.
 on:
   push:
     branches: ['check/**']
@@ -14,6 +14,11 @@ jobs:
   app:
     runs-on: windows-latest
     timeout-minutes: 25
+    strategy:
+      fail-fast: false
+      matrix:
+        # Side by side, each on a machine of its own.
+        checks: ['player keys mouse', 'starting skipping', 'connection', 'offline pages quitting']
     steps:
       - uses: actions/checkout@v4
 
@@ -37,11 +42,11 @@ jobs:
       - run: Set-DisplayResolution -Width 1920 -Height 1080 -Force
       - run: Add-Content resources/mpv/mpv.conf "`nao=null"
 
-      - run: node tests/windows/check.mjs
+      - run: node tests/windows/check.mjs ${{ matrix.checks }}
 
       - uses: actions/upload-artifact@v4
         if: always()
         with:
-          name: check-windows
+          name: check-windows ${{ matrix.checks }}
           path: check-windows/
           retention-days: 7

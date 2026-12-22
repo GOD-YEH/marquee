@@ -162,5 +162,7 @@ export function mpvInputConf(custom?: KeyMap): string {
   }
   if (combos.has('Enter')) lines.push('KP_ENTER script-message marquee-key "Enter"');
   lines.push('MBTN_LEFT_DBL cycle fullscreen');
+  // The close button of mpv's window, which is a key to mpv like any other.
+  lines.push('CLOSE_WIN quit');
   return lines.join('\n') + '\n';
 }

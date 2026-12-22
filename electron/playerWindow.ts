@@ -8,9 +8,11 @@
 // drawing surface sometimes ends up above mpv's and the video goes black.)
 import { BrowserWindow, screen } from 'electron';
 import type { OverlayState } from './types';
-import { clientRect, findWindowByPid, handleOf, isWindow, setOwner } from './win32';
+import { clientRect, dressWindow, findWindowByPid, handleOf, hideWindow, isWindow, setOwner } from './win32';
 
 const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
+/** How long mpv's window may take to appear, on a slow computer. */
+const WINDOW_MS = 30_000;
 
 export class PlayerWindows {
   overlay?: BrowserWindow;
@@ -18,20 +20,22 @@ export class PlayerWindows {
   private syncTimer?: NodeJS.Timeout;
   private lastBounds = '';
 
-  constructor(private preload: string, private loadRenderer: (w: BrowserWindow, hash: string) => void) {}
+  constructor(private preload: string, private appId: string, private loadRenderer: (w: BrowserWindow, hash: string) => void) {}
 
   get isOpen() {
     return !!this.overlay && !this.overlay.isDestroyed();
   }
 
-  /** Waits for mpv's window to appear, then creates the overlay above it. */
-  async attach(mpvPid: number) {
+  /** Waits for mpv's window to appear, then creates the overlay above it. Gives up once it isn't `wanted` any more. */
+  async attach(mpvPid: number, wanted: () => boolean) {
     this.close();
-    for (let i = 0; i < 100 && !this.mpvHwnd; i++) {
-      this.mpvHwnd = findWindowByPid('mpv', mpvPid);
-      if (!this.mpvHwnd) await sleep(50);
+    let hwnd = 0;
+    for (const end = Date.now() + WINDOW_MS; !(hwnd = findWindowByPid('mpv', mpvPid)); await sleep(10)) {
+      if (!wanted()) throw new Error('The video player closed while it was starting.');
+      if (Date.now() > end) throw new Error('The video player’s window didn’t open.');
     }
-    if (!this.mpvHwnd) throw new Error('mpv’s window did not appear');
+    this.mpvHwnd = hwnd;
+    dressWindow(hwnd, process.execPath, this.appId);
 
     const b = this.bounds() || { x: 100, y: 100, width: 1280, height: 720 };
     const overlay = new BrowserWindow({
@@ -95,10 +99,12 @@ export class PlayerWindows {
     if (this.isOpen) this.overlay!.webContents.send(channel, payload);
   }
 
+  /** Takes the player off the screen. mpv's window goes with it, which mpv itself may take a while over. */
   close() {
     clearInterval(this.syncTimer);
     this.syncTimer = undefined;
     this.lastBounds = '';
+    if (isWindow(this.mpvHwnd)) hideWindow(this.mpvHwnd);
     this.mpvHwnd = 0;
     if (this.isOpen) this.overlay!.destroy();
     this.overlay = undefined;

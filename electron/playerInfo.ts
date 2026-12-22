@@ -42,6 +42,15 @@ export function isHdr(source: any): boolean {
 /** Jellyfin counts time in ticks of 100 ns. */
 export const TICKS = 10_000_000;
 
+// When the connection drops, in both players (docs/STANDARDS.md §8, "When something goes wrong").
+/** The waits between tries, in ms: a little under two minutes in all. */
+export const RETRY_MS = [500, 1_000, 2_000, 4_000, 8_000, 15_000, 15_000, 30_000, 30_000];
+/** The video has waited this long for more of itself, with nothing arriving: is the server still there? */
+export const QUIET_MS = 5_000;
+/** And when it is, but still sends nothing for this long, the file is asked for again. */
+export const STALL_MS = 25_000;
+export const RECONNECTING = 'Reconnecting…';
+
 /** Whether `next`, the one after `episode` in the server's list, follows on from it: a show's specials come before its first season there. */
 export const followsOn = (episode: any, next: any): boolean =>
   !!next && next.Id !== episode.Id && !(episode.ParentIndexNumber === 0 && next.ParentIndexNumber === 1 && next.IndexNumber === 1);
@@ -65,6 +74,12 @@ export function chapterFrom(starts: number[], at: number, by: number): number | 
 /** The name of the chapter that's on at `at` seconds; empty when it has none. */
 export function chapterAt(s: Pick<OverlayState, 'chapters' | 'chapterNames'>, at: number): string {
   return (s.chapterNames?.[s.chapters.filter((x) => x <= at).length - 1] ?? '').trim();
+}
+
+/** The chapters as the server has them, for the timeline. */
+export function chaptersOf(item: any): Pick<OverlayState, 'chapters' | 'chapterNames'> {
+  const list: any[] = item.Chapters || [];
+  return { chapters: list.map((c) => (c.StartPositionTicks || 0) / TICKS), chapterNames: list.map((c) => String(c.Name || '')) };
 }
 
 /** The controls' state before a video has loaded. `extra` is what one player adds or changes. */

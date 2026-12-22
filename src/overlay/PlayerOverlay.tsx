@@ -53,6 +53,8 @@ export default function PlayerOverlay() {
   const rootRef = useRef<HTMLDivElement>(null);
   const hideTimer = useRef<number>();
   const clickTimer = useRef<number>();
+  /** The last click on the picture has paused the video, or played it on. */
+  const clickToggled = useRef(false);
   /** Whether the last press was a finger's (touch.ts has what that does). */
   const finger = useRef(false);
   const scrub = useRef<Scrub>(null);
@@ -346,15 +348,23 @@ export default function PlayerOverlay() {
       <div
         className="ov-surface"
         {...touch}
-        onClick={() => {
+        onClick={(e) => {
           if (finger.current) return; // touch.ts
-          if (panel) return setPanel(null);
+          if (e.detail && e.detail % 2 === 0) return; // the second of two: onDoubleClick
           window.clearTimeout(clickTimer.current);
-          clickTimer.current = window.setTimeout(() => cmd({ type: 'toggle-pause' }), 220);
+          clickToggled.current = false;
+          if (panel) return setPanel(null);
+          clickTimer.current = window.setTimeout(() => {
+            clickToggled.current = true;
+            cmd({ type: 'toggle-pause' });
+          }, 220);
         }}
         onDoubleClick={() => {
           if (finger.current) return;
           window.clearTimeout(clickTimer.current);
+          // A slow double click: its first half had already counted as a click of its own.
+          if (clickToggled.current) cmd({ type: 'toggle-pause' });
+          clickToggled.current = false;
           cmd({ type: 'fullscreen' });
         }}
         onWheel={(e) => {

@@ -11,6 +11,25 @@ const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
 
 type Pending = { resolve: (v: unknown) => void; reject: (e: Error) => void };
 
+/** How long mpv may take to start: a slow disk, and a virus scanner reading all of it the first time. */
+const START_MS = 30_000;
+/** How long it may take to end by itself. */
+const QUIT_MS = 3_000;
+
+/** The file mpv's events are about, by its number in mpv's playlist, and how far it has got. */
+interface Opened {
+  id: number;
+  open: boolean;
+  /** Its first picture has been drawn. */
+  drawn: boolean;
+  /** Why mpv let go of it: "eof", "stop", "error"… */
+  ended?: string;
+  /** What went wrong with it. */
+  error?: string;
+}
+
+let started = 0;
+
 export class Mpv extends EventEmitter {
   private proc?: ChildProcess;
   private sock?: net.Socket;
@@ -19,11 +38,19 @@ export class Mpv extends EventEmitter {
   private pending = new Map<number, Pending>();
   private spawnError?: Error;
   private observeId = 0;
-  readonly pipe = `\\\\.\\pipe\\marquee-mpv-${process.pid}-${Date.now()}`;
+  private file: Opened = { id: 0, open: false, drawn: false };
+  /** How many times it has begun playing: after opening a file, and after every move in it. */
+  private begun = 0;
+  readonly pipe = `\\\\.\\pipe\\marquee-mpv-${process.pid}-${Date.now()}-${++started}`;
   alive = false;
 
   get pid() {
     return this.proc?.pid;
+  }
+
+  /** The file was stopped rather than played to its end, and no other has taken its place. */
+  get stopped() {
+    return this.file.ended === 'stop';
   }
 
   constructor(private exe: string, private args: string[]) {
@@ -49,18 +76,18 @@ export class Mpv extends EventEmitter {
       this.emit('exit', code);
     });
 
-    for (let i = 0; i < 100; i++) {
-      if (this.spawnError) throw new Error(`Could not start mpv (${this.exe}): ${this.spawnError.message}`);
-      if (!this.alive) throw new Error('mpv exited during startup');
+    for (const end = Date.now() + START_MS; Date.now() < end; ) {
+      if (this.spawnError) throw new Error(`The video player couldn’t start (${this.spawnError.message}).`);
+      if (!this.alive) throw new Error('The video player closed while it was starting.');
       try {
         await this.connect();
         return;
       } catch {
-        await sleep(100);
+        await sleep(30);
       }
     }
     this.kill();
-    throw new Error('Timed out connecting to mpv');
+    throw new Error('The video player is taking too long to start.');
   }
 
   private connect(): Promise<void> {
@@ -97,6 +124,7 @@ export class Mpv extends EventEmitter {
         else p.reject(new Error(`mpv: ${msg.error}`));
       } else if (msg.event) {
         if (msg.event === 'property-change') this.emit('prop', msg.name, msg.data);
+        else this.follow(msg);
         this.emit('event', msg);
       }
     }
@@ -128,31 +156,75 @@ export class Mpv extends EventEmitter {
     return this.send(['observe_property', ++this.observeId, prop]);
   }
 
-  /** Resolve on the next event matching `pred`, or reject after `ms`. */
-  waitFor(pred: (msg: any) => boolean, ms: number): Promise<any> {
+  private follow(msg: any) {
+    if (msg.event === 'start-file') this.file = { id: msg.playlist_entry_id, open: false, drawn: false };
+    else if (msg.event === 'file-loaded') this.file.open = true;
+    else if (msg.event === 'playback-restart') {
+      this.begun++;
+      this.file.drawn = this.file.open;
+    } else if (msg.event === 'end-file' && msg.playlist_entry_id === this.file.id) {
+      this.file.ended = msg.reason;
+      if (msg.reason === 'error') this.file.error = msg.file_error || 'unknown error';
+    }
+  }
+
+  /**
+   * Opens a file in place of the one before and resolves to its number once it's open. By number,
+   * because the one before may still be opening, and its events come first.
+   */
+  async open(url: string, options: Record<string, string>, ms: number): Promise<number> {
+    const { playlist_entry_id: id } = await this.send<{ playlist_entry_id: number }>({ name: 'loadfile', url, flags: 'replace', options });
+    await this.until(() => {
+      if (this.file.id === id && this.file.error) throw new Error(this.file.error);
+      return this.file.id > id || (this.file.id === id && this.file.open);
+    }, ms);
+    return id;
+  }
+
+  /** Resolves once a file's first picture is there (or another file has taken its place). */
+  drawn(id: number, ms: number): Promise<void> {
+    return this.until(() => this.file.id !== id || this.file.drawn, ms);
+  }
+
+  /** Reads the open file again from `at` seconds, as if nothing of it were here yet, and resolves once it has begun there. */
+  async readFrom(at: number, ms: number): Promise<void> {
+    const was = this.begun;
+    const going = this.until(() => this.begun > was, ms);
+    going.catch(() => undefined); // looked at below; a command may fail first
+    await this.command('drop-buffers');
+    await this.command('seek', at, 'absolute+exact');
+    await going;
+  }
+
+  /** Resolves once `test` says so: it's asked now and after every event. Rejects when it throws, after `ms`, or when mpv goes away. */
+  private until(test: () => boolean, ms: number): Promise<void> {
     return new Promise((resolve, reject) => {
-      const onEvent = (msg: any) => {
-        if (pred(msg)) {
-          cleanup();
-          resolve(msg);
+      const done = (then: () => void) => {
+        clearTimeout(timer);
+        this.off('event', look);
+        this.off('exit', gone);
+        then();
+      };
+      const look = () => {
+        try {
+          if (test()) done(resolve);
+        } catch (e) {
+          done(() => reject(e));
         }
       };
-      const onExit = () => {
-        cleanup();
-        reject(new Error('mpv exited'));
-      };
-      const timer = setTimeout(() => {
-        cleanup();
-        reject(new Error('Timed out waiting for mpv'));
-      }, ms);
-      const cleanup = () => {
-        clearTimeout(timer);
-        this.off('event', onEvent);
-        this.off('exit', onExit);
-      };
-      this.on('event', onEvent);
-      this.on('exit', onExit);
+      const gone = () => done(() => reject(new Error('mpv exited')));
+      const timer = setTimeout(() => done(() => reject(new Error('it took too long'))), ms);
+      this.on('event', look);
+      this.on('exit', gone);
+      look();
     });
+  }
+
+  /** Ends it, by force if it takes too long. */
+  quit() {
+    if (!this.alive) return;
+    this.command('quit').catch(() => this.kill());
+    setTimeout(() => this.alive && this.kill(), QUIT_MS).unref();
   }
 
   kill() {

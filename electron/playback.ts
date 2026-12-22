@@ -1,11 +1,16 @@
-// A playback session: resolves the Jellyfin stream, drives mpv (embedded in the
-// player window), reports progress back to the server, feeds the glass overlay,
-// and handles skipping (intros, credits…) and the next episode.
-import { fetchJson, REQUEST_TIMEOUT_MS } from './http';
+// A playback session on Windows: resolves the Jellyfin stream, drives mpv (a program of its own, see
+// mpv.ts and playerWindow.ts), reports progress back to the server, feeds the controls over it, and
+// handles skipping (intros, credits…), the next episode and a connection that drops. The web and Mac
+// apps' player is src/web/player.ts; the two behave alike.
+import { net } from 'electron';
+import { answers, fetchJson, REQUEST_TIMEOUT_MS } from './http';
 import { Mpv } from './mpv';
 import { segmentAt, segmentKey, segmentsFrom, skipLabel, skippedLabel, type Segment, type SkipPrefs } from './segments';
 import { trackNotice } from './names';
-import { blankState, carryOn, chapterAt, chapterFrom, followsOn, isHdr, previewOf, ReportQueue, Superseded, TICKS, titles, trickplayFor } from './playerInfo';
+import {
+  blankState, carryOn, chapterAt, chapterFrom, chaptersOf, followsOn, isHdr, previewOf, QUIET_MS, RECONNECTING, ReportQueue, RETRY_MS, STALL_MS, Superseded, TICKS,
+  titles, trickplayFor,
+} from './playerInfo';
 import type { PlayerWindows } from './playerWindow';
 import { PICTURE_MODES, PLAYER_DEFAULTS, REMEMBERED_PROPS } from './types';
 import { audioChoice, pickAudio, pickSub, subChoice, trackAfter, type AudioChoice, type SubChoice, type TrackMemory } from './tracks';
@@ -18,6 +23,8 @@ interface Current {
   req: PlayRequest;
   item: any;
   source: any;
+  /** Where mpv reads it: the server's address, or the downloaded file. */
+  url: string;
   playSessionId?: string;
   audioIndex?: number;
   subtitleIndex?: number;
@@ -34,31 +41,46 @@ interface Current {
   firstSubtitle?: number;
   /** Playing the downloaded copy on this computer (electron/downloads.ts). */
   local?: LocalMedia;
+  /** Where it last ended too soon (seconds), and how many times in a row. */
+  cut?: { at: number; times: number };
 }
 
 /** How long a downloaded title waits for the server's fresh details before playing with the saved ones. */
 const LOCAL_DETAILS_MS = 4_000;
+/** How long mpv may take to open a video: a server's disks may have to wake up first. */
+const OPEN_MS = 120_000;
+/** A video that ends with more than this many seconds to go was cut off. */
+const CUT_OFF_S = 10;
+/** What mpv says about the video it has open. While another is being opened they're still about the last one, or nothing: see load(). */
+const ABOUT_THE_VIDEO = ['duration', 'demuxer-cache-time', 'chapter-list', 'track-list'];
+
+const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
 
 export class Playback {
   private mpv?: Mpv;
-  /** mpv while it starts (so quitting can end it), and the start every play() meanwhile shares. */
+  /** mpv while it starts (so closing can end it), and the start every play() meanwhile shares. */
   private booting?: Mpv;
   private starting?: Promise<Mpv>;
+  /** Every mpv that's still there, those on their way out too: none may outlive Marquee. */
+  private all = new Set<Mpv>();
   /** Counts plays and stops: a play() that finds a newer number has been overtaken. */
   private playSeq = 0;
-  /** Whether a video should be open (false once closed). */
-  private wanted = false;
   private reports = new ReportQueue();
   private volumeTimer?: NodeJS.Timeout;
   private cur?: Current;
   private progressTimer?: NodeJS.Timeout;
   private seekTimer?: NodeJS.Timeout;
   private stateTimer?: NodeJS.Timeout;
-  /** The play() whose file is being opened (0 when none is). */
-  private switching = 0;
+  private stallTimer?: NodeJS.Timeout;
+  /** mpv has the video open, with its sound and subtitles chosen. */
+  private loaded = false;
+  /** The connection has gone, and reconnect() is getting the video back. `at`: where it stopped. `ended`: mpv has given up on it. */
+  private lost?: { at: number; ended: boolean };
   /** mpv is seeking, or waiting for more of the video: either shows the spinner. */
   private seeking = false;
   private starved = false;
+  /** mpv is at the end of what it can get. */
+  private atEnd = false;
   private state: OverlayState = blankState();
   /** Where the picture sits inside mpv's window (letterbox margins), from osd-dimensions. */
   private osd = { w: 0, h: 0, ml: 0, mt: 0 };
@@ -97,8 +119,10 @@ export class Playback {
       autoplayNext: () => boolean;
       /** What to do in intros, credits and the rest (Settings > Skipping). */
       skipPrefs?: () => SkipPrefs;
-      windows: PlayerWindows;
+      windows: Pick<PlayerWindows, 'attach' | 'focus' | 'send' | 'close'>;
       emit: (e: PlayerEvent) => void;
+      /** The player is about to leave the screen: the app comes to the front while Marquee's windows still are. */
+      closing?: () => void;
       /** The downloaded copy of an item, if there is one. */
       local?: (itemId: string) => Promise<LocalMedia | null>;
       /** Where a downloaded title was left, and whether the server heard. */
@@ -191,20 +215,20 @@ export class Playback {
 
   // ---------- mpv lifecycle ----------
 
-  /** The running mpv, or a new one. Two videos started at once share the same start, so there's never a second mpv. */
+  /** The running mpv, or a new one. Two videos started at once share the same start, so there's never a second player. */
   private ensureMpv(): Promise<Mpv> {
+    if (this.starting) return this.starting;
     if (this.mpv?.alive) return Promise.resolve(this.mpv);
-    return (this.starting ??= this.startMpv().finally(() => {
-      this.starting = undefined;
-      this.booting = undefined;
-    }));
+    const starting = this.startMpv().finally(() => {
+      if (this.starting === starting) this.starting = undefined;
+    });
+    return (this.starting = starting);
   }
 
   private async startMpv(): Promise<Mpv> {
     const volume = this.opts.volume();
     // mpv gets its own native window; the controls overlay is pinned above it.
     const args = [
-      '--keep-open=no',
       '--no-terminal',
       '--osc=no',
       '--osd-level=0',
@@ -226,21 +250,25 @@ export class Playback {
     const mpv = new Mpv(this.opts.mpvExe(), args);
     this.subPosBase = Number(this.opts.prefs()['sub-pos'] ?? PLAYER_DEFAULTS['sub-pos']);
     this.booting = mpv;
-    await mpv.start();
+    this.all.add(mpv);
+    mpv.on('exit', (code: number | null) => this.onExit(mpv, code));
     try {
-      await this.opts.windows.attach(mpv.pid!);
-      if (!mpv.alive) throw new Error('The video player closed while it was starting.');
+      await mpv.start();
+      if (this.booting !== mpv) throw new Superseded();
+      await this.opts.windows.attach(mpv.pid!, () => mpv.alive && this.booting === mpv);
     } catch (e) {
       mpv.kill();
+      if (!mpv.alive) this.all.delete(mpv);
+      if (this.booting === mpv) this.booting = undefined;
       throw e;
     }
+    this.booting = undefined;
     this.mpv = mpv;
 
-    mpv.on('prop', (name: string, v: any) => this.onProp(name, v));
-    mpv.on('event', (msg: any) => this.onEvent(msg));
-    mpv.on('exit', () => this.onExit());
+    mpv.on('prop', (name: string, v: any) => this.mpv === mpv && this.onProp(name, v));
+    mpv.on('event', (msg: any) => this.mpv === mpv && this.onEvent(msg));
 
-    for (const p of ['time-pos', 'duration', 'pause', 'paused-for-cache', 'seeking', 'volume', 'mute', 'track-list', 'chapter-list', 'demuxer-cache-time', 'fullscreen', 'focused', 'osd-dimensions', ...Object.keys(PLAYER_DEFAULTS)])
+    for (const p of ['time-pos', 'pause', 'paused-for-cache', 'seeking', 'eof-reached', 'idle-active', 'volume', 'mute', 'fullscreen', 'focused', 'osd-dimensions', ...ABOUT_THE_VIDEO, ...Object.keys(PLAYER_DEFAULTS)])
       await mpv.observe(p);
 
     // Glass and picture modes need the libplacebo renderer and our shaders; each turns off if mpv
@@ -261,18 +289,17 @@ export class Playback {
       if (v != null) this.pushState({ props: { ...this.state.props, [name]: v } });
       return;
     }
+    if (ABOUT_THE_VIDEO.includes(name)) return void (this.loaded && this.onVideoProp(name, v));
     switch (name) {
+      // Until the video is open, or while its connection is down, the state says where and how it's to go on.
       case 'time-pos':
-        if (typeof v === 'number') {
-          this.state.position = v;
-          this.updatePrompt();
-          this.pushState({}, false);
-        }
-        break;
-      case 'duration':
-        if (typeof v === 'number') this.pushState({ duration: v });
+        if (typeof v !== 'number' || !this.ready) break;
+        this.state.position = v;
+        this.updatePrompt();
+        this.pushState({}, false);
         break;
       case 'pause':
+        if (!this.ready || this.state.paused === !!v) break;
         this.pushState({ paused: !!v });
         if (this.cur?.started) this.report('/Sessions/Playing/Progress', this.progressBody({ EventName: v ? 'Pause' : 'Unpause' }));
         break;
@@ -280,7 +307,17 @@ export class Playback {
       case 'seeking':
         if (name === 'seeking') this.seeking = !!v;
         else this.starved = !!v;
-        if (this.state.buffering !== (this.seeking || this.starved)) this.pushState({ buffering: this.seeking || this.starved });
+        // mpv has got through again by itself, before reconnect() had to do it.
+        if (this.loaded && this.lost && !this.lost.ended && !this.waiting) this.goOn(this.mpv!, this.lost.at);
+        this.showWaiting();
+        break;
+      case 'eof-reached':
+        this.atEnd = !!v;
+        if (v) this.onEnd();
+        break;
+      case 'idle-active':
+        // Left without a video by the Stop key of a keyboard, which Windows hands to mpv.
+        if (v && this.mpv?.stopped) this.stop();
         break;
       case 'volume':
         if (typeof v !== 'number') break;
@@ -304,30 +341,62 @@ export class Playback {
         // mpv's window was activated (title bar click, alt-tab): hand keys back to the controls.
         if (v) setTimeout(() => this.opts.windows.focus(), 50);
         break;
-      case 'demuxer-cache-time':
-        if (typeof v === 'number') this.pushState({ bufferedTo: v }, false);
+    }
+  }
+
+  /** `opening`: its tracks are still the ones Marquee chose, not the person. */
+  private onVideoProp(name: string, v: any, opening = false) {
+    switch (name) {
+      case 'duration':
+        if (typeof v === 'number' && v > 0) this.pushState({ duration: v });
         break;
-      case 'chapter-list':
-      {
+      case 'demuxer-cache-time':
+        if (typeof v !== 'number') break;
+        this.pushState({ bufferedTo: v }, false);
+        this.watchStall();
+        break;
+      case 'chapter-list': {
+        // The server's chapters stay if the file has none of its own.
         const list = (Array.isArray(v) ? v : []).filter((c: any) => typeof c.time === 'number');
-        this.pushState({ chapters: list.map((c: any) => c.time), chapterNames: list.map((c: any) => String(c.title || '')) });
+        if (list.length) this.pushState({ chapters: list.map((c: any) => c.time), chapterNames: list.map((c: any) => String(c.title || '')) });
         break;
       }
       case 'track-list':
-        this.pushState({ tracks: Array.isArray(v) ? v.map(toTrack).filter((t: TrackInfo) => t.type !== 'video') : [] });
-        this.syncSelection();
+        this.pushState({ tracks: (Array.isArray(v) ? v : []).map(toTrack).filter((t: TrackInfo) => t.type !== 'video') });
+        this.syncSelection(!opening);
         break;
     }
+  }
+
+  /** The video can be played and moved through. If not, Play, Pause and seeking set how it goes on (see goOn). */
+  private get ready() {
+    return this.loaded && !this.lost;
+  }
+
+  /** mpv needs a moment, or more of the video. */
+  private get waiting() {
+    return this.seeking || this.starved;
+  }
+
+  private showWaiting() {
+    if (!this.ready) return;
+    if (this.state.buffering !== this.waiting) this.pushState({ buffering: this.waiting });
+    this.watchStall();
   }
 
   /** The next video opens at the volume this one was left at. Saved once it settles, not at every step of a drag. */
   private rememberVolume() {
     clearTimeout(this.volumeTimer);
-    this.volumeTimer = setTimeout(() => {
-      const v = { level: Math.round(this.state.volume), muted: this.state.muted };
-      const was = this.opts.volume();
-      if (v.level !== was.level || v.muted !== was.muted) this.opts.saveVolume(v);
-    }, 500);
+    this.volumeTimer = setTimeout(() => this.saveVolume(), 500);
+  }
+
+  private saveVolume() {
+    if (!this.volumeTimer) return;
+    clearTimeout(this.volumeTimer);
+    this.volumeTimer = undefined;
+    const v = { level: Math.round(this.state.volume), muted: this.state.muted };
+    const was = this.opts.volume();
+    if (v.level !== was.level || v.muted !== was.muted) this.opts.saveVolume(v);
   }
 
   private onEvent(msg: any) {
@@ -356,12 +425,10 @@ export class Playback {
       this.seekTimer = setTimeout(() => {
         if (this.cur?.started) this.report('/Sessions/Playing/Progress', this.progressBody({ EventName: 'TimeUpdate' }));
       }, 800);
-    } else if (msg.event === 'end-file') {
-      if (this.switching) return;
-      if (msg.reason === 'eof') this.onEof();
-      else if (msg.reason === 'error') {
-        this.fail(`This video couldn’t be played (${msg.file_error || 'unknown error'}).`);
-      }
+    } else if (msg.event === 'end-file' && this.loaded) {
+      // It ends with "eof-reached" (mpv.conf: keep-open). This is mpv letting go of the video by itself.
+      if (msg.reason === 'eof') this.onEnd();
+      else if (msg.reason === 'error') this.fail(`This video couldn’t be played (${msg.file_error || 'unknown error'}).`);
     }
   }
 
@@ -371,30 +438,57 @@ export class Playback {
     this.stop();
   }
 
-  private onEof() {
-    if (this.cur?.next && !this.cur.stay && this.opts.autoplayNext()) void this.playNext();
+  /** mpv has shown all it could get: the whole video, or what had arrived when the connection went. */
+  private onEnd() {
+    const c = this.cur;
+    if (!c || !this.ready) return;
+    const { position, duration } = this.state;
+    if (!c.local && duration - position > CUT_OFF_S) {
+      c.cut = { at: position, times: c.cut && Math.abs(position - c.cut.at) < 1 ? c.cut.times + 1 : 1 };
+      // Read on from there, then opened again, and it still ends there: that's all there is of it.
+      if (c.cut.times < 3) return void this.reconnect(c, c.cut.times === 1);
+    }
+    if (c.next && !c.stay && this.opts.autoplayNext()) void this.playNext();
     else this.stop();
   }
 
-  private async onExit() {
+  private onExit(mpv: Mpv, code: number | null) {
+    this.all.delete(mpv);
+    if (this.mpv !== mpv) return; // it was told to
+    // Closed from its own window, or it broke down.
+    if (code === 0) this.stop();
+    else this.fail('The video player stopped unexpectedly.');
+  }
+
+  /** Closes the player. Its windows go at once and mpv in its own time: a video started right after gets another one. */
+  private close() {
+    this.booting?.kill();
+    this.booting = undefined;
+    this.starting = undefined;
+    const mpv = this.mpv;
     this.mpv = undefined;
-    // Closed from its own window (or it stopped): a play() still opening has nothing left to open in.
-    this.playSeq++;
-    this.wanted = false;
+    this.saveVolume();
+    // The server hears in the background: waiting for its answer would keep the player on the screen.
+    const reported = this.reportStopped();
+    this.letGo();
+    this.cur = undefined;
+    this.thumbs = undefined;
     this.lastShaderOpts = '';
     this.glassLayout = undefined;
     // Until the next mpv says which of our shaders it runs.
     this.shaders = { glass: false, picture: false };
-    clearInterval(this.progressTimer);
-    // The controls close with mpv and the server hears in the background: waiting for its answer
-    // left them on screen for as long as a slow server took to reply.
-    const reported = this.reportStopped();
-    this.cur = undefined;
-    this.thumbs = undefined;
     this.opts.windows.close();
+    mpv?.quit();
     // Screens refresh on 'ended', so it waits until the server has the new resume point.
-    await reported;
-    this.opts.emit({ type: 'ended' });
+    if (mpv) void reported.then(() => this.opts.emit({ type: 'ended' }));
+  }
+
+  /** What mpv says no longer counts: another file, or none, comes next. */
+  private letGo() {
+    this.loaded = false;
+    this.lost = undefined;
+    this.seeking = this.starved = this.atEnd = false;
+    clearTimeout(this.stallTimer);
   }
 
   private async reportStopped() {
@@ -406,30 +500,110 @@ export class Playback {
 
   stop() {
     this.playSeq++;
-    this.wanted = false;
-    this.quitMpv();
+    if (this.mpv || this.booting) this.opts.closing?.();
+    this.close();
   }
 
-  private quitMpv() {
-    const mpv = this.mpv;
-    // Still starting: the play() waiting for it closes it once it's up (see start).
-    if (mpv?.alive) mpv.command('quit').catch(() => mpv.kill());
-    else this.opts.windows.close();
-  }
-
-  /** Ends mpv at once (Marquee is quitting or about to be updated). */
+  /** Closes the player and ends mpv at once (Marquee is quitting or about to be updated). */
   kill() {
     this.playSeq++;
-    this.wanted = false;
-    this.booting?.kill();
-    this.mpv?.kill();
+    this.close();
+    for (const mpv of this.all) mpv.kill();
   }
 
   /** Ends what's playing as Marquee quits. Resolves once the server knows where; null when there's nothing to tell it. */
   finish(): Promise<void> | null {
-    void this.reportStopped();
     this.kill();
     return this.reports.pending;
+  }
+
+  // ---------- When the connection drops ----------
+
+  /**
+   * mpv tries again by itself for about a minute (mpv.conf), while what's here already plays on. When
+   * that has run out, the server is asked whether it's there, after waits that grow (RETRY_MS) or as
+   * soon as the network is back, and then the video goes on from where it was.
+   */
+  private async reconnect(c: Current, ended: boolean) {
+    const lost = (this.lost = { at: this.state.position, ended });
+    const mine = () => this.lost === lost;
+    clearTimeout(this.stallTimer);
+    this.pushState({ buffering: true, status: RECONNECTING, prompt: undefined });
+    for (const ms of RETRY_MS) {
+      await this.pauseBeforeRetry(ms, mine);
+      const there = mine() && (await answers(c.req.session.server));
+      if (!mine()) return;
+      if (!there) continue;
+      try {
+        return await this.resume(c, this.mpv!, mine);
+      } catch {
+        if (!mine()) return;
+      }
+    }
+    this.fail('The connection to the server was lost.');
+  }
+
+  /** Waits `ms`, or until this computer is back on a network, or for as long as it still matters. */
+  private async pauseBeforeRetry(ms: number, matters: () => boolean) {
+    let was = net.isOnline();
+    for (let left = ms; left > 0 && matters(); left -= 250) {
+      await sleep(Math.min(250, left));
+      const on = net.isOnline();
+      if (on && !was) return;
+      was = on;
+    }
+  }
+
+  /** Gets the video going again, from where it's meant to go on now. Throws if nothing comes. */
+  private async resume(c: Current, mpv: Mpv, mine: () => boolean) {
+    if (this.lost!.ended) {
+      // mpv still has it open and its last picture on the screen, so it only has to read on.
+      const at = this.state.position;
+      await mpv.set('pause', this.state.paused);
+      const reading = await mpv.readFrom(at, STALL_MS).then(
+        async () => !(await mpv.get('eof-reached')),
+        () => false,
+      );
+      if (!mine()) return;
+      if (reading) return this.goOn(mpv, at);
+      this.lost!.ended = false;
+      if (c.cut) c.cut.times = 2;
+    }
+    // Still nothing, or mpv sits waiting on a connection that's gone: the video is opened again.
+    const at = this.state.position;
+    await this.load(c, mpv, at);
+    this.goOn(mpv, at);
+    void this.addOtherSubtitles(mpv, c);
+  }
+
+  /** The video goes on from `at` seconds, or from where it was moved to meanwhile, and stays paused if it was paused. */
+  private goOn(mpv: Mpv, at: number) {
+    this.lost = undefined;
+    if (Math.abs(this.state.position - at) > 0.5) void mpv.command('seek', this.state.position, 'absolute+exact').catch(() => undefined);
+    void mpv.set('pause', this.state.paused).catch(() => undefined);
+    this.pushState({ loading: false, buffering: this.waiting, status: undefined });
+    this.watchStall();
+    if (this.atEnd) this.onEnd();
+  }
+
+  /**
+   * A video can stop arriving without an error (the network changed, the computer slept). So once
+   * nothing has come for a few seconds the server is asked whether it's there.
+   */
+  private watchStall() {
+    clearTimeout(this.stallTimer);
+    const c = this.cur;
+    if (!c || c.local || !this.ready || !this.waiting) return;
+    const wait = (ms: number, then: (id: NodeJS.Timeout) => void) => {
+      const id = (this.stallTimer = setTimeout(() => still(id) && then(id), ms));
+    };
+    const still = (id: NodeJS.Timeout) => this.stallTimer === id && this.cur === c && this.ready && this.waiting;
+    wait(QUIET_MS, async (id) => {
+      const there = await answers(c.req.session.server);
+      if (!still(id)) return;
+      if (there) wait(STALL_MS, () => void this.reconnect(c, false));
+      else void this.reconnect(c, false);
+    });
   }
 
   // ---------- Subtitle lift ----------
@@ -518,7 +692,8 @@ export class Playback {
     const ignore = () => undefined;
     switch (c.type) {
       case 'toggle-pause':
-        mpv.command('cycle', 'pause').catch(ignore);
+        if (this.ready) mpv.command('cycle', 'pause').catch(ignore);
+        else this.pushState({ paused: !this.state.paused });
         break;
       case 'sub-hide':
         mpv.set('sub-visibility', !c.on).catch(ignore);
@@ -527,14 +702,15 @@ export class Playback {
         mpv.command('cycle', 'fullscreen').catch(ignore);
         break;
       case 'chapter':
-        this.toChapter(mpv, c.by);
+        this.toChapter(c.by);
         break;
       case 'seek':
-        mpv.command('seek', Math.max(0, c.to), 'absolute+exact').catch(ignore);
-        this.pushState({ position: c.to });
+        this.seekTo(c.to);
         break;
       case 'seek-rel':
-        mpv.command('seek', c.by, 'relative+exact').catch(ignore);
+        // mpv adds up the presses of a held key by itself.
+        if (this.ready) mpv.command('seek', c.by, 'relative+exact').catch(ignore);
+        else this.seekTo(this.state.position + c.by);
         break;
       case 'volume':
         mpv.set('volume', Math.max(0, Math.min(130, c.value))).catch(ignore);
@@ -608,11 +784,17 @@ export class Playback {
     }
   }
 
-  private toChapter(mpv: Mpv, by: number) {
+  /** Moves to `to` seconds, or has it go on from there once it's open. */
+  private seekTo(to: number) {
+    const at = Math.max(0, Math.min(to, this.state.duration || Infinity));
+    if (this.ready) void this.mpv?.command('seek', at, 'absolute+exact').catch(() => undefined);
+    this.pushState({ position: at });
+  }
+
+  private toChapter(by: number) {
     const to = chapterFrom(this.state.chapters, this.state.position, by);
     if (to === undefined) return this.notice('Last chapter');
-    mpv.command('seek', to, 'absolute+exact').catch(() => undefined);
-    this.pushState({ position: to });
+    this.seekTo(to);
     const name = chapterAt(this.state, to);
     if (name && this.state.chapters.length > 1) this.notice(name);
   }
@@ -620,11 +802,11 @@ export class Playback {
   /**
    * Map mpv's selected audio/subtitle tracks back to Jellyfin stream indexes, so
    * progress reports (and the server's remembered choice) match what's playing.
-   * Runs on every track-list change: menu picks, the A/S keys and defaults alike.
+   * Runs on every track-list change: menu picks and the A/S keys alike.
    */
   private syncSelection(report = true) {
     const c = this.cur;
-    if (!c?.started) return;
+    if (!c) return;
     const jf: any[] = c.source.MediaStreams || [];
     const pick = (type: 'audio' | 'sub', kind: 'Audio' | 'Subtitle'): number | undefined => {
       if (!this.state.tracks.some((t) => t.type === type)) return undefined;
@@ -684,16 +866,18 @@ export class Playback {
   async play(req: PlayRequest): Promise<void> {
     const s = req.session;
     const seq = ++this.playSeq;
-    this.wanted = true;
     // The server hears that the last video stopped in the background; this one doesn't wait for its answer.
     void this.reportStopped();
     // The last video stops where it is, and the controls already show what's known about this one.
+    this.letGo();
     this.cur = undefined;
     this.thumbs = undefined;
     this.mpv?.set('pause', true).catch(() => undefined);
     const p = req.preview;
     this.state = { ...this.freshState(req), title: p?.title ?? '', subtitle: p?.subtitle, backdrop: p?.backdrop, duration: p?.duration ?? 0 };
     this.pushState({});
+    // The player comes up while the server is asked about the video.
+    this.ensureMpv().catch(() => undefined); // looked at in start()
 
     // A downloaded title plays from this computer, with or without the server.
     const local = (await this.opts.local?.(req.itemId)) ?? undefined;
@@ -754,6 +938,14 @@ export class Playback {
     const s = req.session;
     if (!source) throw new Error('This item has no playable media.');
 
+    const url = local
+      ? local.path
+      : source.IsRemote && /^https?:/i.test(source.Path || '')
+        ? source.Path
+        : `${s.server}/Videos/${item.Id}/stream?static=true&mediaSourceId=${encodeURIComponent(source.Id)}` +
+          `&deviceId=${encodeURIComponent(this.opts.deviceId())}` +
+          (playSessionId ? `&playSessionId=${playSessionId}` : '');
+
     // Tracks: what this request picked, else what was chosen earlier in the same show, else the server's default.
     const streams: any[] = source.MediaStreams || [];
     const memory = item.Type === 'Episode' && item.SeriesId ? this.opts.trackMemory(item.SeriesId) : undefined;
@@ -761,6 +953,7 @@ export class Playback {
       req,
       item,
       source,
+      url,
       local,
       playSessionId,
       audioIndex: req.audioIndex ?? pickAudio(streams, memory?.audio) ?? source.DefaultAudioStreamIndex,
@@ -782,89 +975,86 @@ export class Playback {
     };
 
     const { title, subtitle } = titles(item);
+    // Paused or moved while the server was asked: that's how it starts.
+    const { position, paused, backdrop } = this.state;
     this.state = {
       ...this.freshState(req),
+      position,
+      paused,
       title,
       subtitle,
-      backdrop: this.state.backdrop ?? previewOf(s.server, item).backdrop,
+      backdrop: backdrop ?? previewOf(s.server, item).backdrop,
       duration: (item.RunTimeTicks ?? 0) / TICKS,
+      ...chaptersOf(item),
       trickplay: tp && { ...tp.view, url: `${THUMBS_SCHEME}://sheet/{sheet}.jpg?item=${encodeURIComponent(item.Id)}` },
     };
+    this.pushState({});
 
     // Segments + next episode load in the background; they're not needed to start.
-    this.loadExtras(this.cur);
+    void this.loadExtras(cur);
 
-    const url = local
-      ? local.path
-      : source.IsRemote && /^https?:/i.test(source.Path || '')
-        ? source.Path
-        : `${s.server}/Videos/${item.Id}/stream?static=true&mediaSourceId=${encodeURIComponent(source.Id)}` +
-          `&deviceId=${encodeURIComponent(this.opts.deviceId())}` +
-          (playSessionId ? `&playSessionId=${playSessionId}` : '');
-
-    const mpv = await this.ensureMpv();
-    if (seq !== this.playSeq) {
-      // Closed while mpv was starting (nothing else wants it), or overtaken by another video (which uses it).
-      if (!this.wanted) this.quitMpv();
-      throw new Superseded();
-    }
-    // Kept from the running mpv when it plays the next video.
-    this.state.glass = this.shaders.glass;
-    this.state.pictureMode = this.pictureModeState();
-    this.applyShaderOpts();
-    this.pushState({});
-    // The token goes in a header so it never appears in the URL. Jellyfin 12 accepts only the
-    // Authorization header (or an ApiKey parameter); X-Emby-Token is refused. Sent as a one-item
-    // list so mpv doesn't split the value on commas or read its quotes.
-    await mpv.set('http-header-fields', [`Authorization: MediaBrowser Token="${s.token}"`]);
-
-    const options: Record<string, string> = { 'force-media-title': subtitle ? `${title} · ${subtitle}` : title };
-    if (req.startTicks && req.startTicks > 0) options.start = String(req.startTicks / TICKS);
-
-    this.still(seq);
-    this.switching = seq;
-    const loaded = mpv.waitFor((m) => m.event === 'file-loaded' || (m.event === 'end-file' && m.reason === 'error'), 120_000);
-    loaded.catch(() => undefined); // looked at below; sending the command may fail first
-    let open = false;
-    const picture = mpv.waitFor((m) => {
-      open ||= m.event === 'file-loaded';
-      return open && m.event === 'playback-restart';
-    }, 120_000);
-    picture.catch(() => undefined);
+    let mpv: Mpv;
+    let file: number;
+    let at: number;
     try {
-      await mpv.send({ name: 'loadfile', url, flags: 'replace', options });
-      const ev = await loaded;
+      mpv = await this.ensureMpv();
       this.still(seq);
-      if (ev.event !== 'file-loaded') throw new Error(`The video couldn’t be opened (${ev.file_error || 'error'}).`);
+      // Known once mpv is there, or kept from the one that played the last video.
+      this.applyShaderOpts();
+      this.pushState({ glass: this.shaders.glass, pictureMode: this.pictureModeState() });
+      // The token goes in a header so it never appears in the URL. Jellyfin 12 accepts only the
+      // Authorization header (or an ApiKey parameter); X-Emby-Token is refused. Sent as a one-item
+      // list so mpv doesn't split the value on commas or read its quotes.
+      await mpv.set('http-header-fields', [`Authorization: MediaBrowser Token="${s.token}"`]);
+      this.still(seq);
+      at = this.state.position;
+      file = await this.load(cur, mpv, at);
     } catch (e) {
       this.still(seq); // closed or overtaken: mpv going away isn't an error then
       throw e;
-    } finally {
-      if (this.switching === seq) this.switching = 0;
     }
 
-    await this.applyTracks(mpv, cur);
-    this.still(seq);
-    await mpv.set('pause', false).catch(() => undefined);
-    this.still(seq);
-
     cur.started = true;
-    const fresh = ((await mpv.get<any[]>('track-list').catch(() => [])) || []) as any[];
-    this.state.tracks = fresh.map(toTrack).filter((t: TrackInfo) => t.type !== 'video');
-    this.syncSelection(false);
-    // Tracks picked by hand on the detail page become the show's choice (unless another video has started since).
-    if (req.remember && this.cur === cur) this.rememberTracks(cur, req.remember);
-    this.pushState({ loading: false });
+    // Tracks picked by hand on the detail page become the show's choice.
+    if (req.remember) this.rememberTracks(cur, req.remember);
+    void this.report('/Sessions/Playing', this.progressBody());
+    this.goOn(mpv, at);
     // The artwork stays until mpv has drawn something to fade into.
     const showing = () => this.cur === cur && this.pushState({ opening: false });
-    void picture.then(showing, showing);
+    void mpv.drawn(file, OPEN_MS).then(showing, showing);
     void this.addOtherSubtitles(mpv, cur);
-    void this.report('/Sessions/Playing', this.progressBody());
     clearInterval(this.progressTimer);
     this.progressTimer = setInterval(() => {
       if (this.cur?.started) this.report('/Sessions/Playing/Progress', this.progressBody({ EventName: 'TimeUpdate' }));
     }, 10_000);
     this.opts.emit({ type: 'started', itemId: item.Id, title });
+  }
+
+  /** Opens the video at `at` seconds, paused, with its sound and subtitles chosen. Resolves to the file's number in mpv. */
+  private async load(c: Current, mpv: Mpv, at: number): Promise<number> {
+    const still = () => {
+      if (this.cur !== c || this.mpv !== mpv) throw new Superseded();
+    };
+    this.loaded = this.seeking = this.starved = this.atEnd = false;
+    clearTimeout(this.stallTimer);
+    // Paused: it would begin with mpv's own choice of sound and subtitles.
+    await mpv.set('pause', true);
+    still();
+    const { title, subtitle } = titles(c.item);
+    const options: Record<string, string> = { 'force-media-title': subtitle ? `${title} · ${subtitle}` : title };
+    if (at > 0) options.start = String(at);
+    const file = await mpv.open(c.url, options, OPEN_MS).catch((e) => {
+      still();
+      throw new Error(`The video couldn’t be opened (${e.message}).`);
+    });
+    still();
+    await this.applyTracks(mpv, c);
+    still();
+    const now = await Promise.all(ABOUT_THE_VIDEO.map((p) => mpv.get(p).catch(() => undefined)));
+    still();
+    this.loaded = true;
+    ABOUT_THE_VIDEO.forEach((p, i) => this.onVideoProp(p, now[i], true));
+    return file;
   }
 
   /**
@@ -900,10 +1090,10 @@ export class Playback {
     this.state.pictureMode = this.pictureModeState();
     this.applyShaderOpts();
     this.pushState({});
-    const loaded = mpv.waitFor((m) => m.event === 'file-loaded', 30_000);
-    await mpv.send({ name: 'loadfile', url, flags: 'replace', options: { 'force-media-title': title } });
-    await loaded;
-    this.pushState({ loading: false, opening: false });
+    await mpv.open(url, { 'force-media-title': title }, OPEN_MS);
+    this.loaded = true;
+    this.goOn(mpv, 0);
+    this.pushState({ opening: false });
   }
 
   /** Gives mpv a subtitle that's beside the video rather than in it. */
@@ -998,7 +1188,7 @@ export class Playback {
       const act = this.segmentNow(c);
       if (act.kind === 'auto') {
         c.skipped.add(segmentKey(act.seg));
-        this.mpv?.command('seek', act.seg.end, 'absolute').catch(() => undefined);
+        this.seekTo(act.seg.end);
         this.notice(skippedLabel(act.seg.type));
       } else if (act.kind === 'auto-next' && !c.stay) {
         c.skipped.add(segmentKey(act.seg));
@@ -1023,10 +1213,10 @@ export class Playback {
   /** The Skip button (or its key): to the end of the segment playing now, or on to the next episode. */
   private skipSegment() {
     const c = this.cur;
-    if (!c || !this.mpv) return;
+    if (!c) return;
     const act = this.segmentNow(c);
     if (act.kind === 'button') {
-      this.mpv.command('seek', act.seg.end, 'absolute').catch(() => undefined);
+      this.seekTo(act.seg.end);
       this.pushState({ prompt: undefined });
     } else if (act.kind === 'next') this.playNext();
   }
@@ -1049,6 +1239,7 @@ export class Playback {
   }
 }
 
+/** A track in mpv's list, as the controls show it. */
 function toTrack(t: any): TrackInfo {
   return {
     id: t.id,

@@ -33,7 +33,10 @@ import { PLAYER_DEFAULTS, REMEMBERED_PROPS } from '../../electron/types';
 import type { LocalMedia, OverlayCommand, OverlayState, PictureMode, PictureModeState, PlayRequest, PlayerEvent, PlayerProp, PlayerProps, Session, TrackInfo, UpscalingState } from '../../electron/types';
 // HDR video: a canvas can only show it in standard range, so it isn't upscaled or given a picture mode.
 import { channelsName, codecName, languageName, streamTrack, trackNotice } from '../../electron/names';
-import { blankState as sharedBlankState, carryOn, chapterAt, chapterFrom, followsOn, isHdr, previewOf, ReportQueue, Superseded, TICKS, titles, trickplayFor } from '../../electron/playerInfo';
+import {
+  blankState as sharedBlankState, carryOn, chapterAt, chapterFrom, chaptersOf, followsOn, isHdr, previewOf, QUIET_MS, RECONNECTING, ReportQueue, RETRY_MS, STALL_MS,
+  Superseded, TICKS, titles, trickplayFor,
+} from '../../electron/playerInfo';
 import { audioChoice, pickAudio, pickSub, placeInFile, standIn, subChoice, trackAfter, type AudioChoice, type SubChoice, type TrackMemory } from '../../electron/tracks';
 import { parseAssText, parseVtt, type Cue } from './vtt';
 import { segmentAt, segmentKey, segmentsFrom, skipLabel, skippedLabel, type Segment, type SkipPrefs } from '../../electron/segments';
@@ -66,15 +69,8 @@ const isImageSub = (codec?: string) => IMAGE_SUBS.has((codec || '').toLowerCase(
 /** How long a downloaded title waits for the server's fresh details before playing with the saved ones. */
 const LOCAL_DETAILS_MS = 4_000;
 
-/** The waits between tries after the connection drops, in ms: a little under two minutes in all. The network coming back tries at once. */
-const RETRY_MS = [500, 1_000, 2_000, 4_000, 8_000, 15_000, 15_000, 30_000, 30_000];
-/** A file that has kept the video waiting this long, with nothing arriving: is the server still there? */
-const QUIET_MS = 5_000;
-/** And when it is, but still sends nothing for this long, the file is asked for again. */
-const STALL_MS = 25_000;
 /** The server may have to read a whole film to take a subtitle out of it. The video plays meanwhile. */
 const SUBTITLE_TIMEOUT_MS = 120_000;
-const RECONNECTING = 'Reconnecting…';
 /** The system's media keys and lock-screen controls the player answers. */
 const MEDIA_ACTIONS: MediaSessionAction[] = ['play', 'pause', 'seekbackward', 'seekforward', 'seekto', 'nexttrack', 'stop'];
 
@@ -1757,11 +1753,6 @@ function withTimeout<T>(p: Promise<T>, ms: number, message: string) {
       (e) => (window.clearTimeout(t), reject(e)),
     );
   });
-}
-
-function chaptersOf(item: any): Pick<OverlayState, 'chapters' | 'chapterNames'> {
-  const list: any[] = item.Chapters || [];
-  return { chapters: list.map((c) => (c.StartPositionTicks || 0) / TICKS), chapterNames: list.map((c) => String(c.Name || '')) };
 }
 
 /** Audio and subtitle tracks for the settings sheet, from Jellyfin's stream list. `id` is the Jellyfin stream index. */

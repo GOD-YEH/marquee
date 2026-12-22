@@ -52,34 +52,47 @@ export const mock = (query = '') => fetch(`http://127.0.0.1:${SERVER_PORT}/mock$
 /** What the apps told the server that matches, oldest first. */
 export const told = (what) => fs.readFileSync(path.join(ROOT, '.mock-media', 'requests.log'), 'utf8').split('\n').filter((l) => what.test(l));
 
+/** How fast videos come over a slow line: three times what the sample needs. */
+const SLOW_BYTES = 45 * 1024;
 const pairs = new Set();
 let lineIs = 'on';
-/** The connection to the server: 'cut' closes and refuses, 'stall' keeps it open with nothing coming, 'on' is as usual. */
-export function line(is) {
+/**
+ * The connection to the server. 'cut' closes it and refuses new ones; 'stall' keeps it open with
+ * nothing coming; 'on' is as usual, 'slow' too but for videos, which come at SLOW_BYTES. With
+ * `renew` only new connections get through, as after the network has changed.
+ */
+export function line(is, { renew = false } = {}) {
   lineIs = is;
-  for (const [a, b] of [...pairs]) {
-    if (is === 'cut') (a.destroy(), b.destroy());
-    else if (is === 'stall') b.pause();
-    else b.resume();
+  for (const p of [...pairs]) {
+    if (is === 'cut') p.end();
+    else if (is === 'stall') p.b.pause();
+    else if (renew) p.dead = true;
+    else if (!p.dead) p.b.resume();
   }
 }
+const quiet = (p) => p.dead || lineIs === 'stall';
 export const startLine = () =>
   new Promise((ready) => {
     net
       .createServer((a) => {
         if (lineIs === 'cut') return a.destroy();
         const b = net.connect(SERVER_PORT, '127.0.0.1');
-        const pair = [a, b];
-        pairs.add(pair);
-        const end = () => (a.destroy(), b.destroy(), pairs.delete(pair));
-        for (const s of pair) s.on('error', end).on('close', end);
-        a.on('data', (d) => void b.write(d));
-        b.on('data', (d) => {
-          if (a.write(d)) return;
-          b.pause();
-          a.once('drain', () => lineIs !== 'stall' && b.resume());
+        const p = { a, b, end: () => (a.destroy(), b.destroy(), pairs.delete(p)) };
+        pairs.add(p);
+        for (const s of [a, b]) s.on('error', p.end).on('close', p.end);
+        a.on('data', (d) => {
+          if (d.includes('/stream?static=true')) p.video = true;
+          b.write(d);
         });
-        if (lineIs === 'stall') b.pause();
+        b.on('data', (d) => {
+          const go = () => !quiet(p) && b.resume();
+          const room = a.write(d);
+          if (room && !(p.video && lineIs === 'slow')) return;
+          b.pause();
+          if (room) setTimeout(go, (d.length / SLOW_BYTES) * 1000);
+          else a.once('drain', go);
+        });
+        if (quiet(p)) b.pause();
       })
       .listen(LINE_PORT, '127.0.0.1', ready);
   });
@@ -101,6 +114,8 @@ export async function startApp() {
 export const appGone = () => app?.gone;
 export const appPid = () => app.pid;
 
+/** What went wrong in the app's pages. */
+export const errors = [];
 /** One of the app's pages, over the debugging port. */
 export async function page(match, ms = 15_000) {
   const found = await until(async () => (await (await fetch(`http://127.0.0.1:${DEBUG_PORT}/json`)).json()).find((t) => t.type === 'page' && t.url.startsWith('marquee-app:') && match(t.url)), ms);
@@ -109,7 +124,7 @@ export async function page(match, ms = 15_000) {
   await new Promise((yes, no) => (ws.addEventListener('open', yes), ws.addEventListener('error', no)));
   let id = 0;
   const waiting = new Map();
-  const p = { errors: [], open: true };
+  const p = { open: true };
   ws.addEventListener('close', () => {
     p.open = false;
     for (const w of waiting.values()) w({ error: { message: 'The page has closed.' } });
@@ -117,7 +132,7 @@ export async function page(match, ms = 15_000) {
   ws.addEventListener('message', ({ data }) => {
     const m = JSON.parse(data);
     if (m.id) (waiting.get(m.id)?.(m), waiting.delete(m.id));
-    else if (m.method === 'Runtime.exceptionThrown') p.errors.push(m.params.exceptionDetails.exception?.description ?? m.params.exceptionDetails.text);
+    else if (m.method === 'Runtime.exceptionThrown') errors.push(m.params.exceptionDetails.exception?.description ?? m.params.exceptionDetails.text);
   });
   p.send = (method, params = {}) =>
     new Promise((yes, no) => {
@@ -142,8 +157,13 @@ export async function page(match, ms = 15_000) {
 
 // ---------------------------------------------------------------- mpv, over the pipe the app uses too
 
+/** The pipes of the mpvs there are, the newest last (its name ends with how many there have been). */
+export const pipes = () => {
+  const nth = (n) => Number(n.split('-').pop());
+  return fs.readdirSync('\\\\.\\pipe\\').filter((n) => n.startsWith('marquee-mpv-')).sort((a, b) => nth(a) - nth(b));
+};
 export async function mpv(ms = 15_000) {
-  const pipe = await until(() => fs.readdirSync('\\\\.\\pipe\\').find((n) => n.startsWith('marquee-mpv-')), ms);
+  const pipe = await until(() => pipes().at(-1), ms);
   if (!pipe) throw new Error('mpv isn’t running.');
   const sock = net.connect(`\\\\.\\pipe\\${pipe}`);
   await new Promise((yes, no) => sock.once('connect', yes).once('error', no));
@@ -213,7 +233,7 @@ export const front = () => look(Number(win.front()));
 /** Closes a window as its close button does. */
 export const closeWindow = (w) => win.post(w.hwnd, 0x0010, 0, 0);
 
-const KEYS = { Backspace: 0x08, Tab: 0x09, Enter: 0x0d, Shift: 0x10, Ctrl: 0x11, Alt: 0x12, Escape: 0x1b, Space: 0x20, ArrowLeft: 0x25, ArrowUp: 0x26, ArrowRight: 0x27, ArrowDown: 0x28, F4: 0x73, MediaPlayPause: 0xb3 };
+const KEYS = { Backspace: 0x08, Tab: 0x09, Enter: 0x0d, Shift: 0x10, Ctrl: 0x11, Alt: 0x12, Escape: 0x1b, Space: 0x20, ArrowLeft: 0x25, ArrowUp: 0x26, ArrowRight: 0x27, ArrowDown: 0x28, F4: 0x73, MediaStop: 0xb2, MediaPlayPause: 0xb3 };
 /** Presses a key ("k", "Shift+ArrowLeft") on the keyboard: it goes to the window in front. */
 export async function key(combo) {
   const codes = combo.split('+').map((k) => KEYS[k] ?? k.toUpperCase().charCodeAt(0));
