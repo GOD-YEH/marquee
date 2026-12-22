@@ -55,6 +55,38 @@ class FormatTest {
         val movie = Item(type = "Movie", name = "Northbound", productionYear = 2023)
         assertEquals("Northbound", cardTitle(movie))
         assertEquals("2023", cardMeta(movie))
+        // On a wide card (Continue Watching) a title that was started says how much is left.
+        val started = movie.copy(runTimeTicks = 6000 * TICKS_PER_SECOND, userData = UserData(playbackPositionTicks = 3000 * TICKS_PER_SECOND))
+        assertEquals("50m left", cardMeta(started, landscape = true))
+        assertEquals("2023", cardMeta(started))
+    }
+
+    @Test fun datesAreTheServersDays() {
+        // Midnight where the server is, turned into UTC: the day before in Asia, the same day in America.
+        assertEquals("Jan 7, 2022", formatDate("2022-01-06T16:00:00.0000000Z"))
+        assertEquals("Jan 7, 2022", formatDate("2022-01-07T00:00:00.0000000Z"))
+        assertEquals("Jan 7, 2022", formatDate("2022-01-07T08:00:00Z"))
+        assertEquals("Jan 7, 2022", formatDate("2022-01-07T00:00:00.0000000"))
+        assertEquals("", formatDate("soon"))
+        assertEquals("", formatDate(null))
+        assertEquals(2022, yearOf("2021-12-31T16:00:00Z"))
+        assertEquals("2019–2023", yearLabel(Item(type = "Series", productionYear = 2019, endDate = "2023-05-01T00:00:00Z")))
+        assertEquals("2019", yearLabel(Item(type = "Series", productionYear = 2019)))
+        assertEquals("2019", yearLabel(Item(type = "Movie", productionYear = 2019, endDate = "2023-05-01T00:00:00Z")))
+    }
+
+    @Test fun lettersOfTheAlphabetBar() {
+        assertEquals("E", letterOf("Élite"))
+        assertEquals("#", letterOf("12 Monkeys"))
+        assertEquals("A", letterOf(" after the rain"))
+        assertEquals("", letterOf("千と千尋の神隠し"))
+        assertEquals("", letterOf(""))
+    }
+
+    @Test fun errorsArePlainSentences() {
+        assertEquals("You were signed out by the server.", httpMessage(401))
+        assertEquals("The server ran into a problem (error 502).", httpMessage(502))
+        assertEquals("The server turned that down (error 400).", httpMessage(400))
     }
 
     @Test fun badges() {
@@ -87,15 +119,6 @@ class PlaybackRulesTest {
         assertEquals(4, pickSubtitle(streams, TrackMemory(subtitleLanguage = "eng")))
         assertEquals(-1, pickSubtitle(streams, TrackMemory(subtitlesOff = true)))
         assertNull(pickAudio(streams, null))
-    }
-
-    @Test fun prompts() {
-        val seg = Segments(introStart = 10.0, introEnd = 70.0, outroStart = 1200.0)
-        assertEquals(Prompt.SkipIntro, promptAt(30.0, 1300.0, seg, hasNext = true))
-        assertEquals(Prompt.None, promptAt(100.0, 1300.0, seg, hasNext = true))
-        assertEquals(Prompt.UpNext, promptAt(1250.0, 1300.0, seg, hasNext = true))
-        assertEquals(Prompt.None, promptAt(1250.0, 1300.0, seg, hasNext = false))
-        assertEquals(Prompt.UpNext, promptAt(1290.0, 1300.0, Segments(), hasNext = true))
     }
 
     @Test fun profileTranscodesToHls() {
@@ -142,6 +165,14 @@ class PlaybackRulesTest {
         assertEquals(Triple(1, 0, 0), t.tileAt(1000.0))
         assertEquals(Triple(2, 9, 4), t.tileAt(99_999.0)) // clamped to the last thumbnail
     }
+
+    @Test fun thumbnailsOfAnotherVersionAreAskedForUnderItsId() {
+        val info = TrickplayInfo(width = 320, height = 180, tileWidth = 10, tileHeight = 10, thumbnailCount = 9, interval = 10_000)
+        val it = Item(trickplay = mapOf("hd" to mapOf("320" to info, "640" to info.copy(width = 640))))
+        assertEquals("hd", thumbsFor(it, "uhd")!!.sourceId)
+        assertEquals(320, thumbsFor(it, "hd")!!.info.width)
+        assertNull(thumbsFor(Item(), "hd"))
+    }
 }
 
 class JellyfinClientTest {
@@ -155,7 +186,7 @@ class JellyfinClientTest {
 
     @Test fun signsInAndSendsHeader() = runTest {
         server.enqueue(MockResponse().setBody("""{"AccessToken":"tok","User":{"Id":"u1","Name":"chai"},"Extra":1}"""))
-        val s = JellyfinAuth(http).login(normalizeServer(base), "chai", "pw")
+        val s = JellyfinAuth(http).login(base.trimEnd('/'), "chai", "pw")
         assertEquals("tok", s.token)
         val req = server.takeRequest()
         assertEquals("/jf/Users/AuthenticateByName", req.path)
@@ -171,13 +202,13 @@ class JellyfinClientTest {
             fail()
         } catch (e: ApiException) {
             assertEquals(401, e.status)
-            assertEquals("That username or password isn't right.", e.message)
+            assertEquals("That username and password don't match.", e.message)
         }
     }
 
     @Test fun expiredTokenCallsBack() = runTest {
         var expired = false
-        val jf = Jellyfin(Session(base, "old", "u1", "chai"), http) { expired = true }
+        val jf = Jellyfin(Session(base, "old", "u1", "chai"), http, onUnauthorized = { expired = true })
         server.enqueue(MockResponse().setResponseCode(401))
         try {
             jf.views()
@@ -198,8 +229,8 @@ class JellyfinClientTest {
         val r = jf.resume()
         val ep = r.items.single()
         assertTrue(ep.played)
-        assertEquals("$base/Items/s1/Images/Primary?tag=t9&quality=90&maxWidth=400", jf.poster(ep))
-        assertTrue(jf.landscape(ep)!!.contains("/Items/e1/Images/Primary"))
+        assertEquals("$base/Items/s1/Images/Primary?tag=t9&quality=90&maxWidth=400", jf.poster(ep)!!.url)
+        assertTrue(jf.landscape(ep)!!.url.contains("/Items/e1/Images/Primary"))
         val req = server.takeRequest()
         assertTrue(req.path!!.startsWith("/jf/UserItems/Resume?userId=u1"))
         assertTrue(req.getHeader("Authorization")!!.contains("Token=\"tok\""))
@@ -208,11 +239,17 @@ class JellyfinClientTest {
     @Test fun offlineServerHasStatusZero() = runTest {
         server.shutdown()
         try {
-            JellyfinAuth(http).publicInfo(base)
+            JellyfinAuth(http).publicUsers(base)
             fail()
         } catch (e: ApiException) {
             assertEquals(0, e.status)
             assertEquals("Couldn't reach the server.", e.message)
         }
+        assertFalse(http.answers(base))
+    }
+
+    @Test fun anyAnswerMeansTheServerIsThere() = runTest {
+        server.enqueue(MockResponse().setResponseCode(503))
+        assertTrue(http.answers(base))
     }
 }

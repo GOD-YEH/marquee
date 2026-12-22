@@ -116,6 +116,8 @@ data class TrickplayInfo(
 data class Item(
     @SerialName("Id") val id: String = "",
     @SerialName("Name") val name: String = "",
+    /** The name it's sorted by, without "The" and the like. */
+    @SerialName("SortName") val sortName: String? = null,
     @SerialName("Type") val type: String = "",
     @SerialName("CollectionType") val collectionType: String? = null,
     @SerialName("Overview") val overview: String? = null,
@@ -132,6 +134,8 @@ data class Item(
     @SerialName("People") val people: List<Person> = emptyList(),
     @SerialName("ImageTags") val imageTags: Map<String, String> = emptyMap(),
     @SerialName("BackdropImageTags") val backdropImageTags: List<String> = emptyList(),
+    /** By kind of picture and its tag: a few letters that draw a soft version of it (BlurHash.kt). */
+    @SerialName("ImageBlurHashes") val imageBlurHashes: Map<String, Map<String, String>> = emptyMap(),
     @SerialName("ParentBackdropItemId") val parentBackdropItemId: String? = null,
     @SerialName("ParentBackdropImageTags") val parentBackdropImageTags: List<String> = emptyList(),
     @SerialName("ParentThumbItemId") val parentThumbItemId: String? = null,
@@ -151,6 +155,8 @@ data class Item(
     @SerialName("MediaSources") val mediaSources: List<MediaSource> = emptyList(),
     @SerialName("PrimaryImageAspectRatio") val primaryImageAspectRatio: Double? = null,
     @SerialName("Status") val status: String? = null,
+    /** A person's birthplace. */
+    @SerialName("ProductionLocations") val productionLocations: List<String> = emptyList(),
     @SerialName("Chapters") val chapters: List<Chapter> = emptyList(),
     @SerialName("Trickplay") val trickplay: Map<String, Map<String, TrickplayInfo>> = emptyMap(),
     /** Whether the server lets this account download the file (Jellyfin's download permission). */
@@ -180,6 +186,15 @@ data class PublicInfo(
     @SerialName("ServerName") val serverName: String = "",
     @SerialName("Version") val version: String = "",
     @SerialName("Id") val id: String = "",
+)
+
+/** Someone the server shows on its sign-in page (each person can be left off it). */
+@Serializable
+data class PublicUser(
+    @SerialName("Id") val id: String = "",
+    @SerialName("Name") val name: String = "",
+    @SerialName("HasPassword") val hasPassword: Boolean = true,
+    @SerialName("PrimaryImageTag") val primaryImageTag: String? = null,
 )
 
 @Serializable

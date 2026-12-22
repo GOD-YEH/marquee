@@ -7,6 +7,8 @@
    - Leaving uses --ease-in and is shorter than arriving: what's going shouldn't hold anything up.
    - Moving from place to place on screen uses --ease-move, or --spring for things
      you flick or press.
+   - One screen's words are gone (--t-press) before the next one's can be read (--t-gap later):
+     words over words are a blur.
    ========================================================================== */
 :root {
   --t-press: 0.1s; /* a press giving way */
@@ -14,6 +16,7 @@
   --t-base: 0.24s; /* menus, sheets, notes; the player's controls */
   --t-slow: 0.38s; /* screens, artwork, one thing turning into another */
   --t-spring: 0.5s; /* how long --spring takes to settle */
+  --t-gap: 0.06s; /* how long the next screen lets the last one go first */
   --ease-out: cubic-bezier(0.16, 1, 0.3, 1);
   --ease-in: cubic-bezier(0.5, 0, 0.9, 0.4);
   --ease-move: cubic-bezier(0.3, 0, 0.1, 1);

@@ -85,7 +85,7 @@ class PlayerActivity : ComponentActivity() {
                 }
                 // Closing dips the picture and controls to black first (see finish()). A black cover
                 // over everything, because the video's own surface ignores a layer's alpha.
-                val dark by animateFloatAsState(if (leaving.value) 1f else 0f, tween(LEAVE_FADE_MS, easing = MqMotion.ease), label = "leaving")
+                val dark by animateFloatAsState(if (leaving.value) 1f else 0f, tween(LEAVE_FADE_MS, easing = MqMotion.easeOut), label = "leaving")
                 Box(Modifier.fillMaxSize()) {
                 PlayerScreen(
                     model = model,
@@ -266,8 +266,8 @@ class PlayerActivity : ComponentActivity() {
             KeyEvent.KEYCODE_F -> model.toggleFit()
             KeyEvent.KEYCODE_Q, KeyEvent.KEYCODE_ESCAPE -> model.stop()
             KeyEvent.KEYCODE_ENTER -> when (model.prompt) {
-                io.github.godyeh.marquee.core.Prompt.SkipIntro -> model.skipIntro()
-                io.github.godyeh.marquee.core.Prompt.UpNext -> model.playNext()
+                is io.github.godyeh.marquee.core.SegmentAction.Button -> model.skipIntro()
+                io.github.godyeh.marquee.core.SegmentAction.Next -> model.playNext()
                 else -> return super.onKeyDown(keyCode, event)
             }
             else -> return super.onKeyDown(keyCode, event)

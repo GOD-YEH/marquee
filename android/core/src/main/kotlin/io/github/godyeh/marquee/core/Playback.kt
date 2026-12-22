@@ -162,32 +162,7 @@ fun streamPlan(jf: Jellyfin, itemId: String, source: MediaSource, playSessionId:
     }
 }
 
-/** Intro to skip and where the credits start, in seconds. */
-data class Segments(val introStart: Double? = null, val introEnd: Double? = null, val outroStart: Double? = null)
-
-fun segmentsFrom(list: List<MediaSegment>): Segments {
-    val intro = list.firstOrNull { it.type == "Intro" }
-    val outro = list.firstOrNull { it.type == "Outro" }
-    return Segments(
-        intro?.let { it.startTicks.toDouble() / TICKS_PER_SECOND },
-        intro?.let { it.endTicks.toDouble() / TICKS_PER_SECOND },
-        outro?.let { it.startTicks.toDouble() / TICKS_PER_SECOND },
-    )
-}
-
-/** Which prompt the player shows at [position] seconds. */
-enum class Prompt { None, SkipIntro, UpNext }
-
-fun promptAt(position: Double, duration: Double, seg: Segments, hasNext: Boolean): Prompt {
-    if (seg.introStart != null && seg.introEnd != null && position >= seg.introStart && position < seg.introEnd - 1) return Prompt.SkipIntro
-    if (hasNext && duration > 0) {
-        val creditsAt = seg.outroStart ?: (duration - 30)
-        if (position >= creditsAt && position < duration) return Prompt.UpNext
-    }
-    return Prompt.None
-}
-
-/** The trickplay resolution closest to 320 px wide for this source. */
+/** Scrubbing thumbnails, in the resolution closest to 320 px wide. [sourceId] is the version they were made from. */
 data class Thumbs(val sourceId: String, val info: TrickplayInfo) {
     val perSheet: Int get() = (info.tileWidth * info.tileHeight).coerceAtLeast(1)
 
@@ -200,9 +175,10 @@ data class Thumbs(val sourceId: String, val info: TrickplayInfo) {
 }
 
 fun thumbsFor(item: Item, sourceId: String): Thumbs? {
-    val byWidth = item.trickplay[sourceId] ?: item.trickplay.values.firstOrNull() ?: return null
-    val best = byWidth.values.filter { it.thumbnailCount > 0 && it.tileWidth > 0 }.minByOrNull { kotlin.math.abs(it.width - 320) } ?: return null
-    return Thumbs(sourceId, best)
+    // Another version's pictures show the same moments, but they have to be asked for under its id.
+    val (source, byWidth) = item.trickplay.entries.firstOrNull { it.key == sourceId } ?: item.trickplay.entries.firstOrNull() ?: return null
+    val best = byWidth.values.filter { it.thumbnailCount > 0 && it.tileWidth > 0 && it.tileHeight > 0 }.minByOrNull { kotlin.math.abs(it.width - 320) } ?: return null
+    return Thumbs(source, best)
 }
 
 /** Title and the line under it in the player, e.g. "Show name" / "S1 · E2 · Pilot". */

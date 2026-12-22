@@ -1,7 +1,14 @@
 package io.github.godyeh.marquee.core
 
+import java.time.Instant
+import java.time.LocalDate
+import java.time.LocalDateTime
+import java.time.ZoneOffset
+import java.time.format.DateTimeFormatter
+import java.util.Locale
 import kotlin.math.max
 import kotlin.math.roundToInt
+import kotlin.math.roundToLong
 
 // Wording follows STANDARDS §10, and matches src/api/jellyfin.ts on desktop.
 
@@ -44,10 +51,45 @@ fun countLabel(n: Int, one: String, many: String = "${one}s"): String =
 /** "1 Season", "3 Seasons". */
 fun seasonsLabel(n: Int): String = if (n == 1) "1 Season" else "$n Seasons"
 
+private const val DAY_SECONDS = 86_400.0
+private val DATE = DateTimeFormatter.ofPattern("MMM d, uuuu", Locale.US)
+
+/** The day a date stands for: servers keep it as midnight where they are, turned into UTC, so it's the nearest UTC midnight. */
+private fun dayOf(iso: String?): LocalDate? {
+    if (iso.isNullOrBlank()) return null
+    val at = runCatching { Instant.parse(iso) }.recoverCatching { LocalDateTime.parse(iso).toInstant(ZoneOffset.UTC) }.getOrNull() ?: return null
+    return LocalDate.ofEpochDay((at.epochSecond / DAY_SECONDS).roundToLong())
+}
+
+/** A release date or birthday: "Jan 7, 2022". */
+fun formatDate(iso: String?): String = dayOf(iso)?.format(DATE).orEmpty()
+
+fun yearOf(iso: String?): Int? = dayOf(iso)?.year
+
+/** "2022", or "2019–2023" for a show that has ended. */
 fun yearLabel(it: Item): String {
     val y = it.productionYear ?: return ""
-    val end = it.endDate?.take(4)?.toIntOrNull()
-    return if (it.type == "Series" && end != null && end != y) "$y–$end" else "$y"
+    val end = if (it.type == "Series") yearOf(it.endDate) else null
+    return if (end != null && end != y) "$y–$end" else "$y"
+}
+
+/** Where a title goes in the alphabet: its first letter without accents, "#" for a digit, else "". */
+fun letterOf(name: String): String {
+    val c = java.text.Normalizer.normalize(name.trim(), java.text.Normalizer.Form.NFD).firstOrNull() ?: return ""
+    return when {
+        c.isDigit() -> "#"
+        c.uppercaseChar() in 'A'..'Z' -> c.uppercase()
+        else -> ""
+    }
+}
+
+/** What an error answer from the server means, in words people can act on (same as electron/http.ts). */
+fun httpMessage(status: Int): String = when {
+    status == 401 -> "You were signed out by the server."
+    status == 403 -> "The server doesn't allow your account to do that."
+    status == 404 -> "The server couldn't find that. It may have been removed."
+    status >= 500 -> "The server ran into a problem (error $status)."
+    else -> "The server turned that down (error $status)."
 }
 
 /** 83 -> "1:23", 3725 -> "1:02:05". */
@@ -69,21 +111,41 @@ private fun showName(it: Item): String? =
  */
 fun cardTitle(it: Item): String = showName(it) ?: it.name
 
-/** The line under a card title: "S1 · E3 · Fog Bank" or "Season 2 · 2024" under a show's name. */
-fun cardMeta(it: Item): String {
+/**
+ * The line under a card title: "S1 · E3 · Fog Bank" or "Season 2 · 2024" under a show's name, the year
+ * under anything else, or on a wide card (Continue Watching) how much is left.
+ */
+fun cardMeta(it: Item, landscape: Boolean = false): String {
     val show = showName(it)
     val year = it.productionYear?.toString().orEmpty()
     return when {
         it.type == "Episode" -> listOf(episodeLabel(it), if (show != null) it.name else "").filter { s -> s.isNotEmpty() }.joinToString(" · ")
         show != null -> listOf(it.name, year).filter { s -> s.isNotEmpty() }.joinToString(" · ")
-        it.type == "Series" && it.childCount != null && it.childCount > 0 -> seasonsLabel(it.childCount)
         it.type == "Person" -> ""
+        landscape && progressPct(it) > 0 -> remaining(it)
         else -> year
     }
 }
 
 /** An item's full name for menus and read-aloud labels: "Show · Season 2" for seasons and episodes. */
 fun itemLabel(it: Item): String = showName(it)?.let { s -> "$s · ${it.name}" } ?: it.name
+
+/** Someone in a title: who, and every part they had. */
+data class CastMember(val person: Person, val part: String)
+
+/** Everyone named once, with every part they had: "Ada Holt", "Director · Mara". */
+fun castOf(people: List<Person>): List<CastMember> {
+    val parts = LinkedHashMap<String, Pair<Person, LinkedHashSet<String>>>()
+    for (p in people) {
+        if (p.id.isEmpty() || p.type != "Actor" && p.type != "GuestStar" && p.type != "Director") continue
+        val part = if (p.type == "Director") "Director" else p.role.orEmpty()
+        parts.getOrPut(p.id) { p to LinkedHashSet() }.second += part
+    }
+    return parts.values.take(30).map { (p, all) -> CastMember(p, all.filter { it.isNotEmpty() }.joinToString(" · ")) }
+}
+
+/** "AC" for Ava Chen, for a photo that isn't there. */
+fun initials(name: String): String = name.split(' ').filter { it.isNotEmpty() }.joinToString("") { it.take(1) }.take(2)
 
 /** Quality badges (4K, HDR, Dolby Vision, Atmos, 5.1 …) for a media source. Same rules as desktop. */
 fun mediaBadges(src: MediaSource?): List<String> {

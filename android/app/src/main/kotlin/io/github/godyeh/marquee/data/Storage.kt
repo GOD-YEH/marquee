@@ -10,7 +10,10 @@ import android.util.Base64
 import androidx.core.content.edit
 import io.github.godyeh.marquee.core.DeviceCaps
 import io.github.godyeh.marquee.core.MarqueeJson
+import io.github.godyeh.marquee.core.SegmentType
 import io.github.godyeh.marquee.core.Session
+import io.github.godyeh.marquee.core.SkipMode
+import io.github.godyeh.marquee.core.SkipPrefs
 import io.github.godyeh.marquee.core.TrackMemory
 import java.security.KeyStore
 import java.util.UUID
@@ -57,6 +60,7 @@ class SessionStore(context: Context) {
     }
 
     val lastServer: String? get() = prefs.getString("lastServer", null)
+    val lastServerName: String? get() = prefs.getString("serverName", null)
     val lastUser: String? get() = prefs.getString("lastUser", null)
 }
 
@@ -110,6 +114,19 @@ class Prefs(context: Context) {
         putBoolean("lib.$id.unwatched", p.unwatched)
     }
 
+    /** What was searched for lately, newest first. A search counts once something was opened from it; signing out forgets them. */
+    val searches: List<String>
+        get() = prefs.getString(SEARCHES, null)?.split('\n')?.filter { it.isNotEmpty() }.orEmpty()
+
+    fun rememberSearch(term: String) {
+        val t = term.trim().replace('\n', ' ')
+        if (t.isEmpty()) return
+        val list = (listOf(t) + searches.filter { !it.equals(t, ignoreCase = true) }).take(MAX_SEARCHES)
+        prefs.edit { putString(SEARCHES, list.joinToString("\n")) }
+    }
+
+    fun clearSearches() = prefs.edit { remove(SEARCHES) }
+
     fun tracks(seriesId: String): TrackMemory? =
         prefs.getString("tracks.$seriesId", null)?.let { runCatching { MarqueeJson.decodeFromString(TrackMemory.serializer(), it) }.getOrNull() }
 
@@ -121,6 +138,17 @@ class Prefs(context: Context) {
     var backgroundAudio: Boolean
         get() = prefs.getBoolean("player.background", false)
         set(v) = prefs.edit { putBoolean("player.background", v) }
+
+    /** Play the next episode when one ends. On unless it's switched off. */
+    var autoplayNext: Boolean
+        get() = prefs.getBoolean("player.autoplayNext", true)
+        set(v) = prefs.edit { putBoolean("player.autoplayNext", v) }
+
+    /** What to do with each kind of part that can be skipped (Settings, Skipping); a Skip button unless changed. */
+    val skip: SkipPrefs
+        get() = SegmentType.entries.associateWith { t -> prefs.getString("player.skip.${t.name}", null)?.let { n -> SkipMode.entries.firstOrNull { it.name == n } } ?: SkipMode.Button }
+
+    fun setSkip(type: SegmentType, mode: SkipMode) = prefs.edit { putString("player.skip.${type.name}", mode.name) }
 
     var fitToScreen: Boolean
         get() = prefs.getBoolean("player.fit", true)
@@ -140,6 +168,11 @@ class Prefs(context: Context) {
     var pictureMode: String?
         get() = prefs.getString("player.pictureMode", null)
         set(v) = prefs.edit { putString("player.pictureMode", v) }
+
+    private companion object {
+        const val SEARCHES = "searches"
+        const val MAX_SEARCHES = 8
+    }
 }
 
 /** What this phone decodes in hardware or software, mapped to Jellyfin codec names. */

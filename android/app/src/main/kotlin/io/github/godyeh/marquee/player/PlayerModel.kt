@@ -49,8 +49,9 @@ import io.github.godyeh.marquee.core.PictureMode
 import io.github.godyeh.marquee.core.PlayMethod
 import io.github.godyeh.marquee.core.PlaybackEvent
 import io.github.godyeh.marquee.core.PlaybackReport
-import io.github.godyeh.marquee.core.Prompt
-import io.github.godyeh.marquee.core.Segments
+import io.github.godyeh.marquee.core.Segment
+import io.github.godyeh.marquee.core.SegmentAction
+import io.github.godyeh.marquee.core.segmentAt
 import io.github.godyeh.marquee.core.StreamPlan
 import io.github.godyeh.marquee.core.TICKS_PER_SECOND
 import io.github.godyeh.marquee.core.Thumbs
@@ -61,7 +62,6 @@ import io.github.godyeh.marquee.core.pickSubtitle
 import io.github.godyeh.marquee.core.pictureModeLut
 import io.github.godyeh.marquee.core.playbackInfoRequest
 import io.github.godyeh.marquee.core.playerTitles
-import io.github.godyeh.marquee.core.promptAt
 import io.github.godyeh.marquee.core.segmentsFrom
 import io.github.godyeh.marquee.core.streamPlan
 import io.github.godyeh.marquee.core.thumbsFor
@@ -117,7 +117,7 @@ class PlayerModel(app: Application) : AndroidViewModel(app) {
     /** -1 = subtitles off. */
     var subtitleIndex by mutableStateOf(-1)
         private set
-    var segments by mutableStateOf(Segments())
+    var segments by mutableStateOf<List<Segment>>(emptyList())
         private set
     var next by mutableStateOf<Item?>(null)
         private set
@@ -179,7 +179,7 @@ class PlayerModel(app: Application) : AndroidViewModel(app) {
     val titles: Pair<String, String> get() = item?.let { playerTitles(it) } ?: ("" to "")
     val audioList: List<MediaStream> get() = source?.audioStreams.orEmpty()
     val subtitleList: List<MediaStream> get() = source?.subtitleStreams.orEmpty()
-    val prompt: Prompt get() = promptAt(positionMs / 1000.0, durationMs / 1000.0, segments, next != null)
+    val prompt: SegmentAction get() = segmentAt(positionMs / 1000.0, durationMs / 1000.0, segments, graph.prefs.skip, next != null, emptySet())
 
     private var request: PlayRequest? = null
     private var plan: StreamPlan? = null
@@ -248,7 +248,7 @@ class PlayerModel(app: Application) : AndroidViewModel(app) {
         finished = false
         triedTranscode = false
         recoveries = 0
-        segments = Segments()
+        segments = emptyList()
         next = null
         request = req
         val session = graph.sessions.load() ?: run { error = "You're not signed in."; return }
@@ -295,13 +295,13 @@ class PlayerModel(app: Application) : AndroidViewModel(app) {
                 subtitleIndex = sub
                 if (local != null) playLocal(jf, it, local.first, local.second, startTicks, online)
                 else prepare(jf, it, req.mediaSourceId ?: firstSource?.id, startTicks, forceTranscode = false)
-                launch { segments = runCatching { segmentsFrom(jf.segments(it.id)) }.getOrDefault(Segments()) }
+                launch { segments = runCatching { segmentsFrom(jf.segments(it.id)) }.getOrDefault(emptyList()) }
                 launch {
                     next = when {
                         it.type != "Episode" -> null
                         // Without a connection, Up Next is the next episode on the phone.
                         !online && local != null -> nextDownloadedEpisode(graph.downloads.entries, it)
-                        else -> runCatching { jf.nextEpisode(it) }.getOrNull() ?: nextDownloadedEpisode(graph.downloads.entries, it)
+                        else -> runCatching { jf.episodeAfter(it) }.getOrNull() ?: nextDownloadedEpisode(graph.downloads.entries, it)
                     }
                 }
             } catch (e: CancellationException) {
@@ -327,9 +327,8 @@ class PlayerModel(app: Application) : AndroidViewModel(app) {
     /** A show or season plays its next episode (or its first). */
     private suspend fun resolvePlayable(jf: Jellyfin, it: Item): Item {
         val ep = when (it.type) {
-            "Series" -> jf.nextUp(1, it.id).items.firstOrNull()
-                ?: jf.seasons(it.id).items.firstOrNull { s -> s.indexNumber != 0 }?.let { s -> jf.episodes(it.id, s.id).items.firstOrNull() }
-            "Season" -> it.seriesId?.let { s -> jf.episodes(s, it.id).items.let { eps -> eps.firstOrNull { e -> !e.played } ?: eps.firstOrNull() } }
+            "Series" -> jf.nextEpisode(it.id)
+            "Season" -> jf.nextInSeason(it)
             else -> return it
         } ?: throw IllegalStateException("There's nothing to play here yet.")
         return jf.item(ep.id, "$ITEM_FIELDS,Chapters,Trickplay")
@@ -354,7 +353,7 @@ class PlayerModel(app: Application) : AndroidViewModel(app) {
             .setMediaId(it.id)
             .setMediaMetadata(
                 MediaMetadata.Builder().setTitle(title).setSubtitle(sub).setArtist(sub)
-                    .setArtworkUri(jf.backdrop(it, 960)?.toUri()).build(),
+                    .setArtworkUri(jf.backdrop(it, 960)?.url?.toUri()).build(),
             )
             .setSubtitleConfigurations(externalSubtitles(jf, src))
         if (p.isHls) builder.setMimeType(MimeTypes.APPLICATION_M3U8)
@@ -379,7 +378,7 @@ class PlayerModel(app: Application) : AndroidViewModel(app) {
             .setMediaId(it.id)
             .setMediaMetadata(
                 MediaMetadata.Builder().setTitle(title).setSubtitle(sub).setArtist(sub)
-                    .setArtworkUri(graph.downloads.artFile(e)?.toUri() ?: jf.backdrop(it, 960)?.toUri()).build(),
+                    .setArtworkUri(graph.downloads.artFile(e)?.toUri() ?: jf.backdrop(it, 960)?.url?.toUri()).build(),
             )
             .setSubtitleConfigurations(savedSubtitles(e, src))
             .build()
@@ -699,9 +698,9 @@ class PlayerModel(app: Application) : AndroidViewModel(app) {
     }
 
     fun skipIntro() {
-        val end = segments.introEnd ?: return
-        seekTo((end * 1000).toLong())
-        say("Skipped intro")
+        val seg = (prompt as? SegmentAction.Button)?.seg ?: return
+        seekTo((seg.end * 1000).toLong())
+        say(seg.type.skipped)
     }
 
     fun playNext() {
@@ -783,7 +782,7 @@ class PlayerModel(app: Application) : AndroidViewModel(app) {
     private fun endedAfter(report: Job?) {
         graph.appScope.launch {
             report?.join()
-            PlaybackBus.ended.value++
+            PlaybackBus.ended.tryEmit(listOfNotNull(item?.id))
         }
     }
 

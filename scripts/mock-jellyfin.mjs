@@ -846,7 +846,9 @@ const REDIRECT_PORT = Number(process.env.MOCK_REDIRECT_PORT || 0);
 if (REDIRECT_PORT)
   http
     .createServer((req, res) => {
-      res.writeHead(301, { Location: `http://127.0.0.1:${PORT}${req.url}`, ...CORS });
+      // To the same machine as it was asked at: an emulator knows this one by another address.
+      const host = (req.headers.host || '127.0.0.1').replace(/:\d+$/, '');
+      res.writeHead(301, { Location: `http://${host}:${PORT}${req.url}`, ...CORS });
       res.end();
     })
     .listen(REDIRECT_PORT, '127.0.0.1', () => console.log(`Moved: http://127.0.0.1:${REDIRECT_PORT} sends everything on to port ${PORT}`));

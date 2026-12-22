@@ -14,6 +14,7 @@ import okhttp3.CacheControl
 import okhttp3.OkHttpClient
 import java.io.File
 import java.io.IOException
+import java.util.concurrent.TimeUnit
 
 /**
  * Whether the server answers. Goes offline when a request can't reach it and back online with the
@@ -54,8 +55,12 @@ fun offlineApiClient(base: OkHttpClient, dir: File, connection: Connection): OkH
         .cache(Cache(dir, 30L * 1024 * 1024))
         .addInterceptor { chain ->
             val req = chain.request()
+            // Only what was kept (core's fromLastTime): says nothing about the server.
+            if (req.cacheControl.onlyIfCached) return@addInterceptor chain.proceed(req)
             try {
-                chain.proceed(req).also { connection.reached(true) }
+                // While the server is out of reach there's something to show already, so don't wait long.
+                val soon = if (connection.offline && req.method == "GET") chain.withConnectTimeout(4, TimeUnit.SECONDS) else chain
+                soon.proceed(req).also { connection.reached(true) }
             } catch (e: IOException) {
                 if (chain.call().isCanceled() || req.method != "GET") {
                     if (!chain.call().isCanceled()) connection.reached(false)

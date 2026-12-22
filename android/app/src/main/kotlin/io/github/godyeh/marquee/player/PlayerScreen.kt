@@ -90,7 +90,7 @@ import io.github.peerless2012.ass.media.widget.AssSubtitleView
 import coil3.compose.AsyncImage
 import io.github.godyeh.marquee.R
 import io.github.godyeh.marquee.core.PictureMode
-import io.github.godyeh.marquee.core.Prompt
+import io.github.godyeh.marquee.core.SegmentAction
 import io.github.godyeh.marquee.core.episodeLabel
 import io.github.godyeh.marquee.core.formatClock
 import io.github.godyeh.marquee.ui.components.ButtonKind
@@ -133,7 +133,7 @@ fun PlayerScreen(
     // Subtitles lift above the dock while it shows and drop back when it hides, like the desktop players.
     val subLift by animateFloatAsState(
         if (controlsShown && !inPip) dock.reach else 0f,
-        tween(if (reduced) 0 else MqMotion.fade, easing = MqMotion.ease),
+        tween(if (reduced) 0 else MqMotion.fast, easing = MqMotion.easeOut),
         label = "subLift",
     )
 
@@ -224,8 +224,8 @@ fun PlayerScreen(
         // step aside while it's open and come back when it closes.
         AnimatedVisibility(
             visible = controlsShown,
-            enter = fadeIn(tween(if (reduced) 0 else MqMotion.hover, easing = MqMotion.ease)),
-            exit = fadeOut(tween(if (reduced) 0 else MqMotion.fade, easing = MqMotion.ease)),
+            enter = fadeIn(tween(if (reduced) 0 else MqMotion.fast, easing = MqMotion.easeOut)),
+            exit = fadeOut(tween(if (reduced) 0 else MqMotion.fast, easing = MqMotion.easeOut)),
             modifier = Modifier.fillMaxSize(),
         ) {
             Controls(model, onClose, onPip, onSheet = { sheet = it; model.poke() }, onScrub = { scrubMs = it }, onDock = { dock = it })
@@ -448,8 +448,8 @@ private fun Timeline(model: PlayerModel, onScrub: (Long?) -> Unit, modifier: Mod
     val loaded = (model.bufferedMs.toFloat() / dur).coerceIn(0f, 1f)
     val posMs = (shown * dur).toLong()
     val marks = model.item?.chapters.orEmpty().map { it.startPositionTicks / 10_000f / dur }.filter { it in 0.005f..0.995f }
-    val trackH by animateDpAsState(if (dragAt != null) 6.dp else 4.dp, tween(150, easing = MqMotion.ease), label = "track")
-    val knob by animateFloatAsState(if (dragAt != null) 1.2f else 1f, tween(120, easing = MqMotion.ease), label = "knob")
+    val trackH by animateDpAsState(if (dragAt != null) 6.dp else 4.dp, tween(150, easing = MqMotion.easeOut), label = "track")
+    val knob by animateFloatAsState(if (dragAt != null) 1.2f else 1f, tween(120, easing = MqMotion.easeOut), label = "knob")
     val timeStyle = Modifier.widthIn(min = 44.dp)
     Row(modifier, verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(MqSpace.sp3)) {
         Text(formatClock(posMs / 1000), color = MqColor.text.copy(alpha = 0.72f), fontSize = MqType.Overlay.xs, fontWeight = FontWeight.SemiBold, modifier = timeStyle)
@@ -543,7 +543,7 @@ private fun ScrubPreview(model: PlayerModel, ms: Long, modifier: Modifier) {
 @Composable
 private fun PromptButton(model: PlayerModel, dock: DockSpot?, modifier: Modifier) {
     val prompt = model.prompt
-    if (prompt == Prompt.None) return
+    if (prompt == SegmentAction.None) return
     val density = LocalDensity.current
     // Over the dock's right end while the controls show, in the corner when they're hidden.
     val placed = if (dock != null && dock.reach > 0f) {
@@ -553,12 +553,12 @@ private fun PromptButton(model: PlayerModel, dock: DockSpot?, modifier: Modifier
     }
     Box(placed) {
         when (prompt) {
-            Prompt.SkipIntro -> MqButton("Skip Intro", { model.skipIntro() })
-            Prompt.UpNext -> {
+            is SegmentAction.Button -> MqButton(prompt.seg.type.skip, { model.skipIntro() })
+            SegmentAction.Next, is SegmentAction.AutoNext -> {
                 val n = model.next ?: return@Box
                 Pressable(onClick = { model.playNext() }, label = "Up Next: ${n.name}", shape = MqShape.md) {
                     Row(
-                        Modifier.widthIn(max = 360.dp).clip(MqShape.md).background(MqColor.glass).border(1.dp, MqColor.line, MqShape.md).padding(MqSpace.sp3),
+                        Modifier.widthIn(max = 360.dp).clip(MqShape.md).background(MqColor.fill2).border(1.dp, MqColor.line, MqShape.md).padding(MqSpace.sp3),
                         horizontalArrangement = Arrangement.spacedBy(MqSpace.sp3),
                         verticalAlignment = Alignment.CenterVertically,
                     ) {
@@ -570,7 +570,7 @@ private fun PromptButton(model: PlayerModel, dock: DockSpot?, modifier: Modifier
                     }
                 }
             }
-            Prompt.None -> Unit
+            else -> Unit
         }
     }
 }

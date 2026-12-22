@@ -193,11 +193,11 @@ h3 {
 }
 /* The new one is drawn over the old one, rather than their light added up, which flashes. */
 ::view-transition-old(*) {
-  animation: fade-out var(--t-fast) var(--ease-in) both;
+  animation: fade-out var(--t-press) linear both;
   mix-blend-mode: normal;
 }
 ::view-transition-new(*) {
-  animation: fade-in var(--t-base) var(--ease-out) both;
+  animation: fade-in var(--t-base) var(--ease-out) var(--t-gap) both;
   mix-blend-mode: normal;
 }
 ::view-transition-group(nav),
@@ -236,27 +236,28 @@ h3 {
   backdrop-filter: var(--blur);
 }
 
-/* Opening something: both slide left together, the new one from the right. Going back is the other way
-   round. Another tab only fades, since tabs sit side by side rather than one deeper than the other. */
+/* Opening something: both slide left, the new one from the right just as the old one has gone. Going back
+   is the other way round. Another tab only fades, since tabs sit side by side rather than one deeper than
+   the other. */
 :root[data-nav='in']::view-transition-old(root) {
   animation:
-    fade-out var(--t-fast) var(--ease-in) both,
+    fade-out var(--t-press) linear both,
     to-left var(--t-slow) var(--ease-out) both;
 }
 :root[data-nav='in']::view-transition-new(root) {
   animation:
-    fade-in var(--t-slow) var(--ease-out) both,
-    from-right var(--t-slow) var(--ease-out) both;
+    fade-in var(--t-base) var(--ease-out) var(--t-gap) both,
+    from-right var(--t-slow) var(--ease-out) var(--t-gap) both;
 }
 :root[data-nav='back']::view-transition-old(root) {
   animation:
-    fade-out var(--t-fast) var(--ease-in) both,
+    fade-out var(--t-press) linear both,
     to-right var(--t-slow) var(--ease-out) both;
 }
 :root[data-nav='back']::view-transition-new(root) {
   animation:
-    fade-in var(--t-slow) var(--ease-out) both,
-    from-left var(--t-slow) var(--ease-out) both;
+    fade-in var(--t-base) var(--ease-out) var(--t-gap) both,
+    from-left var(--t-slow) var(--ease-out) var(--t-gap) both;
 }
 @keyframes from-right {
   from {
@@ -2721,23 +2722,23 @@ kbd {
 }
 :root[data-nav='card']::view-transition-old(login-step) {
   animation:
-    fade-out var(--t-fast) var(--ease-in) both,
+    fade-out var(--t-press) linear both,
     to-left var(--t-slow) var(--ease-out) both;
 }
 :root[data-nav='card']::view-transition-new(login-step) {
   animation:
-    fade-in var(--t-slow) var(--ease-out) both,
-    from-right var(--t-slow) var(--ease-out) both;
+    fade-in var(--t-base) var(--ease-out) var(--t-gap) both,
+    from-right var(--t-slow) var(--ease-out) var(--t-gap) both;
 }
 :root[data-nav='card-back']::view-transition-old(login-step) {
   animation:
-    fade-out var(--t-fast) var(--ease-in) both,
+    fade-out var(--t-press) linear both,
     to-right var(--t-slow) var(--ease-out) both;
 }
 :root[data-nav='card-back']::view-transition-new(login-step) {
   animation:
-    fade-in var(--t-slow) var(--ease-out) both,
-    from-left var(--t-slow) var(--ease-out) both;
+    fade-in var(--t-base) var(--ease-out) var(--t-gap) both,
+    from-left var(--t-slow) var(--ease-out) var(--t-gap) both;
 }
 
 /* ---------- Tab bar (phone-sized windows; STANDARDS §7) ---------- */
@@ -3234,10 +3235,10 @@ kbd {
   }
   :root[data-nav]::view-transition-old(root),
   :root[data-nav^='card']::view-transition-old(login-step) {
-    animation: fade-out var(--t-fast) linear both;
+    animation: fade-out var(--t-press) linear both;
   }
   :root[data-nav]::view-transition-new(root),
   :root[data-nav^='card']::view-transition-new(login-step) {
-    animation: fade-in var(--t-base) linear both;
+    animation: fade-in var(--t-base) linear var(--t-gap) both;
   }
 }

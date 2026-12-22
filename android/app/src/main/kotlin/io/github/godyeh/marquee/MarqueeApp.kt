@@ -13,12 +13,14 @@ import io.github.godyeh.marquee.core.Jellyfin
 import io.github.godyeh.marquee.core.JellyfinAuth
 import io.github.godyeh.marquee.core.JellyfinHttp
 import io.github.godyeh.marquee.core.Session
+import io.github.godyeh.marquee.core.Titles
 import io.github.godyeh.marquee.data.Connection
 import io.github.godyeh.marquee.data.DeviceCapsProbe
 import io.github.godyeh.marquee.data.offlineApiClient
 import io.github.godyeh.marquee.data.Prefs
 import io.github.godyeh.marquee.data.SessionStore
 import io.github.godyeh.marquee.download.Downloads
+import io.github.godyeh.marquee.ui.theme.MqMotion
 import io.github.godyeh.marquee.update.Updater
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -40,7 +42,7 @@ class MarqueeApp : Application(), SingletonImageLoader.Factory {
     override fun newImageLoader(context: PlatformContext): ImageLoader =
         ImageLoader.Builder(context)
             .components { add(OkHttpNetworkFetcherFactory(callFactory = { graph.ok })) }
-            .crossfade(true)
+            .crossfade(MqMotion.slow)
             .build()
 }
 
@@ -70,13 +72,15 @@ class AppGraph(context: Context) {
     }
 
     val http = JellyfinHttp(api, client)
-    val auth = JellyfinAuth(http)
+
+    /** Signing in asks any address that's typed, so it doesn't go through the client that keeps answers and says whether the server is there. */
+    val auth = JellyfinAuth(JellyfinHttp(ok, client))
     val caps by lazy { DeviceCapsProbe.probe() }
 
     /** For work that must finish even when the screen that started it closes (e.g. the stop report). */
     val appScope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
 
-    fun jellyfin(session: Session, onUnauthorized: () -> Unit = {}) = Jellyfin(session, http, onUnauthorized)
+    fun jellyfin(session: Session, titles: Titles = Titles(), onUnauthorized: () -> Unit = {}) = Jellyfin(session, http, titles, onUnauthorized)
 
     /** Titles saved on the phone to watch without a connection. */
     val downloads = Downloads(context.applicationContext, ok, prefs, appScope, connection) { sessions.load()?.let { jellyfin(it) } }

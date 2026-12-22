@@ -382,7 +382,7 @@ class Downloads(
         }
         var art = e.art
         if (art == null) {
-            val url = jf.landscape(e.item, 640)
+            val url = jf.landscape(e.item, 640)?.url
             if (url != null && fetchSmall(jf, url, File(folder, "art"))) art = "art"
         }
         if (all.any { it.itemId == e.itemId } && (saved != e.subtitles || art != e.art)) change(e.itemId) { it.copy(subtitles = saved, art = art) }
