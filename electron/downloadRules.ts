@@ -1,6 +1,7 @@
 // Download rules shared by the main process (electron/downloads.ts) and the screens: names, what
 // comes with a video, what a download's line says. The same rules as Android's core/Downloads.kt.
 // No Node or browser APIs here, so both sides can use it.
+import { httpMessage } from './http';
 import type { DownloadEntry } from './types';
 
 /** "740 MB", "9.8 GB", "48 GB". */
@@ -123,10 +124,9 @@ export function downloadLine(e: DownloadEntry): string {
 
 /** Why a download stopped, from the server's HTTP status. */
 export function downloadError(status: number): string {
-  if (status === 401) return 'You were signed out by the server.';
   if (status === 403) return "The server doesn't allow downloads for your account.";
   if (status === 404) return "The server couldn't find the file.";
-  return `The server returned an error (HTTP ${status}).`;
+  return httpMessage(status);
 }
 
 /** The order the Downloads page lists them: still downloading (or stopped) first, then by show and episode, or name. */

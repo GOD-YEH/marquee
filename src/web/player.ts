@@ -23,7 +23,7 @@
 //   all work, and they lift above the controls like on desktop.
 // - Volume tops out at 100%, and a few mpv-only settings are hidden.
 import { authHeader } from '../api/jellyfin';
-import { fetchJson, isUnreachable, unreachable } from '../../electron/http';
+import { answers, fetchJson, isUnreachable, unreachable } from '../../electron/http';
 import { PLAYER_DEFAULTS, REMEMBERED_PROPS } from '../../electron/types';
 import type { LocalMedia, OverlayCommand, OverlayState, PictureMode, PictureModeState, PlayRequest, PlayerEvent, PlayerProp, PlayerProps, Session, TrackInfo, UpscalingState } from '../../electron/types';
 // HDR video: a canvas can only show it in standard range, so it isn't upscaled or given a picture mode.
@@ -62,8 +62,10 @@ const LOCAL_DETAILS_MS = 4_000;
 
 /** The waits between tries after the connection drops, in ms: a little under two minutes in all. The network coming back tries at once. */
 const RETRY_MS = [500, 1_000, 2_000, 4_000, 8_000, 15_000, 15_000, 30_000, 30_000];
-/** A file that has waited this long for more, with nothing arriving, has lost its connection without being told. */
-const STALL_MS = 30_000;
+/** A file that has kept the video waiting this long, with nothing arriving: is the server still there? */
+const QUIET_MS = 5_000;
+/** And when it is, but still sends nothing for this long, the file is asked for again. */
+const STALL_MS = 25_000;
 /** The server may have to read a whole film to take a subtitle out of it. The video plays meanwhile. */
 const SUBTITLE_TIMEOUT_MS = 120_000;
 const RECONNECTING = 'Reconnecting…';
@@ -93,6 +95,10 @@ interface Current {
   at: number;
   /** Direct play failed once already; the server converts from now on. */
   forceTranscode: boolean;
+  /** The tracks that have played, and whether converted: gone back to when newly chosen ones can't be. */
+  plays?: { audio?: number; sub?: number; converted: boolean };
+  /** The file has played here as it is: other tracks don't have to be converted because the last ones were. */
+  playsAsIs?: boolean;
   /** Whether the playing stream has a subtitle burned into the picture. */
   burnedIn: boolean;
   /** The downloaded copy on this computer (Mac app), played instead of the server's. */
@@ -283,11 +289,7 @@ export class WebPlayer {
   // ---------- Jellyfin HTTP ----------
 
   private async api(s: Session, path: string, init: RequestInit = {}): Promise<any> {
-    return fetchJson(
-      s.server + path,
-      { ...init, headers: { Authorization: authHeader(s.token), 'Content-Type': 'application/json', ...(init.headers || {}) } },
-      (status) => (status === 401 ? 'You were signed out by the server.' : `Server returned HTTP ${status}`),
-    );
+    return fetchJson(s.server + path, { ...init, headers: { Authorization: authHeader(s.token), 'Content-Type': 'application/json', ...(init.headers || {}) } });
   }
 
   /** Sends a report for the video open now, after the ones before it. Resolves once it's sent (or couldn't be). */
@@ -494,6 +496,8 @@ export class WebPlayer {
       }
       if (seq !== this.loadSeq) return;
     }
+    c.plays = { audio: c.audioIndex, sub: c.subtitleIndex, converted: c.forceTranscode };
+    if (c.method === 'DirectPlay') c.playsAsIs = true;
     this.pushState({ loading: false, buffering: false, status: undefined, tracks: tracksOf(c), duration: this.duration(video) });
     this.keepAwake();
     this.syncUpscaler();
@@ -657,7 +661,7 @@ export class WebPlayer {
           const code = data.response?.code ?? 0;
           const error = network
             ? code
-              ? new Error(`The server couldn't convert this video (HTTP ${code}).`)
+              ? new Error(`The server couldn't convert this video (error ${code}).`)
               : unreachable('The connection to the server was lost.')
             : new Error(`This ${this.where()} couldn't play the converted video.`);
           // Still opening: load() decides what to do.
@@ -901,11 +905,17 @@ export class WebPlayer {
     this.retryTimer = window.setTimeout(() => this.retryNow(), wait);
   }
 
-  private retryNow() {
-    if (!this.retryTimer) return;
-    window.clearTimeout(this.retryTimer);
+  private async retryNow() {
+    const c = this.cur;
+    const turn = this.retryTimer;
+    if (!c || !turn) return;
+    window.clearTimeout(turn);
+    // Still counted as waiting while the server is asked whether it's there: see opening().
+    const there = await answers(c.req.session.server);
+    if (this.cur !== c || this.retryTimer !== turn) return;
     this.retryTimer = undefined;
-    if (this.hls && !this.retryAfresh) this.hls.startLoad();
+    if (!there) this.reconnect(this.retryAt, this.retryAfresh);
+    else if (this.hls && !this.retryAfresh) this.hls.startLoad();
     else void this.reload(this.retryAt);
   }
 
@@ -917,15 +927,25 @@ export class WebPlayer {
   }
 
   /**
-   * A file can stop arriving without an error (the network changed, the computer slept): ask for it
-   * again once it has kept the video waiting for a while. hls.js has time limits of its own.
+   * A file can stop arriving without an error (the network changed, the computer slept), and a
+   * browser takes half a minute to give up on a server that's gone. So once nothing has come for a
+   * few seconds the server is asked whether it's there. hls.js has time limits of its own.
    */
   private watchStall() {
     window.clearTimeout(this.stallTimer);
-    if (this.hls || this.cur?.playingLocal) return;
-    this.stallTimer = window.setTimeout(() => {
-      if (this.cur && this.state.buffering && !this.state.loading) this.reconnect(this.state.position);
-    }, STALL_MS);
+    const c = this.cur;
+    if (!c || this.hls || c.playingLocal) return;
+    const wait = (ms: number, then: () => void) => {
+      const id = (this.stallTimer = window.setTimeout(() => waiting(id) && then(), ms));
+    };
+    const waiting = (id?: number) => this.stallTimer === id && this.cur === c && this.state.buffering && !this.state.loading;
+    wait(QUIET_MS, async () => {
+      const id = this.stallTimer;
+      const there = await answers(c.req.session.server);
+      if (!waiting(id)) return;
+      if (there) wait(STALL_MS, () => this.reconnect(this.state.position));
+      else this.reconnect(this.state.position);
+    });
   }
 
   /** The stream is still being opened, or waiting to be tried again: Play, Pause and seeking set how it starts. */
@@ -1020,16 +1040,33 @@ export class WebPlayer {
   }
 
   /** Restart the stream at `at` (a track change that needs the server, a fallback, a new try). Keeps paused/playing. */
-  private async reload(at: number) {
+  private async reload(at: number): Promise<void> {
     const c = this.cur;
     if (!c) return;
     try {
       await this.load(c, at);
     } catch (e: any) {
       if (this.cur !== c) return;
-      if (isUnreachable(e)) this.reconnect(c.at, true);
-      else this.fail(e?.message || String(e));
+      if (isUnreachable(e)) return this.reconnect(c.at, true);
+      const why = e?.message || String(e);
+      if (!this.undoTracks(c)) return this.fail(why);
+      this.notice(`Couldn't switch. ${why}`);
+      return this.reload(c.at);
     }
+  }
+
+  /** Back to the tracks that played before the ones just chosen. False when it isn't about those. */
+  private undoTracks(c: Current): boolean {
+    const was = c.plays;
+    c.plays = undefined;
+    const [audio, sub] = [was?.audio !== c.audioIndex, (was?.sub ?? -1) !== (c.subtitleIndex ?? -1)];
+    if (!was || !(audio || sub)) return false;
+    c.audioIndex = was.audio;
+    c.subtitleIndex = was.sub;
+    c.forceTranscode = was.converted;
+    this.pushState({ tracks: tracksOf(c) });
+    this.rememberTracks(c, { audio, sub });
+    return true;
   }
 
   private onEof() {
@@ -1353,6 +1390,7 @@ export class WebPlayer {
     const c = this.cur;
     if (!c || c.audioIndex === id) return;
     c.audioIndex = id;
+    if (c.playsAsIs) c.forceTranscode = false;
     this.pushState({ tracks: tracksOf(c) });
     this.trackChanged(c, 'audio');
     void this.reload(this.now());
@@ -1368,6 +1406,7 @@ export class WebPlayer {
     this.trackChanged(c, 'sub');
     // Picture subtitles are burned in by the server, so turning one on or off restarts the stream.
     if (wasBurnedIn || (sub && isImageSub(sub.Codec))) {
+      if (c.playsAsIs) c.forceTranscode = false;
       this.setSubtitles([]);
       void this.reload(this.now());
     } else void this.loadSubtitles(c);

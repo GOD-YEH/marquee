@@ -8,6 +8,14 @@ export const REQUEST_TIMEOUT_MS = 30_000;
 export const unreachable = (message: string) => Object.assign(new Error(message), { unreachable: true });
 export const isUnreachable = (e: any): boolean => e?.unreachable === true;
 
+/** What an error answer from the server means. */
+export function httpMessage(status: number): string {
+  if (status === 401) return 'You were signed out by the server.';
+  if (status === 403) return "The server doesn't allow your account to do that.";
+  if (status === 404) return "The server couldn't find that. It may have been removed.";
+  return status >= 500 ? `The server ran into a problem (error ${status}).` : `The server turned that down (error ${status}).`;
+}
+
 /** A failed request in words people can act on, in place of the engine's ("Failed to fetch", "fetch failed"). HTTP errors, which carry a `status`, pass through. */
 export function readableError(e: any): Error {
   if (typeof e?.status === 'number' || isUnreachable(e)) return e;
@@ -16,15 +24,22 @@ export function readableError(e: any): Error {
   return unreachable("Couldn't reach the server.");
 }
 
+/** Whether the server is there at all. Any answer counts, but it has to come soon. */
+export const answers = (server: string): Promise<boolean> =>
+  fetch(`${server}/System/Info/Public`, { cache: 'no-store', signal: AbortSignal.timeout(4_000) }).then(
+    () => true,
+    () => false,
+  );
+
 /**
- * fetch with a time limit, reading the reply as JSON (null when empty). An HTTP error is thrown
- * with its `status`, worded by `httpError`.
+ * fetch with a time limit, reading the reply as JSON (null when empty). An error answer is thrown
+ * with its `status`.
  */
-export async function fetchJson<T = any>(url: string, init: RequestInit, httpError: (status: number) => string): Promise<T> {
+export async function fetchJson<T = any>(url: string, init: RequestInit): Promise<T> {
   let text: string;
   try {
     const res = await fetch(url, { ...init, signal: init.signal ?? AbortSignal.timeout(REQUEST_TIMEOUT_MS) });
-    if (!res.ok) throw Object.assign(new Error(httpError(res.status)), { status: res.status });
+    if (!res.ok) throw Object.assign(new Error(httpMessage(res.status)), { status: res.status });
     text = await res.text();
   } catch (e) {
     throw readableError(e);

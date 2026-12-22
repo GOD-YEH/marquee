@@ -602,11 +602,7 @@ export class Downloads {
   }
 
   private api(s: Session, p: string, init: RequestInit = {}) {
-    return fetchJson(
-      s.server + p,
-      { ...init, headers: { Authorization: this.opts.authHeader(s), 'Content-Type': 'application/json', ...(init.headers || {}) } },
-      (status) => (status === 401 ? 'You were signed out by the server.' : `The server returned an error (HTTP ${status}).`),
-    );
+    return fetchJson(s.server + p, { ...init, headers: { Authorization: this.opts.authHeader(s), 'Content-Type': 'application/json', ...(init.headers || {}) } });
   }
 
   /** For messages: "Harbor Lights · S1 · E2 · Signal Fire". */

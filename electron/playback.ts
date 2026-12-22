@@ -117,11 +117,7 @@ export class Playback {
   }
 
   private async api(s: Session, path: string, init: RequestInit = {}): Promise<any> {
-    return fetchJson(
-      s.server + path,
-      { ...init, headers: { Authorization: this.authHeader(s), 'Content-Type': 'application/json', ...(init.headers || {}) } },
-      (status) => `${init.method || 'GET'} ${path} → HTTP ${status}`,
-    );
+    return fetchJson(s.server + path, { ...init, headers: { Authorization: this.authHeader(s), 'Content-Type': 'application/json', ...(init.headers || {}) } });
   }
 
   private async getItem(s: Session, id: string) {

@@ -5,6 +5,7 @@ import Timeline from './Timeline';
 import Artwork from './Artwork';
 import { cmd, fmt, Slider, useGlassSync } from './bits';
 import { I, Ico, Swap } from './icons';
+import { useBackCloses } from '../back';
 import { useExit, useHeld } from '../motion';
 import { IN_PAGE_PLAYER, IS_MAC_APP } from '../platform';
 import { actionFor, comboLabel, comboOf, playerKeys, type PlayerAction } from '../../electron/keys';
@@ -240,27 +241,33 @@ export default function PlayerOverlay() {
     };
   }, []);
 
+  // What leaves with an animation stays a moment after it's over.
+  const sheet = useExit(panel, LEAVE_MS);
+  useBackCloses(!!panel, () => setPanel(null));
+  const prompt = useExit(panel ? undefined : s?.prompt, LEAVE_MS);
+  const waiting = useHeld(!!s && (s.loading || s.buffering), WAIT_MS);
+  const wait = useExit(waiting ? { status: s?.status } : undefined, LEAVE_MS);
+  const osd = useExit(note, LEAVE_MS);
+
   // Lift subtitles above the control bar while it's showing (like Infuse), back down when it hides.
+  const asking = panel ? undefined : s?.prompt?.kind;
   useEffect(() => {
     const apply = () => {
       const bar = rootRef.current?.querySelector<HTMLElement>('.bar');
       const dock = bar?.parentElement;
       // Where the bar rests, whatever its entrance is doing to it now.
-      const top = bar && dock ? dock.offsetTop + bar.offsetTop : 0;
+      let top = bar && dock ? dock.offsetTop + bar.offsetTop : 0;
+      // The skip button and the Up Next card sit right above the bar. Where one reaches in to where
+      // the lines are (a phone, a small window), they go above it.
+      const ask = asking && rootRef.current?.querySelector<HTMLElement>('.ov-prompt:not(.leaving)');
+      if (ask && ask.offsetLeft < window.innerWidth * 0.78) top = Math.min(top, ask.offsetTop);
       const pct = visible && bar ? ((window.innerHeight - top + 12) / window.innerHeight) * 100 : 0;
       cmd({ type: 'sub-lift', pct: Math.round(pct * 10) / 10 });
     };
     apply();
     window.addEventListener('resize', apply);
     return () => window.removeEventListener('resize', apply);
-  }, [visible]);
-
-  // What leaves with an animation stays a moment after it's over.
-  const sheet = useExit(panel, LEAVE_MS);
-  const prompt = useExit(panel ? undefined : s?.prompt, LEAVE_MS);
-  const waiting = useHeld(!!s && (s.loading || s.buffering), WAIT_MS);
-  const wait = useExit(waiting ? { status: s?.status } : undefined, LEAVE_MS);
-  const osd = useExit(note, LEAVE_MS);
+  }, [visible, asking]);
 
   if (!s) return null;
   const hasChapters = s.chapters.length > 1;

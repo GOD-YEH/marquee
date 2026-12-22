@@ -40,6 +40,20 @@ html.overlay-mode body {
   --r-ctl: 10px; /* rows, options, segmented controls, tooltips */
   --r-pill: 999px; /* fully rounded buttons and toasts */
   --r-panel: 24px; /* the control bar, sheets and the up-next card */
+  /* Sizes that follow the pointer and the window ("Other sizes", below): this is a mouse in a wide window. */
+  --ib: 36px; /* an icon button */
+  --line-h: 20px; /* where a slider or the timeline takes the pointer */
+  --opt-h: 34px; /* a choice in a list */
+  --row-h: 38px; /* a setting */
+  --chip-h: 26px; /* chips, segmented controls */
+  --dock-w: clamp(560px, 38vw, 640px); /* the control bar: its buttons need 548 px */
+  --dock-h: 94px;
+  --dock-b: clamp(44px, 8vh, 96px); /* and how far it is from the bottom */
+  /* A phone's notch and home indicator; nothing elsewhere. */
+  --in-t: env(safe-area-inset-top, 0px);
+  --in-r: env(safe-area-inset-right, 0px);
+  --in-b: env(safe-area-inset-bottom, 0px);
+  --in-l: env(safe-area-inset-left, 0px);
 
   position: fixed;
   inset: 0;
@@ -175,8 +189,8 @@ html.overlay-mode body {
   display: block;
 }
 .ov .ib {
-  width: 36px;
-  height: 36px;
+  width: var(--ib);
+  height: var(--ib);
   border-radius: 50%;
   display: inline-grid;
   place-items: center;
@@ -201,12 +215,12 @@ html.overlay-mode body {
   background: var(--press);
 }
 .ov .ib.lg {
-  width: 48px;
-  height: 48px;
+  width: calc(var(--ib) + 12px);
+  height: calc(var(--ib) + 12px);
 }
 .ov .ib.sm {
-  width: 28px;
-  height: 28px;
+  width: calc(var(--ib) - 8px);
+  height: calc(var(--ib) - 8px);
   font-size: var(--fs-lg);
 }
 .ov .ib:disabled {
@@ -241,8 +255,8 @@ html.overlay-mode body {
 }
 .ov .ov-close {
   position: absolute;
-  top: 18px;
-  left: 18px;
+  top: calc(18px + var(--in-t));
+  left: calc(18px + var(--in-l));
   height: 32px;
   padding: 0 14px 0 11px;
   border-radius: var(--r-pill);
@@ -259,8 +273,8 @@ html.overlay-mode body {
 }
 .ov .ov-info {
   position: absolute;
-  top: 64px;
-  left: 22px;
+  top: calc(64px + var(--in-t));
+  left: calc(22px + var(--in-l));
   max-width: 55%;
   pointer-events: none;
   text-shadow: 0 1px 12px rgba(0, 0, 0, 0.6);
@@ -311,21 +325,24 @@ html.overlay-mode body {
 /* ---------- Control bar ---------- */
 .ov .ov-dock {
   position: absolute;
-  left: 50%;
-  bottom: clamp(44px, 8vh, 96px);
-  width: clamp(480px, 38vw, 600px);
-  max-width: calc(100% - 32px);
-  transform: translateX(-50%);
+  left: 0;
+  right: 0;
+  bottom: max(var(--dock-b), var(--in-b));
+  width: var(--dock-w);
+  max-width: calc(100% - 32px - var(--in-l) - var(--in-r));
+  margin: 0 auto;
 }
 .ov .bar {
   border-radius: var(--r-panel);
-  padding: 8px 20px 14px;
+  /* The timeline takes the pointer above and below its line too, which isn't more room to look at. */
+  --line-over: calc((var(--line-h) - 20px) / 2);
+  padding: 8px 20px calc(14px - var(--line-over));
 }
 .ov .bar-row {
   display: grid;
   grid-template-columns: 1fr auto 1fr;
   align-items: center;
-  height: 50px;
+  height: calc(var(--ib) + 14px);
 }
 .ov .bar-side {
   display: flex;
@@ -351,7 +368,7 @@ html.overlay-mode body {
 /* ---------- Slider (volume + every setting) ---------- */
 .ov .sl {
   position: relative;
-  height: 20px;
+  height: var(--line-h);
   display: flex;
   align-items: center;
   cursor: pointer;
@@ -401,7 +418,7 @@ html.overlay-mode body {
   display: flex;
   align-items: center;
   gap: 12px;
-  margin-top: 2px;
+  margin-top: calc(2px - var(--line-over));
 }
 .ov .tl-time {
   min-width: 42px;
@@ -416,7 +433,7 @@ html.overlay-mode body {
 .ov .tl-hit {
   position: relative;
   flex: 1;
-  height: 20px;
+  height: var(--line-h);
   display: flex;
   align-items: center;
   cursor: pointer;
@@ -485,7 +502,7 @@ html.overlay-mode body {
 }
 .ov .tl-tip {
   position: absolute;
-  bottom: 24px;
+  bottom: calc(24px + var(--line-over));
   transform: translateX(-50%);
   padding: 4px 10px;
   border-radius: var(--r-ctl);
@@ -533,7 +550,8 @@ html.overlay-mode body {
   right: 0;
   bottom: calc(100% + 12px);
   width: 344px;
-  max-height: min(66vh, 600px);
+  max-width: 100%;
+  max-height: min(100vh - var(--dock-b) - var(--dock-h) - 40px, 600px);
   border-radius: var(--r-panel);
   display: flex;
   flex-direction: column;
@@ -619,7 +637,7 @@ html.overlay-mode body {
   display: flex;
   align-items: center;
   gap: 12px;
-  min-height: 38px;
+  min-height: var(--row-h);
   margin: 0; /* the web app's own .row has a bottom margin */
 }
 .ov .row-label {
@@ -672,7 +690,7 @@ html.overlay-mode body {
 }
 .ov .seg button {
   position: relative;
-  height: 26px;
+  height: var(--chip-h);
   padding: 0 10px;
   border-radius: var(--r-inner);
   font-size: var(--fs-xs);
@@ -758,7 +776,7 @@ html.overlay-mode body {
 }
 
 .ov .chip {
-  height: 26px;
+  height: var(--chip-h);
   padding: 0 12px;
   border: 0; /* the web app's own .chip has a border */
   border-radius: var(--r-pill);
@@ -783,7 +801,7 @@ html.overlay-mode body {
 .ov .opts {
   display: flex;
   flex-direction: column;
-  max-height: 196px;
+  max-height: calc(5.75 * var(--opt-h)); /* a part of the next one shows there's more */
   overflow-y: auto;
   margin: 0 -8px;
 }
@@ -795,7 +813,7 @@ html.overlay-mode body {
   align-items: center;
   gap: 8px;
   width: 100%;
-  min-height: 34px;
+  min-height: var(--opt-h);
   padding: 0 8px;
   border-radius: var(--r-ctl);
   text-align: left;
@@ -841,8 +859,8 @@ html.overlay-mode body {
    it used to drop to the corner when they hid and jump back up when the mouse moved. */
 .ov .ov-prompt {
   position: absolute;
-  right: 28px;
-  bottom: calc(clamp(44px, 8vh, 96px) + 110px);
+  right: calc(28px + var(--in-r));
+  bottom: calc(max(var(--dock-b), var(--in-b)) + var(--dock-h) + 16px);
   max-width: calc(100% - 56px);
   animation: prompt-in var(--t-slow) var(--ease-out);
 }
@@ -951,7 +969,7 @@ html.overlay-mode body {
 /* ---------- OSD ---------- */
 .ov .ov-osd {
   position: absolute;
-  top: 22px;
+  top: calc(22px + var(--in-t));
   left: 50%;
   transform: translateX(-50%);
   height: 32px;
@@ -1064,12 +1082,66 @@ html.overlay-mode body {
   outline: none;
 }
 
-/* ---------- Narrow screens (the web app on a phone) ---------- */
-/* One row of controls needs about 540 px. Narrower, the play keys get a row of their own and
-   the other buttons go under them; the volume slider gives way to the phone's own buttons. */
-@media (max-width: 559px) {
+/* ---------- Other sizes ---------- */
+/* A finger needs more room than a mouse, and a phone has volume buttons of its own. */
+@media (pointer: coarse) {
+  .ov {
+    --ib: 44px;
+    --line-h: 36px;
+    --opt-h: 44px;
+    --row-h: 48px;
+    --chip-h: 34px;
+    --dock-w: clamp(650px, 60vw, 720px);
+    --dock-h: 102px;
+  }
+  .ov .bar-center {
+    gap: 4px;
+  }
+  .ov .sl.vol {
+    display: none;
+  }
+  .ov .swatch {
+    width: 26px;
+    height: 26px;
+  }
+  .ov .ov-close {
+    height: 40px;
+    padding: 0 18px 0 14px;
+  }
+  .ov .ov-info {
+    top: calc(72px + var(--in-t));
+  }
+}
+/* A short window: nearer the bottom, so there's more picture left above. */
+@media (max-height: 480px) {
+  .ov {
+    --dock-b: 14px;
+  }
+}
+/* A phone on its side: the sheet takes the height of the screen, beside the picture. */
+@media (pointer: coarse) and (max-height: 480px) {
+  .ov {
+    --ib: 40px;
+    --dock-w: clamp(584px, 72vw, 680px);
+    --dock-h: 98px;
+  }
+  .ov .sheet {
+    z-index: 1;
+    right: calc((100% - 100vw) / 2 + 12px + var(--in-r));
+    bottom: calc(12px - max(var(--dock-b), var(--in-b)));
+    height: calc(100vh - 24px);
+    max-height: none;
+    max-width: none;
+    transform-origin: 100% 100%;
+  }
+}
+/* Too narrow for one row of controls: the play keys get a row of their own, with the others under them. */
+@media (max-width: 591px), (pointer: coarse) and (max-width: 615px), (pointer: coarse) and (max-width: 681px) and (min-height: 481px) {
+  .ov {
+    --dock-h: 134px;
+  }
   .ov .bar {
-    padding: 8px 16px 12px;
+    padding: 8px 16px calc(12px - var(--line-over));
   }
   .ov .bar-row {
     grid-template-columns: 1fr 1fr;
@@ -1079,11 +1151,11 @@ html.overlay-mode body {
     grid-row: 1;
     grid-column: 1 / -1;
     justify-content: center;
-    height: 52px;
+    height: calc(var(--ib) + 16px);
   }
   .ov .bar-side {
     grid-row: 2;
-    height: 40px;
+    height: calc(var(--ib) + 4px);
   }
   .ov .bar-side.left {
     grid-column: 1;
@@ -1093,6 +1165,15 @@ html.overlay-mode body {
   }
   .ov .sl.vol {
     display: none;
+  }
+  .ov .ov-prompt {
+    right: calc(16px + var(--in-r));
+    max-width: calc(100% - 32px);
+  }
+}
+@media (pointer: coarse) and (max-width: 681px) and (min-height: 481px) {
+  .ov {
+    --dock-h: 150px;
   }
 }
 
