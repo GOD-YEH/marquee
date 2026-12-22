@@ -95,7 +95,8 @@ try {
 
   say('\nthe updated one');
   // These machines have no sound card.
-  fs.appendFileSync(path.join(path.dirname(installed()), 'resources', 'mpv', 'mpv.conf'), '\nao=null\n');
+  const conf = path.join(path.dirname(installed()), 'resources', 'mpv', 'mpv.conf');
+  fs.writeFileSync(conf, `ao=null\n${fs.readFileSync(conf, 'utf8')}`); // above its profiles
   app = await startApp({ exe: installed(), profile: null });
   ok('still signed in', await app.until(`!!document.querySelector('.hero-body.on .btn.primary')`, 20_000));
   const s = await app.eval('window.marquee.settings.get()');
