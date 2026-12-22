@@ -1,0 +1,47 @@
+name: Windows
+
+# Runs the real app with the real mpv on a Windows machine, against the fake server, with real keys and
+# mouse (tests/windows/check.mjs). Its pictures of the screen are in the run's "check-windows" file.
+on:
+  push:
+    branches: ['check/**']
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  app:
+    runs-on: windows-latest
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+
+      - run: npm ci
+      - run: npm run fetch-mpv
+      - run: npx vite build
+      - run: node scripts/build-electron.mjs
+
+      # The fake server's sample video, made with mpv the first time.
+      - uses: actions/cache@v4
+        with:
+          path: .mock-media/*.mkv
+          key: sample-${{ hashFiles('scripts/mock-jellyfin.mjs') }}
+
+      # These machines start with a small screen, and have no sound card.
+      - run: Set-DisplayResolution -Width 1920 -Height 1080 -Force
+      - run: Add-Content resources/mpv/mpv.conf "`nao=null"
+
+      - run: node tests/windows/check.mjs
+
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: check-windows
+          path: check-windows/
+          retention-days: 7

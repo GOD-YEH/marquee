@@ -12,3 +12,6 @@ resources/mpv/*
 # Mac Finder files, and Claude Code settings that are personal to one computer
 .DS_Store
 .claude/settings.local.json
+
+# Pictures and logs of the Windows checks (tests/windows)
+check-windows/
