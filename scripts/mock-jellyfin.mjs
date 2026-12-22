@@ -26,7 +26,9 @@ const PORT = Number(process.env.MOCK_PORT || 8097);
 const ROOT = path.resolve('.mock-media');
 const TICKS = 10_000_000;
 const DURATION = 180; // seconds of the sample video
-const USER = { Id: 'u-tester', Name: 'tester' };
+const USER = { Id: 'u-tester', Name: 'tester', HasPassword: true, PrimaryImageTag: 'p' };
+// Also on the sign-in page: someone without a password.
+const KID = { Id: 'u-kid', Name: 'Junior', HasPassword: false };
 const PASSWORD = 'test';
 const TOKEN = process.env.MOCK_TOKEN || 'mock-token-0123456789'; // start with another MOCK_TOKEN to test an expired sign-in
 // Downloads: MOCK_NO_DOWNLOADS=1 refuses them (as for an account without the download permission);
@@ -88,7 +90,7 @@ const EN_LINES = [
   'Have you seen the lighthouse keeper?',
   'We should leave before the tide turns.',
   'This line is a little longer, to see how wrapping looks on screen.',
-  'Nobody remembers who built the bridge.',
+  '{\\an8}This one goes to the top of the picture.',
 ];
 const ZH_LINES = ['字幕测试：这是一行中文字幕。', '港口的灯在黄昏时亮起。', '你见过灯塔的守护人吗？', '我们应该在涨潮之前离开。', '这一句稍微长一点，用来看看换行的效果。', '没有人记得是谁建造了那座桥。'];
 const srt = (lines) =>
@@ -142,6 +144,8 @@ const people = [
   ['p-priya', 'Priya Nair'],
   ['p-sam', 'Sam Ruiz'],
 ].map(([Id, Name]) => ({ Id, Name, Type: 'Person', ImageTags: { Primary: 'p' }, Overview: `${Name} is a fictional actor who only exists on this mock server.` }));
+Object.assign(people[0], { PremiereDate: iso(Date.UTC(1978, 2, 4)), ProductionLocations: ['Bergen, Norway'] });
+Object.assign(people[1], { PremiereDate: iso(Date.UTC(1941, 9, 21)), EndDate: iso(Date.UTC(2019, 4, 2)) });
 // A biography long enough to be cut short on the person page.
 people[0].Overview +=
   ' ' +
@@ -440,7 +444,7 @@ function withUserData(it) {
     const eps = it.Type === 'Series' ? episodesOf(it.Id) : episodesOf(it.SeriesId).filter((e) => e.SeasonId === it.Id);
     const unplayed = eps.filter((e) => !ud(e.Id).Played).length;
     out.UserData = { Played: unplayed === 0, UnplayedItemCount: unplayed, IsFavorite: ud(it.Id).IsFavorite };
-  }
+  } else if (it.Type === 'Person') out.UserData = { IsFavorite: ud(it.Id).IsFavorite };
   return out;
 }
 
@@ -585,8 +589,11 @@ const server = http.createServer(async (req, res) => {
 
   // ---- public
   if (p === '/System/Info/Public') return send(res, 200, { ServerName: 'Mock Jellyfin', Version: '10.10.3', Id: 'mock-server', ProductName: 'Jellyfin Server' });
+  if (p === '/Users/Public') return send(res, 200, [USER, KID]);
+  if (p === '/UserImage') return send(res, 200, art({ Name: USER.Name, Type: 'Person' }), 'image/svg+xml');
   if (p === '/Users/AuthenticateByName' && req.method === 'POST') {
     const b = await readBody(req);
+    if (b.Username === KID.Name && !b.Pw) return send(res, 200, { AccessToken: TOKEN, User: KID, ServerId: 'mock-server' });
     if (b.Username === USER.Name && b.Pw === PASSWORD) return send(res, 200, { AccessToken: TOKEN, User: USER, ServerId: 'mock-server' });
     return send(res, 401, { error: 'bad credentials' });
   }
