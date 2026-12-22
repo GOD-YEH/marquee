@@ -1,13 +1,14 @@
 import { useCallback, useEffect, useRef, useState, type CSSProperties } from 'react';
 import type { OverlayState } from '../../electron/types';
 import SettingsPanel, { type Tab } from './SettingsPanel';
-import Timeline from './Timeline';
+import Timeline, { type Scrub } from './Timeline';
 import Artwork from './Artwork';
 import { cmd, fmt, Slider, useGlassSync } from './bits';
+import { usePictureTouch } from './touch';
 import { I, Ico, Swap } from './icons';
 import { useBackCloses } from '../back';
 import { useExit, useHeld } from '../motion';
-import { IN_PAGE_PLAYER, IS_MAC_APP } from '../platform';
+import { IN_PAGE_PLAYER, IS_MAC_APP, IS_WEB } from '../platform';
 import { actionFor, comboLabel, comboOf, playerKeys, type PlayerAction } from '../../electron/keys';
 import '../motion.css';
 import './overlay.css';
@@ -52,14 +53,9 @@ export default function PlayerOverlay() {
   const rootRef = useRef<HTMLDivElement>(null);
   const hideTimer = useRef<number>();
   const clickTimer = useRef<number>();
-  /**
-   * Touch: whether the last press was a finger, the controls' visibility when it went down, the last
-   * tap, and the side being tapped to seek (each further tap there seeks again).
-   */
-  const touch = useRef<{ on: boolean; wasVisible: boolean; last?: { t: number; x: number }; seeking?: { side: 'left' | 'right'; until: number } }>({
-    on: false,
-    wasVisible: false,
-  });
+  /** Whether the last press was a finger's (touch.ts has what that does). */
+  const finger = useRef(false);
+  const scrub = useRef<Scrub>(null);
   /** Whether a mouse has moved over the player. A finger leaves things "hovered" where it last tapped, Play on the page before too. */
   const mouse = useRef(false);
   const stateRef = useRef(s);
@@ -91,6 +87,7 @@ export default function PlayerOverlay() {
   }, [poke]);
 
   const wheelAcc = useRef(0);
+  const pinchAcc = useRef({ by: 0, at: 0 });
   const flash = useCallback((text: string, side?: Note['side']) => setNote({ text, side, id: Date.now() }), []);
   useEffect(() => {
     if (!note) return;
@@ -289,11 +286,32 @@ export default function PlayerOverlay() {
     };
   }, [visible, asking]);
 
+  const fill = !!s && s.props.panscan > 0;
+  const setFill = (on: boolean) => {
+    if (on === fill) return;
+    cmd({ type: 'set', prop: 'panscan', value: on ? 1 : 0 });
+    flash(on ? 'Fill screen' : 'Fit to screen');
+  };
+  const touch = usePictureTouch({
+    visible,
+    duration: s?.duration ?? 0,
+    sheet: !!panel,
+    scrub,
+    show: poke,
+    hide: () => {
+      window.clearTimeout(hideTimer.current);
+      setActive(false);
+    },
+    closeSheet: () => setPanel(null),
+    seek: (side) => seekBy(side === 'left' ? -10 : 10, side),
+    fullscreen: () => cmd({ type: 'fullscreen' }),
+    fill: setFill,
+  });
+
   if (!s) return null;
   const hasChapters = s.chapters.length > 1;
   const vol = s.muted ? 0 : Math.min(100, s.volume);
   const volIcon = vol === 0 ? I.speakerMute : vol < 34 ? I.speaker0 : vol < 67 ? I.speaker1 : I.speaker2;
-  const fill = s.props.panscan > 0;
 
   return (
     <div
@@ -310,8 +328,8 @@ export default function PlayerOverlay() {
         .filter(Boolean)
         .join(' ')}
       onPointerDownCapture={(e) => {
-        touch.current.on = e.pointerType === 'touch';
-        if (touch.current.on) mouse.current = false;
+        finger.current = e.pointerType === 'touch';
+        if (finger.current) mouse.current = false;
       }}
       onPointerMoveCapture={(e) => {
         if (e.pointerType === 'mouse') mouse.current = true;
@@ -327,51 +345,30 @@ export default function PlayerOverlay() {
       {!IN_PAGE_PLAYER && <Artwork s={s} />}
       <div
         className="ov-surface"
-        onPointerDown={() => (touch.current.wasVisible = visible)}
-        onPointerUp={(e) => {
-          // Touch (STANDARDS §8): tap shows or hides the controls; double-tap the left or right
-          // third seeks 10 s (and each tap after it 10 s more), the middle toggles fullscreen.
-          if (e.pointerType !== 'touch') return;
-          const now = Date.now();
-          const rect = e.currentTarget.getBoundingClientRect();
-          const third = (e.clientX - rect.left) / rect.width;
-          const side = third < 1 / 3 ? 'left' : third > 2 / 3 ? 'right' : undefined;
-          const { last, seeking } = touch.current;
-          const seek = (to: 'left' | 'right') => {
-            touch.current.seeking = { side: to, until: now + ADD_UP_MS };
-            seekBy(to === 'left' ? -10 : 10, to);
-          };
-          window.clearTimeout(clickTimer.current);
-          if (seeking && side === seeking.side && now < seeking.until) return seek(side);
-          touch.current.seeking = undefined;
-          if (last && now - last.t < 300 && Math.abs(e.clientX - last.x) < 60) {
-            touch.current.last = undefined;
-            if (side) seek(side);
-            else cmd({ type: 'fullscreen' });
-            return;
-          }
-          touch.current.last = { t: now, x: e.clientX };
-          const wasVisible = touch.current.wasVisible;
-          clickTimer.current = window.setTimeout(() => {
-            if (panelRef.current) return setPanel(null);
-            if (wasVisible) {
-              window.clearTimeout(hideTimer.current);
-              setActive(false);
-            } else poke();
-          }, 300);
-        }}
+        {...touch}
         onClick={() => {
-          if (touch.current.on) return; // handled on pointer up
+          if (finger.current) return; // touch.ts
           if (panel) return setPanel(null);
           window.clearTimeout(clickTimer.current);
           clickTimer.current = window.setTimeout(() => cmd({ type: 'toggle-pause' }), 220);
         }}
         onDoubleClick={() => {
-          if (touch.current.on) return;
+          if (finger.current) return;
           window.clearTimeout(clickTimer.current);
           cmd({ type: 'fullscreen' });
         }}
         onWheel={(e) => {
+          // Two fingers spread or closed on a trackpad. In a browser that zooms the page.
+          if (e.ctrlKey) {
+            const k = pinchAcc.current;
+            const at = Date.now();
+            k.by = at - k.at < 300 ? k.by + e.deltaY : e.deltaY;
+            k.at = at;
+            if (IS_WEB || Math.abs(k.by) < 12) return;
+            setFill(k.by < 0);
+            k.by = 0;
+            return;
+          }
           poke();
           // A mouse wheel notch is about 100 units; a trackpad sends many tiny ones. Step once per
           // notch's worth so a trackpad swipe doesn't slam the volume to 0 or 130.
@@ -459,10 +456,7 @@ export default function PlayerOverlay() {
               </button>
               <button
                 className={`ib ${fill ? 'on' : ''}`}
-                onClick={() => {
-                  cmd({ type: 'set', prop: 'panscan', value: fill ? 0 : 1 });
-                  flash(fill ? 'Fit to screen' : 'Fill screen');
-                }}
+                onClick={() => setFill(!fill)}
                 title="Fill screen"
                 aria-pressed={fill}
               >
@@ -473,7 +467,7 @@ export default function PlayerOverlay() {
               </button>
             </div>
           </div>
-          <Timeline s={s} visible={visible} onScrub={setScrubbing} />
+          <Timeline s={s} visible={visible} onScrub={setScrubbing} scrub={scrub} />
         </div>
       </div>
 

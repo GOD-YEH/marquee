@@ -79,6 +79,7 @@ html.overlay-mode body {
 .ov .ov-surface {
   position: absolute;
   inset: 0;
+  touch-action: none; /* fingers move through the video (touch.ts), they don't pan or zoom the page */
 }
 
 /* The controls come up quickly and go more quietly. Where the glass behind them is drawn by the

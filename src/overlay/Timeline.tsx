@@ -6,7 +6,7 @@
 //
 // When the server has made trickplay thumbnails, pointing at the bar or
 // dragging the knob shows a picture of that moment above the time.
-import { useEffect, useRef, useState } from 'react';
+import { useEffect, useImperativeHandle, useRef, useState, type Ref } from 'react';
 import { chapterAt } from '../../electron/playerInfo';
 import type { OverlayState, TrickplayView } from '../../electron/types';
 import { cmd, fmt } from './bits';
@@ -47,8 +47,16 @@ function useSheet(url: string | undefined, sheet: number | undefined) {
   return src && sizes[src] ? { src, ...sizes[src] } : undefined;
 }
 
+/** Moving through the video from outside the bar: a finger dragged over the picture (touch.ts). Times are in seconds. */
+export interface Scrub {
+  now(): number;
+  to(t: number): void;
+  /** `go`: to where it was moved, rather than back to where the video is. */
+  end(go: boolean): void;
+}
+
 /** `visible`: whether the controls are showing; while they aren't, the bar doesn't follow the video. */
-export default function Timeline({ s, visible, onScrub }: { s: OverlayState; visible: boolean; onScrub: (v: boolean) => void }) {
+export default function Timeline({ s, visible, onScrub, scrub }: { s: OverlayState; visible: boolean; onScrub: (v: boolean) => void; scrub: Ref<Scrub> }) {
   const trackRef = useRef<HTMLDivElement>(null);
   const fillRef = useRef<HTMLDivElement>(null);
   const knobRef = useRef<HTMLDivElement>(null);
@@ -136,6 +144,27 @@ export default function Timeline({ s, visible, onScrub }: { s: OverlayState; vis
     L.lastShown = -1;
   };
 
+  const dragTo = (f: number) => {
+    live.current.drag = f;
+    setDrag(f);
+  };
+  const endDrag = (go: boolean) => {
+    const L = live.current;
+    if (go && L.drag != null) seekTo(L.drag);
+    L.drag = null;
+    L.lastShown = -1;
+    setDrag(null);
+    onScrub(false);
+  };
+  useImperativeHandle(scrub, () => ({
+    now: () => estimate(performance.now()),
+    to: (t) => {
+      dragTo(Math.min(1, Math.max(0, t / (live.current.duration || 1))));
+      onScrub(true);
+    },
+    end: endDrag,
+  }));
+
   const d = s.duration || 1;
   const buffered = s.bufferedTo ? Math.min(1, s.bufferedTo / d) : 0;
   const tip = drag ?? hover;
@@ -182,33 +211,23 @@ export default function Timeline({ s, visible, onScrub }: { s: OverlayState; vis
         onPointerMove={(e) => {
           const f = frac(e.clientX);
           setHover(f);
-          if (live.current.drag != null) {
-            live.current.drag = f;
-            setDrag(f);
-          }
+          if (live.current.drag != null) dragTo(f);
         }}
         onPointerLeave={() => setHover(null)}
         onPointerDown={(e) => {
           if (e.button !== 0) return;
           (e.target as HTMLElement).setPointerCapture(e.pointerId);
-          const f = frac(e.clientX);
-          live.current.drag = f;
-          setDrag(f);
+          dragTo(frac(e.clientX));
           onScrub(true);
         }}
         onPointerUp={(e) => {
-          if (live.current.drag != null) seekTo(frac(e.clientX));
-          live.current.drag = null;
-          setDrag(null);
-          onScrub(false);
+          if (live.current.drag != null) live.current.drag = frac(e.clientX);
+          endDrag(true);
         }}
         // The system took the finger over (a notification, a gesture): the video stays where it was.
         onPointerCancel={() => {
-          live.current.drag = null;
-          live.current.lastShown = -1;
-          setDrag(null);
           setHover(null);
-          onScrub(false);
+          endDrag(false);
         }}
       >
         <div className="tl-track">

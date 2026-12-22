@@ -107,7 +107,7 @@ internal fun Touch(model: PlayerModel, frame: Frame, levels: Levels, scrub: Muta
                         }
                         if (drag.kind == Drag.Kind.Pinch) continue
                         val gone = c.position - from
-                        if (drag.kind == null && !atEdge && model.sheet == null && gone.getDistance() > viewConfiguration.touchSlop) drag.begin(from, gone)
+                        if (drag.kind == null && gone.getDistance() > viewConfiguration.touchSlop) drag.begin(from, gone, allowed = !atEdge && model.sheet == null)
                         if (drag.kind != null) {
                             drag.move(gone)
                             c.consume()
@@ -191,10 +191,12 @@ private class Drag(
     private var time = 0L
     private var level = 0f
 
-    fun begin(from: Offset, gone: Offset) {
+    /** [allowed] is false for a drag that isn't ours, which then does nothing (and isn't a tap either). */
+    fun begin(from: Offset, gone: Offset, allowed: Boolean) {
         // It starts where it was decided, so nothing jumps.
         start = gone
         kind = when {
+            !allowed -> Kind.Nothing
             abs(gone.x) > abs(gone.y) -> if (model.durationMs > 0 && model.error == null) Kind.Seek else Kind.Nothing
             from.x > width / 2 -> levels.volume?.let { level = it; Kind.Volume } ?: Kind.Nothing
             else -> {

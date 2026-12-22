@@ -1,6 +1,6 @@
 // Skipping parts of a video (docs/STANDARDS.md §8 "Skipping"): Jellyfin's media segments
 // (intros, recaps, previews, commercials and credits, from the server's segment providers) and
-// what to do in each, as chosen in Settings > Player. Shared by mpv's side (electron/playback.ts)
+// what to do in each, as chosen in Settings > Skipping. Shared by mpv's side (electron/playback.ts)
 // and the in-page player (src/web/player.ts); Android has the same rules in core/Playback.kt.
 
 export type SegmentType = 'Intro' | 'Recap' | 'Preview' | 'Commercial' | 'Outro';

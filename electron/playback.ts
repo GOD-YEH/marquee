@@ -95,7 +95,7 @@ export class Playback {
       savePictureMode: (mode: PictureMode) => void;
       /** Whether the next episode plays by itself at the end of this one. */
       autoplayNext: () => boolean;
-      /** What to do in intros, credits and the rest (Settings > Player). */
+      /** What to do in intros, credits and the rest (Settings > Skipping). */
       skipPrefs?: () => SkipPrefs;
       windows: PlayerWindows;
       emit: (e: PlayerEvent) => void;

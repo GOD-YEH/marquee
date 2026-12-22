@@ -146,7 +146,7 @@ export interface EngineOptions {
   /** Picture mode (Standard unless changed), and saving the choice. */
   pictureMode?: () => PictureMode;
   savePictureMode?: (mode: PictureMode) => void;
-  /** What to do in intros, credits and the rest (Settings > Player). */
+  /** What to do in intros, credits and the rest (Settings > Skipping). */
   skipPrefs?: () => SkipPrefs;
   /** Whether the next episode plays by itself at the end of this one (default on). */
   autoplayNext?: () => boolean;
