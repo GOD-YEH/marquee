@@ -100,11 +100,10 @@ export const startLine = () =>
 // ---------------------------------------------------------------- the app
 
 let app;
-/** Starts the app: the built one in this folder, or the one at MARQUEE_EXE. */
-export async function startApp() {
+/** Starts the app: the built one in this folder, or a packaged one (`exe`). Without a `profile` it uses its usual one. */
+export async function startApp({ exe, profile = PROFILE } = {}) {
   const log = logTo('app.log');
-  const exe = process.env.MARQUEE_EXE;
-  const env = { ...process.env, MARQUEE_USER_DATA: PROFILE, MARQUEE_MPV_LOG: path.join(OUT, 'mpv.log') };
+  const env = { ...process.env, ...(profile && { MARQUEE_USER_DATA: profile }), MARQUEE_MPV_LOG: path.join(OUT, 'mpv.log') };
   app = spawn(exe || require('electron'), [...(exe ? [] : ['.']), `--remote-debugging-port=${DEBUG_PORT}`], { cwd: ROOT, env, stdio: ['ignore', log, log] });
   app.on('exit', () => (app.gone = Date.now()));
   running.push(app);
@@ -192,6 +191,7 @@ export async function mpv(ms = 15_000) {
 
 const user32 = koffi.load('user32.dll');
 koffi.struct('RECT', { left: 'int32', top: 'int32', right: 'int32', bottom: 'int32' });
+const GUI = koffi.struct('GUITHREADINFO', { cbSize: 'uint32', flags: 'uint32', active: 'intptr', focus: 'intptr', capture: 'intptr', menu: 'intptr', moving: 'intptr', caret: 'intptr', rect: 'RECT' });
 const win = {
   next: user32.func('intptr __stdcall FindWindowExW(intptr parent, intptr after, str16 cls, str16 title)'),
   pid: user32.func('uint32 __stdcall GetWindowThreadProcessId(intptr hwnd, _Out_ uint32 *pid)'),
@@ -205,6 +205,7 @@ const win = {
   cursor: user32.func('bool __stdcall SetCursorPos(int x, int y)'),
   mouse: user32.func('void __stdcall mouse_event(uint32 flags, uint32 dx, uint32 dy, int32 data, uintptr extra)'),
   key: user32.func('void __stdcall keybd_event(uint8 vk, uint8 scan, uint32 flags, uintptr extra)'),
+  gui: user32.func('bool __stdcall GetGUIThreadInfo(uint32 thread, _Inout_ GUITHREADINFO *info)'),
 };
 const textOf = (f, hwnd) => {
   const b = Buffer.alloc(1024);
@@ -230,6 +231,11 @@ export const controlsWindow = () => {
   return m && windows().find((w) => w.owner === m.hwnd);
 };
 export const front = () => look(Number(win.front()));
+/** The window that has the keyboard, or nothing. */
+export const focused = () => {
+  const info = { cbSize: koffi.sizeof(GUI) };
+  return win.gui(0, info) && info.focus ? look(Number(info.focus)) : undefined;
+};
 /** Closes a window as its close button does. */
 export const closeWindow = (w) => win.post(w.hwnd, 0x0010, 0, 0);
 

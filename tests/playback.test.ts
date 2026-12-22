@@ -176,6 +176,23 @@ describe('the Windows player', { skip: process.platform === 'win32', concurrency
     assert.equal(p.count('ended'), 1);
   });
 
+  test('closed from its own window, and the next video started before it has quite ended', async (t) => {
+    const server = await jellyfin(t);
+    const p = player(t, server, 1, 300);
+    await p.play('m');
+    const [mpv] = (p.playback as any).all;
+    await mpv.command('quit');
+    await until(() => !mpv.alive);
+    assert.equal(p.onScreen, false, 'the player goes at once');
+    assert.ok(running(p.pids[0]));
+    await p.play('e1');
+    await until(() => !running(p.pids[0]));
+    await moment();
+    assert.ok(running(p.pids[1]) && p.onScreen);
+    assert.equal(p.state.title, 'The Show');
+    assert.equal(p.count('error'), 0);
+  });
+
   test('two started at once share one player, and the last one plays', async (t) => {
     const server = await jellyfin(t);
     const p = player(t, server);
@@ -290,6 +307,25 @@ describe('the Windows player', { skip: process.platform === 'win32', concurrency
     assert.deepEqual(server.at('Playing'), [50]);
   });
 
+  test('Pause shows at once and is told to the server once, also from the keyboard’s own key', async (t) => {
+    const server = await jellyfin(t);
+    const p = player(t, server);
+    await p.play('m');
+    const press = () => p.playback.command({ type: 'toggle-pause' });
+    press();
+    assert.equal(p.state.paused, true);
+    press();
+    press();
+    assert.equal(p.state.paused, true);
+    await moment();
+    assert.equal(p.state.paused, true, 'mpv’s answers don’t turn it back');
+    assert.equal(await (p.playback as any).mpv.get('pause'), true);
+    await (p.playback as any).mpv.command('cycle', 'pause'); // Windows hands that key to mpv
+    await until(() => !p.state.paused);
+    await moment();
+    assert.deepEqual(server.reports.slice(1).map((r) => r.EventName), ['Pause', 'Unpause', 'Pause', 'Unpause']);
+  });
+
   test('the sound it starts with isn’t taken for the person’s choice; one picked is', async (t) => {
     const server = await jellyfin(t);
     const p = player(t, server);
@@ -353,7 +389,7 @@ describe('the Windows player', { skip: process.platform === 'win32', concurrency
     const p = player(t, server);
     await p.play('m', { startTicks: 20 * TICKS });
     process.kill(p.pids[0], 'SIGKILL');
-    await until(() => p.count('ended'));
+    await until(() => p.count('ended') && p.count('error'));
     const e = p.events.find((x) => x.type === 'error') as any;
     assert.equal(e.message, 'The video player stopped unexpectedly.');
     assert.equal(e.at.itemId, 'm');

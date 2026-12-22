@@ -2,7 +2,8 @@
 // Stands in for mpv in the tests of the Windows player (tests/playback.test.ts): takes the same
 // arguments, speaks the same JSON pipe, and plays a video that it really streams. Its videos are
 // 1000 bytes a second, so how far it can play is what has arrived. The device id in a video's address
-// says how it's to behave: "50x300" plays 50 seconds of video in one, and takes 300 ms to end when told to.
+// says how it's to behave: "50x300" plays 50 seconds of video in one, and takes 300 ms to end when told
+// to, after its pipe has closed.
 import http from 'node:http';
 import net from 'node:net';
 
@@ -16,6 +17,7 @@ let entry = 0;
 /** The open file: `from`..`to` is what's here of it, in seconds. */
 let file;
 let idle = true;
+let quitting = false;
 let sock;
 
 const say = (msg) => sock?.write(JSON.stringify(msg) + '\n');
@@ -181,7 +183,9 @@ function run(command) {
         event('idle');
       });
     case 'quit':
-      return void setTimeout(() => process.exit(0), quitMs);
+      quitting = true;
+      setTimeout(() => sock.end());
+      return void setTimeout(() => process.exit(0), quitMs + 5);
   }
 }
 
@@ -202,6 +206,6 @@ net
       }
     });
     s.on('error', () => undefined);
-    s.on('close', () => process.exit(0)); // the test has gone
+    s.on('close', () => quitting || process.exit(0)); // the test has gone
   })
   .listen(arg('input-ipc-server'));

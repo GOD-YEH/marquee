@@ -251,14 +251,14 @@ export class Playback {
     this.subPosBase = Number(this.opts.prefs()['sub-pos'] ?? PLAYER_DEFAULTS['sub-pos']);
     this.booting = mpv;
     this.all.add(mpv);
-    mpv.on('exit', (code: number | null) => this.onExit(mpv, code));
+    void mpv.ended.then(() => this.all.delete(mpv));
+    mpv.on('gone', () => void this.onGone(mpv));
     try {
       await mpv.start();
       if (this.booting !== mpv) throw new Superseded();
       await this.opts.windows.attach(mpv.pid!, () => mpv.alive && this.booting === mpv);
     } catch (e) {
       mpv.kill();
-      if (!mpv.alive) this.all.delete(mpv);
       if (this.booting === mpv) this.booting = undefined;
       throw e;
     }
@@ -299,9 +299,7 @@ export class Playback {
         this.pushState({}, false);
         break;
       case 'pause':
-        if (!this.ready || this.state.paused === !!v) break;
-        this.pushState({ paused: !!v });
-        if (this.cur?.started) this.report('/Sessions/Playing/Progress', this.progressBody({ EventName: v ? 'Pause' : 'Unpause' }));
+        if (this.ready) void this.askPaused();
         break;
       case 'paused-for-cache':
       case 'seeking':
@@ -432,9 +430,14 @@ export class Playback {
     }
   }
 
+  /** What's playing and how far it is, to try again from there. */
+  private place(itemId = this.cur?.item.Id as string | undefined) {
+    return itemId ? { itemId, positionTicks: Math.round(this.state.position * TICKS) } : undefined;
+  }
+
   /** The video can't go on: the player closes, and the page says why and offers to try again from here. */
-  private fail(message: string, itemId = this.cur?.item.Id) {
-    this.opts.emit({ type: 'error', message, at: itemId ? { itemId, positionTicks: Math.round(this.state.position * TICKS) } : undefined });
+  private fail(message: string, itemId?: string) {
+    this.opts.emit({ type: 'error', message, at: this.place(itemId) });
     this.stop();
   }
 
@@ -452,12 +455,12 @@ export class Playback {
     else this.stop();
   }
 
-  private onExit(mpv: Mpv, code: number | null) {
-    this.all.delete(mpv);
+  private async onGone(mpv: Mpv) {
     if (this.mpv !== mpv) return; // it was told to
-    // Closed from its own window, or it broke down.
-    if (code === 0) this.stop();
-    else this.fail('The video player stopped unexpectedly.');
+    const at = this.place();
+    this.stop();
+    // Closed from its own window, or it broke down: its process knows once it has ended.
+    if (!(await mpv.ended)) this.opts.emit({ type: 'error', message: 'The video player stopped unexpectedly.', at });
   }
 
   /** Closes the player. Its windows go at once and mpv in its own time: a video started right after gets another one. */
@@ -559,7 +562,7 @@ export class Playback {
     if (this.lost!.ended) {
       // mpv still has it open and its last picture on the screen, so it only has to read on.
       const at = this.state.position;
-      await mpv.set('pause', this.state.paused);
+      await this.tellPaused(mpv, this.state.paused);
       const reading = await mpv.readFrom(at, STALL_MS).then(
         async () => !(await mpv.get('eof-reached')),
         () => false,
@@ -580,7 +583,7 @@ export class Playback {
   private goOn(mpv: Mpv, at: number) {
     this.lost = undefined;
     if (Math.abs(this.state.position - at) > 0.5) void mpv.command('seek', this.state.position, 'absolute+exact').catch(() => undefined);
-    void mpv.set('pause', this.state.paused).catch(() => undefined);
+    void this.tellPaused(mpv, this.state.paused);
     this.pushState({ loading: false, buffering: this.waiting, status: undefined });
     this.watchStall();
     if (this.atEnd) this.onEnd();
@@ -692,8 +695,8 @@ export class Playback {
     const ignore = () => undefined;
     switch (c.type) {
       case 'toggle-pause':
-        if (this.ready) mpv.command('cycle', 'pause').catch(ignore);
-        else this.pushState({ paused: !this.state.paused });
+        this.setPaused(!this.state.paused);
+        if (this.ready) void this.tellPaused(mpv, this.state.paused);
         break;
       case 'sub-hide':
         mpv.set('sub-visibility', !c.on).catch(ignore);
@@ -784,6 +787,31 @@ export class Playback {
     }
   }
 
+  /** Shows whether it's paused, and tells the server. */
+  private setPaused(paused: boolean) {
+    if (this.state.paused === paused) return;
+    this.pushState({ paused });
+    if (this.ready && this.cur?.started) this.report('/Sessions/Playing/Progress', this.progressBody({ EventName: paused ? 'Pause' : 'Unpause' }));
+  }
+
+  /** Counts what mpv has been told about pausing, so an answer from before the last of it doesn't count. */
+  private pauses = 0;
+  private async tellPaused(mpv: Mpv, paused: boolean) {
+    this.pauses++;
+    await mpv.set('pause', paused).catch(() => undefined);
+  }
+
+  /**
+   * mpv was paused or unpaused, perhaps by itself: Windows hands it the Play key of a keyboard. What
+   * it says can be out of date by the time it's here, when it was told something else since, so it's
+   * asked for how it is now.
+   */
+  private async askPaused() {
+    const { mpv, pauses } = this;
+    const paused = await mpv!.get<boolean>('pause').catch(() => undefined);
+    if (paused !== undefined && this.mpv === mpv && this.pauses === pauses && this.ready) this.setPaused(paused);
+  }
+
   /** Moves to `to` seconds, or has it go on from there once it's open. */
   private seekTo(to: number) {
     const at = Math.max(0, Math.min(to, this.state.duration || Infinity));
@@ -872,7 +900,7 @@ export class Playback {
     this.letGo();
     this.cur = undefined;
     this.thumbs = undefined;
-    this.mpv?.set('pause', true).catch(() => undefined);
+    if (this.mpv) void this.tellPaused(this.mpv, true);
     const p = req.preview;
     this.state = { ...this.freshState(req), title: p?.title ?? '', subtitle: p?.subtitle, backdrop: p?.backdrop, duration: p?.duration ?? 0 };
     this.pushState({});
@@ -1038,7 +1066,7 @@ export class Playback {
     this.loaded = this.seeking = this.starved = this.atEnd = false;
     clearTimeout(this.stallTimer);
     // Paused: it would begin with mpv's own choice of sound and subtitles.
-    await mpv.set('pause', true);
+    await this.tellPaused(mpv, true);
     still();
     const { title, subtitle } = titles(c.item);
     const options: Record<string, string> = { 'force-media-title': subtitle ? `${title} · ${subtitle}` : title };

@@ -2,7 +2,8 @@
 // named pipe. Emits:
 //   'prop'  (name, value)  for observed property changes
 //   'event' (msg)          for every mpv event (file-loaded, end-file, client-message, seek, ...)
-//   'exit'  (code)         when the process ends
+//   'gone'                 when it can't be used any more: its pipe has closed, which comes before
+//                          its process has ended (see `ended`)
 import { spawn, type ChildProcess } from 'node:child_process';
 import net from 'node:net';
 import { EventEmitter } from 'node:events';
@@ -42,7 +43,14 @@ export class Mpv extends EventEmitter {
   /** How many times it has begun playing: after opening a file, and after every move in it. */
   private begun = 0;
   readonly pipe = `\\\\.\\pipe\\marquee-mpv-${process.pid}-${Date.now()}-${++started}`;
+  /** It can be used: it has started, and its pipe is open. */
   alive = false;
+  /** Its process is there. */
+  private running = false;
+  private forced = false;
+  private atExit!: (byItself: boolean) => void;
+  /** Resolves once its process has ended, to whether it ended as it should: told to, or closed from its own window. */
+  readonly ended = new Promise<boolean>((resolve) => (this.atExit = resolve));
 
   get pid() {
     return this.proc?.pid;
@@ -63,18 +71,12 @@ export class Mpv extends EventEmitter {
       [...this.args, `--input-ipc-server=${this.pipe}`, '--idle=yes', '--force-window=yes'],
       { stdio: 'ignore' },
     );
-    this.alive = true;
+    this.alive = this.running = true;
     this.proc.on('error', (e) => {
       this.spawnError = e;
-      this.alive = false;
+      this.over(false);
     });
-    this.proc.on('exit', (code) => {
-      this.alive = false;
-      this.sock?.destroy();
-      for (const p of this.pending.values()) p.reject(new Error('mpv exited'));
-      this.pending.clear();
-      this.emit('exit', code);
-    });
+    this.proc.on('exit', (code) => this.over(code === 0 || this.forced));
 
     for (const end = Date.now() + START_MS; Date.now() < end; ) {
       if (this.spawnError) throw new Error(`The video player couldn’t start (${this.spawnError.message}).`);
@@ -98,10 +100,26 @@ export class Mpv extends EventEmitter {
         sock.setEncoding('utf8');
         sock.on('data', (d: string) => this.onData(d));
         sock.on('error', () => undefined);
+        sock.on('close', () => this.letGo());
         resolve();
       });
       sock.once('error', reject);
     });
+  }
+
+  private letGo() {
+    if (!this.alive) return;
+    this.alive = false;
+    this.sock?.destroy();
+    for (const p of this.pending.values()) p.reject(new Error('mpv exited'));
+    this.pending.clear();
+    this.emit('gone');
+  }
+
+  private over(asItShould: boolean) {
+    this.running = false;
+    this.letGo();
+    this.atExit(asItShould);
   }
 
   private onData(chunk: string) {
@@ -202,7 +220,7 @@ export class Mpv extends EventEmitter {
       const done = (then: () => void) => {
         clearTimeout(timer);
         this.off('event', look);
-        this.off('exit', gone);
+        this.off('gone', gone);
         then();
       };
       const look = () => {
@@ -215,19 +233,21 @@ export class Mpv extends EventEmitter {
       const gone = () => done(() => reject(new Error('mpv exited')));
       const timer = setTimeout(() => done(() => reject(new Error('it took too long'))), ms);
       this.on('event', look);
-      this.on('exit', gone);
+      this.on('gone', gone);
       look();
     });
   }
 
   /** Ends it, by force if it takes too long. */
   quit() {
-    if (!this.alive) return;
-    this.command('quit').catch(() => this.kill());
-    setTimeout(() => this.alive && this.kill(), QUIT_MS).unref();
+    if (!this.running) return;
+    this.command('quit').catch(() => undefined); // it may be ending already
+    setTimeout(() => this.kill(), QUIT_MS).unref();
   }
 
   kill() {
+    if (!this.running) return;
+    this.forced = true;
     try {
       this.proc?.kill();
     } catch {

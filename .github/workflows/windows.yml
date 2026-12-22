@@ -18,7 +18,7 @@ jobs:
       fail-fast: false
       matrix:
         # Side by side, each on a machine of its own.
-        checks: ['player keys mouse', 'starting skipping', 'connection', 'offline pages quitting']
+        checks: ['player keys mouse', 'starting skipping', 'connection', 'offline pages quitting', 'focus speed']
     steps:
       - uses: actions/checkout@v4
 
@@ -48,5 +48,42 @@ jobs:
         if: always()
         with:
           name: check-windows ${{ matrix.checks }}
+          path: check-windows/
+          retention-days: 7
+
+  # The installers, and the last release updating itself to this version (tests/windows/update.mjs).
+  update:
+    runs-on: windows-latest
+    timeout-minutes: 30
+    env:
+      GH_TOKEN: ${{ github.token }}
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+
+      - run: npm ci
+      - run: npm run fetch-mpv
+
+      - uses: actions/cache@v4
+        with:
+          path: .mock-media/*.mkv
+          key: sample-${{ hashFiles('scripts/mock-jellyfin.mjs') }}
+
+      # A version above any release, so the last one always has something to update to.
+      - run: npm run build
+      - run: npx electron-builder --publish never -c.extraMetadata.version=99.0.0
+      - run: gh release download --repo ${{ github.repository }} --pattern "Marquee-Setup-*.exe" --dir last
+
+      - run: Set-DisplayResolution -Width 1920 -Height 1080 -Force
+      - run: node tests/windows/update.mjs last
+
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: check-windows update
           path: check-windows/
           retention-days: 7

@@ -1,5 +1,5 @@
 ﻿// Downloads the pinned mpv Windows x64 build (shinchiro/mpv-winbuild-cmake on GitHub), checks it
-// against its SHA-256 and extracts mpv.exe into resources/mpv/. Your mpv.conf / input.conf there are kept.
+// against its SHA-256 and extracts mpv.exe into resources/mpv/, next to its settings and licence.
 //
 // Every release ships the same mpv, and a changed or swapped file is refused. To move to a newer
 // build: `node scripts/fetch-mpv.mjs --latest` prints the newest release's tag, file and checksum
@@ -21,36 +21,46 @@ const PINNED = {
 };
 
 const dest = path.resolve('resources', 'mpv');
-const repo = 'https://api.github.com/repos/shinchiro/mpv-winbuild-cmake/releases';
+const repo = 'https://github.com/shinchiro/mpv-winbuild-cmake/releases';
 const headers = { 'User-Agent': 'marquee-build-script' };
+/** The network can fail for a moment, which shouldn't fail a release. */
+const TRIES = 4;
 // The plain x86_64 build (works on every 64-bit CPU); not the -v3, -dev or ffmpeg assets.
 const isPlainBuild = (name) => /^mpv-x86_64-\d{8}-git-[0-9a-f]+\.7z$/.test(name);
 
 if (process.argv.includes('--latest')) {
-  const rel = await (await fetch(`${repo}/latest`, { headers })).json();
+  const rel = await (await fetch('https://api.github.com/repos/shinchiro/mpv-winbuild-cmake/releases/latest', { headers })).json();
   const a = (rel.assets || []).find((x) => isPlainBuild(x.name));
   console.log(a ? `tag: '${rel.tag_name}',\nname: '${a.name}',\nsha256: '${String(a.digest).replace(/^sha256:/, '')}',` : `No x86_64 build in ${rel.html_url}`);
   process.exit(a ? 0 : 1);
 }
 
-const rel = await (await fetch(`${repo}/tags/${PINNED.tag}`, { headers })).json();
-const asset = (rel.assets || []).find((a) => a.name === PINNED.name);
-if (!asset) {
-  console.error(`The pinned mpv build ${PINNED.name} is no longer in release ${PINNED.tag}. Pick a newer one with --latest.`);
-  process.exit(1);
+async function download(url) {
+  for (let i = 1; ; i++) {
+    try {
+      const res = await fetch(url, { headers });
+      if (res.status === 404) {
+        console.error(`The pinned mpv build ${PINNED.name} is no longer in release ${PINNED.tag}. Pick a newer one with --latest.`);
+        process.exit(1);
+      }
+      if (!res.ok) throw new Error(`HTTP ${res.status}`);
+      return Buffer.from(await res.arrayBuffer());
+    } catch (e) {
+      if (i === TRIES) throw e;
+      console.log(`That didn’t work (${e.cause?.message ?? e.message}). Trying again…`);
+      await new Promise((r) => setTimeout(r, i * 3000));
+    }
+  }
 }
-console.log(`Downloading ${asset.name} (${(asset.size / 1048576).toFixed(1)} MB) from ${rel.html_url}`);
-
-const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'marquee-mpv-'));
-const archive = path.join(tmp, asset.name);
-const res = await fetch(asset.browser_download_url);
-if (!res.ok) throw new Error(`Download failed: HTTP ${res.status}`);
-const bytes = Buffer.from(await res.arrayBuffer());
+console.log(`Downloading ${PINNED.name}…`);
+const bytes = await download(`${repo}/download/${PINNED.tag}/${PINNED.name}`);
 const sum = crypto.createHash('sha256').update(bytes).digest('hex');
 if (sum !== PINNED.sha256) {
   console.error(`mpv download doesn't match its pinned checksum (got ${sum}, expected ${PINNED.sha256}). Not using it.`);
   process.exit(1);
 }
+const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'marquee-mpv-'));
+const archive = path.join(tmp, PINNED.name);
 fs.writeFileSync(archive, bytes);
 
 const out = path.join(tmp, 'x');
@@ -62,12 +72,9 @@ for (const name of fs.readdirSync(out)) {
 }
 fs.rmSync(tmp, { recursive: true, force: true });
 
-// The bundled build is GPL-3.0 (see notices/THIRD_PARTY_NOTICES.md); ship the license text with it.
-const gpl = await fetch('https://www.gnu.org/licenses/gpl-3.0.txt', { headers: { 'User-Agent': 'marquee-build-script' } });
-if (!gpl.ok) throw new Error(`GPL text download failed: HTTP ${gpl.status}`);
-fs.writeFileSync(path.join(dest, 'LICENSE-GPL-3.0.txt'), await gpl.text());
+// The bundled build is GPL-3.0 (see notices/THIRD_PARTY_NOTICES.md): its text and this ship with it.
 fs.writeFileSync(
   path.join(dest, 'SOURCE.txt'),
-  `mpv Windows build: ${asset.name}\nRelease: ${rel.html_url}\nBuild scripts and sources: https://github.com/shinchiro/mpv-winbuild-cmake\nmpv source: https://github.com/mpv-player/mpv\n`,
+  `mpv Windows build: ${PINNED.name}\nRelease: ${repo}/tag/${PINNED.tag}\nBuild scripts and sources: https://github.com/shinchiro/mpv-winbuild-cmake\nmpv source: https://github.com/mpv-player/mpv\n`,
 );
 console.log(`mpv installed to ${dest}`);

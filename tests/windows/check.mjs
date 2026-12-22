@@ -8,9 +8,10 @@
 // Pictures of the screen, the app's log and mpv's end up in check-windows/.
 import { execFileSync } from 'node:child_process';
 import fs from 'node:fs';
+import os from 'node:os';
 import path from 'node:path';
 import {
-  appGone, closeWindow, controlsWindow, errors, front, key, line, mock, mouse, mpv, mpvWindows, OUT, page, pipes, PROFILE, screen, SERVER, sleep, startApp, startLine, startServer,
+  appGone, closeWindow, controlsWindow, errors, focused, front, key, line, mock, mouse, mpv, mpvWindows, OUT, page, pipes, PROFILE, screen, SERVER, sleep, startApp, startLine, startServer,
   stopAll, told, until, windows,
 } from './app.mjs';
 
@@ -248,6 +249,75 @@ const checks = {
     await close();
   },
 
+  async focus() {
+    // Which window has the keyboard while a video opens, and whether the first key counts.
+    const name = (w) => (!w ? 'none' : w.cls === 'mpv' ? 'mpv' : w.owner ? 'controls' : w.title === 'Marquee' ? 'app' : `${w.cls} “${w.title}”`);
+    const lost = [];
+    for (let i = 0; i < 8; i++) {
+      const t = Date.now();
+      const seen = [];
+      const watch = setInterval(() => {
+        const now = `${name(front())}/${name(focused())}`;
+        if (seen.at(-1)?.[1] !== now) seen.push([Date.now() - t, now]);
+      }, 5);
+      const [id, more] = i % 2 ? ['s-1-s1-e3', { startTicks: 800_000_000 }] : ['m-2', {}];
+      await ask(id, more);
+      controls = await page((url) => url.includes('#overlay'));
+      const there = Date.now() - t;
+      await controls.eval(`(window.keys = [], addEventListener('keydown', (e) => window.keys.push([Date.now() - ${t}, 'page', e.key, e.code, document.hasFocus()]), true), window.marquee.overlay.onKey((k) => window.keys.push([Date.now() - ${t}, 'mpv', k])), true)`);
+      await plays(id);
+      const at = Date.now() - t;
+      await key('Space');
+      const paused = await when((s) => s.paused, 1500, 20);
+      await sleep(300);
+      clearInterval(watch);
+      if (!paused) lost.push(i);
+      say(`     ${id}: controls after ${there} ms, Space at ${at} ms, ${paused ? 'paused' : 'LOST'}; keys ${JSON.stringify(await controls.eval('window.keys'))}; keyboard ${JSON.stringify(seen)}`);
+      await close();
+    }
+    ok('the first key after a video has opened counts', !lost.length, lost);
+  },
+
+  async speed() {
+    // How much drawing costs on this machine, with the controls and without.
+    let m;
+    const g = (p) => m.get(p).catch(() => undefined);
+    const busy = () => os.cpus().reduce((n, c) => [n[0] + c.times.user + c.times.sys, n[1] + c.times.user + c.times.sys + c.times.idle], [0, 0]);
+    const measure = async (what, moving) => {
+      await sleep(1500);
+      const [a, b, c, cpu] = [await g('frame-drop-count'), await g('decoder-frame-drop-count'), await g('time-pos'), busy()];
+      const w = controlsWindow();
+      for (let i = 0; i < 40; i++) {
+        if (moving && i % 5 === 0) await mouse.to(w.x + w.width / 2 + i, w.y + w.height / 3);
+        await sleep(100);
+      }
+      const after = busy();
+      const passes = (await g('vo-passes'))?.fresh ?? [];
+      const ms = (n) => (n / 1e6).toFixed(1);
+      say(`     ${what}: ${(await g('frame-drop-count')) - a} + ${(await g('decoder-frame-drop-count')) - b} of ${Math.round(((await g('time-pos')) - c) * 24)} frames dropped; processors ${Math.round((100 * (after[0] - cpu[0])) / (after[1] - cpu[1]))} % busy; drawing takes ${ms(passes.reduce((n, p) => n + p.avg, 0))} ms${passes.length ? ` (${passes.filter((p) => p.avg > 500_000).map((p) => `${p.desc} ${ms(p.avg)}`).join(', ')})` : ''}`);
+    };
+    for (const full of [false, true]) {
+      await open('m-2');
+      m = await mpv();
+      if (full) await key('f');
+      const where = full ? 'full screen' : 'window';
+      await sleep(4500);
+      await measure(`${where}, controls hidden`);
+      await wake();
+      await measure(`${where}, controls with glass`, true);
+      await m.command('set_property', 'glsl-shaders', []);
+      await measure(`${where}, controls, no shaders`, true);
+      await sleep(3500);
+      await measure(`${where}, hidden, no shaders`);
+      await m.command('apply-profile', 'fast');
+      await measure(`${where}, hidden, no shaders, fast profile`);
+      await wake();
+      await measure(`${where}, controls, no shaders, fast profile`, true);
+      m.close();
+      await close();
+    }
+  },
+
   async mouse() {
     await open('m-2');
     await wake();
@@ -342,15 +412,18 @@ const checks = {
       await sleep(ms);
       await app.eval('window.marquee.player.stop()');
       if (!(await gone())) bad.push(`after ${ms} ms it stayed`);
-      const said = await app.eval('window.answered');
+      const said = await until(() => app.eval('window.answered'), 3000);
       if (!said?.ok) bad.push(`after ${ms} ms: ${JSON.stringify(said)}`);
     }
     ok('it can be closed at any moment while it starts', !bad.length, bad);
     ok('the app is in front again', await inFront(), front());
 
     await open('m-6');
+    const t = Date.now();
     closeWindow(mpvWindows()[0]);
-    ok('the window’s own close button closes the player', await gone());
+    const off = await until(() => !mpvWindows().length && Date.now() - t, 5000, 10);
+    ok('the window’s own close button closes the player at once', off && off < 400, `${off} ms`);
+    ok('and mpv ends', await gone());
     ok('the app is in front again', await inFront(), front());
     ok('and says nothing about it', !(await message()), await message());
 
