@@ -55,6 +55,7 @@ import io.github.godyeh.marquee.update.UpdateState
 import io.github.godyeh.marquee.update.updateText
 
 private const val RELEASES = "https://github.com/GOD-YEH/marquee/releases"
+private const val LICENSES = "https://github.com/GOD-YEH/marquee/blob/main/notices/THIRD_PARTY_NOTICES.md"
 
 @Composable
 fun SettingsScreen() {
@@ -163,6 +164,7 @@ private fun AboutPanel() {
                     )
                 }
                 MqButton("Release Notes", { links.openUri(RELEASES) })
+                MqButton("Open-Source Licenses", { links.openUri(LICENSES) })
             }
         }
     }

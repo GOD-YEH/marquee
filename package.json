@@ -10,6 +10,7 @@
     "build": "tsc --noEmit && vite build && node scripts/build-electron.mjs",
     "typecheck": "tsc --noEmit",
     "test": "node scripts/test.mjs",
+    "licenses": "node scripts/licenses.mjs",
     "fetch-mpv": "node scripts/fetch-mpv.mjs",
     "start": "electron .",
     "dist": "npm run build && electron-builder --config electron-builder.yml",

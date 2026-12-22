@@ -32,11 +32,21 @@ const csp = (): Plugin => ({
   transformIndexHtml: (html) => html.replace('<head>', `<head>\n    <meta http-equiv="Content-Security-Policy" content="${CSP}" />`),
 });
 
+/** What's inside and under which licenses goes along with every copy (dist-web/notices/). */
+const notices = (): Plugin => ({
+  name: 'marquee-web-notices',
+  apply: 'build',
+  generateBundle() {
+    for (const file of ['THIRD_PARTY_NOTICES.md', 'LICENSES.txt'])
+      this.emitFile({ type: 'asset', fileName: `notices/${file}`, source: fs.readFileSync(new URL(`./notices/${file}`, import.meta.url)) });
+  },
+});
+
 export default defineConfig({
   root: fileURLToPath(new URL('./web', import.meta.url)),
   // The entry and the shared screens live in src/, beside web/ rather than inside it.
   resolve: { alias: [{ find: /^\/src\//, replacement: fileURLToPath(new URL('./src/', import.meta.url)) }] },
-  plugins: [react(), csp()],
+  plugins: [react(), csp(), notices()],
   define: { __APP_VERSION__: JSON.stringify(version), __WEB__: 'true', __BUILD_COMMIT__: '""' },
   // The subtitle renderer's worker is an ES module (it imports its WebAssembly glue).
   worker: { format: 'es' },

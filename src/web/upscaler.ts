@@ -7,7 +7,7 @@
 //   2. RCAS (robust contrast-adaptive sharpening) then restores detail, holding back on flat areas
 //      and noise so compression artefacts aren't sharpened along with it.
 //
-// Ported to WebGL 2 from AMD's ffx_fsr1.h (see THIRD_PARTY_NOTICES.md). The frames are drawn into a
+// Ported to WebGL 2 from AMD's ffx_fsr1.h (see notices/THIRD_PARTY_NOTICES.md). The frames are drawn into a
 // canvas laid over the <video>, which keeps playing underneath as the clock and sound.
 //
 // The same canvas applies the picture mode (Vivid, Cinema; electron/types.ts PictureMode) as the

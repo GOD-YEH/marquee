@@ -246,7 +246,7 @@ Marquee collects nothing: no analytics, no crash reports, no ads. It talks only 
 
 ## 📄 License
 
-Marquee's source code is **MIT** — see [`LICENSE`](LICENSE). Installer builds bundle mpv, which is GPL-licensed; see [`THIRD_PARTY_NOTICES.md`](THIRD_PARTY_NOTICES.md) for mpv and the other components, their licenses and where their source lives.
+Marquee's source code is **MIT** — see [`LICENSE`](LICENSE). Installer builds bundle mpv, which is GPL-licensed; see [`THIRD_PARTY_NOTICES.md`](notices/THIRD_PARTY_NOTICES.md) for mpv and the other components, their licenses and where their source lives.
 
 Marquee is an independent Jellyfin client and is not affiliated with the Jellyfin project.
 

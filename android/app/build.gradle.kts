@@ -33,6 +33,9 @@ android {
         buildConfigField("String", "UPDATE_FEED", "\"$feed\"")
     }
 
+    // What's inside and under which licenses goes along with the app, as with the others.
+    sourceSets.getByName("main").assets.directories.add(rootDir.resolve("../notices").path)
+
     signingConfigs {
         if (signingValues.values.all { it != null }) {
             create("release") {

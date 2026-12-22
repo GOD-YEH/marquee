@@ -223,6 +223,9 @@ export default function Settings() {
               <a className="btn glass" href="https://github.com/GOD-YEH/marquee/releases" target="_blank" rel="noreferrer">
                 Release Notes
               </a>
+              <a className="btn glass" href="https://github.com/GOD-YEH/marquee/blob/main/notices/THIRD_PARTY_NOTICES.md" target="_blank" rel="noreferrer">
+                Open-Source Licenses
+              </a>
             </Row>
           </section>
 

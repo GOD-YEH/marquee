@@ -62,7 +62,7 @@ for (const name of fs.readdirSync(out)) {
 }
 fs.rmSync(tmp, { recursive: true, force: true });
 
-// The bundled build is GPL-3.0 (see THIRD_PARTY_NOTICES.md); ship the license text with it.
+// The bundled build is GPL-3.0 (see notices/THIRD_PARTY_NOTICES.md); ship the license text with it.
 const gpl = await fetch('https://www.gnu.org/licenses/gpl-3.0.txt', { headers: { 'User-Agent': 'marquee-build-script' } });
 if (!gpl.ok) throw new Error(`GPL text download failed: HTTP ${gpl.status}`);
 fs.writeFileSync(path.join(dest, 'LICENSE-GPL-3.0.txt'), await gpl.text());

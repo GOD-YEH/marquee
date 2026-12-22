@@ -16,8 +16,8 @@ extraResources:
   # License texts ship next to the app.
   - from: LICENSE
     to: LICENSE.txt
-  - from: THIRD_PARTY_NOTICES.md
-    to: THIRD_PARTY_NOTICES.md
+  - from: notices
+    to: notices
 win:
   icon: build/icon.png
   extraResources:
