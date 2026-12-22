@@ -535,6 +535,8 @@ function createWindow() {
       contextIsolation: true,
       sandbox: true,
       nodeIntegration: false,
+      // The Mac plays videos in the page (src/web/player.ts): this lets it choose among a file's own sound tracks.
+      ...(process.platform === 'darwin' && { enableBlinkFeatures: 'AudioVideoTracks' }),
     },
   });
   win.once('ready-to-show', () => {

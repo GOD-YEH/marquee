@@ -12,9 +12,15 @@
 // While it runs, answers can be slowed or made to fail, to see loading and error states:
 //   curl "http://127.0.0.1:8097/mock?latency=800&fail=/Shows/NextUp,/Items/Latest"
 //   curl "http://127.0.0.1:8097/mock?junk=m-4"   (m-4's own file can't be read; converted, it plays)
+//   curl "http://127.0.0.1:8097/mock?file=m-4:mpeg2.mkv"  (m-4 is that file in .mock-media, described as
+//      ffprobe finds it. mpeg2.mkv is made here: a picture phones and browsers can't show. Any other can be put there.)
 //   curl "http://127.0.0.1:8097/mock?kbps=200"   (downloads come at 200 KB a second)
 //   curl "http://127.0.0.1:8097/mock?replaced=m-4"  (m-4's file is another one now, to a download half done)
 //   curl "http://127.0.0.1:8097/mock"            (back to normal)
+// Two movies have the sound tracks they say, and are converted for a player that doesn't list the one
+// it asks for, as on a real server: "After the Rain" (E-AC-3, AAC and DTS), and "Saltwater Hymn", in
+// Japanese and English, for someone who set English as the one to hear though it comes second. Every
+// other file is H.264 with one AAC track.
 // MOCK_BIG=1500 adds a library of that many movies. MOCK_REDIRECT_PORT=8098 opens a second port that
 // sends everything on to this one, as a server that moved to https does.
 //
@@ -63,6 +69,7 @@ if (!fs.existsSync(VIDEO)) {
 // What the server sends when it converts: a playlist of fragmented MP4 pieces, H.264 and HEVC, as
 // Jellyfin makes them. Needs ffmpeg; without it, everything plays as it is.
 const HLS = {};
+const HLS_OUT = ['-c:a', 'aac', '-ac', '2', '-f', 'hls', '-hls_segment_type', 'fmp4', '-hls_time', '3', '-hls_playlist_type', 'vod', '-master_pl_name', 'master.m3u8'];
 const ffmpeg = ['ffmpeg', '/opt/homebrew/bin/ffmpeg'].find((x) => spawnSync(x, ['-version'], { stdio: 'ignore' }).status === 0);
 for (const [name, video] of Object.entries({
   h264: ['-c:v', 'libx264', '-preset', 'veryfast', '-pix_fmt', 'yuv420p'],
@@ -72,10 +79,49 @@ for (const [name, video] of Object.entries({
   if (ffmpeg && !fs.existsSync(path.join(dir, 'master.m3u8'))) {
     fs.mkdirSync(dir, { recursive: true });
     console.log(`Generating a converted ${name} stream with ffmpeg…`);
-    const out = ['-g', '72', '-c:a', 'aac', '-ac', '2', '-f', 'hls', '-hls_segment_type', 'fmp4', '-hls_time', '3', '-hls_playlist_type', 'vod', '-master_pl_name', 'master.m3u8'];
-    spawnSync(ffmpeg, ['-y', '-loglevel', 'error', '-i', VIDEO, '-map', '0:v:0', '-map', '0:a:0', ...video, ...out, 'main.m3u8'], { cwd: dir, stdio: 'inherit' });
+    spawnSync(ffmpeg, ['-y', '-loglevel', 'error', '-i', VIDEO, '-map', '0:v:0', '-map', '0:a:0', ...video, '-g', '72', ...HLS_OUT, 'main.m3u8'], { cwd: dir, stdio: 'inherit' });
   }
   if (fs.existsSync(path.join(dir, 'master.m3u8'))) HLS[name] = dir;
+}
+
+// Files with several sound tracks, each a tone of its own, to hear which one plays: English is 220 Hz
+// (its commentary 440), Japanese 330.
+const withSound = (name, tracks) => {
+  const file = path.join(ROOT, name);
+  if (ffmpeg && !fs.existsSync(file)) {
+    console.log(`Generating ${name} with ffmpeg…`);
+    const each = (f) => tracks.flatMap(f);
+    const tones = each((t) => ['-f', 'lavfi', '-i', `sine=f=${t.tone}:d=${DURATION}`]);
+    const sound = each((t, i) => ['-map', `${i + 1}`, `-c:a:${i}`, t.codec, `-ac:a:${i}`, `${t.channels}`, `-metadata:s:a:${i}`, `language=${t.language}`]);
+    spawnSync(ffmpeg, ['-y', '-loglevel', 'error', '-i', VIDEO, ...tones, '-map', '0:v:0', '-c:v', 'copy', ...sound, '-strict', '-2', file], { stdio: 'inherit' });
+  }
+  return file;
+};
+const TRACKS = withSound('tracks.mkv', [
+  { tone: 220, codec: 'eac3', channels: 6, language: 'eng' },
+  { tone: 330, codec: 'aac', channels: 2, language: 'jpn' },
+  { tone: 440, codec: 'dca', channels: 6, language: 'eng' },
+]);
+const LANGUAGES = withSound('languages.mkv', [
+  { tone: 330, codec: 'aac', channels: 2, language: 'jpn' },
+  { tone: 220, codec: 'aac', channels: 2, language: 'eng' },
+]);
+// And converted: the same picture with the sound that was asked for.
+for (const [name, file, track] of [['h264-jpn', LANGUAGES, 0], ['h264-commentary', TRACKS, 2]]) {
+  const dir = path.join(ROOT, `hls-${name}`);
+  if (HLS.h264 && fs.existsSync(file) && !fs.existsSync(path.join(dir, 'master.m3u8'))) {
+    fs.mkdirSync(dir, { recursive: true });
+    console.log(`Generating a converted ${name} stream with ffmpeg…`);
+    spawnSync(ffmpeg, ['-y', '-loglevel', 'error', '-i', path.join(HLS.h264, 'main.m3u8'), '-i', file, '-map', '0:v:0', '-map', `1:a:${track}`, '-c:v', 'copy', ...HLS_OUT, 'main.m3u8'], { cwd: dir, stdio: 'inherit' });
+  }
+  if (fs.existsSync(path.join(dir, 'master.m3u8'))) HLS[name] = dir;
+}
+
+// A picture phones and browsers have no decoder for.
+const MPEG2 = path.join(ROOT, 'mpeg2.mkv');
+if (ffmpeg && !fs.existsSync(MPEG2)) {
+  console.log('Generating mpeg2.mkv with ffmpeg…');
+  spawnSync(ffmpeg, ['-y', '-loglevel', 'error', '-i', VIDEO, '-map', '0:v:0', '-map', '0:a:0', '-c:v', 'mpeg2video', '-q:v', '6', '-c:a', 'copy', MPEG2], { stdio: 'inherit' });
 }
 
 const srtTime = (s) => {
@@ -170,12 +216,108 @@ const cast = (i) => [
 
 const streams = (hdr = true) => [
   { Index: 0, Type: 'Video', Codec: hdr ? 'hevc' : 'h264', Width: hdr ? 3840 : 1920, Height: hdr ? 2160 : 1080, VideoRange: hdr ? 'HDR' : 'SDR', VideoRangeType: hdr ? 'HDR10' : 'SDR', IsDefault: true },
-  { Index: 1, Type: 'Audio', Codec: hdr ? 'truehd' : 'eac3', Language: 'eng', DisplayTitle: hdr ? 'English - Dolby TrueHD Atmos 7.1' : 'English - Dolby Digital+ 5.1', Profile: hdr ? 'Dolby TrueHD + Dolby Atmos' : '', Channels: hdr ? 8 : 6, IsDefault: true },
+  { Index: 1, Type: 'Audio', Codec: hdr ? 'truehd' : 'aac', Language: 'eng', DisplayTitle: hdr ? 'English - Dolby TrueHD Atmos 7.1' : 'English - AAC - 5.1', Profile: hdr ? 'Dolby TrueHD + Dolby Atmos' : 'LC', Channels: hdr ? 8 : 6, IsDefault: true },
   { Index: 2, Type: 'Subtitle', Codec: 'subrip', Language: 'eng', DisplayTitle: 'English - SRT - External', IsExternal: true },
   { Index: 3, Type: 'Subtitle', Codec: 'subrip', Language: 'chi', DisplayTitle: 'Chinese - SRT - External', IsExternal: true },
   { Index: 4, Type: 'Subtitle', Codec: 'ass', Language: 'eng', DisplayTitle: 'English Styled - ASS - External', IsExternal: true },
   { Index: 5, Type: 'Audio', Codec: 'aac', Language: 'jpn', DisplayTitle: 'Japanese - AAC - Stereo', Channels: 2 },
 ];
+/**
+ * The movies whose file has the sound their details say: one with a track most players can't decode
+ * first, and one in two languages, for someone who set the second as the one to hear.
+ */
+const OWN_SOUND = {
+  'After the Rain': {
+    file: TRACKS,
+    hears: 1,
+    audio: [
+      { Codec: 'eac3', Language: 'eng', DisplayTitle: 'English - Dolby Digital+ - 5.1', Channels: 6, IsDefault: true },
+      { Codec: 'aac', Language: 'jpn', DisplayTitle: 'Japanese - AAC - Stereo', Channels: 2 },
+      { Codec: 'dts', Language: 'eng', Title: 'Commentary', DisplayTitle: 'Commentary - English - DTS - 5.1', Channels: 6 },
+    ],
+  },
+  'Saltwater Hymn': {
+    file: LANGUAGES,
+    hears: 2,
+    audio: [
+      { Codec: 'aac', Language: 'jpn', DisplayTitle: 'Japanese - AAC - Stereo', Channels: 2, IsDefault: true },
+      { Codec: 'aac', Language: 'eng', DisplayTitle: 'English - AAC - Stereo', Channels: 2 },
+    ],
+  },
+};
+const ownSound = (id, name) => {
+  const own = OWN_SOUND[name];
+  if (!own || !fs.existsSync(own.file)) return undefined;
+  const [video, ...rest] = streams(false);
+  const subtitles = rest.filter((s) => s.Type === 'Subtitle');
+  return {
+    ...source(id, 'Default', false),
+    ...(REAL_SIZES && { Size: fs.statSync(own.file).size }),
+    MediaStreams: [video, ...own.audio.map((s) => ({ Type: 'Audio', ...s })), ...subtitles].map((s, Index) => ({ ...s, Index })),
+    DefaultAudioStreamIndex: own.hears,
+    DefaultSubtitleStreamIndex: own.audio.length + 1,
+  };
+};
+/** The file behind a title. */
+const fileOf = (id) => {
+  const file = slow.files.get(id) ?? OWN_SOUND[items.get(id)?.Name]?.file;
+  return file && fs.existsSync(file) ? file : VIDEO;
+};
+const TYPES = { '.mkv': 'video/x-matroska', '.webm': 'video/webm', '.avi': 'video/x-msvideo', '.ts': 'video/mp2t' };
+const typeOf = (file) => TYPES[path.extname(file)] ?? 'video/mp4';
+/** What ffprobe finds in a file, in Jellyfin's words. */
+const describe = (id, file) => {
+  const found = JSON.parse(execFileSync(ffmpeg.replace(/ffmpeg$/, 'ffprobe'), ['-v', 'error', '-show_streams', '-show_format', '-of', 'json', file]));
+  const kinds = { video: 'Video', audio: 'Audio', subtitle: 'Subtitle' };
+  const MediaStreams = found.streams.map((s) => ({
+    Index: s.index,
+    Type: kinds[s.codec_type] ?? 'Data',
+    Codec: s.codec_name,
+    Profile: s.profile,
+    Language: s.tags?.language,
+    Title: s.tags?.title,
+    DisplayTitle: [s.tags?.language, s.codec_name.toUpperCase(), s.channel_layout].filter(Boolean).join(' - '),
+    Channels: s.channels,
+    IsDefault: !!s.disposition?.default,
+    ...(s.codec_type === 'video' && { Width: s.width, Height: s.height, BitDepth: /1[02]/.test(s.pix_fmt) ? 10 : 8, VideoRange: 'SDR', VideoRangeType: 'SDR' }),
+  }));
+  return {
+    RunTimeTicks: Math.round(found.format.duration * TICKS),
+    MediaSources: [
+      {
+        ...source(id, 'Default', false),
+        Container: path.extname(file).slice(1),
+        Size: Number(found.format.size),
+        Bitrate: Number(found.format.bit_rate),
+        MediaStreams,
+        DefaultAudioStreamIndex: MediaStreams.find((s) => s.Type === 'Audio')?.Index,
+        DefaultSubtitleStreamIndex: -1,
+      },
+    ],
+  };
+};
+/** The converted stream's sound: that of the track asked for, where the file's tracks differ. */
+const soundOf = (id, m, audio) => {
+  const s = m.MediaStreams.find((x) => x.Type === 'Audio' && x.Index === (audio ?? m.DefaultAudioStreamIndex));
+  return !OWN_SOUND[items.get(id)?.Name] ? '' : s?.Title ? '-commentary' : s?.Language === 'jpn' ? '-jpn' : '';
+};
+/** Whether a player that sent this profile plays a file with these streams as it is, listening to `audio`. */
+/** Whether a profile's conditions for a codec hold, by Jellyfin's own rule: what isn't known counts as fine. */
+const meets = (conditions, s) =>
+  conditions.every(({ Condition, Property, Value }) => {
+    const is = { VideoBitDepth: s.BitDepth, Width: s.Width, Height: s.Height, VideoProfile: s.Profile, VideoRangeType: s.VideoRangeType }[Property];
+    if (is == null || is === 'Unknown') return true;
+    const any = Value.toLowerCase().split('|').includes(String(is).toLowerCase());
+    return Condition === 'LessThanEqual' ? is <= Number(Value) : Condition === 'NotEquals' ? !any : Condition === 'Equals' || Condition === 'EqualsAny' ? any : true;
+  });
+const playsAsIs = (profile, m, audio) => {
+  const sound = m.MediaStreams.find((s) => s.Type === 'Audio' && s.Index === (audio ?? m.DefaultAudioStreamIndex));
+  const picture = m.MediaStreams.find((s) => s.Type === 'Video');
+  const has = (list, x) => !list || !x || list.split(',').includes(x);
+  if (!profile) return true;
+  const fits = (profile.CodecProfiles || []).filter((p) => p.Type === 'Video' && p.Codec === picture?.Codec).every((p) => meets(p.Conditions, picture));
+  return fits && (profile.DirectPlayProfiles || []).some((p) => p.Type === 'Video' && has(p.Container, m.Container) && has(p.VideoCodec, picture?.Codec) && has(p.AudioCodec, sound?.Codec));
+};
 const source = (id, name = 'Default', hdr = true) => ({
   Id: id,
   Name: name,
@@ -227,7 +369,7 @@ MOVIES.forEach(([Name, ProductionYear, OfficialRating, CommunityRating, Overview
     BackdropImageTags: ['b'],
     PrimaryImageAspectRatio: 2 / 3,
     Chapters: ['Opening', 'The Letter', 'Crossing', 'What the Tide Left', 'Home'].map((Name, k) => ({ StartPositionTicks: k * 36 * TICKS, Name })),
-    MediaSources: twoVersions ? [source(Id, '4K HDR', true), source(`${Id}-1080`, '1080p', false)] : [source(Id, 'Default', i % 2 === 0)],
+    MediaSources: twoVersions ? [source(Id, '4K HDR', true), source(`${Id}-1080`, '1080p', false)] : [ownSound(Id, Name) ?? source(Id, 'Default', i % 2 === 0)],
     _palette: PALETTE[i % PALETTE.length],
   });
 });
@@ -578,7 +720,18 @@ function nextUpFor(seriesId, resumable) {
 }
 
 // Set while it runs, at /mock (see the top of this file).
-const slow = { latency: 0, fail: [], junk: [], replaced: [], kbps: DOWNLOAD_KBPS };
+const slow = { latency: 0, fail: [], junk: [], files: new Map(), replaced: [], kbps: DOWNLOAD_KBPS };
+/** Titles as they were before they became another file ("m-4:mpeg2.mkv"). */
+const usual = new Map();
+const swapFiles = (list) => {
+  for (const [id, was] of usual) Object.assign(items.get(id), was);
+  slow.files = new Map(list.map((x) => x.split(':')).map(([id, name]) => [id, path.join(ROOT, path.basename(name))]));
+  for (const [id, file] of slow.files) {
+    const it = items.get(id);
+    usual.set(id, usual.get(id) ?? { MediaSources: it.MediaSources, RunTimeTicks: it.RunTimeTicks });
+    Object.assign(it, describe(id, file));
+  }
+};
 
 const server = http.createServer(async (req, res) => {
   const url = new URL(req.url, `http://${req.headers.host}`);
@@ -590,9 +743,14 @@ const server = http.createServer(async (req, res) => {
     slow.latency = Number(q.get('latency') || 0);
     slow.fail = (q.get('fail') || '').split(',').filter(Boolean);
     slow.junk = (q.get('junk') || '').split(',').filter(Boolean);
+    try {
+      swapFiles((q.get('file') || '').split(',').filter(Boolean));
+    } catch (e) {
+      return send(res, 400, { error: `ffprobe couldn't read that: ${e.message}` });
+    }
     slow.replaced = (q.get('replaced') || '').split(',').filter(Boolean);
     slow.kbps = Number(q.get('kbps') || DOWNLOAD_KBPS);
-    return send(res, 200, slow);
+    return send(res, 200, { ...slow, files: [...slow.files] });
   }
   const picture = parts[0] === 'Items' && parts[2] === 'Images';
   if (slow.latency) await new Promise((r) => setTimeout(r, picture ? slow.latency / 2 : slow.latency));
@@ -708,9 +866,11 @@ const server = http.createServer(async (req, res) => {
     const ask = await readBody(req);
     // The file actually served (sample.mkv) is H.264 + AAC, which browsers play as is, so say it
     // can play directly, as a real server does when the player's DeviceProfile allows it. "Low Tide"
-    // always has to be converted (to HEVC), and so does anything asked for that way (to H.264).
+    // always has to be converted (to HEVC), and so does anything asked for that way (to H.264). Files
+    // whose sound is what they say go by the profile, like everything on a real server.
     // External subtitles get the address to fetch them from, as Jellyfin gives them (the Android app uses it).
-    const kind = it.Name === 'Low Tide' ? 'hevc' : ask.EnableDirectPlay === false ? 'h264' : undefined;
+    const asIs = fileOf(it.Id) === VIDEO || playsAsIs(ask.DeviceProfile, it.MediaSources[0], ask.AudioStreamIndex);
+    const kind = it.Name === 'Low Tide' ? 'hevc' : ask.EnableDirectPlay === false || !asIs ? `h264${soundOf(it.Id, it.MediaSources[0], ask.AudioStreamIndex)}` : undefined;
     const converted = kind && ask.EnableTranscoding !== false ? HLS[kind] && kind : undefined;
     log(`playback item=${it.Id} audio=${ask.AudioStreamIndex} sub=${ask.SubtitleStreamIndex}${converted ? ` converted to ${converted}` : ''}`);
     const MediaSources = it.MediaSources.map((m) => ({
@@ -773,6 +933,8 @@ const server = http.createServer(async (req, res) => {
     const kind = parts[2] || 'Start';
     log(`${kind.padEnd(8)} item=${b.ItemId} pos=${((b.PositionTicks || 0) / TICKS).toFixed(1)}s paused=${b.IsPaused} audio=${b.AudioStreamIndex} sub=${b.SubtitleStreamIndex} method=${b.PlayMethod}`);
     const it = items.get(b.ItemId);
+    // Starting a title that was watched makes it one that's being watched.
+    if (it && kind === 'Start') Object.assign(ud(b.ItemId), { Played: false, LastPlayedDate: iso(Date.now()) });
     if (it && (kind === 'Progress' || kind === 'Stopped')) {
       const u = ud(b.ItemId);
       u.LastPlayedDate = iso(Date.now());
@@ -793,21 +955,23 @@ const server = http.createServer(async (req, res) => {
       res.writeHead(200, { 'Content-Type': 'video/x-matroska', 'Content-Length': 65_536, ...CORS });
       return res.end(randomBytes(65_536));
     }
-    const size = fs.statSync(VIDEO).size;
+    const file = fileOf(parts[1]);
+    const size = fs.statSync(file).size;
     const m = /bytes=(\d*)-(\d*)/.exec(req.headers.range || '');
     if (m) {
       const start = m[1] ? Number(m[1]) : 0;
       const end = m[2] ? Math.min(Number(m[2]), size - 1) : size - 1;
-      res.writeHead(206, { 'Content-Type': 'video/x-matroska', 'Content-Range': `bytes ${start}-${end}/${size}`, 'Content-Length': end - start + 1, 'Accept-Ranges': 'bytes', ...CORS });
-      return fs.createReadStream(VIDEO, { start, end }).pipe(res);
+      res.writeHead(206, { 'Content-Type': typeOf(file), 'Content-Range': `bytes ${start}-${end}/${size}`, 'Content-Length': end - start + 1, 'Accept-Ranges': 'bytes', ...CORS });
+      return fs.createReadStream(file, { start, end }).pipe(res);
     }
-    res.writeHead(200, { 'Content-Type': 'video/x-matroska', 'Content-Length': size, 'Accept-Ranges': 'bytes', ...CORS });
-    return fs.createReadStream(VIDEO).pipe(res);
+    res.writeHead(200, { 'Content-Type': typeOf(file), 'Content-Length': size, 'Accept-Ranges': 'bytes', ...CORS });
+    return fs.createReadStream(file).pipe(res);
   }
   // The original file, for downloads (the server checks the account may download). Like the real one,
   // it goes on from the middle only while the file is the one the download began with (If-Range).
   if (parts[0] === 'Items' && parts[2] === 'Download') {
-    const size = fs.statSync(VIDEO).size;
+    const file = fileOf(parts[1]);
+    const size = fs.statSync(file).size;
     const modified = new Date(Date.UTC(2026, 0, slow.replaced.includes(parts[1]) ? 2 : 1)).toUTCString();
     const range = /bytes=(\d+)-/.exec(req.headers.range || '');
     const same = !req.headers['if-range'] || req.headers['if-range'] === modified;
@@ -818,9 +982,9 @@ const server = http.createServer(async (req, res) => {
       res.writeHead(416, { 'Content-Range': `bytes */${size}`, ...CORS });
       return res.end();
     }
-    const head = { 'Content-Type': 'video/x-matroska', 'Content-Length': size - start, 'Accept-Ranges': 'bytes', 'Last-Modified': modified, 'Content-Disposition': `attachment; filename="${parts[1]}.mkv"`, ...CORS };
+    const head = { 'Content-Type': typeOf(file), 'Content-Length': size - start, 'Accept-Ranges': 'bytes', 'Last-Modified': modified, 'Content-Disposition': `attachment; filename="${parts[1]}${path.extname(file)}"`, ...CORS };
     res.writeHead(start ? 206 : 200, start ? { ...head, 'Content-Range': `bytes ${start}-${size - 1}/${size}` } : head);
-    const stream = fs.createReadStream(VIDEO, { start });
+    const stream = fs.createReadStream(file, { start });
     if (!slow.kbps) return stream.pipe(res);
     // Sends a slice every 100 ms at the set speed.
     stream.pause();
@@ -850,7 +1014,8 @@ const server = http.createServer(async (req, res) => {
     return fs.existsSync(font) && parts[4] === '0' ? send(res, 200, fs.readFileSync(font), 'font/woff2') : send(res, 404);
   }
   if (parts[0] === 'Videos' && parts[3] === 'Subtitles') {
-    const file = { 2: 'en.srt', 3: 'zh.srt', 4: 'styled.ass' }[parts[4]];
+    const track = items.get(parts[1])?.MediaSources?.[0].MediaStreams.find((s) => s.Type === 'Subtitle' && s.Index === Number(parts[4]));
+    const file = track && (track.Codec === 'ass' ? 'styled.ass' : track.Language === 'chi' ? 'zh.srt' : 'en.srt');
     if (!file) return send(res, 404);
     log(`subtitle item=${parts[1]} index=${parts[4]}`);
     return send(res, 200, fs.readFileSync(path.join(ROOT, file)), file.endsWith('.ass') ? 'text/x-ssa; charset=utf-8' : 'application/x-subrip; charset=utf-8');

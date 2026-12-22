@@ -121,6 +121,6 @@ export const mediaUrl = (e: DownloadEntry, file: string) => `marquee-media://dl/
 export function savedItem(e: DownloadEntry): Item {
   return {
     ...e.item,
-    UserData: { ...(e.item?.UserData || {}), PlaybackPositionTicks: e.positionTicks, PlayedPercentage: undefined, Played: e.played },
+    UserData: { ...(e.item?.UserData || {}), PlaybackPositionTicks: e.positionTicks, Played: e.played },
   };
 }

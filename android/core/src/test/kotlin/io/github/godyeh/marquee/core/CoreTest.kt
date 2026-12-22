@@ -100,13 +100,41 @@ class FormatTest {
         assertEquals(listOf("4K", "Dolby Vision", "HEVC", "DD+", "5.1", "CC"), mediaBadges(src))
     }
 
+    /** The progress line, "left" and Resume all go by where playing it really carries on. */
     @Test fun progress() {
-        val it = Item(runTimeTicks = 1000, userData = UserData(playbackPositionTicks = 250))
-        assertEquals(25.0, progressPct(it), 0.001)
+        fun left(at: Long, of: Long? = 6000) = Item(runTimeTicks = of?.times(TICKS_PER_SECOND), userData = UserData(playbackPositionTicks = at * TICKS_PER_SECOND))
+        assertEquals(25.0, progressPct(left(1500)), 0.001)
+        assertEquals("1h 15m left", remaining(left(1500)))
+        assertTrue(left(1500).inProgress)
+        // In its first half minute, at its very end, never started, or of unknown length.
+        for (it in listOf(left(20), left(5995), left(0), Item(runTimeTicks = 1000), left(1500, null))) {
+            assertEquals(0.0, progressPct(it), 0.0)
+            assertEquals("", remaining(it))
+        }
+        assertEquals("2021", cardMeta(left(20).copy(type = "Movie", productionYear = 2021), landscape = true))
+        assertEquals("1h 15m left", cardMeta(left(1500).copy(type = "Movie", productionYear = 2021), landscape = true))
     }
 }
 
 class PlaybackRulesTest {
+    @Test fun aTrackInPlaceOfOneThisPhoneCannotPlay() {
+        fun audio(i: Int, codec: String, language: String?, channels: Int, title: String? = null) =
+            MediaStream(index = i, type = "Audio", codec = codec, language = language, channels = channels, title = title)
+        val tracks = listOf(
+            audio(1, "truehd", "eng", 8), audio(2, "aac", "eng", 2, "Director’s Commentary"), audio(3, "aac", "en", 2),
+            audio(4, "ac3", "eng", 6), audio(5, "aac", "jpn", 2), audio(6, "dts", "jpn", 6), audio(7, "dts", "fre", 6),
+        )
+        val plays = { s: MediaStream -> s.codec == "aac" || s.codec == "ac3" }
+        // The same language, however it's written, in the fullest sound.
+        assertEquals(4, standIn(tracks, 1, plays))
+        assertEquals(3, standIn(tracks, 1) { it.codec == "aac" })
+        assertEquals(5, standIn(tracks, 6, plays))
+        // Never another language, nor someone talking over the film.
+        assertEquals(null, standIn(tracks, 7, plays))
+        assertEquals(null, standIn(tracks.take(2), 1, plays))
+        assertEquals(null, standIn(tracks, null, plays))
+    }
+
     private val streams = listOf(
         MediaStream(index = 1, type = "Audio", language = "eng"),
         MediaStream(index = 2, type = "Audio", language = "jpn"),
@@ -156,6 +184,27 @@ class PlaybackRulesTest {
         assertFalse("VideoBitDepth" in conds("hevc"))
         assertEquals("8", conds("h264")["VideoBitDepth"]) // no 10-bit H.264 decoder
         assertFalse(profiles.any { it["Codec"]!!.jsonPrimitive.content == "av1" }) // not decodable here
+    }
+
+    @Test fun aDownloadPlaysByTheSameRulesAsAStream() {
+        val caps = DeviceCaps(
+            setOf("h264", "hevc", "mpeg4"), setOf("aac"),
+            maxSize = mapOf("hevc" to DeviceCaps.Size(1920, 1088)), tenBit = setOf("hevc"), refuses = mapOf("mpeg4" to setOf("Advanced Simple Profile")),
+        )
+        fun video(codec: String?, profile: String? = null, height: Int? = 1080, bits: Int? = 8, range: String? = "SDR") =
+            caps.plays(MediaStream(type = "Video", codec = codec, profile = profile, width = height?.let { it * 16 / 9 }, height = height, bitDepth = bits, videoRangeType = range))
+        assertTrue(video("h264", "High") && video("hevc", bits = 10, range = "HDR10") && video(null) && video("h264", height = null, bits = null, range = null))
+        assertFalse(video("hevc", height = 2160)) // larger than its decoder takes
+        assertFalse(video("h264", bits = 10))
+        assertFalse(video("hevc", bits = 10, range = "DOVI")) // nothing to fall back to
+        assertFalse(video("mpeg2video"))
+        assertTrue(video("mpeg4", "Simple Profile"))
+        assertFalse(video("mpeg4", "Advanced Simple Profile"))
+        assertTrue(caps.plays(MediaStream(type = "Audio", codec = "aac")) && !caps.plays(MediaStream(type = "Audio", codec = "eac3")))
+
+        val mpeg4 = deviceProfile(caps)["CodecProfiles"]!!.jsonArray.map { it.jsonObject }.first { it["Codec"]!!.jsonPrimitive.content == "mpeg4" }
+        val refused = mpeg4["Conditions"]!!.jsonArray.map { it.jsonObject }.first { it["Property"]!!.jsonPrimitive.content == "VideoProfile" }
+        assertEquals("NotEquals" to "Advanced Simple Profile", refused["Condition"]!!.jsonPrimitive.content to refused["Value"]!!.jsonPrimitive.content)
     }
 
     @Test fun thumbnailTiles() {

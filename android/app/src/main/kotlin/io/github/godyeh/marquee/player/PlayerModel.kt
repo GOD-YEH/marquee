@@ -80,6 +80,7 @@ import io.github.godyeh.marquee.core.previousChapter
 import io.github.godyeh.marquee.core.segmentAt
 import io.github.godyeh.marquee.core.segmentsFrom
 import io.github.godyeh.marquee.core.span
+import io.github.godyeh.marquee.core.standIn
 import io.github.godyeh.marquee.core.streamPlan
 import io.github.godyeh.marquee.core.thumbsFor
 import io.github.godyeh.marquee.core.trackName
@@ -167,6 +168,7 @@ class PlayerModel(app: Application) : AndroidViewModel(app) {
     var bufferedMs by mutableLongStateOf(0L)
         private set
 
+    /** [NO_SOUND] when it plays without. */
     var audioIndex by mutableStateOf<Int?>(null)
         private set
     /** -1 = subtitles off. */
@@ -265,6 +267,10 @@ class PlayerModel(app: Application) : AndroidViewModel(app) {
     private var convert = Convert.Needed
     /** The download that's playing, when it plays from the phone. */
     private var local: DownloadEntry? = null
+    /** The download of what's on, if there is one, and its file: it plays from the phone whenever the phone can play it. */
+    private var saved: Pair<DownloadEntry, File>? = null
+    /** The server had no answer when it was opened, so there's no use in asking it to convert something at once. */
+    private var alone = false
     /** The server has heard that it started. */
     private var started = false
     private var segments = emptyList<Segment>()
@@ -296,6 +302,11 @@ class PlayerModel(app: Application) : AndroidViewModel(app) {
     private data class Plays(val audio: Int?, val subtitle: Int, val convert: Convert)
 
     private var plays: Plays? = null
+
+    /** Tracks that were chosen and couldn't be had: the keys that step through them go on from there. */
+    private data class Tried(val audio: Int?, val subtitle: Int?)
+
+    private var tried: Tried? = null
     /** When other tracks were chosen; 0 once they've played for a moment. */
     private var chosenAt = 0L
 
@@ -397,6 +408,7 @@ class PlayerModel(app: Application) : AndroidViewModel(app) {
         card = p?.card
         item = null
         source = null
+        saved = null
         chapters = emptyList()
         thumbs = null
         next = null
@@ -409,6 +421,7 @@ class PlayerModel(app: Application) : AndroidViewModel(app) {
         playSessionId = null
         convert = Convert.Needed
         plays = null
+        tried = null
         moved = false
         heldMs = p?.positionMs ?: 0L
         positionMs = heldMs ?: 0L
@@ -458,12 +471,15 @@ class PlayerModel(app: Application) : AndroidViewModel(app) {
                 graph.downloads.ready()
                 // A download plays from the phone, with or without a connection; the server, if it
                 // answers in time, brings the latest details (resume point, watched).
-                fun saved(id: String) = graph.downloads.playable(id)?.takeIf { (e, _) -> req.mediaSourceId == null || req.mediaSourceId == e.sourceId }
-                val here = saved(req.itemId)
+                fun find(id: String) = graph.downloads.playable(id)?.takeIf { (e, _) -> req.mediaSourceId == null || req.mediaSourceId == e.sourceId }
+                val here = find(req.itemId)
+                // It was gone a moment ago, so it isn't asked for the details; it may be back by now.
+                val gone = graph.connection.offline
                 val given = if (here != null) details(jf, req.itemId) ?: here.first.item else jf.item(req.itemId, DETAILS)
                 val online = !graph.connection.offline && given !== here?.first?.item
                 val it = resolvePlayable(jf, given)
-                val onPhone = here ?: saved(it.id)
+                val onPhone = here ?: find(it.id)
+                saved = onPhone
 
                 item = it
                 playerTitles(it).let { (name, under) -> title = name; line = under }
@@ -485,8 +501,14 @@ class PlayerModel(app: Application) : AndroidViewModel(app) {
                 rememberTracks(audio = req.rememberAudio, subtitle = req.rememberSubtitle)
 
                 findExtras(jf, it, online)
-                if (onPhone != null) playLocal(jf, it, onPhone.first, onPhone.second, online)
-                else stream(jf, it, req.mediaSourceId ?: first?.id)
+                if (onPhone == null) return@launch stream(jf, it, req.mediaSourceId ?: first?.id)
+                // Sound this phone can't play is often in the file in another form too.
+                if (req.audioIndex == null && first != null && !decodes(soundIn(first))) audioIndex = standIn(first.fileAudio, audioIndex, ::decodes) ?: audioIndex
+                // Where it isn't, and for a picture it can't show, the server converts the title if it's there.
+                val stuck = !playsFrom(onPhone.first)
+                if (stuck && (online || gone) && attempt { withTimeoutOrNull(LOCAL_DETAILS_MS) { stream(jf, it, first?.id) } } != null) return@launch
+                alone = !online || stuck
+                playLocal(jf, it, onPhone.first, onPhone.second, online)
             } catch (e: CancellationException) {
                 throw e
             } catch (e: Exception) {
@@ -552,7 +574,7 @@ class PlayerModel(app: Application) : AndroidViewModel(app) {
                 ?: throw IllegalStateException("This title has no playable file.")
             if (how != Convert.Needed && src.transcodingUrl == null) throw IllegalStateException("This phone can’t play this as it is, and the server didn’t offer to convert it.")
 
-            val before = playSessionId.takeIf { plan?.method == PlayMethod.Transcode }
+            if (info.playSessionId != playSessionId) freeConverter()
             local = null
             source = src
             plan = streamPlan(jf, it.id, src, info.playSessionId)
@@ -567,15 +589,25 @@ class PlayerModel(app: Application) : AndroidViewModel(app) {
                 .apply { if (address.isHls) setMimeType(MimeTypes.APPLICATION_M3U8) }
                 .build()
             play(media, OkHttpDataSource.Factory(graph.ok).setDefaultRequestProperties(mapOf("Authorization" to jf.authorization)), Patience { lost = true })
-            // The server can stop converting the one before.
-            if (before != null && before != info.playSessionId) graph.appScope.launch { jf.stopConverting(before) }
             return
         }
     }
 
+    /** Another stream takes over: the server can stop converting the one that's on. */
+    private fun freeConverter() {
+        val jf = jf ?: return
+        val session = playSessionId.takeIf { plan?.method == PlayMethod.Transcode } ?: return
+        graph.appScope.launch { jf.stopConverting(session) }
+    }
+
+    private fun decodes(s: MediaStream?) = s == null || graph.caps.plays(s)
+    private fun soundIn(src: MediaSource?) = src?.fileAudio?.firstOrNull { it.index == audioIndex }
+    private fun playsFrom(e: DownloadEntry) = decodes(soundIn(e.source)) && decodes(e.source?.videoStream)
+
     /** Plays a download from the phone's storage, with the subtitles saved beside it. */
     private fun playLocal(jf: Jellyfin, it: Item, e: DownloadEntry, file: File, online: Boolean) {
         val src = e.source ?: throw IllegalStateException("This download has no video.")
+        freeConverter()
         source = src
         plan = StreamPlan(file.toUri().toString(), PlayMethod.DirectPlay, false)
         playSessionId = null
@@ -670,7 +702,7 @@ class PlayerModel(app: Application) : AndroidViewModel(app) {
         heldMs = now()
         moved = moved || it != null && positionMs > 0
         convert = Convert.Needed
-        load(if (it == null) req else req.copy(itemId = it.id, audioIndex = audioIndex, subtitleIndex = subtitleIndex, rememberAudio = false, rememberSubtitle = false))
+        load(if (it == null) req else req.copy(itemId = it.id, audioIndex = audioIndex.takeIf { i -> i != NO_SOUND }, subtitleIndex = subtitleIndex, rememberAudio = false, rememberSubtitle = false))
     }
 
     // ---- When something goes wrong
@@ -697,7 +729,14 @@ class PlayerModel(app: Application) : AndroidViewModel(app) {
             }
             // The sound's way out broke (headphones that went away, say): a new one usually works.
             e.errorCode in 5_000..5_999 && again() -> load(now())
-            else -> anotherWay(e)
+            else -> anotherWay(
+                decoding = e.errorCode in 4_000..5_999,
+                why = when {
+                    e.errorCode == PlaybackException.ERROR_CODE_IO_BAD_HTTP_STATUS -> "The server stopped sending the video."
+                    local != null -> "This phone couldn’t play the downloaded file (error ${e.errorCode})."
+                    else -> "This phone couldn’t play the video (error ${e.errorCode})."
+                },
+            )
         }
     }
 
@@ -711,23 +750,32 @@ class PlayerModel(app: Application) : AndroidViewModel(app) {
         return true
     }
 
-    /** The video didn't play this way: back to the tracks that did, or the server converts it, or it's over. */
-    private fun anotherWay(e: PlaybackException) {
+    /**
+     * A picture this phone has no decoder for is no error to the player, which leaves it out: sound
+     * over black. The server can convert it.
+     */
+    private fun noPicture() {
+        heldMs = now()
+        player.stop()
+        loading = true
+        val why = if (local != null) "This phone can’t show this download’s format. It plays from the server when you’re connected." else "This phone can’t show this video’s format."
+        if (local != null && alone) fail(why, lost = true) else anotherWay(decoding = true, why)
+    }
+
+    /** The video didn't play this way ([why]): back to the tracks that did, or the server converts it, or it's over. */
+    private fun anotherWay(decoding: Boolean, why: String) {
         val jf = jf
         val it = item ?: return
-        val decoding = e.errorCode in 4_000..5_999
-        val why = when {
-            e.errorCode == PlaybackException.ERROR_CODE_IO_BAD_HTTP_STATUS -> "The server stopped sending the video."
-            local != null -> "This phone couldn’t play the downloaded file (error ${e.errorCode})."
-            else -> "This phone couldn’t play the video (error ${e.errorCode})."
-        }
         if (undoTracks()) {
             say("Couldn’t switch. $why")
             // The tracks of a converted stream are the server's work; any others are all in the file.
-            if (plan?.method != PlayMethod.Transcode) return load(now())
+            if (plan?.method != PlayMethod.Transcode && convert == Convert.Needed) return load(now())
         } else when {
             // A download that won't play may still come from the server, as it is or converted.
-            local != null -> convert = if (decoding) Convert.All else Convert.Needed
+            local != null -> {
+                convert = if (decoding) Convert.All else Convert.Needed
+                saved = null
+            }
             // The server forgot the stream it was converting (it restarted, say): it can make another.
             plan?.method == PlayMethod.Transcode && !decoding && again() -> Unit
             convert == Convert.All -> return fail(why)
@@ -753,6 +801,7 @@ class PlayerModel(app: Application) : AndroidViewModel(app) {
         val subtitle = was.subtitle != subtitleIndex
         plays = null
         if (!audio && !subtitle) return false
+        tried = Tried(audioIndex.takeIf { audio }, subtitleIndex.takeIf { subtitle })
         audioIndex = was.audio
         subtitleIndex = was.subtitle
         convert = was.convert
@@ -974,16 +1023,25 @@ class PlayerModel(app: Application) : AndroidViewModel(app) {
      */
     private fun applyTracks() {
         val src = source ?: return
-        val groups = player.currentTracks.groups
+        val tracks = player.currentTracks
+        val groups = tracks.groups
         if (groups.isEmpty()) return
+        if (tracks.containsType(C.TRACK_TYPE_VIDEO) && !tracks.isTypeSupported(C.TRACK_TYPE_VIDEO, true)) return noPicture()
         val b = player.trackSelectionParameters.buildUpon()
 
+        var silent = false
         if (plan?.method != PlayMethod.Transcode) {
-            val chosen = src.audioStreams.filter { it.isExternal != true }.let { embedded -> match(groups.filter { it.type == C.TRACK_TYPE_AUDIO }, embedded, audioIndex) }
-            // Not one this phone can play: the server converts the sound.
-            if (chosen != null && !chosen.isTrackSupported(0) && convert == Convert.Needed) return restream(Convert.Container)
-            if (chosen != null) b.setOverrideForType(TrackSelectionOverride(chosen.mediaTrackGroup, 0))
+            val chosen = soundGroup(src, audioIndex)
+            val plays = chosen?.isTrackSupported(0) != false
+            if (plays && chosen != null) b.setOverrideForType(TrackSelectionOverride(chosen.mediaTrackGroup, 0))
+            // Not one this phone can play: the server converts it. No other is heard in its place meanwhile.
+            if (!plays && convert == Convert.Needed) {
+                if (local != null && this.plays == null && alone) return makeDo()
+                restream(Convert.Container)
+            }
+            silent = !plays || audioIndex == NO_SOUND
         }
+        b.setTrackTypeDisabled(C.TRACK_TYPE_AUDIO, silent)
 
         val sub = src.subtitleStreams.firstOrNull { it.index == subtitleIndex }
         val text = groups.filter { it.type == C.TRACK_TYPE_TEXT }
@@ -1006,6 +1064,20 @@ class PlayerModel(app: Application) : AndroidViewModel(app) {
         if (params != player.trackSelectionParameters) player.trackSelectionParameters = params
     }
 
+    /** The player's track for the sound at [index]. */
+    private fun soundGroup(src: MediaSource, index: Int?): Tracks.Group? =
+        match(player.currentTracks.groups.filter { it.type == C.TRACK_TYPE_AUDIO }, src.fileAudio, index)
+
+    /** A download whose sound this phone can't play, without a server to convert it: the same sound from another track, or the picture alone. */
+    private fun makeDo() {
+        val src = source ?: return
+        audioIndex = standIn(src.fileAudio, audioIndex) { soundGroup(src, it.index)?.isTrackSupported(0) == true } ?: NO_SOUND
+        convert = Convert.Needed
+        plays = Plays(audioIndex, subtitleIndex, convert)
+        if (audioIndex == NO_SOUND) say("This phone can’t play this sound without the server")
+        applyTracks()
+    }
+
     /** The player's track for the stream at [index]: by its place among the others, or by its number when some aren't in the player's list. */
     private fun match(groups: List<Tracks.Group>, streams: List<MediaStream>, index: Int?): Tracks.Group? {
         val i = streams.indexOfFirst { it.index == index }
@@ -1018,6 +1090,7 @@ class PlayerModel(app: Application) : AndroidViewModel(app) {
     private fun burnedIn(s: MediaStream?) = s?.deliveryMethod == "Encode"
 
     fun setAudio(index: Int) {
+        tried = null
         if (index == audioIndex) return
         audioIndex = index
         rememberTracks(audio = true)
@@ -1025,6 +1098,7 @@ class PlayerModel(app: Application) : AndroidViewModel(app) {
     }
 
     fun setSubtitle(index: Int) {
+        tried = null
         if (index == subtitleIndex) return
         val before = subtitleList.firstOrNull { it.index == subtitleIndex }
         val after = subtitleList.firstOrNull { it.index == index }
@@ -1038,8 +1112,20 @@ class PlayerModel(app: Application) : AndroidViewModel(app) {
         // Still opening: it opens with these.
         if (plan == null) return
         chosenAt = SystemClock.elapsedRealtime()
-        // Whether the sound has to be converted is a new question for every track.
-        if (ask) restream(if (convert == Convert.Container) Convert.Needed else convert) else applyTracks()
+        val it = item
+        val jf = jf
+        val (entry, file) = saved ?: (null to null)
+        when {
+            !ask -> applyTracks()
+            // Back to the download, now that this phone can play what's chosen from it.
+            it != null && jf != null && entry != null && file != null && playsFrom(entry) -> {
+                loader?.cancel()
+                convert = Convert.Needed
+                playLocal(jf, it, entry, file, online = true)
+            }
+            // Whether the sound has to be converted is a new question for every track.
+            else -> restream(if (convert == Convert.Container) Convert.Needed else convert)
+        }
         if (started) report(PlaybackEvent.Progress, "timeupdate")
     }
 
@@ -1061,7 +1147,8 @@ class PlayerModel(app: Application) : AndroidViewModel(app) {
                     say("Couldn’t switch. $why")
                     plays = Plays(audioIndex, subtitleIndex, convert)
                     applyTracks()
-                } else fail(why, lost = unreached(e))
+                } else if (local != null && heldMs == null) makeDo()
+                else fail(why, lost = unreached(e))
             }
         }
     }
@@ -1069,7 +1156,7 @@ class PlayerModel(app: Application) : AndroidViewModel(app) {
     fun cycleAudio() {
         val list = audioList
         if (list.size < 2) return say("Only one audio track")
-        val i = (list.indexOfFirst { it.index == audioIndex } + 1) % list.size
+        val i = (list.indexOfFirst { it.index == (tried?.audio ?: audioIndex) } + 1) % list.size
         setAudio(list[i].index)
         say("Audio: ${list.nameAt(i)}")
     }
@@ -1077,7 +1164,7 @@ class PlayerModel(app: Application) : AndroidViewModel(app) {
     fun cycleSubtitles() {
         val list = subtitleList
         if (list.isEmpty()) return say("No subtitles")
-        val i = list.indexOfFirst { it.index == subtitleIndex } + 1
+        val i = list.indexOfFirst { it.index == (tried?.subtitle ?: subtitleIndex) } + 1
         setSubtitle(list.getOrNull(i)?.index ?: -1)
         say(if (i < list.size) "Subtitles: ${list.nameAt(i)}" else "Subtitles off")
     }
@@ -1274,7 +1361,7 @@ class PlayerModel(app: Application) : AndroidViewModel(app) {
                 "Picture", videoSize.takeIf { it.width > 0 }?.let { "${it.width}×${it.height}" },
                 picture?.codec?.let { "source ${codecName(it)} ${picture.width ?: ""}×${picture.height ?: ""}" },
             ),
-            line("Audio", codecName(sound?.codec, sound?.profile), channelsName(sound?.channels), languageName(sound?.language)) ?: "Audio: default",
+            line("Audio", codecName(sound?.codec, sound?.profile), channelsName(sound?.channels), languageName(sound?.language)) ?: if (audioIndex == NO_SOUND) "Audio: none" else "Audio: default",
             line("File", src?.container, src?.bitrate?.let { String.format(Locale.US, "%.1f Mbps", it / 1e6) }),
             String.format(Locale.US, "Buffered ahead: %.1f s", (bufferedMs - positionMs).coerceAtLeast(0) / 1000.0),
             counters?.let { "Dropped frames: ${it.droppedBufferCount} of ${it.renderedOutputBufferCount + it.droppedBufferCount}" },
@@ -1309,7 +1396,7 @@ class PlayerModel(app: Application) : AndroidViewModel(app) {
             isPaused = paused,
             isMuted = muted,
             playMethod = plan?.method?.wire ?: PlayMethod.DirectPlay.wire,
-            audioStreamIndex = audioIndex,
+            audioStreamIndex = audioIndex.takeIf { it != NO_SOUND },
             subtitleStreamIndex = subtitleIndex,
             eventName = eventName,
         )
@@ -1327,12 +1414,15 @@ class PlayerModel(app: Application) : AndroidViewModel(app) {
     }
 
     private companion object {
+        /** A download plays without its sound: this phone can't play it, and there's no server to convert it. */
+        const val NO_SOUND = -1
+
         const val TAG = "MarqueePlayer"
         const val DETAILS = "$ITEM_FIELDS,Chapters,Trickplay"
         const val TICK_MS = 250L
         const val REPORT_MS = 10_000L
 
-        /** How long a download waits for the server's latest details. */
+        /** How long a download waits for the server: for its latest details, and for sound this phone can't play. */
         const val LOCAL_DETAILS_MS = 4_000L
 
         /** Seeks closer together than this add up. */

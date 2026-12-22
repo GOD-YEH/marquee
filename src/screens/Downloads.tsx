@@ -1,5 +1,5 @@
 import { memo, useCallback, useEffect, useRef, useState } from 'react';
-import { episodeLabel } from '../api/jellyfin';
+import { episodeLabel, progressPct } from '../api/jellyfin';
 import { useApp, useShown, useTitle } from '../ctx';
 import { downloadLine, formatBytes, fraction, isActive, isComing, needsHelp, sortDownloads } from '../../electron/downloadRules';
 import { carryOn } from '../../electron/playerInfo';
@@ -115,8 +115,7 @@ const DownloadRow = memo(function DownloadRow({ e, perSecond, openMenu }: { e: D
   const { play } = useApp();
   const onMenu = (x: number, y: number) => openMenu({ id: e.itemId, x, y });
   const { title, sub } = names(e);
-  const runtime = Number(e.item?.RunTimeTicks) || 0;
-  const watched = e.played ? 100 : runtime > 0 ? Math.min(100, (e.positionTicks / runtime) * 100) : 0;
+  const watched = progressPct(savedItem(e));
   const done = e.state === 'done';
   const line = downloadLine(e, perSecond);
   const f = fraction(e);
@@ -147,7 +146,7 @@ const DownloadRow = memo(function DownloadRow({ e, perSecond, openMenu }: { e: D
       <div className="dl-art">
         {/* Without artwork the picture stays blank: the title is right beside it. */}
         <Img art={e.art ? { src: mediaUrl(e, e.art) } : undefined} alt="" fallback="" wide />
-        {done && watched > 0 && !e.played && (
+        {done && watched > 0 && (
           <div className="progress">
             <div style={{ width: `${watched}%` }} />
           </div>

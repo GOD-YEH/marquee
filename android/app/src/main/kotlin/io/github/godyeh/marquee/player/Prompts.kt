@@ -4,6 +4,7 @@ import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.SizeTransform
 import androidx.compose.animation.core.LinearEasing
+import androidx.compose.animation.core.animateDpAsState
 import androidx.compose.animation.core.animateFloat
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.infiniteRepeatable
@@ -74,6 +75,8 @@ import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.Dp
+import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.em
@@ -282,9 +285,11 @@ internal val Heading = TextStyle(fontSize = MqType.Overlay.cap, fontWeight = Fon
 
 /** A word about what just changed: at the top in the middle, or where the finger is for a double tap. */
 @Composable
-internal fun BoxScope.Notes(model: PlayerModel, frame: Frame) {
+internal fun BoxScope.Notes(model: PlayerModel, frame: Frame, beside: Dp) {
     val note = model.note
-    val stays = LocalAccessibilityManager.current?.calculateRecommendedTimeoutMillis(NOTE_MS, containsIcons = false, containsText = true, containsControls = false) ?: NOTE_MS
+    // As long as it takes to read (PlayerOverlay.tsx).
+    val reading = NOTE_MS + ((note?.text?.length ?: 0) - 20).coerceAtLeast(0) * 60L
+    val stays = LocalAccessibilityManager.current?.calculateRecommendedTimeoutMillis(reading, containsIcons = false, containsText = true, containsControls = false) ?: reading
     LaunchedEffect(note?.id) {
         if (note == null) return@LaunchedEffect
         delay(stays)
@@ -292,9 +297,10 @@ internal fun BoxScope.Notes(model: PlayerModel, frame: Frame) {
     }
     val drop = with(LocalDensity.current) { if (LocalReducedMotion.current) 0 else 8.dp.roundToPx() }
     val top = rememberLast(note?.takeIf { it.side == 0 })
+    val aside = animateDpAsState(beside / 2, if (LocalReducedMotion.current) snap() else MqMotion.moving(MqMotion.base), label = "aside")
     AnimatedVisibility(
         note?.side == 0,
-        Modifier.align(Alignment.TopCenter).padding(top = 22.dp + frame.edges.top),
+        Modifier.align(Alignment.TopCenter).offset { IntOffset(-aside.value.roundToPx(), 0) }.padding(top = 22.dp + frame.edges.top),
         enter = fadeIn(MqMotion.arriving(MqMotion.base)) + slideInVertically(MqMotion.arriving(MqMotion.base)) { -drop },
         exit = fadeOut(MqMotion.fading()),
         label = "note",
@@ -302,7 +308,7 @@ internal fun BoxScope.Notes(model: PlayerModel, frame: Frame) {
         Text(
             top?.text.orEmpty(), color = Over.text, fontSize = MqType.Overlay.xs, fontWeight = FontWeight.SemiBold, style = Digits, maxLines = 2, textAlign = TextAlign.Center,
             modifier = Modifier
-                .widthIn(max = frame.width * 0.7f)
+                .widthIn(max = (frame.width - beside) * 0.7f)
                 .clip(RoundedCornerShape(16.dp))
                 .background(Over.solid)
                 .padding(horizontal = 16.dp, vertical = 7.dp)

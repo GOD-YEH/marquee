@@ -15,9 +15,14 @@
 // minutes; only a file the browser can't decode is handed to the server to convert.
 //
 // Differences a browser forces:
-// - Switching audio, or turning on a picture-based subtitle (PGS, VobSub),
-//   restarts the stream at the same moment, because the server has to remux
-//   or burn the subtitle in. Text subtitles switch instantly.
+// - A browser plays the first sound track it can decode and offers no way to
+//   choose another, so for any other the server repackages the file. The Mac app
+//   and Safari do let the page choose, at once and without the server.
+// - What it can't decode it leaves out without an error (sound that's silent, a
+//   picture that's black), so that is looked for here.
+// - Turning on a picture-based subtitle (PGS, VobSub) restarts the stream at the
+//   same moment, because the server has to burn it in. Text subtitles switch
+//   instantly.
 // - Text subtitles are fetched as WebVTT and drawn by the page (see
 //   Subtitles in PlayerHost.tsx), so size, colour, outline, position and delay
 //   all work, and they lift above the controls like on desktop.
@@ -29,7 +34,7 @@ import type { LocalMedia, OverlayCommand, OverlayState, PictureMode, PictureMode
 // HDR video: a canvas can only show it in standard range, so it isn't upscaled or given a picture mode.
 import { channelsName, codecName, languageName, streamTrack, trackNotice } from '../../electron/names';
 import { blankState as sharedBlankState, carryOn, chapterAt, chapterFrom, followsOn, isHdr, previewOf, ReportQueue, Superseded, TICKS, titles, trickplayFor } from '../../electron/playerInfo';
-import { audioChoice, pickAudio, pickSub, subChoice, trackAfter, type AudioChoice, type SubChoice, type TrackMemory } from '../../electron/tracks';
+import { audioChoice, pickAudio, pickSub, placeInFile, standIn, subChoice, trackAfter, type AudioChoice, type SubChoice, type TrackMemory } from '../../electron/tracks';
 import { parseAssText, parseVtt, type Cue } from './vtt';
 import { segmentAt, segmentKey, segmentsFrom, skipLabel, skippedLabel, type Segment, type SkipPrefs } from '../../electron/segments';
 import { Upscaler, type UpscaleStatus, type UpscaleView } from './upscaler';
@@ -73,6 +78,13 @@ const RECONNECTING = 'Reconnecting…';
 /** The system's media keys and lock-screen controls the player answers. */
 const MEDIA_ACTIONS: MediaSessionAction[] = ['play', 'pause', 'seekbackward', 'seekforward', 'seekto', 'nexttrack', 'stop'];
 
+/** The `audioIndex` of a download that plays without sound: this player can't decode it, and there's no server to convert it. */
+const NO_SOUND = -1;
+
+/** A video element whose sound tracks the page can choose among: in the Mac app (electron/main.ts asks for it) and Safari. */
+type Video = HTMLVideoElement & { audioTracks?: ArrayLike<{ enabled: boolean; language: string }> };
+const PICKS_SOUND = 'audioTracks' in HTMLMediaElement.prototype;
+
 type Method = 'DirectPlay' | 'Transcode';
 
 interface Current {
@@ -98,8 +110,12 @@ interface Current {
   forceTranscode: boolean;
   /** The tracks that have played, and whether converted: gone back to when newly chosen ones can't be. */
   plays?: { audio?: number; sub?: number; converted: boolean };
+  /** Tracks that were chosen and couldn't be had: the keys that step through them go on from there. */
+  tried?: { audio?: number; sub?: number };
   /** The file has played here as it is: other tracks don't have to be converted because the last ones were. */
   playsAsIs?: boolean;
+  /** The file's sound tracks can't be told apart here, so the server has to send a chosen one. */
+  mixedUp?: boolean;
   /** Whether the playing stream has a subtitle burned into the picture. */
   burnedIn: boolean;
   /** The downloaded copy on this computer (Mac app), played instead of the server's. */
@@ -334,7 +350,7 @@ export class WebPlayer {
       VolumeLevel: Math.round(this.state.volume),
       CanSeek: true,
       PlayMethod: c.method,
-      AudioStreamIndex: c.audioIndex,
+      AudioStreamIndex: c.audioIndex === NO_SOUND ? undefined : c.audioIndex,
       SubtitleStreamIndex: c.subtitleIndex ?? -1,
       ...extra,
     };
@@ -451,7 +467,7 @@ export class WebPlayer {
   }
 
   /**
-   * Plays the downloaded file. A browser engine can't open every file (some codecs, some MKVs): then
+   * Plays the downloaded file. A browser engine can't show every file (some codecs, some MKVs): then
    * the server's stream plays instead when it answers, and otherwise it says so.
    */
   private async loadLocal(c: Current, at: number, seq: number): Promise<void> {
@@ -473,6 +489,7 @@ export class WebPlayer {
     video.src = local.url;
     try {
       await withTimeout(opening.done, 20_000, 'The downloaded file didn’t open.');
+      if (lacksPicture(c, video)) throw new Error('Its picture can’t be shown here.');
     } catch {
       if (seq !== this.loadSeq) return;
       c.playingLocal = false;
@@ -494,6 +511,10 @@ export class WebPlayer {
    * in use, and plays it (unless it was paused, and is only being opened again).
    */
   private async begin(c: Current, video: HTMLVideoElement, at: number, seq: number): Promise<void> {
+    if (c.method === 'DirectPlay' && !this.takeSound(c, video)) {
+      c.mixedUp = true;
+      return this.load(c, c.at);
+    }
     // hls.js starts at the right place by itself, unless the user has seeked since.
     if (this.hls ? Math.abs(c.at - at) > 0.5 : c.at > 0) video.currentTime = c.at;
     this.applyPictureProps();
@@ -544,27 +565,50 @@ export class WebPlayer {
     window.clearTimeout(this.stallTimer);
     // The stream this one replaces: the server can stop converting it.
     this.freeConverter(c);
-    const defaultAudio = c.source?.DefaultAudioStreamIndex ?? (c.source?.MediaStreams || []).find((x: any) => x.Type === 'Audio')?.Index;
-    // A browser can't switch audio tracks inside a file, so another track means the server remuxes it.
-    const otherAudio = c.audioIndex != null && defaultAudio != null && c.audioIndex !== defaultAudio;
-    // A download plays from this computer, unless it needs the server (another audio track, a file
-    // the browser engine couldn't open, or a failure mid-video).
-    if (c.local?.url && !c.forceTranscode && !otherAudio) return this.loadLocal(c, at, seq);
+    // A download plays from this computer, unless it needs the server: for sound this player can't
+    // take from the file, for a file it couldn't open, or after a failure mid-video.
+    const local = !!c.local?.url && !c.forceTranscode;
+    // Sound it can't decode is often in the file in another form too. (Not in place of a track picked by hand.)
+    if (local && !c.plays && c.req.audioIndex == null && !hears(soundOf(c))) c.audioIndex = standIn(soundsIn(c.source), c.audioIndex, hears) ?? c.audioIndex;
+    const otherAudio = this.needsServer(c);
+    if (local && !otherAudio) return this.loadLocal(c, at, seq);
     let info: any;
     try {
       info = await this.askServer(c, s, otherAudio);
     } catch (e) {
-      // Without the server a download still plays, with the file's main audio track.
-      if (c.local?.url && otherAudio && !c.forceTranscode) {
-        c.audioIndex = defaultAudio;
-        this.notice('Without a connection, only the main audio track plays');
-        return this.loadLocal(c, at, seq);
-      }
-      throw e;
+      // Tracks chosen while it played: those from before go on (reload).
+      if (!local || c.plays) throw e;
+      // It's only being opened, and there's no server: it plays with the sound this player can take from the file.
+      const sounds = soundsIn(c.source).filter(hears);
+      const chosen = hears(soundOf(c));
+      c.audioIndex = (chosen ? sounds[0]?.Index : standIn(soundsIn(c.source), c.audioIndex, hears)) ?? NO_SOUND;
+      if (seq !== this.loadSeq || this.cur !== c) return;
+      if (chosen) this.notice('Without a connection, only the main audio track plays');
+      else if (c.audioIndex === NO_SOUND) this.notice('Marquee can’t play this sound without the server');
+      return this.loadLocal(c, at, seq);
     }
     c.playingLocal = false;
     if (seq !== this.loadSeq || this.cur !== c) return;
     return this.loadStream(c, at, seq, info, otherAudio);
+  }
+
+  /** Whether the chosen sound can't be had from the file as it is, so the server has to repackage or convert it. */
+  private needsServer(c: Current): boolean {
+    if (c.audioIndex == null || c.audioIndex === NO_SOUND) return false;
+    // By itself a browser takes the first sound track it can decode, whichever the server or the file calls the default.
+    const place = soundsIn(c.source).filter(hears).findIndex((x) => x.Index === c.audioIndex);
+    return place < 0 || (place > 0 && (!PICKS_SOUND || !!c.mixedUp));
+  }
+
+  /** Has the file that's open play the chosen one of its sound tracks, where the page can choose. False when it can't tell which that is. */
+  private takeSound(c: Current, video: Video): boolean {
+    const found = Array.from(video.audioTracks ?? []);
+    if (!found.length || c.audioIndex == null) return true;
+    const sounds = soundsIn(c.source).filter(hears);
+    const place = placeInFile(found, sounds, c.audioIndex);
+    if (place < 0 && c.audioIndex !== NO_SOUND) return sounds[0]?.Index === c.audioIndex;
+    found.forEach((t, i) => t.enabled !== (i === place) && (t.enabled = i === place));
+    return true;
   }
 
   private askServer(c: Current, s: Session, otherAudio: boolean): Promise<any> {
@@ -708,6 +752,7 @@ export class WebPlayer {
 
     try {
       await withTimeout(opening.done, 60_000, 'The server took too long to start the video.');
+      if (!hls && lacksPicture(c, video)) throw new Error(`This ${this.where()} can’t show this video’s format.`);
     } catch (e) {
       if (seq !== this.loadSeq) return;
       // The browser couldn't open what was sent as it is: have the server convert it (Jellyfin's own web app does the same).
@@ -1062,10 +1107,13 @@ export class WebPlayer {
       await this.load(c, at);
     } catch (e: any) {
       if (this.cur !== c) return;
-      if (isUnreachable(e)) return this.reconnect(c.at, true);
+      // A download goes on without the server; it's only the change that can't be made.
+      if (isUnreachable(e) && !c.playingLocal) return this.reconnect(c.at, true);
       const why = e?.message || String(e);
       if (!this.undoTracks(c)) return this.fail(why);
       this.notice(`Couldn’t switch. ${why}`);
+      // Still playing: nothing was taken away yet.
+      if (c.playingLocal && !this.state.loading) return void (c.plays = { audio: c.audioIndex, sub: c.subtitleIndex, converted: c.forceTranscode });
       return this.reload(c.at);
     }
   }
@@ -1076,6 +1124,7 @@ export class WebPlayer {
     c.plays = undefined;
     const [audio, sub] = [was?.audio !== c.audioIndex, (was?.sub ?? -1) !== (c.subtitleIndex ?? -1)];
     if (!was || !(audio || sub)) return false;
+    c.tried = { audio: audio ? c.audioIndex : undefined, sub: sub ? c.subtitleIndex : undefined };
     c.audioIndex = was.audio;
     c.subtitleIndex = was.sub;
     c.forceTranscode = was.converted;
@@ -1219,7 +1268,7 @@ export class WebPlayer {
         break;
       case 'cycle': {
         const list = this.state.tracks.filter((t) => t.type === c.prop);
-        const next = trackAfter(list, c.prop === 'sub' ? cur.subtitleIndex : cur.audioIndex);
+        const next = trackAfter(list, c.prop === 'sub' ? cur.tried?.sub ?? cur.subtitleIndex : cur.tried?.audio ?? cur.audioIndex);
         if (next === undefined) {
           if (cur.source) this.notice(c.prop === 'sub' ? 'No subtitles' : 'Only one audio track');
           break;
@@ -1408,16 +1457,23 @@ export class WebPlayer {
 
   private setAudio(id: number) {
     const c = this.cur;
+    if (c) c.tried = undefined;
     if (!c || c.audioIndex === id) return;
     c.audioIndex = id;
     if (c.playsAsIs) c.forceTranscode = false;
     this.pushState({ tracks: tracksOf(c) });
     this.trackChanged(c, 'audio');
+    // Another track of the file that's playing: at once, with nothing to open again.
+    if (c.method === 'DirectPlay' && !this.opening() && this.video && !this.needsServer(c) && this.takeSound(c, this.video)) {
+      c.plays = { audio: id, sub: c.subtitleIndex, converted: false };
+      return;
+    }
     void this.reload(this.now());
   }
 
   private setSub(id: number) {
     const c = this.cur;
+    if (c) c.tried = undefined;
     if (!c || (c.subtitleIndex ?? -1) === id) return;
     const wasBurnedIn = c.burnedIn;
     c.subtitleIndex = id;
@@ -1549,7 +1605,7 @@ export class WebPlayer {
     return [
       `Playback: ${this.howLine(c)}${c.burnedIn ? ', subtitles burned in' : ''}`,
       `Picture: ${v.videoWidth}×${v.videoHeight}${vs?.Codec ? ` · source ${codecName(vs.Codec)} ${vs.Width ?? ''}×${vs.Height ?? ''}` : ''}`,
-      `Audio: ${as ? [codecName(as.Codec, as.Profile), channelsName(as.Channels), languageName(as.Language)].filter(Boolean).join(' · ') : 'default'}`,
+      `Audio: ${as ? [codecName(as.Codec, as.Profile), channelsName(as.Channels), languageName(as.Language)].filter(Boolean).join(' · ') : c.audioIndex === NO_SOUND ? 'none' : 'default'}`,
       `File: ${[src.Container, src.Bitrate ? `${(src.Bitrate / 1e6).toFixed(1)} Mbps` : ''].filter(Boolean).join(' · ') || 'unknown'}`,
       `Buffered ahead: ${ahead.toFixed(1)} s`,
       q ? `Dropped frames: ${q.droppedVideoFrames} of ${q.totalVideoFrames}` : '',
@@ -1647,6 +1703,15 @@ function bufferedEnd(v: HTMLVideoElement) {
 }
 
 /** Why the <video> failed, in words. `where`: "browser" or "player". */
+/** The sound tracks inside the file, in its order. */
+const soundsIn = (source: any): any[] => (source?.MediaStreams || []).filter((x: any) => x.Type === 'Audio' && !x.IsExternal);
+/** The chosen one, when it's inside the file. */
+const soundOf = (c: Current) => soundsIn(c.source).find((x) => x.Index === c.audioIndex);
+/** Whether this player can decode a sound track of a file. */
+const hears = (x: any) => !x?.Codec || browserProfile().DirectPlayProfiles.some((p) => p.AudioCodec.split(',').includes(String(x.Codec).toLowerCase()));
+/** The file opened, but its picture isn't one this player can show: it would play as sound over black. */
+const lacksPicture = (c: Current, v: HTMLVideoElement) => !v.videoWidth && (c.source?.MediaStreams || []).some((x: any) => x.Type === 'Video');
+
 function mediaError(v: HTMLVideoElement, where: string) {
   const code = v.error?.code;
   if (code === MediaError.MEDIA_ERR_NETWORK) return unreachable('The connection to the server was lost.');
@@ -1721,7 +1786,15 @@ function tracksOf(c: Current): TrackInfo[] {
   return out;
 }
 
-let profileCache: unknown;
+/** What the server is told this player can take (Jellyfin's DeviceProfile). */
+interface Profile {
+  DirectPlayProfiles: { Container: string; Type: 'Video'; VideoCodec: string; AudioCodec: string }[];
+  [part: string]: unknown;
+}
+let profileCache: Profile | undefined;
+
+/** Sound Chromium takes from MKV files (and PCM from MOV) though it has no name for canPlayType to say so. */
+const PCM = ['pcm_s16le', 'pcm_s24le', 'pcm_f32le'];
 
 /**
  * Which kinds of HDR the server may send as they are, per codec (Jellyfin's VideoRangeType), after
@@ -1752,12 +1825,13 @@ export function videoRanges(can: (type: string) => boolean, ua: string, chromium
  * What this browser can play, in Jellyfin's DeviceProfile shape, so the server
  * sends files as they are when it can and converts them (HLS, H.264 + AAC) when it can't.
  */
-export function browserProfile() {
+export function browserProfile(): Profile {
   if (profileCache) return profileCache;
   const v = document.createElement('video');
   const can = (type: string) => v.canPlayType(type) !== '';
   const ua = navigator.userAgent;
   const chromium = /Chrome\//.test(ua) && !/Edge\//.test(ua);
+  const mobile = /Android|iPhone|iPad|iPod|Mobile/i.test(ua);
 
   const mp4Video = [
     can('video/mp4; codecs="avc1.640029"') && 'h264',
@@ -1781,11 +1855,17 @@ export function browserProfile() {
   // Chromium browsers (and newer Firefox) open Matroska files with the codecs above.
   const mkv = can('video/x-matroska') || chromium;
 
-  const direct: Record<string, unknown>[] = [];
-  if (mp4Video.length) direct.push({ Container: 'mp4,m4v,mov', Type: 'Video', VideoCodec: mp4Video.join(','), AudioCodec: audio.join(',') });
+  const direct: Profile['DirectPlayProfiles'] = [];
+  if (mp4Video.length)
+    direct.push({ Container: 'mp4,m4v,mov', Type: 'Video', VideoCodec: mp4Video.join(','), AudioCodec: [...audio, ...(chromium ? PCM : [])].join(',') });
   if (webmVideo.length) direct.push({ Container: 'webm', Type: 'Video', VideoCodec: webmVideo.join(','), AudioCodec: webmAudio.join(',') });
   if (mkv && mp4Video.length)
-    direct.push({ Container: 'mkv', Type: 'Video', VideoCodec: mp4Video.join(','), AudioCodec: audio.filter((a) => a !== 'alac').join(',') });
+    direct.push({
+      Container: 'mkv',
+      Type: 'Video',
+      VideoCodec: mp4Video.join(','),
+      AudioCodec: [...audio.filter((a) => a !== 'alac'), ...(chromium ? ['vorbis', ...PCM] : [])].join(','),
+    });
 
   // What the converted stream may carry as it is. MPEG-TS only takes H.264; fragmented MP4 also takes
   // the newer codecs, so a 4K HEVC film whose sound this browser can't play keeps its picture and
@@ -1821,11 +1901,14 @@ export function browserProfile() {
     ],
     ContainerProfiles: [],
     CodecProfiles: [
-      // Browsers decode 8-bit H.264 only.
+      // 10-bit H.264 (many anime releases) only plays in Chromium on a computer: phones don't decode it, and Safari says it does.
       {
         Type: 'Video',
         Codec: 'h264',
-        Conditions: [{ Condition: 'LessThanEqual', Property: 'VideoBitDepth', Value: '8', IsRequired: false }, rangeIs(ranges.h264)],
+        Conditions: [
+          { Condition: 'LessThanEqual', Property: 'VideoBitDepth', Value: chromium && !mobile && can('video/mp4; codecs="avc1.6e0033"') ? '10' : '8', IsRequired: false },
+          rangeIs(ranges.h264),
+        ],
       },
       { Type: 'Video', Codec: 'hevc', Conditions: [rangeIs(ranges.hevc)] },
       { Type: 'Video', Codec: 'av1', Conditions: [rangeIs(ranges.av1)] },

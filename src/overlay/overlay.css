@@ -972,16 +972,20 @@ html.overlay-mode body {
   top: calc(22px + var(--in-t));
   left: 50%;
   transform: translateX(-50%);
-  height: 32px;
-  padding: 0 16px;
-  border-radius: var(--r-pill);
+  width: max-content;
+  max-width: 70%;
+  min-height: 32px;
+  padding: 7px 16px;
+  border-radius: 16px;
   display: flex;
   align-items: center;
   gap: 8px;
   font-weight: 600;
   font-size: var(--fs-xs);
+  line-height: 1.4;
   font-variant-numeric: tabular-nums;
-  white-space: nowrap;
+  text-align: center;
+  text-wrap: balance;
   pointer-events: none;
   animation: osd-in var(--t-base) var(--ease-out);
 }
@@ -1133,6 +1137,11 @@ html.overlay-mode body {
     max-height: none;
     max-width: none;
     transform-origin: 100% 100%;
+  }
+  /* Over the rest of the picture. */
+  .ov:has(.sheet:not(.leaving)) .ov-osd:not(.left, .right) {
+    left: calc((100% - 368px - var(--in-r)) / 2);
+    max-width: calc((100% - 368px) * 0.7);
   }
 }
 /* Too narrow for one row of controls: the play keys get a row of their own, with the others under them. */

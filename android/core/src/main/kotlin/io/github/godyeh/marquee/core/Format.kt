@@ -33,11 +33,17 @@ fun carryOn(at: Long, length: Long?): Long {
 /** Playing it carries on where it was left, so its button says Resume. */
 val Item.inProgress: Boolean get() = carryOn(resumeTicks, runTimeTicks) > 0
 
+/** How far along a title is, 0 to 100: 0 when playing it starts at its start. */
+fun progressPct(it: Item): Double {
+    val length = it.runTimeTicks?.takeIf { n -> n > 0 } ?: return 0.0
+    return carryOn(it.resumeTicks, length) * 100.0 / length
+}
+
+/** "1h 20m left", or nothing when playing it starts at its start. */
 fun remaining(it: Item): String {
-    val pos = it.resumeTicks
-    val run = it.runTimeTicks ?: return ""
-    if (pos <= 0) return ""
-    return "${formatRuntime(max(1, run - pos))} left"
+    val length = it.runTimeTicks?.takeIf { n -> n > 0 } ?: return ""
+    val at = carryOn(it.resumeTicks, length)
+    return if (at > 0) "${formatRuntime(length - at)} left" else ""
 }
 
 fun episodeLabel(it: Item): String {
@@ -45,15 +51,6 @@ fun episodeLabel(it: Item): String {
     val s = it.parentIndexNumber?.let { n -> "S$n" }.orEmpty()
     val e = it.indexNumber?.let { n -> "E$n" }.orEmpty()
     return if (s.isNotEmpty() && e.isNotEmpty()) "$s · $e" else s + e
-}
-
-/** 0..100 */
-fun progressPct(it: Item): Double {
-    val ud = it.userData ?: return 0.0
-    ud.playedPercentage?.let { p -> if (p > 0) return p }
-    val pos = ud.playbackPositionTicks ?: 0
-    val run = it.runTimeTicks ?: 0
-    return if (pos > 0 && run > 0) pos.toDouble() / run * 100 else 0.0
 }
 
 /** "1 item", "24 items" (with thousands separators). */
@@ -134,8 +131,7 @@ fun cardMeta(it: Item, landscape: Boolean = false): String {
         it.type == "Episode" -> listOf(episodeLabel(it), if (show != null) it.name else "").filter { s -> s.isNotEmpty() }.joinToString(" · ")
         show != null -> listOf(it.name, year).filter { s -> s.isNotEmpty() }.joinToString(" · ")
         it.type == "Person" -> ""
-        landscape && progressPct(it) > 0 -> remaining(it)
-        else -> year
+        else -> (if (landscape) remaining(it) else "").ifEmpty { year }
     }
 }
 

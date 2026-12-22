@@ -117,7 +117,7 @@ class Titles(private val clock: () -> Long = System::nanoTime, private val chang
             (listOf(item) + inside(item)).associate { x ->
                 val now = states[x.id]?.data ?: x.userData ?: UserData()
                 x.id to now.copy(
-                    played = played, playbackPositionTicks = 0, playedPercentage = null,
+                    played = played, playbackPositionTicks = 0,
                     unplayedItemCount = if (played && x.type in GROUPS) 0 else now.unplayedItemCount,
                 )
             }

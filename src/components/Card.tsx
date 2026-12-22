@@ -54,7 +54,7 @@ export function ArtMarks({ item, onPlay }: { item: Item; onPlay?: () => void }) 
       ) : (
         !!left && <span className="badge-count">{left}</span>
       )}
-      {pct > 0 && pct < 100 && (
+      {pct > 0 && (
         <div className="progress">
           <div style={{ width: `${pct}%` }} />
         </div>

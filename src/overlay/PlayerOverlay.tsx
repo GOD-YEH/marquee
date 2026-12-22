@@ -18,7 +18,7 @@ const MAC = typeof document !== 'undefined' && document.documentElement.classLis
 
 /** How long the controls stay after the pointer last moved. */
 const HIDE_AFTER = 2800;
-/** How long a note over the video stays. */
+/** How long a short note over the video stays; a longer one stays as long as it takes to read. */
 const NOTE_MS = 1100;
 /** Seeks this close together count as one, and the note adds them up ("Forward 30 s"). */
 const ADD_UP_MS = 900;
@@ -94,7 +94,7 @@ export default function PlayerOverlay() {
   const flash = useCallback((text: string, side?: Note['side']) => setNote({ text, side, id: Date.now() }), []);
   useEffect(() => {
     if (!note) return;
-    const t = window.setTimeout(() => setNote(null), NOTE_MS);
+    const t = window.setTimeout(() => setNote(null), NOTE_MS + Math.max(0, note.text.length - 20) * 60);
     return () => window.clearTimeout(t);
   }, [note]);
   // Something the player says by itself ("Skipped Intro"): shown once.

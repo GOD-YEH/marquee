@@ -27,7 +27,6 @@ data class Session(
 @Serializable
 data class UserData(
     @SerialName("PlaybackPositionTicks") val playbackPositionTicks: Long? = null,
-    @SerialName("PlayedPercentage") val playedPercentage: Double? = null,
     @SerialName("Played") val played: Boolean? = null,
     @SerialName("IsFavorite") val isFavorite: Boolean? = null,
     @SerialName("UnplayedItemCount") val unplayedItemCount: Int? = null,
@@ -51,6 +50,7 @@ data class MediaStream(
     @SerialName("DeliveryUrl") val deliveryUrl: String? = null,
     @SerialName("Width") val width: Int? = null,
     @SerialName("Height") val height: Int? = null,
+    @SerialName("BitDepth") val bitDepth: Int? = null,
     @SerialName("VideoRange") val videoRange: String? = null,
     @SerialName("VideoRangeType") val videoRangeType: String? = null,
     @SerialName("Channels") val channels: Int? = null,
@@ -78,6 +78,8 @@ data class MediaSource(
     @SerialName("TranscodingSubProtocol") val transcodingSubProtocol: String? = null,
 ) {
     val audioStreams: List<MediaStream> get() = mediaStreams.filter { it.type == "Audio" }
+    /** The sound tracks inside the file, in its order. */
+    val fileAudio: List<MediaStream> get() = audioStreams.filter { it.isExternal != true }
     val subtitleStreams: List<MediaStream> get() = mediaStreams.filter { it.type == "Subtitle" }
     val videoStream: MediaStream? get() = mediaStreams.firstOrNull { it.type == "Video" }
 }

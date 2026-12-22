@@ -5,8 +5,8 @@ import java.util.Locale
 // What's in a file, named the way people know it: languages, codecs, channels and tracks. The same
 // names as on desktop and the web (electron/names.ts).
 
-/** Codes that say there's no one language. */
-private val NOT_LANGUAGES = mapOf("und" to "Unknown", "mis" to "Unknown", "qaa" to "Original", "mul" to "Several languages", "zxx" to "No words")
+/** Codes that say there's no one language. "Undetermined" says nothing at all, so the track goes by its name or number. */
+private val NOT_LANGUAGES = mapOf("und" to "", "mis" to "", "qaa" to "Original", "mul" to "Several languages", "zxx" to "No words")
 
 /** Three-letter codes with a two-letter one, in both spellings: "ger" and "deu" are "de". */
 private val SHORT_CODES: Map<String, String> by lazy {

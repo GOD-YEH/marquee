@@ -381,7 +381,7 @@ private fun DetailHead(given: Item, whole: Boolean, saved: Boolean, places: Deta
             )
         }
         val pct = progressPct(it)
-        if (video && pct > 0 && pct < 100) {
+        if (video && pct > 0) {
             ProgressLine((pct / 100).toFloat(), Modifier.padding(top = MqSpace.sp5).then(if (compact) Modifier else Modifier.width(320.dp)), track = Color.White.copy(alpha = 0.2f))
         }
         if (video && (source != null || waits)) Pickers(sources, source, tracks) { picked = it }

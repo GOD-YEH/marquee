@@ -67,7 +67,7 @@ data class DownloadEntry(
     val source: MediaSource? get() = item.mediaSources.firstOrNull { it.id == sourceId } ?: item.mediaSources.firstOrNull()
 
     /** The title as it was left on this phone. */
-    val asLeft: Item get() = item.copy(userData = (item.userData ?: UserData()).copy(playbackPositionTicks = positionTicks, playedPercentage = null, played = played))
+    val asLeft: Item get() = item.copy(userData = (item.userData ?: UserData()).copy(playbackPositionTicks = positionTicks, played = played))
 
     /** 0–1 while downloading; null when the size isn't known yet. */
     val fraction: Float? get() = if (total > 0) (bytes.toFloat() / total).coerceIn(0f, 1f) else null

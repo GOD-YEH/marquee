@@ -1,5 +1,6 @@
 // Minimal typed Jellyfin REST client used by the renderer.
 import { channelsName, codecName } from '../../electron/names';
+import { carryOn } from '../../electron/playerInfo';
 import type { Session } from '../../electron/types';
 import { fetchJson, isUnreachable, readableError } from '../../electron/http';
 import { reached } from '../reach';
@@ -9,7 +10,6 @@ export type { Session };
 
 export interface UserData {
   PlaybackPositionTicks?: number;
-  PlayedPercentage?: number;
   Played?: boolean;
   IsFavorite?: boolean;
   UnplayedItemCount?: number;
@@ -549,11 +549,16 @@ export function formatRuntime(ticks?: number) {
   return h ? `${h}h ${m}m` : `${m}m`;
 }
 
+/** How far along a title is, 0 to 100: 0 when playing it starts at its start. */
+export function progressPct(it: Item) {
+  const at = carryOn(it);
+  return at && it.RunTimeTicks ? (at / it.RunTimeTicks) * 100 : 0;
+}
+
+/** "1h 20m left", or nothing when playing it starts at its start. */
 export function remaining(it: Item) {
-  const pos = it.UserData?.PlaybackPositionTicks || 0;
-  if (!it.RunTimeTicks || !pos) return '';
-  const left = Math.max(1, it.RunTimeTicks - pos);
-  return `${formatRuntime(left)} left`;
+  const at = carryOn(it);
+  return at && it.RunTimeTicks ? `${formatRuntime(it.RunTimeTicks - at)} left` : '';
 }
 
 const DAY = 86_400_000;
@@ -590,8 +595,7 @@ export function cardLines(it: Item, landscape = false): { title: string; sub: st
   let sub: string;
   if (it.Type === 'Episode') sub = [episodeLabel(it), show ? it.Name : ''].filter(Boolean).join(' · ');
   else if (show) sub = [it.Name, year].filter(Boolean).join(' · ');
-  else if (landscape && progressPct(it) > 0) sub = remaining(it);
-  else sub = year;
+  else sub = (landscape && remaining(it)) || year;
   return { title: show ?? it.Name, sub };
 }
 
@@ -599,14 +603,6 @@ export function cardLines(it: Item, landscape = false): { title: string; sub: st
 export function itemLabel(it: Item) {
   const show = showName(it);
   return show ? `${show} · ${it.Name}` : it.Name;
-}
-
-export function progressPct(it: Item) {
-  const ud = it.UserData;
-  if (!ud) return 0;
-  if (ud.PlayedPercentage) return ud.PlayedPercentage;
-  if (ud.PlaybackPositionTicks && it.RunTimeTicks) return (ud.PlaybackPositionTicks / it.RunTimeTicks) * 100;
-  return 0;
 }
 
 /** Quality badges (4K, HDR, Dolby Vision, Atmos, 5.1 ...) for a media source. */

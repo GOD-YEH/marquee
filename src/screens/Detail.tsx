@@ -183,7 +183,7 @@ function Header({ item, whole }: { item: Saved; whole: boolean }) {
         {video && <DownloadButton item={it} sourceId={source?.Id} />}
       </div>
       {video && <DownloadStatus itemId={it.Id} />}
-      {video && pct > 0 && pct < 100 && (
+      {video && pct > 0 && (
         <div className="progress wide">
           <div style={{ width: `${pct}%` }} />
         </div>
@@ -513,7 +513,6 @@ function EpisodeRow({ episode }: { episode: Item }) {
   const { jf, play, go, openMenu } = useApp();
   const download = useDownload(episode.Id);
   const ep = useCurrent(episode);
-  const pct = progressPct(ep);
   const open = (el: HTMLElement) => go({ name: 'detail', id: ep.Id }, el.querySelector('.episode-art'));
   const press = useMenuPress((x, y) => openMenu(ep, x, y));
   return (
@@ -547,7 +546,7 @@ function EpisodeRow({ episode }: { episode: Item }) {
           {[
             formatRuntime(ep.RunTimeTicks),
             formatDate(ep.PremiereDate),
-            pct > 0 && pct < 100 ? remaining(ep) : '',
+            remaining(ep),
             savedLine(download),
           ]
             .filter(Boolean)

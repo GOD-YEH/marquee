@@ -52,8 +52,8 @@ export function learn(items: Item[], asked: number, everything = false) {
 export function learnDownload(e: DownloadEntry, at: number) {
   const now = state.get(e.itemId);
   if (changing.has(e.itemId) || at < (now?.at ?? 0)) return;
-  const { PlayedPercentage: _, ...rest } = now?.data ?? seen.get(e.itemId)?.UserData ?? e.item?.UserData ?? NONE;
-  put(e.itemId, { ...rest, PlaybackPositionTicks: e.positionTicks, Played: e.played }, at);
+  const data = now?.data ?? seen.get(e.itemId)?.UserData ?? e.item?.UserData ?? NONE;
+  put(e.itemId, { ...data, PlaybackPositionTicks: e.positionTicks, Played: e.played }, at);
 }
 
 /** A title seen before in any list, and whether everything its page shows is there. */
@@ -124,10 +124,12 @@ async function change(next: Map<string, UserData>, send: () => Promise<unknown>)
 
 /** Marks a title, season or show watched or not (which also clears where it was left). */
 export async function setPlayed(jf: Jellyfin, item: Item, played: boolean) {
-  const mark = (it: Item): UserData => {
-    const { PlayedPercentage: _, ...rest } = state.get(it.Id)?.data ?? it.UserData ?? NONE;
-    return { ...rest, Played: played, PlaybackPositionTicks: 0, ...(isGroup(it) && played && { UnplayedItemCount: 0 }) };
-  };
+  const mark = (it: Item): UserData => ({
+    ...(state.get(it.Id)?.data ?? it.UserData ?? NONE),
+    Played: played,
+    PlaybackPositionTicks: 0,
+    ...(isGroup(it) && played && { UnplayedItemCount: 0 }),
+  });
   await change(new Map([item, ...inside(item)].map((it) => [it.Id, mark(it)])), () => jf.setPlayed(item.Id, played));
   // How many are left in the season and the show is the server's to say.
   await refreshTitles(jf, [item.Id]).catch(() => undefined);

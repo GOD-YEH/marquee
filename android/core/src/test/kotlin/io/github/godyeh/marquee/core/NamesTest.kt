@@ -7,7 +7,7 @@ class NamesTest {
     @Test fun languages() {
         val said = mapOf(
             "jpn" to "Japanese", "ja" to "Japanese", "JPN" to "Japanese", "chi" to "Chinese", "zho" to "Chinese", "ger" to "German", "deu" to "German",
-            "rum" to "Romanian", "yue" to "Cantonese", "pt-BR" to "Portuguese (Brazil)", "zh_Hans" to "Chinese (Simplified)", "und" to "Unknown",
+            "rum" to "Romanian", "yue" to "Cantonese", "pt-BR" to "Portuguese (Brazil)", "zh_Hans" to "Chinese (Simplified)", "und" to "",
             "qaa" to "Original", "xyz" to "XYZ", "" to "",
         )
         said.forEach { (code, name) -> assertEquals(code, name, languageName(code)) }
@@ -34,6 +34,7 @@ class NamesTest {
         assertEquals(TrackName("English", "SRT · Forced · External"), trackName(MediaStream(language = "en", codec = "subrip", isForced = true, isExternal = true, title = "movie.en.srt"), 1))
         assertEquals(TrackName("Signs", "PGS"), trackName(MediaStream(title = "Signs", codec = "PGSSUB"), 3))
         assertEquals(TrackName("Track 3", ""), trackName(MediaStream(), 3))
+        assertEquals(TrackName("Track 2", "AAC Stereo"), trackName(MediaStream(language = "und", codec = "aac", channels = 2), 2))
         assertEquals("English · SRT · SDH", trackName(MediaStream(language = "eng", codec = "subrip", isHearingImpaired = true), 1).line)
         // What the name already says isn't said twice.
         assertEquals(TrackName("English", "Surround 5.1 · DD"), trackName(MediaStream(language = "eng", title = "Surround 5.1", codec = "ac3", channels = 6), 1))

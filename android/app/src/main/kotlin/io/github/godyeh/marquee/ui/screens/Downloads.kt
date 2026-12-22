@@ -53,6 +53,7 @@ import io.github.godyeh.marquee.core.downloadLine
 import io.github.godyeh.marquee.core.episodeLabel
 import io.github.godyeh.marquee.core.formatBytes
 import io.github.godyeh.marquee.core.inProgress
+import io.github.godyeh.marquee.core.progressPct
 import io.github.godyeh.marquee.core.sortDownloads
 import io.github.godyeh.marquee.player.PlayRequest
 import io.github.godyeh.marquee.ui.LocalApp
@@ -145,8 +146,7 @@ private fun DownloadRow(e: DownloadEntry, modifier: Modifier, onMore: () -> Unit
     val title = if (it.type == "Episode") it.seriesName ?: it.name else it.name
     val line = downloadLine(e, app.graph.downloads.perSecond)
     val sub = if (it.type == "Episode") listOf(episodeLabel(it), it.name).filter { s -> s.isNotEmpty() }.joinToString(" · ") else it.productionYear?.toString()
-    val runtime = it.runTimeTicks ?: 0L
-    val watched = if (!e.played && runtime > 0) (e.positionTicks.toFloat() / runtime).coerceIn(0f, 1f) else 0f
+    val watched = (progressPct(it) / 100).toFloat()
     Pressable(
         onClick = { if (e.done) nav.play(it) else onMore() },
         label = listOfNotNull(title, sub, line).joinToString(", "),

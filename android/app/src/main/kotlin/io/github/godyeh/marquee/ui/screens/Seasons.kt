@@ -51,7 +51,6 @@ import io.github.godyeh.marquee.core.formatBytes
 import io.github.godyeh.marquee.core.formatDate
 import io.github.godyeh.marquee.core.formatRuntime
 import io.github.godyeh.marquee.core.isDownloadable
-import io.github.godyeh.marquee.core.progressPct
 import io.github.godyeh.marquee.core.remaining
 import io.github.godyeh.marquee.ui.Choices
 import io.github.godyeh.marquee.ui.Load
@@ -256,9 +255,8 @@ private fun EpisodeRow(episode: Item) {
     val nav = LocalNav.current
     val layout = LocalMqLayout.current
     val ep = app.titles.current(episode)
-    val pct = progressPct(ep)
     val line = listOfNotNull(
-        formatRuntime(ep.runTimeTicks), formatDate(ep.premiereDate), if (pct > 0 && pct < 100) remaining(ep) else null, savedLine(app.graph.downloads.entry(ep.id)),
+        formatRuntime(ep.runTimeTicks), formatDate(ep.premiereDate), remaining(ep), savedLine(app.graph.downloads.entry(ep.id)),
     ).filter { it.isNotEmpty() }.joinToString(" · ")
     val art = remember(jf, episode) { jf.primary(episode, 640) }
     val spot = rememberArtSpot(ep.id, art, corner = 10.dp)

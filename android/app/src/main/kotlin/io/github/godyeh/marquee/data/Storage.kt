@@ -189,6 +189,7 @@ object DeviceCapsProbe {
     private val VIDEO = mapOf(
         "video/avc" to "h264",
         "video/hevc" to "hevc",
+        "video/x-vnd.on2.vp8" to "vp8",
         "video/x-vnd.on2.vp9" to "vp9",
         "video/av01" to "av1",
         "video/mp4v-es" to "mpeg4",
@@ -200,6 +201,8 @@ object DeviceCapsProbe {
         "audio/opus" to "opus",
         "audio/vorbis" to "vorbis",
         "audio/flac" to "flac",
+        "audio/alac" to "alac",
+        "audio/mpeg-l2" to "mp2",
         "audio/ac3" to "ac3",
         "audio/eac3" to "eac3",
         "audio/eac3-joc" to "eac3",
@@ -220,6 +223,13 @@ object DeviceCapsProbe {
         "av1" to setOf(0x2, 0x1000, 0x2000), // Main10, Main10HDR10, Main10HDR10Plus
     )
 
+    /** Profiles few decoders take: the server's names for them, and what a decoder that does says it takes. */
+    private val UNUSUAL = mapOf(
+        // Most XviD and DivX films. A decoder for the simple profile drops their frames or fails.
+        "mpeg4" to mapOf("Advanced Simple Profile" to 0x8000), // MPEG4ProfileAdvancedSimple
+        "h264" to mapOf("High 4:2:2" to 0x20, "High 4:4:4 Predictive" to 0x40), // AVCProfileHigh422, AVCProfileHigh444
+    )
+
     private fun hardware(info: MediaCodecInfo): Boolean =
         if (Build.VERSION.SDK_INT >= 29) info.isHardwareAccelerated
         else !info.name.lowercase().let { it.startsWith("omx.google.") || it.startsWith("c2.android.") || it.startsWith("c2.google.") }
@@ -229,6 +239,7 @@ object DeviceCapsProbe {
         val audio = linkedSetOf("aac", "mp3", "flac", "opus", "vorbis") // ExoPlayer decodes these in software
         val dolbyVision = mutableSetOf<Int>()
         val tenBit = mutableSetOf<String>()
+        val refuses = UNUSUAL.mapValues { it.value.keys.toMutableSet() }
         // The largest picture per codec: hardware decoders' when there are any (a software decoder
         // may take 4K but can't keep up with it), else software ones'.
         val hard = mutableMapOf<String, DeviceCaps.Size>()
@@ -246,6 +257,7 @@ object DeviceCapsProbe {
                     video += codec
                     if (caps == null) continue
                     if (caps.profileLevels.any { it.profile in TEN_BIT[codec].orEmpty() }) tenBit += codec
+                    for (pl in caps.profileLevels) UNUSUAL[codec]?.forEach { (name, profile) -> if (pl.profile == profile) refuses[codec]?.remove(name) }
                     caps.videoCapabilities?.let { vc ->
                         val size = DeviceCaps.Size(vc.supportedWidths.upper, vc.supportedHeights.upper)
                         (if (hardware(info)) hard else soft).merge(codec, size, bigger)
@@ -254,6 +266,6 @@ object DeviceCapsProbe {
             }
         }
         if ("pcm_s16le" in audio) audio += listOf("pcm_s24le", "pcm_s16be")
-        return DeviceCaps(video, audio, dolbyVision = dolbyVision, maxSize = soft + hard, tenBit = tenBit)
+        return DeviceCaps(video, audio, dolbyVision = dolbyVision, maxSize = soft + hard, tenBit = tenBit, refuses = refuses)
     }
 }

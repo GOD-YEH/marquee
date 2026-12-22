@@ -97,7 +97,7 @@ fun ArtMarks(item: Item, modifier: Modifier = Modifier) {
             }
         }
         val pct = progressPct(item)
-        if (!item.played && pct > 0 && pct < 100) ProgressLine((pct / 100).toFloat(), Modifier.align(Alignment.BottomCenter).padding(10.dp))
+        if (pct > 0) ProgressLine((pct / 100).toFloat(), Modifier.align(Alignment.BottomCenter).padding(10.dp))
     }
 }
 

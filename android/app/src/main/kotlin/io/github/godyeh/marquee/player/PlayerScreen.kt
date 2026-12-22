@@ -115,7 +115,8 @@ fun PlayerScreen(model: PlayerModel, levels: Levels, inPip: Boolean, settled: Bo
         val lines = animateFloatAsState(if (rememberHeld(scrubbing, 150)) 0f else 1f, MqMotion.fading(), label = "lines")
 
         Picture(model, zoom, lift, lines, hidden = hidePicture)
-        // Beside the sheet on a phone held sideways, so a style can be judged while it's chosen.
+        // A phone held sideways: the sheet's share of the picture. The lines stay beside it, so a style
+        // can be judged while it's chosen, and so do the notes.
         val beside = if (here && frame.short && model.sheet != null) frame.sheetWidth + 24.dp + edges.right else 0.dp
         // Far more black under the picture than a film's own bars (a window held upright): the lines stay
         // with the picture there, as the styled ones do, and don't go to the bottom of the window.
@@ -135,7 +136,7 @@ fun PlayerScreen(model: PlayerModel, levels: Levels, inPip: Boolean, settled: Bo
             Prompt(model, asking, frame) { promptSize.value = it }
             model.stats?.let { if (here) Statistics(it, Modifier.offset(22.dp + edges.left, 124.dp + edges.top)) }
             if (here) PlayerSheet(model, frame)
-            Notes(model, frame)
+            Notes(model, frame, beside)
             PlayerError(model.error.takeIf { here }, onRetry = { model.retry() }, onClose = { model.stop() })
         }
     }

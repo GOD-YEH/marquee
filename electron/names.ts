@@ -8,15 +8,15 @@ const OLD_LANGUAGES: Record<string, string> = {
   alb: 'sq', arm: 'hy', baq: 'eu', bur: 'my', chi: 'zh', cze: 'cs', dut: 'nl', fre: 'fr', geo: 'ka', ger: 'de',
   gre: 'el', ice: 'is', mac: 'mk', mao: 'mi', may: 'ms', per: 'fa', rum: 'ro', slo: 'sk', tib: 'bo', wel: 'cy',
 };
-/** Codes that say there's no one language. */
-const NOT_LANGUAGES: Record<string, string> = { und: 'Unknown', mis: 'Unknown', qaa: 'Original', mul: 'Several languages', zxx: 'No words' };
+/** Codes that say there's no one language. "Undetermined" says nothing at all, so the track goes by its name or number. */
+const NOT_LANGUAGES: Record<string, string> = { und: '', mis: '', qaa: 'Original', mul: 'Several languages', zxx: 'No words' };
 
 let english: Intl.DisplayNames | undefined;
 
 /** "Japanese" for "jpn" or "ja". A code nobody knows stays as it is, in capitals. */
 export function languageName(code?: string): string {
   const c = (code ?? '').trim().toLowerCase().replaceAll('_', '-');
-  if (!c || NOT_LANGUAGES[c]) return NOT_LANGUAGES[c] ?? '';
+  if (!c || c in NOT_LANGUAGES) return NOT_LANGUAGES[c] ?? '';
   try {
     // "Portuguese (Brazil)", as Android says it.
     english ??= new Intl.DisplayNames(['en'], { type: 'language', languageDisplay: 'standard', fallback: 'none' });

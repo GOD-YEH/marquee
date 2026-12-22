@@ -22,8 +22,26 @@ data class DeviceCaps(
     val maxSize: Map<String, Size> = emptyMap(),
     /** Codecs whose decoders take 10-bit video. */
     val tenBit: Set<String> = emptySet(),
+    /** Profiles no decoder here takes, per codec, by the name the server gives them ("Advanced Simple Profile"). */
+    val refuses: Map<String, Set<String>> = emptyMap(),
 ) {
     data class Size(val width: Int, val height: Int)
+
+    /**
+     * Whether this phone plays a track of a file as it is: what [deviceProfile] tells the server,
+     * for a download, which plays without asking it. What isn't known about a track counts as fine.
+     */
+    fun plays(s: MediaStream): Boolean {
+        val codec = s.codec ?: return true
+        if (s.type == "Audio") return codec in audioCodecs
+        val most = maxSize[codec]
+        val ranges = videoRanges(this)[codec]
+        return codec in videoCodecs &&
+            s.profile !in refuses[codec].orEmpty() &&
+            (most == null || (s.width ?: 0) <= most.width && (s.height ?: 0) <= most.height) &&
+            (codec in tenBit || (s.bitDepth ?: 8) <= 8) &&
+            (ranges == null || (s.videoRangeType ?: "Unknown") in ranges + "Unknown")
+    }
 }
 
 /**
@@ -75,15 +93,16 @@ fun deviceProfile(caps: DeviceCaps): JsonObject = buildJsonObject {
     }
     putJsonArray("ContainerProfiles") {}
     putJsonArray("CodecProfiles") {
-        for ((codec, ranges) in videoRanges(caps)) {
-            if (codec != "h264" && codec !in caps.videoCodecs) continue
+        val ranges = videoRanges(caps)
+        for (codec in caps.videoCodecs + "h264") {
             addJsonObject {
                 put("Type", "Video"); put("Codec", codec)
                 putJsonArray("Conditions") {
                     fun cond(c: String, prop: String, value: String) = addJsonObject {
                         put("Condition", c); put("Property", prop); put("Value", value); put("IsRequired", false)
                     }
-                    cond("EqualsAny", "VideoRangeType", ranges.joinToString("|"))
+                    ranges[codec]?.let { cond("EqualsAny", "VideoRangeType", it.joinToString("|")) }
+                    for (profile in caps.refuses[codec].orEmpty()) cond("NotEquals", "VideoProfile", profile)
                     caps.maxSize[codec]?.let {
                         cond("LessThanEqual", "Width", it.width.toString())
                         cond("LessThanEqual", "Height", it.height.toString())
@@ -172,6 +191,20 @@ fun pickAudio(streams: List<MediaStream>, memory: TrackMemory?): Int? {
     val lang = langKey(memory?.audioLanguage ?: return null)
     val same = streams.filter { it.type == "Audio" && langKey(it.language) == lang }
     return (same.firstOrNull { memory.audioTitle != null && it.title == memory.audioTitle } ?: same.firstOrNull())?.index
+}
+
+/** Tracks where someone talks over the film: its makers, or a voice that describes the picture. */
+private val TALKED_OVER = Regex("comment|descri|narrat", RegexOption.IGNORE_CASE)
+
+/**
+ * The track to hear when the one at [index] isn't one this phone [plays]: the same sound in another
+ * form, so in the same language, and with the most channels. Null when the file has none.
+ */
+fun standIn(tracks: List<MediaStream>, index: Int?, plays: (MediaStream) -> Boolean): Int? {
+    val wanted = tracks.firstOrNull { it.index == index } ?: return null
+    return tracks
+        .filter { it !== wanted && langKey(it.language) == langKey(wanted.language) && !TALKED_OVER.containsMatchIn(it.title.orEmpty()) && plays(it) }
+        .maxByOrNull { it.channels ?: 0 }?.index
 }
 
 /** -1 = subtitles off. null = no remembered choice. */
