@@ -253,6 +253,7 @@ const playback = new Playback({
   },
   deviceId: () => loadSettings().deviceId,
   fullscreen: () => loadSettings().fullscreen,
+  skipPrefs: () => loadSettings().skip ?? {},
   prefs: () => loadSettings().playerPrefs || {},
   savePref: (prop, value) => {
     const s = loadSettings();

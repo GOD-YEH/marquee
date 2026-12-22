@@ -8,6 +8,13 @@ import { HAS_DOWNLOADS, HERE, useDownloads } from '../downloads';
 import { formatBytes } from '../../electron/downloadRules';
 import { SHOW_IN } from './Downloads';
 import { FolderIcon } from '../components/Icons';
+import { SEGMENT_NAMES, SEGMENT_TYPES, skipMode, type SkipMode } from '../../electron/segments';
+
+const SKIP_CHOICES: [SkipMode, string][] = [
+  ['button', 'Show Skip Button'],
+  ['auto', 'Skip Automatically'],
+  ['off', 'Don’t Skip'],
+];
 
 type S = Awaited<ReturnType<typeof window.marquee.settings.get>>;
 
@@ -159,6 +166,30 @@ export default function Settings() {
           <label htmlFor="set-fullscreen">Start playback in fullscreen</label>
           {saved === 'fullscreen' && <span className="set-hint">Saved.</span>}
         </Row>
+      </section>
+
+      <section className="panel">
+        <h2>Skipping</h2>
+        <Row label="">
+          Intros, recaps, previews, commercials and credits, where your server has marked them. With an episode after this one, skipping the
+          credits plays it.
+        </Row>
+        {SEGMENT_TYPES.map((t) => (
+          <Row key={t} label={SEGMENT_NAMES[t]}>
+            <select
+              value={skipMode(s?.skip, t)}
+              aria-label={SEGMENT_NAMES[t]}
+              onChange={(e) => save({ skip: { ...(s?.skip || {}), [t]: e.target.value as SkipMode } })}
+            >
+              {SKIP_CHOICES.map(([v, label]) => (
+                <option key={v} value={v}>
+                  {label}
+                </option>
+              ))}
+            </select>
+            {saved === 'skip' && <span className="set-hint">Saved.</span>}
+          </Row>
+        ))}
       </section>
 
       {HAS_DOWNLOADS && <DownloadSettings />}

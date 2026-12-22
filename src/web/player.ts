@@ -27,6 +27,7 @@ import type { LocalMedia, OverlayCommand, OverlayState, PictureMode, PictureMode
 import { blankState as sharedBlankState, isHdr, TICKS, titles, trickplayFor } from '../../electron/playerInfo';
 import { audioChoice, pickAudio, pickSub, subChoice, type AudioChoice, type SubChoice, type TrackMemory } from '../../electron/tracks';
 import { parseAssText, parseVtt, type Cue } from './vtt';
+import { segmentAt, segmentKey, segmentsFrom, skipLabel, skippedLabel, type Segment, type SkipPrefs } from '../../electron/segments';
 import { Upscaler, type UpscaleStatus, type UpscaleView } from './upscaler';
 
 /** mpv settings a browser can't do; the settings sheet hides them. */
@@ -67,8 +68,11 @@ interface Current {
   method: Method;
   audioIndex?: number;
   subtitleIndex?: number;
-  intro?: { start: number; end: number };
-  outroStart?: number;
+  /** Intros, recaps, credits… from the server, and what Settings says to do in each (electron/segments.ts). */
+  segments: Segment[];
+  skip: SkipPrefs;
+  /** Segments already skipped by themselves, so going back into one shows its button instead. */
+  skipped: Set<string>;
   next?: any;
   started: boolean;
   /** Direct play failed once already; the server converts from now on. */
@@ -103,6 +107,8 @@ export interface EngineOptions {
   /** Picture mode (Standard unless changed), and saving the choice. */
   pictureMode?: () => PictureMode;
   savePictureMode?: (mode: PictureMode) => void;
+  /** What to do in intros, credits and the rest (Settings > Player). */
+  skipPrefs?: () => SkipPrefs;
   /** Mac app: the downloaded copy of an item, if there is one (electron/downloads.ts). */
   local?: (itemId: string) => Promise<LocalMedia | null>;
   /** Mac app: where a downloaded title was left, and whether the server heard. */
@@ -287,6 +293,9 @@ export class WebPlayer {
       audioIndex: req.audioIndex ?? pickAudio(streams, memory?.audio) ?? guess?.DefaultAudioStreamIndex,
       subtitleIndex: req.subtitleIndex ?? pickSub(streams, memory?.sub) ?? guess?.DefaultSubtitleStreamIndex ?? -1,
       started: false,
+      segments: [],
+      skip: this.opts.skipPrefs?.() ?? {},
+      skipped: new Set(),
       forceTranscode: false,
       burnedIn: false,
       local,
@@ -675,10 +684,7 @@ export class WebPlayer {
     const s = c.req.session;
     try {
       const seg = await this.api(s, `/MediaSegments/${c.item.Id}`);
-      for (const x of seg?.Items || []) {
-        if (x.Type === 'Intro' && !c.intro) c.intro = { start: x.StartTicks / TICKS, end: x.EndTicks / TICKS };
-        if (x.Type === 'Outro' && c.outroStart == null) c.outroStart = x.StartTicks / TICKS;
-      }
+      c.segments = segmentsFrom(seg?.Items);
     } catch {
       /* server older than 10.10, or no segments */
     }
@@ -909,12 +915,15 @@ export class WebPlayer {
         else this.setAudio(next);
         break;
       }
-      case 'skip-intro':
-        if (cur.intro && v.currentTime >= cur.intro.start && v.currentTime < cur.intro.end) {
-          v.currentTime = cur.intro.end;
+      case 'skip': {
+        // The Skip button (or its key): to the end of the segment playing now, or on to the next episode.
+        const act = this.segmentNow(cur);
+        if (act.kind === 'button') {
+          v.currentTime = act.seg.end;
           this.pushState({ prompt: undefined });
-        }
+        } else if (act.kind === 'next') this.playNext();
         break;
+      }
       case 'next':
         this.playNext();
         break;
@@ -1129,16 +1138,26 @@ export class WebPlayer {
     if (on !== this.state.fullscreen) this.pushState({ fullscreen: on });
   }
 
-  // ---------- Skip intro / next episode ----------
+  // ---------- Skipping (electron/segments.ts) and the next episode ----------
+
+  private segmentNow(c: Current) {
+    return segmentAt(this.state.position, this.state.duration, c.segments, c.skip, !!c.next, c.skipped);
+  }
 
   private updatePrompt() {
     const c = this.cur;
     let prompt: OverlayState['prompt'];
     if (c?.started) {
-      const t = this.state.position;
-      const d = this.state.duration;
-      if (c.intro && t >= c.intro.start && t < c.intro.end - 1) prompt = { kind: 'intro' };
-      else if (c.next && (c.outroStart != null ? t >= c.outroStart : d > 120 && t >= d - 30)) {
+      const act = this.segmentNow(c);
+      if (act.kind === 'auto') {
+        c.skipped.add(segmentKey(act.seg));
+        if (this.video) this.video.currentTime = act.seg.end;
+        this.pushState({ notice: { text: skippedLabel(act.seg.type), id: Date.now() } });
+      } else if (act.kind === 'auto-next') {
+        c.skipped.add(segmentKey(act.seg));
+        void this.playNext();
+      } else if (act.kind === 'button') prompt = { kind: 'skip', label: skipLabel(act.seg.type) };
+      else if (act.kind === 'next' && c.next) {
         const n = c.next;
         prompt = {
           kind: 'next',
