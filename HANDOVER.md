@@ -2,7 +2,7 @@
 
 Where Marquee stands right now, for whoever picks it up next: you, or a Claude Code session on the other computer. Work moves between a Mac and a Windows PC, and this file is how each side knows what the other did. Read it first; update it before you stop (see [Keeping this file current](#keeping-this-file-current)).
 
-**Last updated:** 2026-12-21, on the Mac, on `fix/mac-glass-controls` (0.6.2: the Mac player's glass controls drawn cleanly again, in their own window above the video). Next: finish `feature/skip-segments`, then the rest of 0.7 (see [Ideas for next](#ideas-for-next)).
+**Last updated:** 2026-12-22, on the Mac, on `fix/full-audit` (a full pass over every app, meant to become 0.7.0: desktop and web are done, Android is not started). Next: Android, see [Open work](#open-work).
 
 ## Where things stand
 
@@ -14,6 +14,23 @@ Where Marquee stands right now, for whoever picks it up next: you, or a Claude C
 | **Android** | v0.6.2, 2026-12-21: the same as 0.6.1 apart from the version (versionCode 9). v0.6.1, 2026-12-21: `Marquee-Android-0.6.1.apk` and `.aab`: the device profile says which HDR kinds each codec takes (Dolby Vision profile 5 and 7 only with a Dolby Vision decoder), and each decoder's largest picture and 10-bit support. Requests already used the Authorization header. v0.6.0 was 0.5.1 with a new version number. New in 0.5.1: page and player transitions, the gliding tab highlight, empty states, the search field, a drawn star and check instead of characters, picture-in-picture on Home fixed. New in 0.5.0: on a phone, a tab bar at the bottom (Home, Libraries, Search, Favorites, Downloads) and a Libraries page; the play button centred. 0.4.0 brought downloads, opening offline, offline positions synced and player fixes | Nothing yet | 0.5.1 on the emulator's release build, from screen recordings: the player opening upright and turning once in, closing upright behind black then fading, Back, picture-in-picture from Home and from its button, the app icon during picture-in-picture, playing another title from picture-in-picture (one player, back to full screen), the tab highlight gliding, the empty Downloads page and its Browse Libraries button, Search's empty and no-results states. The tab bar on the emulator's release build: switching, the lit tab through Settings and Back, tapping the current tab, hidden with the keyboard. 0.4.0's release build on the emulator (API 37) against the fake server: downloads on Wi-Fi and mobile data, a season queue, picking up after the app was killed, opening offline, playing and resuming downloads offline, positions reaching the server once back online, switching picture modes and reopening the player. Not yet on a real phone or a real server |
 
 ## Open work
+
+### The full pass (`fix/full-audit`, not merged or released)
+
+Desktop and web are reworked and committed; the changes are under Unreleased in the changelog. Motion lengths and curves are in `src/motion.css`; Android should use the same ones.
+
+**Android: read through, nothing changed yet.** Bugs found:
+
+- Crashes: a cast member listed twice, and a library in Random order that gets the same title twice.
+- Player: any playback error asks for a converted stream (a lost connection should retry); Back leaves the sound running until the screen has closed; the brightness gesture starts from 50 %; choosing an audio track the phone can't play does nothing.
+- Downloads: Try Again starts from zero, and deleting the old files can hit the new download; an unreadable list is overwritten with an empty one; two accounts share one folder for the same title.
+- Pages: a show's Play button goes stale after watching; seasons show nothing while loading or when they fail; Search loses its results and place; episode dates can be a day off; toasts and sheets vanish without leaving.
+
+Then bring over what desktop and web have now: motion, the player's opening, skip kinds, Up Next, sign-in, recent searches and the alphabet bar.
+
+**After Android:** unit tests for the shared TypeScript rules and the new Kotlin ones, `docs/STANDARDS.md` (motion, header, screen states, player), then the pull request, 0.7.0 and `npm run mac`.
+
+**Not checked yet:** on the web, signing in through an address that redirects; on the Mac, full screen with the controls, and opening Marquee again while it quits. On Windows none of this has run: check quitting and closing during a video, starting two videos quickly, the artwork before the first picture, subtitles above the bar and the Up Next card, and the new header beside the window buttons.
 
 - **Released 0.6.2 on 2026-12-21** (`fix/mac-glass-controls`), from the user's screenshot of 0.6.1's player ("fix this"): the glass bar and Close button showed faded copies of their own contents above and below them. Cause: Electron 35 (electron#44628) draws every web page of a window into one CALayerHost at the bottom of the window, with empty NSViews above it for events, so the NSGlassEffectViews, which went in the main page's view, ended up above the controls' WebContentsView too. The controls now live in a transparent child BrowserWindow (`electron/macControls.ts`): the glass stays in the main window over the video (`electron/macGlass.ts`), the child draws the controls above it. The child takes the keyboard; on its `focus` event (Electron's "became main") the main window is made main again with `makeMainWindow`, so its traffic lights keep their colour. Swapping the child NSWindow's class to refuse main crashed (the windows are already observed, `NSKVONotifying_ElectronNSWindow`), so don't try that again. The top strip (`.ov-drag`) toggles `setIgnoreMouseEvents(on, { forward: true })` from a mousemove listener in `PlayerOverlay.tsx`, so the traffic lights and the main page's `.wp-drag` strip (`PlayerHost.tsx`) get the clicks. The Mac menu was rebuilt so File, View and Window act on the main window when the controls window is in front (`appWindow()` in main.ts). Still to check by hand: full screen and the traffic lights' colour (the screen was locked).
 - **`feature/skip-segments` (work in progress, not merged):** every kind of media segment (Intro, Recap, Preview, Commercial, Outro) with Show Button / Skip Automatically / Don't Skip per kind, on desktop and web (`electron/segments.ts`, Settings > Skipping). Still to do: Android (core `Playback.kt` rules and tests, the player's prompt and notice, settings), the fake server's segments of every kind, docs. It was branched before 0.6.2, so merge main into it first.

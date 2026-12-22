@@ -6,6 +6,27 @@ Releases are on [GitHub Releases](https://github.com/GOD-YEH/marquee/releases): 
 
 ## [Unreleased]
 
+On the `fix/full-audit` branch, for the desktop apps and the web version. Android doesn't have these yet.
+
+### Added
+
+- Skip buttons for recaps, previews, commercials and credits as well as intros, and a choice for each in Settings: a button, automatic, or off.
+- An Up Next card with a countdown and Cancel, and a setting for playing the next episode by itself.
+- "Who's Watching?" at sign-in, recent searches, an alphabet bar in long libraries, and chapter names in the timeline preview.
+
+### Changed
+
+- One set of transitions and animations everywhere. Artwork travels from the card you clicked to the title's page and back.
+- The player opens at once with the title's artwork and controls, and keeps the last picture while a stream is replaced.
+- Long libraries load as you scroll, and pages open with what's already known about a title.
+
+### Fixed
+
+- The player says "Reconnecting…" about five seconds after a server disappears, and carries on by itself.
+- Subtitles stay clear of the control bar, the skip button and the Up Next card.
+- The control bar's buttons no longer run past its edge at some window widths.
+- Quitting during a video saves exactly where it stopped.
+
 ## [0.6.2] - 2026-12-21
 
 A fix for the Mac app. Windows, the web version and Android are the same as 0.6.1 apart from the version number.
