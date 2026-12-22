@@ -415,6 +415,13 @@ export class Playback {
     this.mpv?.kill();
   }
 
+  /** Ends what's playing as Marquee quits. Resolves once the server knows where; null when there's nothing to tell it. */
+  finish(): Promise<void> | null {
+    void this.reportStopped();
+    this.kill();
+    return this.reports.pending;
+  }
+
   // ---------- Subtitle lift ----------
 
   /** Effective sub-pos = the user's position minus the lift for the visible controls. */

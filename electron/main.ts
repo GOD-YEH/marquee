@@ -1,4 +1,4 @@
-import { app, BrowserWindow, dialog, ipcMain, Menu, net, powerSaveBlocker, protocol, safeStorage, screen, session as electronSession, shell } from 'electron';
+import { app, BrowserWindow, dialog, ipcMain, Menu, net, powerMonitor, powerSaveBlocker, protocol, safeStorage, screen, session as electronSession, shell } from 'electron';
 import fs from 'node:fs';
 import path from 'node:path';
 import { pathToFileURL } from 'node:url';
@@ -765,11 +765,16 @@ ipcMain.on('window:buttons', (e, show: boolean) => {
   if (process.platform === 'darwin') appWindow(BrowserWindow.fromWebContents(e.sender))?.setWindowButtonVisibility(!!show);
 });
 
-app.on('second-instance', showMainWindow);
+app.on('second-instance', openAgain);
 // macOS: a click on the Dock icon brings the window back after it was closed.
 app.on('activate', () => {
-  if (started) showMainWindow();
+  if (started) openAgain();
 });
+/** Someone opened Marquee while it's running, or just as it quits: then it starts afresh once it's gone. */
+function openAgain() {
+  if (leaving) app.relaunch();
+  else showMainWindow();
+}
 /** The first window has been made (before that, showing one is startup's job). */
 let started = false;
 
@@ -789,6 +794,7 @@ if (isFirstInstance)
     createWindow();
     started = true;
     updater.start();
+    powerMonitor.on('shutdown', () => (poweringOff = true));
     // Dev-only: preview the player UI with any URL/file mpv can open, no Jellyfin needed.
     const testUrl = process.env.MARQUEE_TEST_URL;
     if (testUrl) playback.playTest(testUrl, 'Big Test Pattern').catch((e) => console.error(e));
@@ -796,6 +802,25 @@ if (isFirstInstance)
 // On a Mac an app stays open without a window (downloads carry on, and the Dock icon opens it again).
 app.on('window-all-closed', () => {
   if (process.platform !== 'darwin') app.quit();
+});
+/** How long quitting waits for the server to hear where the video stopped. */
+const LAST_WORD_MS = 2_000;
+let leaving = false;
+/** The computer is shutting down or logging out, which must not be held up. */
+let poweringOff = false;
+app.on('before-quit', (e) => {
+  if (leaving) return;
+  leaving = true;
+  // On a Mac the page plays the video (src/macPlayer.ts); its stop() resolves once the server knows.
+  const inPage = process.platform === 'darwin' && win ? win.webContents.executeJavaScript('window.marquee?.player.stop()') : null;
+  const heard = inPage ?? playback.finish();
+  if (!heard || poweringOff) return;
+  e.preventDefault();
+  // Gone from the screen at once all the same.
+  if (win && !win.isFullScreen()) win.hide();
+  void Promise.race([heard, new Promise((r) => setTimeout(r, LAST_WORD_MS))])
+    .catch(() => undefined)
+    .then(() => app.quit());
 });
 // mpv is a separate program: never leave it running after Marquee has gone.
 app.on('will-quit', () => {

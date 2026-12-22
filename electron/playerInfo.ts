@@ -25,6 +25,11 @@ export class ReportQueue {
     };
     return (this.last = this.last.then(send).then(done, done));
   }
+
+  /** Resolves once everything handed over so far has been sent. Null when nothing is on its way. */
+  get pending(): Promise<void> | null {
+    return this.waiting ? this.last : null;
+  }
 }
 
 /** Whether a Jellyfin media source is HDR (or Dolby Vision): picture modes leave it as it is. */

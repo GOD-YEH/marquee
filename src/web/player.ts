@@ -1090,9 +1090,9 @@ export class WebPlayer {
   /** The video that's open is over: the server hears where it was left. Resolves once it has. */
   private reportStopped(): Promise<void> {
     const c = this.cur;
-    if (!c) return Promise.resolve();
+    let sent = this.reports.pending ?? Promise.resolve();
+    if (!c) return sent;
     window.clearInterval(this.progressTimer);
-    let sent: Promise<void> = Promise.resolve();
     if (c.started) {
       c.started = false;
       sent = this.report('/Sessions/Playing/Stopped', this.progressBody());
