@@ -1371,7 +1371,8 @@ select option {
 .detail-body .row-scroll {
   margin: -8px calc(-1 * var(--pad)) 0;
 }
-/* With a mouse: an arrow at a side that has more, level with the middle of the pictures. */
+/* With a mouse: an arrow at a side that has more, level with the middle of the pictures. In the
+   page's margin, never past the window's edge: that would make the page wider than the screen. */
 .row-arrow {
   position: absolute;
   z-index: 3;
@@ -1402,11 +1403,11 @@ select option {
 }
 .page .row-arrow.left,
 .detail-body .row-arrow.left {
-  left: min(-1 * (var(--pad) - var(--sp-1)), calc(-1 * (var(--pad) + var(--ctl-h)) / 2));
+  left: max(-1 * (var(--pad) - var(--sp-1)), calc(-1 * (var(--pad) + var(--ctl-h)) / 2));
 }
 .page .row-arrow.right,
 .detail-body .row-arrow.right {
-  right: min(-1 * (var(--pad) - var(--sp-1)), calc(-1 * (var(--pad) + var(--ctl-h)) / 2));
+  right: max(-1 * (var(--pad) - var(--sp-1)), calc(-1 * (var(--pad) + var(--ctl-h)) / 2));
 }
 .row-arrow:active {
   transform: scale(0.92);

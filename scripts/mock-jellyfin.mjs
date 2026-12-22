@@ -21,6 +21,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { randomBytes } from 'node:crypto';
 import { execFileSync, spawnSync } from 'node:child_process';
+import { artPng, trickplayPng } from './mock-pictures.mjs';
 
 const PORT = Number(process.env.MOCK_PORT || 8097);
 const ROOT = path.resolve('.mock-media');
@@ -448,7 +449,7 @@ function withUserData(it) {
   return out;
 }
 
-// ---------------------------------------------------------------- artwork (SVG)
+// ---------------------------------------------------------------- artwork (SVG for browsers, PNG for apps)
 const esc = (s) => String(s).replace(/&/g, '&amp;').replace(/</g, '&lt;');
 function art(it, type) {
   const [a, b] = it._palette || PALETTE[0];
@@ -495,6 +496,10 @@ const send = (res, code, body, type = 'application/json') => {
   res.writeHead(code, { 'Content-Type': type, ...CORS });
   res.end(body === undefined ? '' : typeof body === 'string' || Buffer.isBuffer(body) ? body : JSON.stringify(body));
 };
+/** Browsers say they take SVG in an image's Accept header; apps get a PNG. */
+const showsSvg = (req) => /svg/.test(req.headers.accept || '');
+const sendArt = (req, res, it, type, maxWidth) =>
+  showsSvg(req) ? send(res, 200, art(it, type), 'image/svg+xml') : send(res, 200, artPng(it, type, it._palette || PALETTE[0], maxWidth), 'image/png');
 // Like Jellyfin 12, which accepts only the Authorization header (MediaBrowser scheme) and the ApiKey
 // parameter. MOCK_LEGACY_AUTH=1 also takes the old ways (X-Emby-Token, X-Emby-Authorization, api_key),
 // as Jellyfin 10.x and a 12 server with EnableLegacyAuthorization switched back on do.
@@ -590,7 +595,7 @@ const server = http.createServer(async (req, res) => {
   // ---- public
   if (p === '/System/Info/Public') return send(res, 200, { ServerName: 'Mock Jellyfin', Version: '10.10.3', Id: 'mock-server', ProductName: 'Jellyfin Server' });
   if (p === '/Users/Public') return send(res, 200, [USER, KID]);
-  if (p === '/UserImage') return send(res, 200, art({ Name: USER.Name, Type: 'Person' }), 'image/svg+xml');
+  if (p === '/UserImage') return sendArt(req, res, { Name: USER.Name, Type: 'Person' }, 'Primary', Number(q.get('maxWidth')));
   if (p === '/Users/AuthenticateByName' && req.method === 'POST') {
     const b = await readBody(req);
     if (b.Username === KID.Name && !b.Pw) return send(res, 200, { AccessToken: TOKEN, User: KID, ServerId: 'mock-server' });
@@ -618,7 +623,7 @@ const server = http.createServer(async (req, res) => {
   if (parts[0] === 'Items' && parts[2] === 'Images') {
     const it = items.get(parts[1]);
     if (!it) return send(res, 404);
-    return send(res, 200, art(it, parts[3]), 'image/svg+xml');
+    return sendArt(req, res, it, parts[3], Number(q.get('maxWidth')));
   }
 
   // ---- everything else needs the token: the Authorization header or ApiKey, as on Jellyfin 12
@@ -813,9 +818,12 @@ const server = http.createServer(async (req, res) => {
   }
   if (parts[0] === 'Videos' && parts[2]?.toLowerCase() === 'trickplay') {
     const n = Number(/^(\d+)\.jpg$/.exec(parts[4] || '')?.[1]);
-    const svg = items.get(parts[1])?.Trickplay && parts[3] === '320' && Number.isInteger(n) ? trickplaySheet(n) : null;
-    log(`trickplay item=${parts[1]} sheet=${parts[4]} source=${q.get('mediaSourceId')}${svg ? '' : ' -> 404'}`);
-    return svg ? send(res, 200, svg, 'image/svg+xml') : send(res, 404);
+    const it = items.get(parts[1]);
+    // As on a real server, a version's sheets are under its own id: asking for another's finds nothing.
+    const has = it?.Trickplay && parts[3] === '320' && Number.isInteger(n) && (!q.get('mediaSourceId') || it.Trickplay[q.get('mediaSourceId')]);
+    const sheet = !has ? null : showsSvg(req) ? trickplaySheet(n) : trickplayPng(n, TRICKPLAY);
+    log(`trickplay item=${parts[1]} sheet=${parts[4]} source=${q.get('mediaSourceId')}${sheet ? '' : ' -> 404'}`);
+    return sheet ? send(res, 200, sheet, showsSvg(req) ? 'image/svg+xml' : 'image/png') : send(res, 404);
   }
   if (parts[0] === 'Videos' && parts[3] === 'Attachments') {
     // Liberation Sans (SIL Open Font License), the fallback font that ships with the subtitle renderer.
