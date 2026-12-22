@@ -12,12 +12,12 @@
   outline: none;
   /* Opening grows the player in from just under full size as it fades in (STANDARDS §2.6). Not
      kept once it ends: a transform would become the frame for the controls' fixed-position parts. */
-  animation: player-in 0.32s var(--ease) backwards;
+  animation: player-in var(--t-slow) var(--ease-out) backwards;
 }
-/* Closing fades it away over the app (PlayerHost keeps it a moment for this). The video has already
-   stopped, so the controls go at once rather than showing an empty player as they fade. */
+/* Closing fades it away over the app (PlayerHost keeps it a moment for this), with the picture it
+   stopped on (.web-still). The controls go at once: there's nothing left for them to control. */
 .web-player.leaving {
-  animation: player-out 0.24s var(--ease) forwards;
+  animation: player-out var(--t-base) var(--ease-in) forwards;
   pointer-events: none;
 }
 .web-player.leaving .ov {
@@ -38,7 +38,7 @@
 /* In the Mac app the controls are drawn natively over the page and don't scale with it, so the
    player only fades there. */
 .web-player.native-controls {
-  animation-name: fade;
+  animation-name: fade-in;
 }
 .web-player.native-controls.leaving {
   animation-name: fade-out;
@@ -51,12 +51,6 @@
   height: 40px;
   -webkit-app-region: drag;
 }
-@keyframes fade-out {
-  to {
-    opacity: 0;
-  }
-}
-
 .web-video {
   position: absolute;
   inset: 0;
@@ -78,12 +72,28 @@
   pointer-events: none;
   visibility: hidden;
 }
+/* The last picture, held while its stream is replaced and as the player fades away (player.ts,
+   holdPicture). The artwork (.ov-art, z-index 2) comes over it. */
+.web-still {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  z-index: 1;
+  pointer-events: none;
+  opacity: 0;
+  transition: opacity var(--t-base) linear;
+}
+.web-still.on {
+  opacity: 1;
+  transition: none;
+}
 .web-player canvas.JASSUB,
 .web-subs {
-  z-index: 2;
+  z-index: 3;
 }
 .web-player .ov {
-  z-index: 3;
+  z-index: 4;
 }
 
 /* No mpv underneath to blur the video, so the browser blurs it behind the controls. */
@@ -111,7 +121,7 @@
   gap: 0.1em;
   text-align: center;
   pointer-events: none;
-  transition: bottom 0.32s cubic-bezier(0.2, 0.7, 0.2, 1);
+  transition: bottom var(--t-slow) var(--ease-out);
 }
 .web-sub-line {
   line-height: 1.25;
@@ -140,6 +150,12 @@ html.player-open body {
 }
 
 @media (prefers-reduced-motion: reduce) {
+  .web-player {
+    animation-name: fade-in;
+  }
+  .web-player.leaving {
+    animation-name: fade-out;
+  }
   .web-subs {
     transition: none;
   }

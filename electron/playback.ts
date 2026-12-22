@@ -4,7 +4,7 @@
 import { fetchJson, REQUEST_TIMEOUT_MS } from './http';
 import { Mpv } from './mpv';
 import { segmentAt, segmentKey, segmentsFrom, skipLabel, skippedLabel, type Segment, type SkipPrefs } from './segments';
-import { blankState, isHdr, TICKS, titles, trickplayFor } from './playerInfo';
+import { blankState, isHdr, previewOf, ReportQueue, Superseded, TICKS, titles, trickplayFor } from './playerInfo';
 import type { PlayerWindows } from './playerWindow';
 import { PICTURE_MODES, PLAYER_DEFAULTS, REMEMBERED_PROPS } from './types';
 import { audioChoice, pickAudio, pickSub, subChoice, type AudioChoice, type SubChoice, type TrackMemory } from './tracks';
@@ -26,7 +26,11 @@ interface Current {
   /** Segments already skipped by themselves, so going back into one shows its button instead. */
   skipped: Set<string>;
   next?: any;
+  /** The user closed Up Next: this video ends without playing the next one. */
+  stay?: boolean;
   started: boolean;
+  /** The subtitle it started with (the others are added once it plays). */
+  firstSubtitle?: number;
   /** Playing the downloaded copy on this computer (electron/downloads.ts). */
   local?: LocalMedia;
 }
@@ -36,11 +40,24 @@ const LOCAL_DETAILS_MS = 4_000;
 
 export class Playback {
   private mpv?: Mpv;
+  /** mpv while it starts (so quitting can end it), and the start every play() meanwhile shares. */
+  private booting?: Mpv;
+  private starting?: Promise<Mpv>;
+  /** Counts plays and stops: a play() that finds a newer number has been overtaken. */
+  private playSeq = 0;
+  /** Whether a video should be open (false once closed). */
+  private wanted = false;
+  private reports = new ReportQueue();
+  private volumeTimer?: NodeJS.Timeout;
   private cur?: Current;
   private progressTimer?: NodeJS.Timeout;
   private seekTimer?: NodeJS.Timeout;
   private stateTimer?: NodeJS.Timeout;
-  private switching = false;
+  /** The play() whose file is being opened (0 when none is). */
+  private switching = 0;
+  /** mpv is seeking, or waiting for more of the video: either shows the spinner. */
+  private seeking = false;
+  private starved = false;
   private state: OverlayState = blankState();
   /** Where the picture sits inside mpv's window (letterbox margins), from osd-dimensions. */
   private osd = { w: 0, h: 0, ml: 0, mt: 0 };
@@ -67,11 +84,16 @@ export class Playback {
       fullscreen: () => boolean;
       prefs: () => Partial<PlayerProps>;
       savePref: (prop: PlayerProp, value: unknown) => void;
+      /** The volume it was left at, and saving it. */
+      volume: () => { level: number; muted: boolean };
+      saveVolume: (v: { level: number; muted: boolean }) => void;
       trackMemory: (seriesId: string) => TrackMemory | undefined;
       rememberTracks: (seriesId: string, patch: { audio?: AudioChoice; sub?: SubChoice }) => void;
       /** Picture mode (Standard unless changed), and saving the choice. */
       pictureMode: () => PictureMode;
       savePictureMode: (mode: PictureMode) => void;
+      /** Whether the next episode plays by itself at the end of this one. */
+      autoplayNext: () => boolean;
       /** What to do in intros, credits and the rest (Settings > Player). */
       skipPrefs?: () => SkipPrefs;
       windows: PlayerWindows;
@@ -105,18 +127,23 @@ export class Playback {
   private async getItem(s: Session, id: string) {
     try {
       return await this.api(s, `/Items/${id}?userId=${s.userId}`);
-    } catch {
+    } catch (e: any) {
+      // Servers before 10.9 only have the longer address. Any other failure (no answer, signed out) is the same there.
+      if (e?.status !== 400 && e?.status !== 404 && e?.status !== 405) throw e;
       return await this.api(s, `/Users/${s.userId}/Items/${id}`);
     }
   }
 
-  private report(path: string, body: Record<string, unknown>) {
+  /** Sends a report for the video open now, after the ones before it. Resolves once it's sent (or couldn't be). */
+  private report(path: string, body: Record<string, unknown>): Promise<void> {
     const c = this.cur;
     if (!c) return Promise.resolve();
-    return this.api(c.req.session, path, { method: 'POST', body: JSON.stringify(body) }).then(
-      () => this.keepPlace(c, body, true),
-      () => this.keepPlace(c, body, false),
-    );
+    const send = () =>
+      this.api(c.req.session, path, { method: 'POST', body: JSON.stringify(body) }).then(
+        () => this.keepPlace(c, body, true),
+        () => this.keepPlace(c, body, false),
+      );
+    return this.reports.add(send, body.EventName === 'TimeUpdate');
   }
 
   /** A downloaded title remembers where it was left, and whether the server heard (it's sent later if not). */
@@ -163,8 +190,17 @@ export class Playback {
 
   // ---------- mpv lifecycle ----------
 
-  private async ensureMpv(): Promise<Mpv> {
-    if (this.mpv?.alive) return this.mpv;
+  /** The running mpv, or a new one. Two videos started at once share the same start, so there's never a second mpv. */
+  private ensureMpv(): Promise<Mpv> {
+    if (this.mpv?.alive) return Promise.resolve(this.mpv);
+    return (this.starting ??= this.startMpv().finally(() => {
+      this.starting = undefined;
+      this.booting = undefined;
+    }));
+  }
+
+  private async startMpv(): Promise<Mpv> {
+    const volume = this.opts.volume();
     // mpv gets its own native window; the controls overlay is pinned above it.
     const args = [
       '--keep-open=no',
@@ -174,6 +210,8 @@ export class Playback {
       '--autofit=75%x75%',
       '--title=${?media-title:${media-title}}${!media-title:Marquee}',
       this.opts.fullscreen() ? '--fs' : '--no-fs',
+      `--volume=${Math.max(0, Math.min(130, Math.round(volume.level)))}`,
+      `--mute=${volume.muted ? 'yes' : 'no'}`,
     ];
     for (const [k, v] of Object.entries(this.opts.prefs())) if (k in PLAYER_DEFAULTS && v != null) args.push(`--${k}=${v === true ? 'yes' : v === false ? 'no' : v}`);
     if (process.env.MARQUEE_MPV_LOG) args.push(`--log-file=${process.env.MARQUEE_MPV_LOG}`);
@@ -186,10 +224,11 @@ export class Playback {
     if (keys) args.push(`--input-conf=${keys}`, '--input-default-bindings=no');
     const mpv = new Mpv(this.opts.mpvExe(), args);
     this.subPosBase = Number(this.opts.prefs()['sub-pos'] ?? PLAYER_DEFAULTS['sub-pos']);
-    this.subLift = 0;
+    this.booting = mpv;
     await mpv.start();
     try {
       await this.opts.windows.attach(mpv.pid!);
+      if (!mpv.alive) throw new Error('The video player closed while it was starting.');
     } catch (e) {
       mpv.kill();
       throw e;
@@ -210,6 +249,7 @@ export class Playback {
     const next = !!cfg && String(vo).startsWith('gpu-next');
     this.shaders = { glass: next && shaders.some((x) => x.includes('marquee-glass')), picture: next && shaders.some((x) => x.includes('marquee-colour')) };
     this.state.glass = this.shaders.glass;
+    this.applySubPos(); // the controls may have come up before mpv did
     await mpv.command('request_log_messages', 'error').catch(() => undefined);
     return mpv;
   }
@@ -237,13 +277,18 @@ export class Playback {
         break;
       case 'paused-for-cache':
       case 'seeking':
-        this.pushState({ buffering: !!v });
+        if (name === 'seeking') this.seeking = !!v;
+        else this.starved = !!v;
+        if (this.state.buffering !== (this.seeking || this.starved)) this.pushState({ buffering: this.seeking || this.starved });
         break;
       case 'volume':
-        if (typeof v === 'number') this.pushState({ volume: v });
+        if (typeof v !== 'number') break;
+        this.pushState({ volume: v });
+        this.rememberVolume();
         break;
       case 'mute':
         this.pushState({ muted: !!v });
+        this.rememberVolume();
         break;
       case 'fullscreen':
         this.pushState({ fullscreen: !!v });
@@ -262,13 +307,26 @@ export class Playback {
         if (typeof v === 'number') this.pushState({ bufferedTo: v }, false);
         break;
       case 'chapter-list':
-        this.pushState({ chapters: Array.isArray(v) ? v.map((c: any) => c.time).filter((t: any) => typeof t === 'number') : [] });
+      {
+        const list = (Array.isArray(v) ? v : []).filter((c: any) => typeof c.time === 'number');
+        this.pushState({ chapters: list.map((c: any) => c.time), chapterNames: list.map((c: any) => String(c.title || '')) });
         break;
+      }
       case 'track-list':
         this.pushState({ tracks: Array.isArray(v) ? v.map(toTrack).filter((t: TrackInfo) => t.type !== 'video') : [] });
         this.syncSelection();
         break;
     }
+  }
+
+  /** The next video opens at the volume this one was left at. Saved once it settles, not at every step of a drag. */
+  private rememberVolume() {
+    clearTimeout(this.volumeTimer);
+    this.volumeTimer = setTimeout(() => {
+      const v = { level: Math.round(this.state.volume), muted: this.state.muted };
+      const was = this.opts.volume();
+      if (v.level !== was.level || v.muted !== was.muted) this.opts.saveVolume(v);
+    }, 500);
   }
 
   private onEvent(msg: any) {
@@ -301,22 +359,26 @@ export class Playback {
       if (this.switching) return;
       if (msg.reason === 'eof') this.onEof();
       else if (msg.reason === 'error') {
-        this.opts.emit({ type: 'error', message: `mpv could not play this file (${msg.file_error || 'unknown error'})` });
+        this.opts.emit({ type: 'error', message: `This video couldn't be played (${msg.file_error || 'unknown error'}).` });
         this.stop();
       }
     }
   }
 
-  private async onEof() {
-    await this.reportStopped();
-    if (this.cur?.next) await this.playNext();
+  private onEof() {
+    if (this.cur?.next && !this.cur.stay && this.opts.autoplayNext()) void this.playNext();
     else this.stop();
   }
 
   private async onExit() {
     this.mpv = undefined;
+    // Closed from its own window (or it stopped): a play() still opening has nothing left to open in.
+    this.playSeq++;
+    this.wanted = false;
     this.lastShaderOpts = '';
     this.glassLayout = undefined;
+    // Until the next mpv says which of our shaders it runs.
+    this.shaders = { glass: false, picture: false };
     clearInterval(this.progressTimer);
     // The controls close with mpv and the server hears in the background: waiting for its answer
     // left them on screen for as long as a slow server took to reply.
@@ -337,12 +399,23 @@ export class Playback {
   }
 
   stop() {
-    if (this.mpv?.alive) this.mpv.command('quit').catch(() => this.mpv?.kill());
+    this.playSeq++;
+    this.wanted = false;
+    this.quitMpv();
+  }
+
+  private quitMpv() {
+    const mpv = this.mpv;
+    // Still starting: the play() waiting for it closes it once it's up (see start).
+    if (mpv?.alive) mpv.command('quit').catch(() => mpv.kill());
     else this.opts.windows.close();
   }
 
   /** Ends mpv at once (Marquee is quitting or about to be updated). */
   kill() {
+    this.playSeq++;
+    this.wanted = false;
+    this.booting?.kill();
     this.mpv?.kill();
   }
 
@@ -423,6 +496,11 @@ export class Playback {
   command(c: OverlayCommand) {
     const mpv = this.mpv;
     if (c.type === 'stop') return this.stop();
+    // Sent as the controls come up, which can be before mpv is there.
+    if (c.type === 'sub-lift') {
+      this.subLift = Math.max(0, Math.min(60, c.pct));
+      return this.applySubPos();
+    }
     if (!mpv?.alive) return;
     const ignore = () => undefined;
     switch (c.type) {
@@ -433,8 +511,10 @@ export class Playback {
         mpv.command('cycle', 'fullscreen').catch(ignore);
         break;
       case 'chapter':
-        if (this.state.chapters.length) mpv.command('add', 'chapter', c.by).catch(ignore);
-        else if (c.by < 0) mpv.command('seek', 0, 'absolute').catch(ignore);
+        // Past the last chapter mpv would end the video.
+        if (c.by > 0 && !this.state.chapters.some((x) => x > this.state.position + 1)) this.notice('Last chapter');
+        else if (this.state.chapters.length) mpv.command('add', 'chapter', c.by).catch(ignore);
+        else mpv.command('seek', 0, 'absolute').catch(ignore);
         break;
       case 'seek':
         mpv.command('seek', Math.max(0, c.to), 'absolute+exact').catch(ignore);
@@ -468,6 +548,10 @@ export class Playback {
       case 'next':
         this.playNext();
         break;
+      case 'stay':
+        if (this.cur) this.cur.stay = true;
+        this.pushState({ prompt: undefined });
+        break;
       case 'stats':
         mpv.command('script-binding', 'stats/display-stats-toggle').catch(ignore);
         break;
@@ -475,10 +559,6 @@ export class Playback {
         this.opts.savePictureMode(c.mode);
         this.pushState({ pictureMode: this.pictureModeState() });
         this.applyShaderOpts();
-        break;
-      case 'sub-lift':
-        this.subLift = Math.max(0, Math.min(60, c.pct));
-        this.applySubPos();
         break;
       case 'set':
         if (!(c.prop in PLAYER_DEFAULTS)) return;
@@ -550,15 +630,51 @@ export class Playback {
 
   // ---------- Playing ----------
 
+  /** Throws Superseded once this play() has been closed or overtaken; asked after everything it waits for. */
+  private still(seq: number) {
+    if (seq !== this.playSeq) throw new Superseded();
+  }
+
+  /** The controls' state a video starts from. The running mpv's volume, window and settings carry over. */
+  private freshState(req: PlayRequest): OverlayState {
+    const on = !!this.mpv?.alive;
+    const volume = this.opts.volume();
+    return {
+      ...blankState(),
+      volume: on ? this.state.volume : volume.level,
+      muted: on ? this.state.muted : volume.muted,
+      fullscreen: on ? this.state.fullscreen : this.opts.fullscreen(),
+      props: this.state.props,
+      glass: this.shaders.glass,
+      pictureMode: this.pictureModeState(),
+      position: (req.startTicks ?? 0) / TICKS,
+    };
+  }
+
   async play(req: PlayRequest): Promise<void> {
     const s = req.session;
-    if (this.cur?.started) await this.reportStopped();
+    const seq = ++this.playSeq;
+    this.wanted = true;
+    // The server hears that the last video stopped in the background; this one doesn't wait for its answer.
+    void this.reportStopped();
+    // The last video stops where it is, and the controls already show what's known about this one.
+    this.cur = undefined;
+    this.thumbs = undefined;
+    this.mpv?.set('pause', true).catch(() => undefined);
+    const p = req.preview;
+    this.state = { ...this.freshState(req), title: p?.title ?? '', subtitle: p?.subtitle, backdrop: p?.backdrop, duration: p?.duration ?? 0 };
+    this.pushState({});
 
     // A downloaded title plays from this computer, with or without the server.
     const local = this.opts.local?.(req.itemId) ?? undefined;
-    if (local) return this.start(req, await this.localDetails(s, local), local.entry.item.MediaSources?.find((m: any) => m.Id === local.entry.sourceId), undefined, local);
+    if (local) {
+      const item = await this.localDetails(s, local);
+      this.still(seq);
+      return this.start(seq, req, item, local.entry.item.MediaSources?.find((m: any) => m.Id === local.entry.sourceId), undefined, local);
+    }
 
-    const item = await this.getItem(s, req.itemId);
+    const details = this.getItem(s, req.itemId);
+    details.catch(() => undefined); // looked at below; the other request may fail first
     const info = await this.api(s, `/Items/${req.itemId}/PlaybackInfo?userId=${s.userId}`, {
       method: 'POST',
       body: JSON.stringify({
@@ -584,10 +700,12 @@ export class Playback {
         },
       }),
     });
+    const item = await details;
+    this.still(seq);
     const sources: any[] = info?.MediaSources || item.MediaSources || [];
     const source = sources.find((m) => m.Id === req.mediaSourceId) || sources[0];
     if (!source) throw new Error('This item has no playable media.');
-    return this.start(req, item, source, info?.PlaySessionId);
+    return this.start(seq, req, item, source, info?.PlaySessionId);
   }
 
   /** The server's details for a downloaded title when it answers soon, else the ones saved with it. */
@@ -601,7 +719,7 @@ export class Playback {
     }
   }
 
-  private async start(req: PlayRequest, item: any, source: any, playSessionId: string | undefined, local?: LocalMedia): Promise<void> {
+  private async start(seq: number, req: PlayRequest, item: any, source: any, playSessionId: string | undefined, local?: LocalMedia): Promise<void> {
     const s = req.session;
     if (!source) throw new Error('This item has no playable media.');
 
@@ -634,14 +752,10 @@ export class Playback {
 
     const { title, subtitle } = titles(item);
     this.state = {
-      ...blankState(),
-      volume: this.state.volume || 100,
-      muted: this.state.muted,
-      props: this.state.props,
-      loading: true,
+      ...this.freshState(req),
       title,
       subtitle,
-      position: (req.startTicks ?? 0) / TICKS,
+      backdrop: this.state.backdrop ?? previewOf(s.server, item).backdrop,
       duration: (item.RunTimeTicks ?? 0) / TICKS,
       trickplay: tp && { ...tp.view, url: `${THUMBS_SCHEME}://sheet/{sheet}.jpg?item=${encodeURIComponent(item.Id)}` },
     };
@@ -658,6 +772,11 @@ export class Playback {
           (playSessionId ? `&playSessionId=${playSessionId}` : '');
 
     const mpv = await this.ensureMpv();
+    if (seq !== this.playSeq) {
+      // Closed while mpv was starting (nothing else wants it), or overtaken by another video (which uses it).
+      if (!this.wanted) this.quitMpv();
+      throw new Superseded();
+    }
     // Kept from the running mpv when it plays the next video.
     this.state.glass = this.shaders.glass;
     this.state.pictureMode = this.pictureModeState();
@@ -671,27 +790,45 @@ export class Playback {
     const options: Record<string, string> = { 'force-media-title': subtitle ? `${title} · ${subtitle}` : title };
     if (req.startTicks && req.startTicks > 0) options.start = String(req.startTicks / TICKS);
 
-    this.switching = true;
+    this.still(seq);
+    this.switching = seq;
     const loaded = mpv.waitFor((m) => m.event === 'file-loaded' || (m.event === 'end-file' && m.reason === 'error'), 120_000);
+    loaded.catch(() => undefined); // looked at below; sending the command may fail first
+    let open = false;
+    const picture = mpv.waitFor((m) => {
+      open ||= m.event === 'file-loaded';
+      return open && m.event === 'playback-restart';
+    }, 120_000);
+    picture.catch(() => undefined);
     try {
       await mpv.send({ name: 'loadfile', url, flags: 'replace', options });
       const ev = await loaded;
-      if (ev.event !== 'file-loaded') throw new Error(`mpv could not open the stream (${ev.file_error || 'error'})`);
+      this.still(seq);
+      if (ev.event !== 'file-loaded') throw new Error(`The video couldn't be opened (${ev.file_error || 'error'}).`);
+    } catch (e) {
+      this.still(seq); // closed or overtaken: mpv going away isn't an error then
+      throw e;
     } finally {
-      this.switching = false;
+      if (this.switching === seq) this.switching = 0;
     }
 
-    await this.applyTracks(mpv, this.cur);
+    await this.applyTracks(mpv, cur);
+    this.still(seq);
     await mpv.set('pause', false).catch(() => undefined);
+    this.still(seq);
 
-    this.cur.started = true;
+    cur.started = true;
     const fresh = ((await mpv.get<any[]>('track-list').catch(() => [])) || []) as any[];
     this.state.tracks = fresh.map(toTrack).filter((t: TrackInfo) => t.type !== 'video');
     this.syncSelection(false);
     // Tracks picked by hand on the detail page become the show's choice (unless another video has started since).
     if (req.remember && this.cur === cur) this.rememberTracks(cur, req.remember);
     this.pushState({ loading: false });
-    await this.report('/Sessions/Playing', this.progressBody());
+    // The artwork stays until mpv has drawn something to fade into.
+    const showing = () => this.cur === cur && this.pushState({ opening: false });
+    void picture.then(showing, showing);
+    void this.addOtherSubtitles(mpv, cur);
+    void this.report('/Sessions/Playing', this.progressBody());
     clearInterval(this.progressTimer);
     this.progressTimer = setInterval(() => {
       if (this.cur?.started) this.report('/Sessions/Playing/Progress', this.progressBody({ EventName: 'TimeUpdate' }));
@@ -735,22 +872,32 @@ export class Playback {
     const loaded = mpv.waitFor((m) => m.event === 'file-loaded', 30_000);
     await mpv.send({ name: 'loadfile', url, flags: 'replace', options: { 'force-media-title': title } });
     await loaded;
-    this.pushState({ loading: false });
+    this.pushState({ loading: false, opening: false });
   }
 
-  /** Add external subtitles and map Jellyfin stream indexes to mpv track ids. */
-  private async applyTracks(mpv: Mpv, c: Current) {
-    const s = c.req.session;
-    const streams: any[] = c.source.MediaStreams || [];
-    const externalSubs = streams.filter((x) => x.Type === 'Subtitle' && x.IsExternal);
-    for (const sub of externalSubs) {
-      // A download's subtitles are beside it (subtitle-<index>.srt); ones that didn't come stay on the server.
-      const saved = c.local?.subtitles.find((x) => x.index === sub.Index);
-      const subUrl = saved ? saved.path : `${s.server}/Videos/${c.item.Id}/${c.source.Id}/Subtitles/${sub.Index}/0/Stream.${subtitleExt(sub.Codec)}`;
-      await mpv
-        .command('sub-add', subUrl, 'auto', sub.Title || '', sub.Language || '')
-        .catch(() => undefined);
+  /** Gives mpv a subtitle that's beside the video rather than in it. */
+  private async addSubtitle(mpv: Mpv, c: Current, sub: any) {
+    // A download's subtitles are beside it (subtitle-<index>.srt); ones that didn't come stay on the server.
+    const saved = c.local?.subtitles.find((x) => x.index === sub.Index);
+    const url = saved ? saved.path : `${c.req.session.server}/Videos/${c.item.Id}/${c.source.Id}/Subtitles/${sub.Index}/0/Stream.${subtitleExt(sub.Codec)}`;
+    await mpv.command('sub-add', url, 'auto', sub.Title || '', sub.Language || '').catch(() => undefined);
+  }
+
+  /** The subtitle files that weren't chosen, for the Subtitles tab: fetched once the video plays, which doesn't wait for them. */
+  private async addOtherSubtitles(mpv: Mpv, c: Current) {
+    for (const sub of (c.source.MediaStreams || []) as any[]) {
+      if (sub.Type !== 'Subtitle' || !sub.IsExternal || sub.Index === c.firstSubtitle) continue;
+      if (this.cur !== c || !mpv.alive) return;
+      await this.addSubtitle(mpv, c, sub);
     }
+  }
+
+  /** Map the chosen Jellyfin streams to mpv track ids, adding the chosen subtitle if it's a file of its own. */
+  private async applyTracks(mpv: Mpv, c: Current) {
+    const streams: any[] = c.source.MediaStreams || [];
+    c.firstSubtitle = c.subtitleIndex;
+    const file = streams.find((x) => x.Type === 'Subtitle' && x.IsExternal && x.Index === c.subtitleIndex);
+    if (file) await this.addSubtitle(mpv, c, file);
 
     const tracks = ((await mpv.get<any[]>('track-list').catch(() => [])) || []) as any[];
 
@@ -777,34 +924,33 @@ export class Playback {
     }
   }
 
+  /** The parts to skip and the next episode. Fetched beside the video, which doesn't wait for them. */
   private async loadExtras(c: Current) {
     const s = c.req.session;
+    this.api(s, `/MediaSegments/${c.item.Id}`).then(
+      (r) => void (c.segments = segmentsFrom(r?.Items)),
+      () => undefined, // a server older than 10.10, or none marked
+    );
+    if (c.item.Type !== 'Episode' || !c.item.SeriesId) return;
+    let next: any;
     try {
-      const seg = await this.api(s, `/MediaSegments/${c.item.Id}`);
-      c.segments = segmentsFrom(seg?.Items);
+      const eps = await this.api(
+        s,
+        `/Shows/${c.item.SeriesId}/Episodes?userId=${s.userId}&startItemId=${c.item.Id}&limit=2&isMissing=false&fields=MediaSources`,
+      );
+      next = (eps?.Items || [])[1];
     } catch {
-      /* server older than 10.10 or no segments */
+      // Offline: the next episode that's downloaded, if there is one.
+      next = this.opts.nextDownloaded?.(c.item);
     }
-    if (c.item.Type === 'Episode' && c.item.SeriesId) {
-      try {
-        const eps = await this.api(
-          s,
-          `/Shows/${c.item.SeriesId}/Episodes?userId=${s.userId}&startItemId=${c.item.Id}&limit=2&fields=MediaSources`,
-        );
-        const next = (eps?.Items || [])[1];
-        if (next && next.Id !== c.item.Id) {
-          c.next = next;
-          if (this.cur === c) this.pushState({ hasNext: true });
-        }
-      } catch {
-        // Offline: the next episode that's downloaded, if there is one.
-        const next = this.opts.nextDownloaded?.(c.item);
-        if (next) {
-          c.next = next;
-          if (this.cur === c) this.pushState({ hasNext: true });
-        }
-      }
-    }
+    if (!next || next.Id === c.item.Id) return;
+    c.next = next;
+    if (this.cur === c) this.pushState({ hasNext: true });
+  }
+
+  /** A short note over the video, shown once. */
+  private notice(text: string) {
+    this.pushState({ notice: { text, id: Date.now() } });
   }
 
   // ---------- Skipping (electron/segments.ts) and the next episode ----------
@@ -821,12 +967,12 @@ export class Playback {
       if (act.kind === 'auto') {
         c.skipped.add(segmentKey(act.seg));
         this.mpv?.command('seek', act.seg.end, 'absolute').catch(() => undefined);
-        this.pushState({ notice: { text: skippedLabel(act.seg.type), id: Date.now() } });
-      } else if (act.kind === 'auto-next') {
+        this.notice(skippedLabel(act.seg.type));
+      } else if (act.kind === 'auto-next' && !c.stay) {
         c.skipped.add(segmentKey(act.seg));
         this.playNext();
       } else if (act.kind === 'button') prompt = { kind: 'skip', label: skipLabel(act.seg.type) };
-      else if (act.kind === 'next' && c.next) {
+      else if (act.kind === 'next' && c.next && !c.stay) {
         const n = c.next;
         prompt = {
           kind: 'next',
@@ -835,6 +981,7 @@ export class Playback {
           image: n.ImageTags?.Primary
             ? `${c.req.session.server}/Items/${n.Id}/Images/Primary?maxWidth=480&tag=${n.ImageTags.Primary}`
             : undefined,
+          auto: this.opts.autoplayNext(),
         };
       }
     }
@@ -857,13 +1004,14 @@ export class Playback {
     if (!c?.next) return;
     const next = c.next;
     try {
-      await this.reportStopped();
       await this.play({
         session: c.req.session,
         itemId: next.Id,
         startTicks: next.UserData?.PlaybackPositionTicks || undefined,
+        preview: previewOf(c.req.session.server, next),
       });
     } catch (e: any) {
+      if (e instanceof Superseded) return;
       this.opts.emit({ type: 'error', message: e?.message || String(e) });
       this.stop();
     }

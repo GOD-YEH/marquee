@@ -4,12 +4,16 @@
 /** A request still unanswered after this long is given up, so a stalled server shows an error instead of loading forever. */
 export const REQUEST_TIMEOUT_MS = 30_000;
 
+/** A failure to reach the server at all (or in time), rather than an answer that says no. Worth trying again. */
+export const unreachable = (message: string) => Object.assign(new Error(message), { unreachable: true });
+export const isUnreachable = (e: any): boolean => e?.unreachable === true;
+
 /** A failed request in words people can act on, in place of the engine's ("Failed to fetch", "fetch failed"). HTTP errors, which carry a `status`, pass through. */
 export function readableError(e: any): Error {
-  if (typeof e?.status === 'number') return e;
-  if (e?.name === 'TimeoutError') return new Error('The server took too long to answer.');
+  if (typeof e?.status === 'number' || isUnreachable(e)) return e;
+  if (e?.name === 'TimeoutError') return unreachable('The server took too long to answer.');
   if (e?.name === 'AbortError') return e;
-  return new Error("Couldn't reach the server.");
+  return unreachable("Couldn't reach the server.");
 }
 
 /**

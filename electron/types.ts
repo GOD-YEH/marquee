@@ -23,6 +23,17 @@ export interface PlayRequest {
   startTicks?: number;
   /** Which of audioIndex/subtitleIndex the user picked by hand; those are remembered for the rest of the show. */
   remember?: { audio?: boolean; sub?: boolean };
+  /** What the screen already knows about the video, so the player opens at once and fills in the rest. */
+  preview?: PlayPreview;
+}
+
+export interface PlayPreview {
+  title: string;
+  subtitle?: string;
+  /** Address of the artwork shown while the video opens. */
+  backdrop?: string;
+  /** Length in seconds. */
+  duration?: number;
 }
 
 export interface Settings {
@@ -41,6 +52,10 @@ export interface Settings {
   upscaling?: boolean;
   /** Picture mode, every player (Standard unless changed). */
   pictureMode?: PictureMode;
+  /** The next episode plays by itself when one ends. On unless turned off. */
+  autoplayNext?: boolean;
+  /** Windows' player: the volume it was left at (the in-page player keeps its own). */
+  volume?: { level: number; muted: boolean };
   /** Where new downloads are saved (electron/downloads.ts); the Videos (Movies on a Mac) folder's Marquee folder unless changed. */
   downloadFolder?: string;
   /** What to do in each kind of segment (electron/segments.ts); a Skip button unless changed. */
@@ -176,6 +191,9 @@ export const REMEMBERED_PROPS: PlayerProp[] = [
   'deband',
 ];
 
+/** What the Mac's menu bar can ask the page to do (electron/main.ts, src/App.tsx). */
+export type AppCommand = 'settings' | 'search' | 'home' | 'favorites' | 'downloads' | 'back';
+
 export type PlayerEvent =
   | { type: 'started'; itemId: string; title: string }
   | { type: 'ended' }
@@ -205,6 +223,8 @@ export interface UpscalingState {
 
 export interface OverlayState {
   loading: boolean;
+  /** From Play until the video's first picture. The artwork (`backdrop`) shows meanwhile. */
+  opening?: boolean;
   title: string;
   subtitle?: string;
   position: number;
@@ -217,16 +237,25 @@ export interface OverlayState {
   muted: boolean;
   fullscreen: boolean;
   tracks: TrackInfo[];
+  /** Where chapters start, in seconds, and what they're called (in the same order; empty when unnamed). */
   chapters: number[];
+  chapterNames?: string[];
   /** True when mpv can blur the video behind the controls (real frosted glass). */
   glass?: boolean;
   /** True when there's a next episode to play. */
   hasNext?: boolean;
   props: PlayerProps;
   /** Skip (Intro, Recap, Credits…) or Up Next, shown over the video (electron/segments.ts). */
-  prompt?: { kind: 'skip'; label: string } | { kind: 'next'; title: string; code: string; image?: string };
+  prompt?:
+    | { kind: 'skip'; label: string }
+    /** `auto`: it plays by itself when this one ends, unless told to stay (the `stay` command). */
+    | { kind: 'next'; title: string; code: string; image?: string; auto: boolean };
   /** A short note the overlay shows once, such as "Skipped Intro"; a new id shows it again. */
   notice?: { text: string; id: number };
+  /** What the player is waiting for, when it's more than loading ("Reconnecting…"). */
+  status?: string;
+  /** Artwork shown while it opens (address). */
+  backdrop?: string;
   /** Thumbnails for previews while scrubbing, when the server has made them. */
   trickplay?: TrickplayView;
   /** Settings this player can't change (the web player has no deband, for example); the settings sheet hides them. */
@@ -300,6 +329,8 @@ export type OverlayCommand =
   | { type: 'fullscreen' }
   | { type: 'skip' }
   | { type: 'next' }
+  /** Hides Up Next, and the next episode doesn't play by itself after this one. */
+  | { type: 'stay' }
   | { type: 'set'; prop: PlayerProp; value: number | string | boolean }
   | { type: 'reset'; props: PlayerProp[] }
   | { type: 'stats' }

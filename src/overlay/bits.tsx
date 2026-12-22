@@ -111,11 +111,13 @@ export function Slider({
       // A click doesn't take keyboard focus, so the arrow keys keep seeking afterwards.
       onMouseDown={(e) => e.preventDefault()}
       onPointerDown={(e) => {
+        if (e.button !== 0) return;
         (e.currentTarget as HTMLElement).setPointerCapture(e.pointerId);
         pick(e.clientX);
       }}
       onPointerMove={(e) => drag != null && pick(e.clientX)}
       onPointerUp={() => setDrag(null)}
+      onPointerCancel={() => setDrag(null)}
       onDoubleClick={onReset}
     >
       <div className="sl-track">
@@ -126,16 +128,20 @@ export function Slider({
   );
 }
 
+/** How long after a change the glass is followed every frame: longer than anything takes to move. */
+const GLASS_SETTLES_MS = 700;
+
 /**
- * Every frame, report where the [data-glass] elements are (and how opaque they
- * currently are, so fades match) so mpv can blur the video behind them.
- * Only sends when something changed.
+ * Report where the [data-glass] elements are (and how opaque they currently are, so fades match) so
+ * mpv can blur the video behind them, or the Mac app can place its glass. Looks every frame while
+ * something is moving, and not at all in between. Only sends when something changed.
  */
 export function useGlassSync(root: RefObject<HTMLElement>, enabled: boolean) {
   useEffect(() => {
     if (!enabled) return;
     let raf = 0;
     let last = '';
+    let until = 0;
     const tick = () => {
       const el = root.current;
       if (el) {
@@ -158,11 +164,28 @@ export function useGlassSync(root: RefObject<HTMLElement>, enabled: boolean) {
           window.marquee.overlay.glass({ dpr: window.devicePixelRatio, rects });
         }
       }
-      raf = requestAnimationFrame(tick);
+      raf = performance.now() < until ? requestAnimationFrame(tick) : 0;
     };
-    raf = requestAnimationFrame(tick);
+    const wake = () => {
+      until = performance.now() + GLASS_SETTLES_MS;
+      if (!raf) raf = requestAnimationFrame(tick);
+    };
+    wake();
+    // Controls coming, going and changing class; the clock on the seek bar ticks without moving anything.
+    const changes = new MutationObserver((list) => {
+      if (list.some((m) => !(m.target as Element).closest?.('.tl'))) wake();
+    });
+    const watched = root.current;
+    if (watched) changes.observe(watched, { subtree: true, childList: true, attributes: true, attributeFilter: ['class'] });
+    watched?.addEventListener('transitionrun', wake);
+    watched?.addEventListener('animationstart', wake);
+    window.addEventListener('resize', wake);
     return () => {
       cancelAnimationFrame(raf);
+      changes.disconnect();
+      watched?.removeEventListener('transitionrun', wake);
+      watched?.removeEventListener('animationstart', wake);
+      window.removeEventListener('resize', wake);
       window.marquee.overlay.glass({ dpr: window.devicePixelRatio, rects: [] });
     };
   }, [root, enabled]);

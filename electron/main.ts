@@ -1,13 +1,14 @@
-import { app, BrowserWindow, dialog, ipcMain, Menu, net, protocol, safeStorage, screen, session as electronSession, shell } from 'electron';
+import { app, BrowserWindow, dialog, ipcMain, Menu, net, powerSaveBlocker, protocol, safeStorage, screen, session as electronSession, shell } from 'electron';
 import fs from 'node:fs';
 import path from 'node:path';
 import { pathToFileURL } from 'node:url';
 import crypto from 'node:crypto';
 import { Downloads, MEDIA_SCHEME } from './downloads';
 import { Playback, THUMBS_SCHEME } from './playback';
+import { Superseded } from './playerInfo';
 import { PlayerWindows } from './playerWindow';
 import { Updater } from './updater';
-import { PICTURE_MODES, type GlassLayout, type OverlayCommand, type OverlayState, type PlayRequest, type PlayerEvent, type PictureMode, type Session, type Settings, type WindowState } from './types';
+import { PICTURE_MODES, type AppCommand, type GlassLayout, type OverlayCommand, type OverlayState, type PlayRequest, type PlayerEvent, type PictureMode, type Session, type Settings, type WindowState } from './types';
 import { withChoice, type AudioChoice, type SubChoice } from './tracks';
 import { mpvInputConf } from './keys';
 import { MacControls } from './macControls';
@@ -37,9 +38,15 @@ protocol.registerSchemesAsPrivileged([
 
 /** Serves a file from dist/ for marquee-app://app/<path>, and nothing outside it. */
 function serveApp(req: Request) {
-  const file = path.normalize(path.join(DIST, decodeURIComponent(new URL(req.url).pathname)));
-  if (!file.startsWith(DIST + path.sep)) return new Response('Not found', { status: 404 });
-  return net.fetch(pathToFileURL(file).toString());
+  const notFound = () => new Response('Not found', { status: 404 });
+  let file: string;
+  try {
+    file = path.normalize(path.join(DIST, decodeURIComponent(new URL(req.url).pathname)));
+  } catch {
+    return notFound(); // an address with a broken %-escape
+  }
+  if (!file.startsWith(DIST + path.sep)) return notFound();
+  return net.fetch(pathToFileURL(file).toString()).catch(notFound);
 }
 
 let win: BrowserWindow | null = null;
@@ -51,34 +58,46 @@ const dataDir = () => app.getPath('userData');
 const settingsFile = () => path.join(dataDir(), 'settings.json');
 const sessionFile = () => path.join(dataDir(), 'session.bin');
 
+/** Read from disk once and kept: every picture, video and font request signed for the server asks for these. */
+let settingsCache: Settings | null = null;
+
 function loadSettings(): Settings {
+  if (settingsCache) return settingsCache;
   let s: Partial<Settings> = {};
   try {
-    s = JSON.parse(fs.readFileSync(settingsFile(), 'utf8'));
+    s = JSON.parse(fs.readFileSync(settingsFile(), 'utf8')) ?? {};
   } catch {
     /* first run */
   }
   const full: Settings = {
+    // Settings this version doesn't know (saved by a newer one) are kept as they are.
+    ...s,
     deviceId: s.deviceId || crypto.randomUUID(),
     // Windows' mpv player opens fullscreen by default; the Mac app opens videos in the window,
     // fitted to the picture, as Mac players do.
     fullscreen: s.fullscreen ?? process.platform !== 'darwin',
-    mpvPath: s.mpvPath,
-    playerPrefs: s.playerPrefs,
-    trackMemory: s.trackMemory,
-    window: s.window,
-    playerKeys: s.playerKeys,
-    upscaling: s.upscaling,
     pictureMode: PICTURE_MODES.includes(s.pictureMode as PictureMode) ? s.pictureMode : undefined,
     downloadFolder: typeof s.downloadFolder === 'string' && s.downloadFolder ? s.downloadFolder : undefined,
   };
+  settingsCache = full;
   if (!s.deviceId) saveSettings(full);
   return full;
 }
 
+/**
+ * Written beside the old file, then renamed over it, so a crash or a full disk halfway can't leave
+ * half a file (which would read as a first run, and lose every setting).
+ */
 function saveSettings(s: Settings) {
-  fs.mkdirSync(dataDir(), { recursive: true });
-  fs.writeFileSync(settingsFile(), JSON.stringify(s, null, 2));
+  settingsCache = s;
+  const next = `${settingsFile()}.new`;
+  try {
+    fs.mkdirSync(dataDir(), { recursive: true });
+    fs.writeFileSync(next, JSON.stringify(s, null, 2));
+    fs.renameSync(next, settingsFile());
+  } catch (e) {
+    console.error('Saving the settings failed:', e);
+  }
 }
 
 /** Saves a show's audio and/or subtitle choice. */
@@ -93,7 +112,10 @@ function currentSession(): Session | null {
   return sessionCache;
 }
 
-/** Reads the saved sign-in, encrypted with the system keychain where there is one. Called once, before the window opens. */
+/** Settles once the saved sign-in has been read. The window opens meanwhile: a Mac may ask for the keychain's password first. */
+let sessionReady: Promise<void> = Promise.resolve();
+
+/** Reads the saved sign-in, encrypted with the system keychain where there is one. Called once, at start. */
 async function loadSession() {
   let raw: Buffer;
   try {
@@ -119,19 +141,27 @@ async function loadSession() {
   }
 }
 
-/** Writes go one after another, so a quick sign-out and sign-in can't land out of order. */
-let sessionWrites: Promise<void> = Promise.resolve();
-function saveSession(s: Session | null) {
+/** Writes go one after another, so a quick sign-out and sign-in can't land out of order. Resolves to whether it was saved. */
+let sessionWrites: Promise<boolean> = Promise.resolve(true);
+function saveSession(s: Session | null): Promise<boolean> {
   sessionCache = s;
   sessionWrites = sessionWrites
     .then(async () => {
-      if (!s) return fs.promises.rm(sessionFile(), { force: true });
+      if (!s) {
+        await fs.promises.rm(sessionFile(), { force: true });
+        return true;
+      }
       const json = JSON.stringify(s);
       const data = (await safeStorage.isAsyncEncryptionAvailable()) ? await safeStorage.encryptStringAsync(json) : Buffer.from(json, 'utf8');
       await fs.promises.mkdir(dataDir(), { recursive: true });
       await fs.promises.writeFile(sessionFile(), data);
+      return true;
     })
-    .catch((e) => console.error('Saving the sign-in failed:', e));
+    .catch((e) => {
+      console.error('Saving the sign-in failed:', e);
+      return false;
+    });
+  return sessionWrites;
 }
 
 // ---------- mpv location ----------
@@ -158,20 +188,22 @@ function resolveMpv(): string {
   if (fs.existsSync(bundled)) return bundled;
   const onPath = findOnPath('mpv.exe');
   if (onPath) return onPath;
-  throw new Error('mpv was not found. Run "npm run fetch-mpv", install mpv, or set its path in Settings.');
+  if (!app.isPackaged) console.error('mpv was not found: run "npm run fetch-mpv".');
+  throw new Error("Marquee's video player (mpv) is missing. Reinstall Marquee, or choose your own mpv in Settings.");
 }
 
 // ---------- Playback ----------
 
 function showMainWindow() {
-  if (!win) return;
+  // macOS: Marquee stays open without its window (see window-all-closed).
+  if (!win) return void (started && createWindow());
   if (win.isMinimized()) win.restore();
   win.show();
   win.focus();
 }
 
 const emit = (e: PlayerEvent) => {
-  if (!win) return;
+  if (!win || win.isDestroyed()) return;
   win.webContents.send('player:event', e);
   if (e.type === 'ended' || e.type === 'error') showMainWindow();
 };
@@ -203,8 +235,15 @@ const authHeader = (s: Session) =>
 
 /** Whether an address is on the signed-in server (which may sit under a path, as https://host/jellyfin). */
 function onServer(url: string, server: string) {
-  const base = server.replace(/\/+$/, '');
-  return url.startsWith(base + '/') || url === base;
+  try {
+    // Compared as addresses, not text: "HTTP://NAS:80" and "http://nas/" are the same place.
+    const at = new URL(url);
+    const base = new URL(server);
+    const root = base.pathname.replace(/\/+$/, '');
+    return at.origin === base.origin && (at.pathname === root || at.pathname.startsWith(`${root}/`));
+  } catch {
+    return false;
+  }
 }
 
 /**
@@ -220,6 +259,13 @@ function signServerRequests() {
       headers.Authorization = authHeader(s);
     done({ requestHeaders: headers });
   });
+}
+
+/** The pages are Marquee's own and need no camera, location or notifications: only fullscreen is allowed. */
+function limitPermissions() {
+  const allowed = (permission: string) => permission === 'fullscreen';
+  electronSession.defaultSession.setPermissionRequestHandler((_wc, permission, done) => done(allowed(permission)));
+  electronSession.defaultSession.setPermissionCheckHandler((_wc, permission) => allowed(permission));
 }
 
 const downloads = new Downloads({
@@ -264,6 +310,9 @@ const playback = new Playback({
   },
   trackMemory: (seriesId) => loadSettings().trackMemory?.[seriesId],
   rememberTracks,
+  volume: () => loadSettings().volume ?? { level: 100, muted: false },
+  saveVolume: (volume) => saveSettings({ ...loadSettings(), volume }),
+  autoplayNext: () => loadSettings().autoplayNext ?? true,
   pictureMode: () => loadSettings().pictureMode ?? 'standard',
   savePictureMode: (mode) => saveSettings({ ...loadSettings(), pictureMode: mode }),
   windows: playerWindows,
@@ -275,18 +324,36 @@ const playback = new Playback({
 
 // ---------- Menu ----------
 
-/**
- * Electron's default menu ships reload and developer-tools shortcuts in the released app, and a
- * reload mid-playback leaves mpv and its overlay orphaned. macOS gets the standard app, File (so
- * ⌘W closes the window), Edit (so copy and paste work in fields), View and Window menus; Windows
- * and Linux hide the menu bar under the custom title bar, so the released app has none.
- * Development builds keep reload and devtools.
- */
 /** The app's window for `w`: the player's controls window (macOS) stands for the main window it sits on. */
 function appWindow(w: BrowserWindow | null | undefined): BrowserWindow | null {
   return w && !macControls?.isControls(w) ? w : win;
 }
 
+const REPO = 'https://github.com/GOD-YEH/marquee';
+
+/** Menu commands go to the page (src/App.tsx); without a window (macOS), one opens first. */
+function pageCommand(command: AppCommand) {
+  const send = () => win && !win.isDestroyed() && win.webContents.send('app:command', command);
+  if (win) return void (showMainWindow(), send());
+  createWindow();
+  win!.webContents.once('did-finish-load', () => setTimeout(send, 300));
+}
+
+/** Menu commands for the video playing in the page (macOS). */
+const playerCommand = (c: OverlayCommand) => win && !win.isDestroyed() && win.webContents.send('mac-player:cmd', c);
+
+/** The Playback menu's items work only while a video is open. */
+function enablePlaybackMenu(on: boolean) {
+  for (const item of Menu.getApplicationMenu()?.getMenuItemById('playback')?.submenu?.items ?? []) item.enabled = on;
+}
+
+/**
+ * Electron's default menu ships reload and developer-tools shortcuts in the released app, and a
+ * reload mid-playback leaves mpv and its overlay orphaned. macOS gets the menus a Mac app is
+ * expected to have (Settings under the app's name, Command-W to close the window, copy and paste in
+ * fields, the places to go, playback, help); Windows and Linux hide the menu bar under the custom
+ * title bar, so the released app has none. Development builds keep reload and devtools.
+ */
 function setAppMenu() {
   const dev = !app.isPackaged;
   if (process.platform !== 'darwin') {
@@ -301,7 +368,22 @@ function setAppMenu() {
   const front = () => appWindow(BrowserWindow.getFocusedWindow());
   Menu.setApplicationMenu(
     Menu.buildFromTemplate([
-      { role: 'appMenu' },
+      {
+        role: 'appMenu',
+        submenu: [
+          { role: 'about' },
+          { type: 'separator' },
+          { label: 'Settings…', accelerator: 'Command+,', click: () => pageCommand('settings') },
+          { type: 'separator' },
+          { role: 'services' },
+          { type: 'separator' },
+          { role: 'hide' },
+          { role: 'hideOthers' },
+          { role: 'unhide' },
+          { type: 'separator' },
+          { role: 'quit' },
+        ],
+      },
       { label: 'File', submenu: [{ label: 'Close Window', accelerator: 'Command+W', click: () => front()?.close() }] },
       { role: 'editMenu' },
       {
@@ -319,6 +401,30 @@ function setAppMenu() {
         ],
       },
       {
+        label: 'Go',
+        submenu: [
+          { label: 'Back', accelerator: 'Command+[', click: () => pageCommand('back') },
+          { type: 'separator' },
+          { label: 'Home', accelerator: 'Command+1', click: () => pageCommand('home') },
+          { label: 'Favorites', accelerator: 'Command+2', click: () => pageCommand('favorites') },
+          { label: 'Downloads', accelerator: 'Command+3', click: () => pageCommand('downloads') },
+          { label: 'Search', accelerator: 'Command+F', click: () => pageCommand('search') },
+        ],
+      },
+      {
+        label: 'Playback',
+        id: 'playback',
+        submenu: [
+          { label: 'Play or Pause', enabled: false, click: () => playerCommand({ type: 'toggle-pause' }) },
+          { label: 'Back 10 Seconds', enabled: false, click: () => playerCommand({ type: 'seek-rel', by: -10 }) },
+          { label: 'Forward 10 Seconds', enabled: false, click: () => playerCommand({ type: 'seek-rel', by: 10 }) },
+          { type: 'separator' },
+          { label: 'Next Episode', enabled: false, click: () => playerCommand({ type: 'next' }) },
+          { type: 'separator' },
+          { label: 'Close Video', accelerator: 'Command+.', enabled: false, click: () => playerCommand({ type: 'stop' }) },
+        ],
+      },
+      {
         role: 'window',
         submenu: [
           { label: 'Minimize', accelerator: 'Command+M', click: () => front()?.minimize() },
@@ -331,6 +437,14 @@ function setAppMenu() {
           },
           { type: 'separator' },
           { role: 'front' },
+        ],
+      },
+      {
+        role: 'help',
+        submenu: [
+          { label: 'Marquee Help', click: () => void shell.openExternal(`${REPO}#readme`) },
+          { label: 'Release Notes', click: () => void shell.openExternal(`${REPO}/releases/tag/v${app.getVersion()}`) },
+          { label: 'Report a Problem', click: () => void shell.openExternal(`${REPO}/issues/new`) },
         ],
       },
     ]),
@@ -370,6 +484,29 @@ let macButtonsAt = MAC_BUTTONS;
 function placeMacButtons(w: BrowserWindow, at = macButtonsAt) {
   macButtonsAt = at;
   if (!w.isDestroyed()) w.setWindowButtonPosition(at);
+}
+
+/** The page has stopped (a crash: out of memory, a graphics fault). It opens again by itself, and asks if that doesn't help. */
+function recoverFromCrashes(w: BrowserWindow) {
+  let last = 0;
+  w.webContents.on('render-process-gone', (_e, details) => {
+    if (details.reason === 'clean-exit' || w.isDestroyed()) return;
+    console.error('The page stopped:', details.reason, details.exitCode);
+    // The Mac's player lived in that page: put its window and controls away.
+    if (process.platform === 'darwin') playerClosed(w);
+    const again = Date.now() - last < 30_000;
+    last = Date.now();
+    if (!again) return w.webContents.reload();
+    const choice = dialog.showMessageBoxSync(w, {
+      type: 'error',
+      message: 'Marquee keeps stopping',
+      detail: 'Open it again, or quit and restart your computer if this goes on.',
+      buttons: ['Open Again', 'Quit'],
+      cancelId: 1,
+    });
+    if (choice === 0) w.webContents.reload();
+    else app.quit();
+  });
 }
 
 function createWindow() {
@@ -416,8 +553,13 @@ function createWindow() {
   win.on('closed', () => {
     win = null;
     macControls = null;
+    fitRatio = 0;
+    boundsBeforeFit = null;
+    macButtonsAt = MAC_BUTTONS;
+    enablePlaybackMenu(false);
     playback.stop();
   });
+  recoverFromCrashes(win);
 
   // Open external links in the user's browser, never inside the app.
   win.webContents.setWindowOpenHandler(({ url }) => {
@@ -438,12 +580,16 @@ function createWindow() {
   }
 }
 
-ipcMain.handle('session:get', () => currentSession());
+ipcMain.handle('session:get', async () => {
+  await sessionReady;
+  return currentSession();
+});
 ipcMain.handle('session:set', (_e, s: Session | null) => {
-  saveSession(s);
+  const saved = saveSession(s);
   // Someone else's downloads wait for them; the new person's carry on.
   if (s) downloads.kick();
   else downloads.stop();
+  return saved;
 });
 ipcMain.handle('downloads:info', () => downloads.info());
 ipcMain.handle('downloads:start', (_e, itemId: string, sourceId?: string) => downloads.start(String(itemId), sourceId ? String(sourceId) : undefined));
@@ -454,13 +600,18 @@ ipcMain.handle('downloads:next', (_e, item: unknown) => downloads.nextEpisode(it
 ipcMain.on('downloads:position', (_e, itemId: string, ticks: number, synced: boolean) => {
   if (Number.isFinite(ticks)) downloads.savePosition(String(itemId), Number(ticks), !!synced);
 });
-ipcMain.handle('downloads:show', (_e, itemId?: string) => {
+ipcMain.handle('downloads:show', async (_e, itemId?: string): Promise<string | null> => {
   const local = itemId ? downloads.local(String(itemId)) : null;
-  if (local) return shell.showItemInFolder(local.path);
+  if (local) return (shell.showItemInFolder(local.path), null);
   const e = itemId ? downloads.entry(String(itemId)) : undefined;
   const folder = e?.folder && fs.existsSync(e.folder) ? e.folder : downloadFolder();
-  fs.mkdirSync(folder, { recursive: true });
-  return void shell.openPath(folder);
+  try {
+    fs.mkdirSync(folder, { recursive: true });
+  } catch {
+    // The drive isn't connected, or the folder can't be made there.
+    return `Marquee can't open ${folder}. Check that its drive is connected.`;
+  }
+  return (await shell.openPath(folder)) ? `Marquee can't open ${folder}.` : null;
 });
 ipcMain.handle('downloads:choose-folder', async () => {
   const opts: Electron.OpenDialogOptions = {
@@ -506,6 +657,8 @@ ipcMain.handle('player:play', async (_e, req: PlayRequest) => {
     await playback.play(req);
     return { ok: true };
   } catch (err: any) {
+    // Closed while it was opening, or another video was started since: nothing went wrong.
+    if (err instanceof Superseded) return { ok: true };
     playback.stop();
     return { ok: false, error: err?.message || String(err), status: typeof err?.status === 'number' ? err.status : undefined };
   }
@@ -531,11 +684,36 @@ ipcMain.on('overlay:pass-through', (e, on: boolean) => macControls?.owns(e.sende
 ipcMain.handle('mac-player:native', () => !!macControls);
 ipcMain.on('mac-player:active', (_e, on: boolean) => {
   if (!win || process.platform !== 'darwin') return;
-  placeMacButtons(win, on ? MAC_BUTTONS_PLAYING : MAC_BUTTONS);
-  if (!on) win.setWindowButtonVisibility(true);
-  macControls?.setActive(!!on);
+  if (!on) return playerClosed(win, false);
+  placeMacButtons(win, MAC_BUTTONS_PLAYING);
+  enablePlaybackMenu(true);
+  keepAwake(true);
+  macControls?.setActive(true);
 });
+/** macOS: the in-page player has closed (or its page crashed, when `reshape` puts the window back too). */
+function playerClosed(w: BrowserWindow, reshape = true) {
+  placeMacButtons(w, MAC_BUTTONS);
+  w.setWindowButtonVisibility(true);
+  enablePlaybackMenu(false);
+  keepAwake(false);
+  macControls?.setActive(false);
+  if (reshape) unfitWindow(w);
+}
+/**
+ * macOS: the screen stays on while a video plays. A page's video keeps it on by itself, but not
+ * surely once the upscaler's canvas covers the video. Off while paused, as in any player.
+ */
+let awake = -1;
+function keepAwake(on: boolean) {
+  if (on === awake >= 0) return;
+  if (on) awake = powerSaveBlocker.start('prevent-display-sleep');
+  else {
+    powerSaveBlocker.stop(awake);
+    awake = -1;
+  }
+}
 ipcMain.on('mac-player:state', (_e, s: OverlayState) => macControls?.setState(s));
+ipcMain.on('mac-player:playing', (_e, on: boolean) => process.platform === 'darwin' && keepAwake(!!on));
 ipcMain.on('mac-player:set-fullscreen', (_e, on: boolean) => win?.setFullScreen(!!on));
 // macOS, Infuse-style: while a video plays the window takes the picture's shape, so there are no
 // black bars and the controls float over the video edge to edge. Resizing keeps the shape; closing
@@ -559,21 +737,22 @@ function fitWindow(w: BrowserWindow) {
   const y = Math.max(area.y, Math.min(Math.round(b.y + (b.height - height) / 2), area.y + area.height - height));
   w.setBounds({ x, y, width, height }, true);
 }
+/** The window back as it was before the video. */
+function unfitWindow(w: BrowserWindow) {
+  fitRatio = 0;
+  w.setAspectRatio(0);
+  w.setMinimumSize(MIN_W, MIN_H);
+  const before = boundsBeforeFit;
+  boundsBeforeFit = null;
+  if (!before) return;
+  // Closing from fullscreen: the window leaves it afterwards, back to the video's shape, so put it back once it has.
+  if (w.isFullScreen()) w.once('leave-full-screen', () => setTimeout(() => w.isDestroyed() || w.setBounds(before, true), 50));
+  else w.setBounds(before, true);
+}
 ipcMain.on('window:fit-video', (e, size: { width: number; height: number } | null) => {
   const w = BrowserWindow.fromWebContents(e.sender);
   if (process.platform !== 'darwin' || !w) return;
-  if (!size) {
-    fitRatio = 0;
-    w.setAspectRatio(0);
-    w.setMinimumSize(MIN_W, MIN_H);
-    const before = boundsBeforeFit;
-    boundsBeforeFit = null;
-    if (!before) return;
-    // Closing from fullscreen: the window leaves it afterwards, back to the video's shape, so put it back once it has.
-    if (w.isFullScreen()) w.once('leave-full-screen', () => setTimeout(() => w.isDestroyed() || w.setBounds(before, true), 50));
-    else w.setBounds(before, true);
-    return;
-  }
+  if (!size) return unfitWindow(w);
   if (!(size.width > 0 && size.height > 0)) return;
   fitRatio = size.width / size.height;
   if (!boundsBeforeFit && !w.isFullScreen()) boundsBeforeFit = w.getBounds();
@@ -587,6 +766,12 @@ ipcMain.on('window:buttons', (e, show: boolean) => {
 });
 
 app.on('second-instance', showMainWindow);
+// macOS: a click on the Dock icon brings the window back after it was closed.
+app.on('activate', () => {
+  if (started) showMainWindow();
+});
+/** The first window has been made (before that, showing one is startup's job). */
+let started = false;
 
 if (isFirstInstance)
   app.whenReady().then(async () => {
@@ -594,17 +779,24 @@ if (isFirstInstance)
     protocol.handle(APP_SCHEME, serveApp);
     protocol.handle(MEDIA_SCHEME, (req) => downloads.serve(req));
     signServerRequests();
-    await loadSession();
-    // Downloads left waiting when Marquee last closed carry on.
-    downloads.kick();
+    limitPermissions();
+    // The saved sign-in is read while the window opens (`session:get` waits for it): on a Mac the
+    // keychain may ask for a password first, and nothing would show until it was answered.
+    // Downloads left waiting when Marquee last closed carry on after that.
+    sessionReady = loadSession();
+    void sessionReady.then(() => downloads.kick());
     setAppMenu();
     createWindow();
+    started = true;
     updater.start();
     // Dev-only: preview the player UI with any URL/file mpv can open, no Jellyfin needed.
     const testUrl = process.env.MARQUEE_TEST_URL;
     if (testUrl) playback.playTest(testUrl, 'Big Test Pattern').catch((e) => console.error(e));
   });
-app.on('window-all-closed', () => app.quit());
+// On a Mac an app stays open without a window (downloads carry on, and the Dock icon opens it again).
+app.on('window-all-closed', () => {
+  if (process.platform !== 'darwin') app.quit();
+});
 // mpv is a separate program: never leave it running after Marquee has gone.
 app.on('will-quit', () => {
   playback.kill();

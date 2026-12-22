@@ -40,6 +40,8 @@ type Outcome = { kind: 'done'; size: number } | { kind: 'retry' } | { kind: 'gon
 export class Downloads {
   private all: DownloadEntry[];
   private running = false;
+  /** kick() was called while the worker ran, so it looks once more before it rests. */
+  private again = false;
   private wakeUp?: () => void;
   private tries = new Map<string, number>();
   /** The download being fetched, so removing it (or quitting) can stop it. */
@@ -67,8 +69,12 @@ export class Downloads {
 
   // ---------- Reading the list ----------
 
+  /**
+   * Whether a download belongs to the person signed in. By their id alone, which no two servers share:
+   * the same server under another address (at home, away) still has their downloads.
+   */
   private mine(e: DownloadEntry, s = this.opts.session()) {
-    return !!s && e.server === s.server && e.userId === s.userId;
+    return !!s && e.userId === s.userId;
   }
 
   entries(): DownloadEntry[] {
@@ -195,13 +201,23 @@ export class Downloads {
   kick() {
     this.stopped = false;
     this.wakeUp?.();
-    if (this.running) return;
+    if (this.running) {
+      this.again = true;
+      return;
+    }
     this.running = true;
-    this.work()
-      .catch((e) => console.error('Downloads stopped:', e))
-      .finally(() => {
+    this.again = false;
+    this.work().then(
+      () => {
         this.running = false;
-      });
+        // Something was added just as the worker found nothing left to do.
+        if (this.again && !this.stopped) this.kick();
+      },
+      (e) => {
+        this.running = false;
+        console.error('Downloads stopped:', e);
+      },
+    );
   }
 
   private sleep(ms: number) {
@@ -512,7 +528,12 @@ export class Downloads {
   /** Serves a downloaded file to the in-page player and the Downloads page, with ranges for seeking. Only files a download made. */
   serve(req: Request): Response {
     const u = new URL(req.url);
-    const [itemId, name] = u.pathname.split('/').filter(Boolean).map(decodeURIComponent);
+    let itemId: string | undefined, name: string | undefined;
+    try {
+      [itemId, name] = u.pathname.split('/').filter(Boolean).map(decodeURIComponent);
+    } catch {
+      return new Response(null, { status: 404 }); // an address with a broken %-escape
+    }
     const e = u.host === 'dl' && itemId ? this.entry(itemId) : undefined;
     const allowed = e && name && (name === e.file || name === e.art || e.subtitles.some((x) => x.file === name));
     const file = allowed ? path.join(e.folder, name) : '';

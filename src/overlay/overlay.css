@@ -40,15 +40,13 @@ html.overlay-mode body {
   --r-ctl: 10px; /* rows, options, segmented controls, tooltips */
   --r-pill: 999px; /* fully rounded buttons and toasts */
   --r-panel: 24px; /* the control bar, sheets and the up-next card */
-  --ease: cubic-bezier(0.2, 0.7, 0.2, 1);
-  --fade: 0.32s;
 
   position: fixed;
   inset: 0;
   color: var(--text-1);
   font: var(--fs-sm)/1.35 var(--font);
 }
-.ov.glass-on {
+.ov.glass-on:not(.opening) {
   --tint: rgba(30, 30, 34, 0.34); /* real blur underneath: let it through */
 }
 .ov.idle {
@@ -69,12 +67,16 @@ html.overlay-mode body {
   inset: 0;
 }
 
-/* Show/hide: opacity only (no movement), so the blur behind stays aligned. */
+/* The controls come up quickly and go more quietly. Where the glass behind them is drawn by the
+   system or by mpv it can't follow a movement frame for frame, so they only fade there; the
+   browser draws its own, so on the web they rise into place too. */
 .ov .ov-top,
 .ov .ov-close,
 .ov .ov-info,
 .ov .ov-dock {
-  transition: opacity var(--fade) var(--ease);
+  transition:
+    opacity var(--t-base) var(--ease-out),
+    translate var(--t-slow) var(--ease-out);
 }
 .ov.idle .ov-top,
 .ov.idle .ov-close,
@@ -82,6 +84,52 @@ html.overlay-mode body {
 .ov.idle .ov-dock {
   opacity: 0;
   pointer-events: none;
+  transition:
+    opacity var(--t-slow) linear,
+    translate var(--t-slow) var(--ease-in);
+}
+.ov.idle:not(.glass-on, .native-glass) .ov-dock {
+  translate: 0 12px;
+}
+.ov.idle:not(.glass-on, .native-glass) :is(.ov-close, .ov-info) {
+  translate: 0 -8px;
+}
+
+/* ---------- Artwork while a video opens (Artwork.tsx) ---------- */
+.ov-art {
+  position: absolute;
+  inset: 0;
+  z-index: 2;
+  overflow: hidden;
+  background: #000;
+  opacity: 0;
+  pointer-events: none;
+  transition: opacity var(--t-slow) linear;
+}
+.ov-art.on {
+  opacity: 1;
+}
+/* Here already: it comes with the player rather than after it. */
+.ov-art.had.on {
+  transition: none;
+}
+.ov-art img {
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+  animation: art-drift 14s var(--ease-out) both;
+}
+/* The title, the controls and the spinner read on any picture. */
+.ov-art::after {
+  content: '';
+  position: absolute;
+  inset: 0;
+  background: linear-gradient(180deg, rgba(0, 0, 0, 0.45), rgba(0, 0, 0, 0.3) 40%, rgba(0, 0, 0, 0.65));
+}
+@keyframes art-drift {
+  to {
+    transform: scale(1.05);
+  }
 }
 
 /* ---------- Material ---------- */
@@ -109,6 +157,10 @@ html.overlay-mode body {
 .ov .g.solid {
   background: rgba(28, 28, 32, 0.88);
 }
+/* The seek preview lies over the buttons, which would show through its text. */
+.ov .g.solid.tl-tip {
+  background: rgb(34, 34, 39);
+}
 
 /* ---------- Icons & icon buttons ---------- */
 .ov .ico {
@@ -130,14 +182,20 @@ html.overlay-mode body {
   place-items: center;
   flex: 0 0 auto;
   color: var(--text-1);
-  transition: background 0.15s, transform 0.12s, opacity 0.15s;
+  transition:
+    background var(--t-fast) linear,
+    scale var(--t-spring) var(--spring),
+    opacity var(--t-fast) linear;
 }
-.ov .ib:hover {
-  background: var(--hover);
+@media (hover: hover) {
+  .ov .ib:hover {
+    background: var(--hover);
+  }
 }
 .ov .ib:active {
   background: var(--press);
-  transform: scale(0.92);
+  scale: 0.9;
+  transition-duration: var(--t-press);
 }
 .ov .ib.on {
   background: var(--press);
@@ -154,6 +212,22 @@ html.overlay-mode body {
 .ov .ib:disabled {
   opacity: 0.32;
   pointer-events: none;
+}
+
+/* One icon turning into another (play and pause, fill, fullscreen). */
+.ov .swap {
+  display: inline-grid;
+}
+.ov .swap .ico {
+  grid-area: 1 / 1;
+  transition:
+    opacity var(--t-fast) linear,
+    scale var(--t-base) var(--ease-out);
+}
+.ov .swap:not(.on) .ico:last-child,
+.ov .swap.on .ico:first-child {
+  opacity: 0;
+  scale: 0.6;
 }
 
 /* ---------- Close + title ---------- */
@@ -178,8 +252,10 @@ html.overlay-mode body {
   font-weight: 600;
   font-size: var(--fs-xs);
 }
-.ov .ov-close:hover {
-  background-color: rgba(255, 255, 255, 0.06);
+@media (hover: hover) {
+  .ov .ov-close:hover {
+    background-color: rgba(255, 255, 255, 0.06);
+  }
 }
 .ov .ov-info {
   position: absolute;
@@ -200,18 +276,31 @@ html.overlay-mode body {
   color: var(--text-2);
 }
 
-.ov .ov-spinner {
+/* Waiting: a spinner in the middle, with what for under it when it's more than loading. */
+.ov .ov-wait {
   position: absolute;
-  left: 50%;
-  top: 50%;
-  width: 34px;
-  height: 34px;
-  margin: -17px 0 0 -17px;
+  inset: 0;
+  display: grid;
+  place-content: center;
+  justify-items: center;
+  gap: 14px;
+  pointer-events: none;
+  animation: fade-in var(--t-base) linear;
+}
+.ov .ov-wait.leaving {
+  animation: fade-out var(--t-fast) linear forwards;
+}
+.ov .ov-spinner {
+  width: 38px;
+  height: 38px;
   border-radius: 50%;
-  border: 2.5px solid rgba(255, 255, 255, 0.22);
+  border: 3px solid rgba(255, 255, 255, 0.24);
   border-top-color: #fff;
   animation: ov-spin 0.8s linear infinite;
-  pointer-events: none;
+}
+.ov .ov-status {
+  font-weight: 600;
+  text-shadow: 0 1px 8px rgba(0, 0, 0, 0.7);
 }
 @keyframes ov-spin {
   to {
@@ -291,10 +380,14 @@ html.overlay-mode body {
   border-radius: 50%;
   background: #fff;
   box-shadow: 0 1px 3px rgba(0, 0, 0, 0.35), 0 0 0 0.5px rgba(0, 0, 0, 0.08);
-  transition: transform 0.12s var(--ease);
+  transition: transform var(--t-spring) var(--spring);
   pointer-events: none;
 }
-.ov .sl:hover .sl-knob,
+@media (hover: hover) {
+  .ov .sl:hover .sl-knob {
+    transform: scale(1.2);
+  }
+}
 .ov .sl.dragging .sl-knob {
   transform: scale(1.2);
 }
@@ -336,9 +429,13 @@ html.overlay-mode body {
   border-radius: 2px;
   background: var(--track);
   overflow: hidden;
-  transition: height 0.15s var(--ease);
+  transition: height var(--t-base) var(--ease-out);
 }
-.ov .tl-hit:hover .tl-track,
+@media (hover: hover) {
+  .ov .tl-hit:hover .tl-track {
+    height: 6px;
+  }
+}
 .ov .tl-hit.dragging .tl-track {
   height: 6px;
 }
@@ -375,10 +472,14 @@ html.overlay-mode body {
   background: #fff;
   box-shadow: 0 1px 3px rgba(0, 0, 0, 0.35), 0 0 0 0.5px rgba(0, 0, 0, 0.08);
   pointer-events: none;
-  transition: transform 0.12s var(--ease);
+  transition: transform var(--t-spring) var(--spring);
   will-change: left;
 }
-.ov .tl-hit:hover .tl-knob,
+@media (hover: hover) {
+  .ov .tl-hit:hover .tl-knob {
+    transform: scale(1.2);
+  }
+}
 .ov .tl-hit.dragging .tl-knob {
   transform: scale(1.2);
 }
@@ -393,14 +494,31 @@ html.overlay-mode body {
   font-variant-numeric: tabular-nums;
   white-space: nowrap;
   pointer-events: none;
+  animation: tip-in var(--t-fast) var(--ease-out);
 }
-.ov .tl-tip.has-thumb {
+@keyframes tip-in {
+  from {
+    opacity: 0;
+    translate: 0 4px;
+  }
+}
+.ov .tl-tip.has-more {
   display: flex;
   flex-direction: column;
   align-items: center;
   gap: 4px;
   padding: 4px 4px 5px;
   border-radius: calc(var(--r-inner) + 4px) /* thumb corner + padding */;
+}
+.ov .tl-chapter {
+  max-width: 260px;
+  padding: 0 8px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  color: var(--text-2);
+}
+.ov .tl-chapter:first-child {
+  padding-top: 2px;
 }
 .ov .tl-thumb {
   position: relative;
@@ -419,12 +537,22 @@ html.overlay-mode body {
   border-radius: var(--r-panel);
   display: flex;
   flex-direction: column;
-  animation: ov-in 0.2s var(--ease);
+  transform-origin: calc(100% - 120px) 100%; /* the buttons that open it */
+  animation: sheet-in var(--t-base) var(--ease-out);
 }
-@keyframes ov-in {
+.ov .sheet.leaving {
+  pointer-events: none;
+  animation: fade-out var(--t-fast) var(--ease-in) forwards;
+}
+@keyframes sheet-in {
   from {
     opacity: 0;
+    transform: translateY(10px) scale(0.96);
   }
+}
+/* Behind these the glass is drawn elsewhere (see the controls' own fade, above). */
+.ov:is(.glass-on, .native-glass) .sheet:not(.leaving) {
+  animation-name: fade-in;
 }
 .ov .sheet-head {
   display: flex;
@@ -435,6 +563,20 @@ html.overlay-mode body {
 .ov .sheet-body {
   overflow-y: auto;
   padding: 0 16px 10px;
+}
+/* Another tab, or the font list: what's coming slides in from its side. */
+.ov .sheet-body:is(.from-left, .from-right) {
+  --from: 18px;
+  animation: sheet-page var(--t-base) var(--ease-out);
+}
+.ov .sheet-body.from-left {
+  --from: -18px;
+}
+@keyframes sheet-page {
+  from {
+    opacity: 0;
+    transform: translateX(var(--from));
+  }
 }
 .ov .sheet-body::-webkit-scrollbar {
   width: 0;
@@ -467,9 +609,11 @@ html.overlay-mode body {
   padding: 2px 8px;
   border-radius: var(--r-inner);
 }
-.ov .link:hover {
-  color: #fff;
-  background: var(--hover);
+@media (hover: hover) {
+  .ov .link:hover {
+    color: #fff;
+    background: var(--hover);
+  }
 }
 .ov .row {
   display: flex;
@@ -505,8 +649,9 @@ html.overlay-mode body {
   color: var(--text-2);
 }
 
-/* Segmented control */
+/* Segmented control: one lit pill that glides to the choice (Glide in src/motion.tsx). */
 .ov .seg {
+  position: relative;
   display: inline-flex;
   padding: 2px;
   gap: 2px;
@@ -520,23 +665,28 @@ html.overlay-mode body {
 .ov .seg.stretch button {
   flex: 1;
 }
+.ov .seg .glide {
+  border-radius: var(--r-inner);
+  background: rgba(255, 255, 255, 0.2);
+  box-shadow: 0 1px 2px rgba(0, 0, 0, 0.2);
+}
 .ov .seg button {
+  position: relative;
   height: 26px;
   padding: 0 10px;
   border-radius: var(--r-inner);
   font-size: var(--fs-xs);
-  font-weight: 500;
+  font-weight: 600;
   color: var(--text-2);
-  transition: background 0.15s, color 0.15s;
+  transition: color var(--t-fast) linear;
 }
-.ov .seg button:hover {
-  color: #fff;
+@media (hover: hover) {
+  .ov .seg button:hover {
+    color: #fff;
+  }
 }
 .ov .seg button.on {
-  background: rgba(255, 255, 255, 0.2);
   color: #fff;
-  font-weight: 600;
-  box-shadow: 0 1px 2px rgba(0, 0, 0, 0.2);
 }
 
 /* Switch */
@@ -546,7 +696,7 @@ html.overlay-mode body {
   height: 22px;
   border-radius: var(--r-pill);
   background: rgba(255, 255, 255, 0.22);
-  transition: background 0.2s;
+  transition: background var(--t-base) linear;
 }
 .ov .switch::after {
   content: '';
@@ -558,7 +708,9 @@ html.overlay-mode body {
   border-radius: 50%;
   background: #fff;
   box-shadow: 0 1px 3px rgba(0, 0, 0, 0.3);
-  transition: transform 0.2s var(--ease);
+  transition:
+    transform var(--t-spring) var(--spring),
+    background var(--t-base) linear;
 }
 .ov .switch.on {
   background: #fff;
@@ -592,10 +744,14 @@ html.overlay-mode body {
   height: 20px;
   border-radius: 50%;
   box-shadow: inset 0 0 0 0.5px rgba(0, 0, 0, 0.25);
-  transition: transform 0.15s;
+  transition:
+    transform var(--t-spring) var(--spring),
+    box-shadow var(--t-fast) linear;
 }
-.ov .swatch:hover {
-  transform: scale(1.12);
+@media (hover: hover) {
+  .ov .swatch:hover {
+    transform: scale(1.12);
+  }
 }
 .ov .swatch.on {
   box-shadow: 0 0 0 2px rgba(20, 20, 24, 0.9), 0 0 0 3.5px #fff;
@@ -609,9 +765,18 @@ html.overlay-mode body {
   background: rgba(255, 255, 255, 0.1);
   font-size: var(--fs-xs);
   font-weight: 600;
+  transition:
+    background var(--t-fast) linear,
+    scale var(--t-spring) var(--spring);
 }
-.ov .chip:hover {
-  background: rgba(255, 255, 255, 0.18);
+.ov :is(.chip, .ov-close, .prompt):active {
+  scale: 0.96;
+  transition-duration: var(--t-press);
+}
+@media (hover: hover) {
+  .ov .chip:hover {
+    background: rgba(255, 255, 255, 0.18);
+  }
 }
 
 /* Track options */
@@ -635,9 +800,17 @@ html.overlay-mode body {
   border-radius: var(--r-ctl);
   text-align: left;
   color: var(--text-2);
+  transition:
+    background var(--t-fast) linear,
+    color var(--t-fast) linear;
 }
-.ov .opt:hover {
-  background: var(--hover);
+.ov .opt:active {
+  background: var(--press);
+}
+@media (hover: hover) {
+  .ov .opt:hover {
+    background: var(--hover);
+  }
 }
 .ov .opt.on {
   color: #fff;
@@ -670,7 +843,21 @@ html.overlay-mode body {
   position: absolute;
   right: 28px;
   bottom: calc(clamp(44px, 8vh, 96px) + 110px);
-  animation: ov-in 0.25s var(--ease);
+  max-width: calc(100% - 56px);
+  animation: prompt-in var(--t-slow) var(--ease-out);
+}
+.ov .ov-prompt.leaving {
+  pointer-events: none;
+  animation: fade-out var(--t-fast) linear forwards;
+}
+@keyframes prompt-in {
+  from {
+    opacity: 0;
+    transform: translateX(16px);
+  }
+}
+.ov:is(.glass-on, .native-glass) .ov-prompt:not(.leaving) {
+  animation-name: fade-in;
 }
 .ov .prompt {
   height: 40px;
@@ -678,15 +865,43 @@ html.overlay-mode body {
   border-radius: var(--r-pill);
   font-weight: 600;
   font-size: var(--fs-sm);
+  transition: scale var(--t-spring) var(--spring);
 }
+/* Up Next: the card plays the episode, the button beside it stays with this one. */
 .ov .upnext {
   display: flex;
   align-items: center;
-  gap: 12px;
-  width: 340px;
-  padding: 8px 16px 8px 8px;
+  gap: 4px;
+  width: 372px;
+  max-width: 100%;
+  padding: 8px 12px 8px 8px;
   border-radius: var(--r-panel);
+}
+.ov .upnext-play {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  align-items: center;
+  gap: 12px;
   text-align: left;
+}
+/* How much of the wait is gone, when it plays by itself. */
+.ov .upnext-line {
+  position: absolute;
+  inset: auto var(--r-panel) 0;
+  height: 2px;
+  border-radius: 1px;
+  overflow: hidden;
+  background: rgba(255, 255, 255, 0.16);
+}
+.ov .upnext-line::after {
+  content: '';
+  position: absolute;
+  inset: 0;
+  background: #fff;
+  transform: scaleX(var(--f));
+  transform-origin: 0 50%;
+  transition: transform 0.3s linear;
 }
 .ov .upnext img {
   width: 120px;
@@ -698,13 +913,21 @@ html.overlay-mode body {
 }
 .ov .upnext-text {
   min-width: 0;
+  display: flex;
+  flex-direction: column;
 }
 .ov .upnext-label {
+  display: flex;
+  gap: 6px;
   font-size: var(--fs-cap);
   font-weight: 600;
   letter-spacing: 0.06em;
   text-transform: uppercase;
   color: var(--text-3);
+}
+.ov .upnext-in {
+  font-variant-numeric: tabular-nums;
+  color: var(--text-1);
 }
 .ov .upnext-title {
   margin: 2px 0 1px;
@@ -718,9 +941,11 @@ html.overlay-mode body {
   font-size: var(--fs-xs);
   color: var(--text-2);
 }
-.ov .prompt:hover,
-.ov .upnext:hover {
-  filter: brightness(1.15);
+@media (hover: hover) {
+  .ov .prompt:hover,
+  .ov .upnext:hover {
+    filter: brightness(1.15);
+  }
 }
 
 /* ---------- OSD ---------- */
@@ -734,23 +959,42 @@ html.overlay-mode body {
   border-radius: var(--r-pill);
   display: flex;
   align-items: center;
+  gap: 8px;
   font-weight: 600;
   font-size: var(--fs-xs);
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
   pointer-events: none;
-  animation: ov-osd 1.2s var(--ease) forwards;
+  animation: osd-in var(--t-base) var(--ease-out);
 }
-@keyframes ov-osd {
-  0% {
+.ov .ov-osd.leaving {
+  animation: fade-out var(--t-fast) linear forwards;
+}
+@keyframes osd-in {
+  from {
     opacity: 0;
+    translate: 0 -8px;
   }
-  12% {
-    opacity: 1;
-  }
-  80% {
-    opacity: 1;
-  }
-  100% {
+}
+/* A double tap at the side of the picture: the note is where the finger is. */
+.ov .ov-osd:is(.left, .right) {
+  top: 50%;
+  left: 17%;
+  height: auto;
+  flex-direction: column;
+  gap: 4px;
+  padding: 14px 18px;
+  border-radius: var(--r-panel);
+  transform: translate(-50%, -50%);
+  animation-name: osd-side-in;
+}
+.ov .ov-osd.right {
+  left: 83%;
+}
+@keyframes osd-side-in {
+  from {
     opacity: 0;
+    scale: 0.8;
   }
 }
 
@@ -766,10 +1010,12 @@ html.overlay-mode body {
   padding: 0 8px;
   border-radius: var(--r-ctl);
   text-align: left;
-  transition: background 0.15s;
+  transition: background var(--t-fast) linear;
 }
-.ov .row-btn:hover {
-  background: var(--hover);
+@media (hover: hover) {
+  .ov .row-btn:hover {
+    background: var(--hover);
+  }
 }
 .ov .row-value {
   margin-left: auto;
@@ -910,8 +1156,10 @@ html.overlay-mode body {
 .ov.native-glass .g:not(.solid)::before {
   display: none;
 }
-.ov.native-glass .ov-close:hover {
-  background-color: rgba(255, 255, 255, 0.1);
+@media (hover: hover) {
+  .ov.native-glass .ov-close:hover {
+    background-color: rgba(255, 255, 255, 0.1);
+  }
 }
 /* Small transient bits that aren't on glass (the OSD, stats) stay dark and readable. */
 .ov.native-glass .g.solid {
@@ -926,11 +1174,26 @@ html.overlay-mode body {
   height: 40px;
 }
 
+/* Reduced motion: things fade where they are. */
 @media (prefers-reduced-motion: reduce) {
   .ov *,
   .ov *::before,
   .ov *::after {
-    animation-duration: 0.01ms !important;
-    transition-duration: 0.01ms !important;
+    translate: none !important;
+    scale: none !important;
+    transition-property: opacity, background, color !important;
+  }
+  .ov .sheet,
+  .ov .sheet-body,
+  .ov .ov-prompt,
+  .ov .ov-osd,
+  .ov .tl-tip {
+    animation-name: fade-in !important;
+  }
+  .ov .leaving {
+    animation-name: fade-out !important;
+  }
+  .ov-art img {
+    animation: none;
   }
 }

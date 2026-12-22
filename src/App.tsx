@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { Jellyfin, setDeviceId, TICKS_PER_SECOND, type Item, type Session } from './api/jellyfin';
+import { previewOf } from '../electron/playerInfo';
 import { Ctx, type PlayOptions, type Route } from './ctx';
 import Nav from './components/Nav';
 import UpdateBanner from './components/UpdateBanner';
@@ -17,17 +18,21 @@ import Person from './screens/Person';
 import Settings from './screens/Settings';
 import Downloads from './screens/Downloads';
 import { refreshDownloads } from './downloads';
-import { IS_WEB } from './platform';
+import { IS_MAC_APP, IS_WEB } from './platform';
 import { initialStack, pushStack, replaceStack } from './web/routes';
+import './motion.css';
 import './styles.css';
 
 /** How many screens stay mounted behind the current one. */
 const KEEP_ALIVE = 5;
-/** How long the saved sign-in check may hold the window on a spinner at start-up. */
-const BOOT_CHECK_MS = 4000;
+/** How long starting a video may take to look up (a show's next episode) before we say so. */
+const SLOW_START_MS = 400;
+/** What the start-up screen says once the saved sign-in is taking its time: macOS is asking about the keychain. */
+const KEYCHAIN_MS = 2500;
 
 export default function App() {
   const [booting, setBooting] = useState(true);
+  const [waiting, setWaiting] = useState(false);
   const [session, setSession] = useState<Session | null>(null);
   // On the web the address bar says which screen to open (a link, a reload); the desktop app starts at Home.
   const [stack, setStack] = useState<Route[]>(() => (IS_WEB ? initialStack() : [{ name: 'home' }]));
@@ -72,29 +77,18 @@ export default function App() {
   const jf = useMemo(() => (session ? new Jellyfin(session, expire) : null), [session, expire]);
   const route = stack[stack.length - 1];
 
+  // Open straight into the app with the saved sign-in. Whether the server still accepts it shows with
+  // the first thing any screen asks for: a refusal goes to sign-in (expire), no answer shows an error there.
   useEffect(() => {
+    const slow = window.setTimeout(() => setWaiting(true), KEYCHAIN_MS);
     (async () => {
       const settings = await window.marquee.settings.get();
       setDeviceId(settings.deviceId);
-      const s = await window.marquee.session.get();
-      if (s) {
-        // Check the stored sign-in and drop it if the server rejects it. A server that's away or slow
-        // gets a few seconds, not the full request timeout: the app opens with the session and its
-        // screens show the errors (a rejection that comes later still returns to sign-in).
-        const verdict = await Promise.race([
-          new Jellyfin(s).get('/Users/Me').then(
-            () => 'ok',
-            (e: any) => (e?.status === 401 ? 'rejected' : 'ok'),
-          ),
-          new Promise<string>((resolve) => setTimeout(() => resolve('ok'), BOOT_CHECK_MS)),
-        ]);
-        if (verdict === 'rejected') {
-          await window.marquee.session.set(null);
-          setRelogin({ server: s.server, serverName: s.serverName, userName: s.userName });
-        } else setSession(s);
-      }
+      setSession(await window.marquee.session.get());
+      window.clearTimeout(slow);
       setBooting(false);
     })();
+    return () => window.clearTimeout(slow);
   }, []);
 
   // Libraries drive the nav and Home. If the server is offline at launch, keep trying (5 s, doubling
@@ -270,6 +264,16 @@ export default function App() {
     document.title = t ? `${t} · Marquee` : 'Marquee';
   }, [stack, names]);
 
+  // The Mac's menu bar: Settings…, Find, Back and the places.
+  useEffect(() => {
+    if (!session) return;
+    return window.marquee.onCommand((cmd) => {
+      if (document.documentElement.classList.contains('player-open')) return;
+      if (cmd === 'back') back();
+      else go({ name: cmd });
+    });
+  }, [session, go, back]);
+
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
       // The in-page player (web, Mac app) sits on top of the app and handles its own keys.
@@ -309,6 +313,8 @@ export default function App() {
   const play = useCallback(
     async (item: Item, opts: PlayOptions = {}) => {
       if (!jf || !session) return;
+      // The player opens at once; only finding a show's next episode comes before it.
+      const slow = window.setTimeout(() => setToast({ msg: `Starting ${item.Name}…`, kind: 'info' }), SLOW_START_MS);
       try {
         let target = item;
         // Series / season: play the next-up episode (or the first one).
@@ -326,11 +332,14 @@ export default function App() {
           if (!ep) throw new Error('No episodes found.');
           target = ep;
         }
+        window.clearTimeout(slow);
+        setToast(null);
         const pos = target.UserData?.PlaybackPositionTicks || 0;
-        setToast({ msg: `Starting ${target.Name}…`, kind: 'info' });
         const r = await window.marquee.player.play({
           session,
           itemId: target.Id,
+          // What the player shows until the video does.
+          preview: previewOf(session.server, target),
           // Track/version choices only apply to the exact item they were made for.
           mediaSourceId: target === item ? opts.mediaSourceId : undefined,
           audioIndex: target === item ? opts.audioIndex : undefined,
@@ -338,20 +347,21 @@ export default function App() {
           remember: target === item ? opts.remember : undefined,
           startTicks: !opts.fromStart && pos > 30 * TICKS_PER_SECOND ? pos : undefined,
         });
-        if (r.ok) setToast(null);
-        else if (r.status === 401) expire();
-        else setToast({ msg: r.error || 'Playback failed', kind: 'error' });
+        if (!r.ok && r.status === 401) expire();
+        else if (!r.ok && r.error) setToast({ msg: r.error, kind: 'error' });
       } catch (e: any) {
         if (e?.status !== 401) setToast({ msg: e?.message || String(e), kind: 'error' });
+      } finally {
+        window.clearTimeout(slow);
       }
     },
     [jf, session, expire],
   );
 
-  const signOut = useCallback(async () => {
+  const signOut = useCallback(() => {
     // The server is told in the background, so a slow or unreachable server can't hold up signing out.
     void jf?.logout();
-    await window.marquee.session.set(null);
+    void window.marquee.session.set(null);
     setRelogin(null);
     setSession(null);
     setStack([{ name: 'home' }]);
@@ -361,7 +371,12 @@ export default function App() {
   if (booting)
     return (
       <div className="boot">
-        <div className="spinner" role="status" aria-label="Loading" />
+        <div className="boot-wait" role="status">
+          <div className="spinner" aria-label="Loading" />
+          {waiting && IS_MAC_APP && (
+            <p className="muted">Waiting for macOS to unlock your saved sign-in. If it asks about the keychain, choose Always Allow.</p>
+          )}
+        </div>
       </div>
     );
 
@@ -370,9 +385,12 @@ export default function App() {
       <Login
         relogin={relogin}
         onLogin={async (s) => {
-          await window.marquee.session.set(s);
           setRelogin(null);
           setSession(s);
+          // Saving can wait on the system (the Mac's keychain asks first), so the app opens meanwhile.
+          void window.marquee.session.set(s).then((saved) => {
+            if (!saved) setToast({ msg: "Couldn't save your sign-in on this computer. You'll need to sign in again next time.", kind: 'error' });
+          });
         }}
       />
     );

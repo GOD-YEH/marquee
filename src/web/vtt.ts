@@ -13,6 +13,8 @@ export interface Span {
 export interface Cue {
   start: number;
   end: number;
+  /** Shown at the top or in the middle of the picture rather than at the bottom (signs, or a speaker over burned-in text). */
+  at?: 'top' | 'middle';
   /** Lines of styled spans. */
   lines: Span[][];
 }
@@ -50,6 +52,24 @@ function spans(line: string): Span[] {
   return out;
 }
 
+/**
+ * Where a cue goes: SRT files say it with ASS's alignment tag at the start of the text ({\an8} is
+ * the top), WebVTT with `line:`. Jellyfin puts `line:90%` on everything it converts, so only a line
+ * in the upper part of the picture counts.
+ */
+function placeOf(text: string, settings: string): Cue['at'] {
+  const an = /\{[^}]*\\an([1-9])/.exec(text);
+  if (an) return an[1] >= '7' ? 'top' : an[1] >= '4' ? 'middle' : undefined;
+  const line = /(?:^|\s)line:(-?\d+(?:\.\d+)?)(%?)/.exec(settings);
+  if (!line) return undefined;
+  const n = Number(line[1]);
+  // Without a percent sign it counts lines of text, from the top when positive.
+  return n >= 0 && n < (line[2] ? 40 : 5) ? 'top' : undefined;
+}
+
+/** The text without the ASS tags some SRT files carry ({\an8}, {\i1}, \h). */
+const plain = (line: string) => line.replace(/\{\\[^}]*\}/g, '').replace(/\\h/g, ' ');
+
 export function parseVtt(text: string): Cue[] {
   const cues: Cue[] = [];
   const blocks = text.replace(/^﻿/, '').replace(/\r\n?/g, '\n').split(/\n{2,}/);
@@ -59,10 +79,12 @@ export function parseVtt(text: string): Cue[] {
     if (at < 0) continue; // header, NOTE, STYLE, REGION
     const [a, rest] = lines[at].split('-->');
     const start = time(a);
-    const end = time((rest || '').trim().split(/\s+/)[0] || '');
+    const [until, ...settings] = (rest || '').trim().split(/\s+/);
+    const end = time(until || '');
     if (!(end > start)) continue;
-    const body = lines.slice(at + 1).filter((l) => l.trim() !== '').map(spans).filter((l) => l.length);
-    if (body.length) cues.push({ start, end, lines: body });
+    const said = lines.slice(at + 1);
+    const body = said.map(plain).filter((l) => l.trim() !== '').map(spans).filter((l) => l.length);
+    if (body.length) cues.push({ start, end, at: placeOf(said.join('\n'), settings.join(' ')), lines: body });
   }
   return cues.sort((x, y) => x.start - y.start);
 }
@@ -104,14 +126,15 @@ export function parseAssText(text: string): Cue[] {
     const start = assTime(get('start'));
     const end = assTime(get('end'));
     if (!(end > start)) continue;
-    const body = get('text')
+    const said = get('text');
+    const body = said
       .replace(/\{[^}]*\}/g, '')
       .replace(/\\h/g, ' ')
       .split(/\\[Nn]/)
       .map((l) => l.trim())
       .filter(Boolean)
       .map((l) => [{ text: l }]);
-    if (body.length) cues.push({ start, end, lines: body });
+    if (body.length) cues.push({ start, end, at: placeOf(said, ''), lines: body });
   }
   return cues.sort((x, y) => x.start - y.start);
 }

@@ -1,30 +1,62 @@
-import { useCallback, useEffect, useRef, useState } from 'react';
+import { useCallback, useEffect, useRef, useState, type CSSProperties } from 'react';
 import type { OverlayState } from '../../electron/types';
 import SettingsPanel, { type Tab } from './SettingsPanel';
 import Timeline from './Timeline';
-import { cmd, Slider, useGlassSync } from './bits';
-import { I, Ico } from './icons';
-import { IS_MAC_APP } from '../platform';
-import { actionFor, comboOf, playerKeys, type PlayerAction } from '../../electron/keys';
+import Artwork from './Artwork';
+import { cmd, fmt, Slider, useGlassSync } from './bits';
+import { I, Ico, Swap } from './icons';
+import { useExit, useHeld } from '../motion';
+import { IN_PAGE_PLAYER, IS_MAC_APP } from '../platform';
+import { actionFor, comboLabel, comboOf, playerKeys, type PlayerAction } from '../../electron/keys';
+import '../motion.css';
 import './overlay.css';
 
 /** Mac app on macOS 26+: these controls are in their own view over real Liquid Glass (electron/macControls.ts). */
 const NATIVE_GLASS = IS_MAC_APP && typeof document !== 'undefined' && document.documentElement.classList.contains('overlay-mode');
+const MAC = typeof document !== 'undefined' && document.documentElement.classList.contains('platform-mac');
 
+/** How long the controls stay after the pointer last moved. */
 const HIDE_AFTER = 2800;
+/** How long a note over the video stays. */
+const NOTE_MS = 1100;
+/** Seeks this close together count as one, and the note adds them up ("Forward 30 s"). */
+const ADD_UP_MS = 900;
+/** The spinner comes up only after a wait this long, so a quick seek doesn't flash it. */
+const WAIT_MS = 300;
+/** How long the parts that leave take to (overlay.css). */
+const LEAVE_MS = 160;
+
+/** A short note over the video. `side`: beside the finger that double-tapped there, else at the top. */
+interface Note {
+  text: string;
+  id: number;
+  side?: 'left' | 'right';
+}
+
+/** "30 s", "1 min", "1 min 10 s". */
+function span(sec: number) {
+  const m = Math.floor(sec / 60);
+  return [m && `${m} min`, (sec % 60 || !m) && `${sec % 60} s`].filter(Boolean).join(' ');
+}
 
 export default function PlayerOverlay() {
   const [s, setS] = useState<OverlayState | null>(null);
   const [active, setActive] = useState(true);
   const [panel, setPanel] = useState<Tab | null>(null);
   const [lastTab, setLastTab] = useState<Tab>('audio');
-  const [osd, setOsd] = useState<{ text: string; key: number } | null>(null);
+  const [note, setNote] = useState<Note | null>(null);
   const [scrubbing, setScrubbing] = useState(false);
   const rootRef = useRef<HTMLDivElement>(null);
   const hideTimer = useRef<number>();
   const clickTimer = useRef<number>();
-  /** Touch: whether the last press was a finger, the controls' visibility when it went down, and the last tap. */
-  const touch = useRef<{ on: boolean; wasVisible: boolean; last?: { t: number; x: number } }>({ on: false, wasVisible: false });
+  /**
+   * Touch: whether the last press was a finger, the controls' visibility when it went down, the last
+   * tap, and the side being tapped to seek (each further tap there seeks again).
+   */
+  const touch = useRef<{ on: boolean; wasVisible: boolean; last?: { t: number; x: number }; seeking?: { side: 'left' | 'right'; until: number } }>({
+    on: false,
+    wasVisible: false,
+  });
   const stateRef = useRef(s);
   stateRef.current = s;
   const panelRef = useRef(panel);
@@ -35,27 +67,50 @@ export default function PlayerOverlay() {
     return window.marquee.overlay.onState(setS);
   }, []);
 
-  useGlassSync(rootRef, !!s?.glass || NATIVE_GLASS);
+  useGlassSync(rootRef, !!s && (!!s.glass || NATIVE_GLASS));
 
   const poke = useCallback(() => {
     setActive(true);
     window.clearTimeout(hideTimer.current);
-    hideTimer.current = window.setTimeout(() => setActive(false), HIDE_AFTER);
+    const hide = () => {
+      // Not from under a pointer resting on them, or while the keyboard is on them.
+      const inUse = '.bar:hover, .sheet:hover, .ov-close:hover, .ov-prompt:hover, .ov-dock :focus-visible';
+      if (!touch.current.on && rootRef.current?.querySelector(inUse)) hideTimer.current = window.setTimeout(hide, HIDE_AFTER);
+      else setActive(false);
+    };
+    hideTimer.current = window.setTimeout(hide, HIDE_AFTER);
   }, []);
-  useEffect(() => poke(), [poke]);
+  useEffect(() => {
+    poke();
+    return () => window.clearTimeout(hideTimer.current);
+  }, [poke]);
 
   const wheelAcc = useRef(0);
-  const flash = useCallback((text: string) => setOsd({ text, key: Date.now() }), []);
+  const flash = useCallback((text: string, side?: Note['side']) => setNote({ text, side, id: Date.now() }), []);
   useEffect(() => {
-    if (!osd) return;
-    const t = window.setTimeout(() => setOsd(null), 1200);
+    if (!note) return;
+    const t = window.setTimeout(() => setNote(null), NOTE_MS);
     return () => window.clearTimeout(t);
-  }, [osd]);
-  // The player skipped a segment by itself ("Skipped Intro"): say so once.
+  }, [note]);
+  // Something the player says by itself ("Skipped Intro"): shown once.
   const notice = s?.notice;
   useEffect(() => {
     if (notice) flash(notice.text);
   }, [notice?.id]); // eslint-disable-line react-hooks/exhaustive-deps
+
+  const seeks = useRef({ total: 0, at: 0 });
+  /** Seeks, and says how far in all while the presses keep coming. */
+  const seekBy = useCallback(
+    (by: number, side?: Note['side']) => {
+      cmd({ type: 'seek-rel', by });
+      const k = seeks.current;
+      const now = Date.now();
+      k.total = now - k.at < ADD_UP_MS && Math.sign(k.total) === Math.sign(by) ? k.total + by : by;
+      k.at = now;
+      flash(`${by < 0 ? 'Back' : 'Forward'} ${span(Math.abs(k.total))}`, side);
+    },
+    [flash],
+  );
 
   const openPanel = (tab: Tab | null) => {
     setPanel(tab);
@@ -63,10 +118,14 @@ export default function PlayerOverlay() {
   };
 
   // The player keys, with the user's changes from Settings > Player Keys (electron/keys.ts).
-  const keysRef = useRef(playerKeys());
+  const [keys, setKeys] = useState(() => playerKeys());
+  const keysRef = useRef(keys);
+  keysRef.current = keys;
   useEffect(() => {
-    window.marquee.settings.get().then((st) => (keysRef.current = playerKeys(st.playerKeys)));
+    window.marquee.settings.get().then((st) => setKeys(playerKeys(st.playerKeys)));
   }, []);
+  /** A tooltip with the key that does the same: "Mute (M)". */
+  const tip = (text: string, action: PlayerAction) => (keys[action][0] ? `${text} (${comboLabel(keys[action][0], MAC)})` : text);
 
   /** Runs a player action. Keys pressed in the controls and keys forwarded from mpv's window both end up here. */
   const run = useCallback(
@@ -76,17 +135,13 @@ export default function PlayerOverlay() {
         case 'play-pause':
           return cmd({ type: 'toggle-pause' });
         case 'back':
-        case 'back-long': {
-          const long = action === 'back-long';
-          cmd({ type: 'seek-rel', by: long ? -60 : -10 });
-          return flash(long ? 'Back 1 min' : 'Back 10 s');
-        }
+          return seekBy(-10);
+        case 'back-long':
+          return seekBy(-60);
         case 'forward':
-        case 'forward-long': {
-          const long = action === 'forward-long';
-          cmd({ type: 'seek-rel', by: long ? 60 : 10 });
-          return flash(long ? 'Forward 1 min' : 'Forward 10 s');
-        }
+          return seekBy(10);
+        case 'forward-long':
+          return seekBy(60);
         case 'volume-up':
           cmd({ type: 'volume-rel', by: 5 });
           return flash(`Volume ${Math.min(st?.maxVolume ?? 130, Math.round((st?.volume ?? 100) + 5))}%`);
@@ -119,7 +174,7 @@ export default function PlayerOverlay() {
           return cmd({ type: 'stop' });
       }
     },
-    [flash],
+    [flash, seekBy],
   );
 
   /** Handles a key combo (electron/keys.ts). Returns whether it did something. */
@@ -188,14 +243,24 @@ export default function PlayerOverlay() {
   // Lift subtitles above the control bar while it's showing (like Infuse), back down when it hides.
   useEffect(() => {
     const apply = () => {
-      const bar = rootRef.current?.querySelector('.bar');
-      const pct = visible && bar ? ((window.innerHeight - bar.getBoundingClientRect().top + 12) / window.innerHeight) * 100 : 0;
+      const bar = rootRef.current?.querySelector<HTMLElement>('.bar');
+      const dock = bar?.parentElement;
+      // Where the bar rests, whatever its entrance is doing to it now.
+      const top = bar && dock ? dock.offsetTop + bar.offsetTop : 0;
+      const pct = visible && bar ? ((window.innerHeight - top + 12) / window.innerHeight) * 100 : 0;
       cmd({ type: 'sub-lift', pct: Math.round(pct * 10) / 10 });
     };
     apply();
     window.addEventListener('resize', apply);
     return () => window.removeEventListener('resize', apply);
   }, [visible]);
+
+  // What leaves with an animation stays a moment after it's over.
+  const sheet = useExit(panel, LEAVE_MS);
+  const prompt = useExit(panel ? undefined : s?.prompt, LEAVE_MS);
+  const waiting = useHeld(!!s && (s.loading || s.buffering), WAIT_MS);
+  const wait = useExit(waiting ? { status: s?.status } : undefined, LEAVE_MS);
+  const osd = useExit(note, LEAVE_MS);
 
   if (!s) return null;
   const hasChapters = s.chapters.length > 1;
@@ -206,7 +271,18 @@ export default function PlayerOverlay() {
   return (
     <div
       ref={rootRef}
-      className={`ov ${visible ? 'show' : 'idle'} ${s.glass ? 'glass-on' : ''} ${IS_MAC_APP ? 'mac' : ''} ${NATIVE_GLASS ? 'native-glass' : ''} ${IS_MAC_APP && !s.fullscreen ? 'mac-buttons' : ''}`}
+      className={[
+        'ov',
+        visible ? 'show' : 'idle',
+        s.opening && 'opening',
+        s.glass && 'glass-on',
+        IS_MAC_APP && 'mac',
+        NATIVE_GLASS && 'native-glass',
+        IS_MAC_APP && !s.fullscreen && 'mac-buttons',
+      ]
+        .filter(Boolean)
+        .join(' ')}
+      onPointerDownCapture={(e) => (touch.current.on = e.pointerType === 'touch')}
       onMouseMove={poke}
       onMouseDown={poke}
       // A clicked button keeps focus, and its focus ring, until the next click; keyboard users
@@ -215,25 +291,29 @@ export default function PlayerOverlay() {
         const el = document.activeElement as HTMLElement | null;
         if (el?.tagName === 'BUTTON') el.blur();
       }}>
+      {!IN_PAGE_PLAYER && <Artwork s={s} />}
       <div
         className="ov-surface"
-        onPointerDown={(e) => {
-          touch.current.on = e.pointerType === 'touch';
-          touch.current.wasVisible = visible;
-        }}
+        onPointerDown={() => (touch.current.wasVisible = visible)}
         onPointerUp={(e) => {
           // Touch (STANDARDS §8): tap shows or hides the controls; double-tap the left or right
-          // third seeks 10 s, the middle toggles fullscreen.
+          // third seeks 10 s (and each tap after it 10 s more), the middle toggles fullscreen.
           if (e.pointerType !== 'touch') return;
           const now = Date.now();
           const rect = e.currentTarget.getBoundingClientRect();
           const third = (e.clientX - rect.left) / rect.width;
-          const last = touch.current.last;
+          const side = third < 1 / 3 ? 'left' : third > 2 / 3 ? 'right' : undefined;
+          const { last, seeking } = touch.current;
+          const seek = (to: 'left' | 'right') => {
+            touch.current.seeking = { side: to, until: now + ADD_UP_MS };
+            seekBy(to === 'left' ? -10 : 10, to);
+          };
           window.clearTimeout(clickTimer.current);
+          if (seeking && side === seeking.side && now < seeking.until) return seek(side);
+          touch.current.seeking = undefined;
           if (last && now - last.t < 300 && Math.abs(e.clientX - last.x) < 60) {
             touch.current.last = undefined;
-            if (third < 1 / 3) (cmd({ type: 'seek-rel', by: -10 }), flash('Back 10 s'));
-            else if (third > 2 / 3) (cmd({ type: 'seek-rel', by: 10 }), flash('Forward 10 s'));
+            if (side) seek(side);
             else cmd({ type: 'fullscreen' });
             return;
           }
@@ -279,40 +359,38 @@ export default function PlayerOverlay() {
         <span>Close</span>
       </button>
 
-      {!s.loading && (
+      {s.title && (
         <div className="ov-info">
           <div className="ov-title">{s.title}</div>
           {s.subtitle && <div className="ov-sub">{s.subtitle}</div>}
         </div>
       )}
 
-      {(s.loading || s.buffering) && <div className="ov-spinner" />}
+      {wait.shown && (
+        <div className={`ov-wait ${wait.leaving ? 'leaving' : ''}`} role="status" aria-label={wait.shown.status || 'Loading'}>
+          <div className="ov-spinner" />
+          {wait.shown.status && <div className="ov-status">{wait.shown.status}</div>}
+        </div>
+      )}
 
-      {s.prompt && (
-        <div className="ov-prompt">
-          {s.prompt.kind === 'skip' ? (
+      {prompt.shown && (
+        <div className={`ov-prompt ${prompt.leaving ? 'leaving' : ''}`}>
+          {prompt.shown.kind === 'skip' ? (
             <button className="g prompt" data-glass onClick={() => cmd({ type: 'skip' })}>
-              {s.prompt.label}
+              {prompt.shown.label}
             </button>
           ) : (
-            <button className="g upnext" data-glass onClick={() => cmd({ type: 'next' })}>
-              {s.prompt.image && <img src={s.prompt.image} alt="" />}
-              <div className="upnext-text">
-                <div className="upnext-label">Up Next</div>
-                <div className="upnext-title">{s.prompt.title}</div>
-                <div className="upnext-code">{s.prompt.code}</div>
-              </div>
-            </button>
+            <UpNext next={prompt.shown} left={s.duration - s.position} />
           )}
         </div>
       )}
 
       <div className="ov-dock">
-        {panel && <SettingsPanel s={s} tab={panel} setTab={openPanel} onClose={() => setPanel(null)} />}
+        {sheet.shown && <SettingsPanel s={s} tab={sheet.shown} setTab={openPanel} onClose={() => setPanel(null)} leaving={sheet.leaving} />}
         <div className="g bar" data-glass>
           <div className="bar-row">
             <div className="bar-side left">
-              <button className="ib" onClick={() => cmd({ type: 'toggle-mute' })} title="Mute (M)" aria-pressed={s.muted}>
+              <button className="ib" onClick={() => cmd({ type: 'toggle-mute' })} title={tip('Mute', 'mute')} aria-pressed={s.muted}>
                 <Ico svg={volIcon} />
               </button>
               <Slider className="vol" label="Volume" valueText={(v) => `${Math.round(v)}%`} value={vol} min={0} max={100} onChange={(v) => cmd({ type: 'volume', value: v })} />
@@ -321,20 +399,20 @@ export default function PlayerOverlay() {
               <button className="ib" onClick={() => cmd({ type: 'chapter', by: -1 })} title={hasChapters ? 'Previous chapter' : 'Restart'}>
                 <Ico svg={I.previous} />
               </button>
-              <button className="ib" onClick={() => (cmd({ type: 'seek-rel', by: -10 }), flash('Back 10 s'))} title="Back 10 s (←)">
+              <button className="ib" onClick={() => seekBy(-10)} title={tip('Back 10 s', 'back')}>
                 <Ico svg={I.back10} size={22} />
               </button>
-              <button className="ib lg" onClick={() => cmd({ type: 'toggle-pause' })} title="Play/Pause (Space)">
-                <Ico svg={s.paused ? I.play : I.pause} size={28} />
+              <button className="ib lg" onClick={() => cmd({ type: 'toggle-pause' })} title={tip(s.paused ? 'Play' : 'Pause', 'play-pause')}>
+                <Swap on={s.paused} a={I.pause} b={I.play} size={28} />
               </button>
-              <button className="ib" onClick={() => (cmd({ type: 'seek-rel', by: 10 }), flash('Forward 10 s'))} title="Forward 10 s (→)">
+              <button className="ib" onClick={() => seekBy(10)} title={tip('Forward 10 s', 'forward')}>
                 <Ico svg={I.forward10} size={22} />
               </button>
               <button
                 className="ib"
                 disabled={!s.hasNext && !hasChapters}
                 onClick={() => (s.hasNext ? cmd({ type: 'next' }) : cmd({ type: 'chapter', by: 1 }))}
-                title={s.hasNext ? 'Next episode (N)' : 'Next chapter'}
+                title={s.hasNext ? tip('Next episode', 'next') : 'Next chapter'}
               >
                 <Ico svg={I.next} />
               </button>
@@ -355,14 +433,14 @@ export default function PlayerOverlay() {
                 title="Fill screen"
                 aria-pressed={fill}
               >
-                <Ico svg={fill ? I.scaleFill : I.scaleFit} />
+                <Swap on={fill} a={I.scaleFit} b={I.scaleFill} />
               </button>
-              <button className="ib" onClick={() => cmd({ type: 'fullscreen' })} title="Fullscreen (F)" aria-pressed={s.fullscreen}>
-                <Ico svg={s.fullscreen ? I.exitFullscreen : I.fullscreen} />
+              <button className="ib" onClick={() => cmd({ type: 'fullscreen' })} title={tip('Fullscreen', 'fullscreen')} aria-pressed={s.fullscreen}>
+                <Swap on={s.fullscreen} a={I.fullscreen} b={I.exitFullscreen} />
               </button>
             </div>
           </div>
-          <Timeline s={s} onScrub={setScrubbing} />
+          <Timeline s={s} visible={visible} onScrub={setScrubbing} />
         </div>
       </div>
 
@@ -374,11 +452,39 @@ export default function PlayerOverlay() {
         </div>
       )}
 
-      {osd && (
-        <div key={osd.key} className="g solid ov-osd">
-          {osd.text}
+      {osd.shown && (
+        <div key={osd.shown.side ?? 'top'} className={`g solid ov-osd ${osd.shown.side ?? ''} ${osd.leaving ? 'leaving' : ''}`} role="status">
+          {osd.shown.side && <Ico svg={osd.shown.side === 'left' ? I.back10 : I.forward10} size={26} />}
+          <span key={osd.shown.id}>{osd.shown.text}</span>
         </div>
       )}
+    </div>
+  );
+}
+
+/** The next episode: play it now, or stay with this one. Counts down when it's going to play by itself. */
+function UpNext({ next, left }: { next: Extract<OverlayState['prompt'], { kind: 'next' }>; left: number }) {
+  // How long was left when the card appeared: the line under it runs from there to the end.
+  const from = useRef(left);
+  if (left > from.current) from.current = left;
+  const f = from.current > 0 ? Math.min(1, Math.max(0, 1 - left / from.current)) : 1;
+  return (
+    <div className="g upnext" data-glass>
+      <button className="upnext-play" onClick={() => cmd({ type: 'next' })} title="Play the next episode">
+        {next.image && <img src={next.image} alt="" />}
+        <span className="upnext-text">
+          <span className="upnext-label">
+            Up Next
+            {next.auto && left > 0 && <span className="upnext-in">{fmt(Math.ceil(left))}</span>}
+          </span>
+          <span className="upnext-title">{next.title}</span>
+          <span className="upnext-code">{next.code}</span>
+        </span>
+      </button>
+      <button className="ib sm" onClick={() => cmd({ type: 'stay' })} title="Cancel Up Next">
+        <Ico svg={I.dismiss} size={14} />
+      </button>
+      {next.auto && <span className="upnext-line" style={{ '--f': f } as CSSProperties} />}
     </div>
   );
 }

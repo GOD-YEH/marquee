@@ -238,6 +238,7 @@ export class Upscaler {
   private srcTex: WebGLTexture;
   private midTex: WebGLTexture;
   private fbo: WebGLFramebuffer;
+  private vao: WebGLVertexArrayObject;
   private srcSize: [number, number] = [0, 0];
   private midSize: [number, number] = [0, 0];
   private frameHandle = 0;
@@ -270,7 +271,8 @@ export class Upscaler {
     this.srcTex = texture(gl);
     this.midTex = texture(gl);
     this.fbo = gl.createFramebuffer()!;
-    gl.bindVertexArray(gl.createVertexArray());
+    this.vao = gl.createVertexArray()!;
+    gl.bindVertexArray(this.vao);
     canvas.style.visibility = 'hidden';
     canvas.addEventListener('webglcontextlost', () => this.fail(), { signal: this.listeners.signal });
     this.resize = new ResizeObserver(() => this.draw(false));
@@ -281,6 +283,12 @@ export class Upscaler {
   /** Draws again with the current fit and zoom (after the settings change). */
   refresh() {
     this.draw(false);
+  }
+
+  /** The picture as it's shown now, to copy at once (the canvas may be cleared after this task); null when the video shows itself. */
+  frame(): HTMLCanvasElement | null {
+    this.draw(false);
+    return this.shown && this.hasFrame ? this.canvas : null;
   }
 
   /** Stops drawing and frees the GPU memory. The canvas keeps its WebGL context for the next video. */
@@ -298,6 +306,7 @@ export class Upscaler {
     gl.deleteTexture(this.srcTex);
     gl.deleteTexture(this.midTex);
     gl.deleteFramebuffer(this.fbo);
+    gl.deleteVertexArray(this.vao);
   }
 
   private fail() {
@@ -474,6 +483,7 @@ function program(gl: WebGL2RenderingContext, fragment: string): WebGLProgram {
     gl.compileShader(s);
     if (!gl.getShaderParameter(s, gl.COMPILE_STATUS)) throw new Error(`Upscaler shader: ${gl.getShaderInfoLog(s)}`);
     gl.attachShader(p, s);
+    gl.deleteShader(s); // goes with the program
   }
   gl.linkProgram(p);
   if (!gl.getProgramParameter(p, gl.LINK_STATUS)) throw new Error(`Upscaler program: ${gl.getProgramInfoLog(p)}`);

@@ -2,7 +2,30 @@
 // controls start from. Plain functions with no Electron or DOM imports, shared by the desktop
 // player (playback.ts, mpv) and the web one (src/web/player.ts).
 
-import { PLAYER_DEFAULTS, type OverlayState } from './types';
+import { PLAYER_DEFAULTS, type OverlayState, type PlayPreview } from './types';
+
+/** Thrown by a play() that was closed, or overtaken by another one, while it was still opening. Nothing went wrong. */
+export class Superseded extends Error {}
+
+/**
+ * Sends the players' reports to the server one after another, so "stopped" can't arrive after the
+ * next video's "playing". Nothing waits for them to play, and a slow server doesn't pile them up:
+ * the regular "still playing" ones are left out while others are on their way.
+ */
+export class ReportQueue {
+  private last: Promise<void> = Promise.resolve();
+  private waiting = 0;
+
+  /** Resolves once this one has been sent (or couldn't be). */
+  add(send: () => Promise<unknown>, regular = false): Promise<void> {
+    if (regular && this.waiting) return Promise.resolve();
+    this.waiting++;
+    const done = () => {
+      this.waiting--;
+    };
+    return (this.last = this.last.then(send).then(done, done));
+  }
+}
 
 /** Whether a Jellyfin media source is HDR (or Dolby Vision): picture modes leave it as it is. */
 export function isHdr(source: any): boolean {
@@ -18,6 +41,7 @@ export const TICKS = 10_000_000;
 export function blankState(extra: Partial<OverlayState> = {}): OverlayState {
   return {
     loading: true,
+    opening: true,
     title: '',
     position: 0,
     duration: 0,
@@ -40,6 +64,19 @@ export function titles(item: any): { title: string; subtitle?: string } {
     return { title: item.SeriesName || item.Name, subtitle: [code, item.Name].filter(Boolean).join('  ') };
   }
   return { title: item.Name, subtitle: item.ProductionYear ? String(item.ProductionYear) : undefined };
+}
+
+/** What a player can show before the server has answered: the titles, the artwork and the length, from an item a screen already has. */
+export function previewOf(server: string, item: any): PlayPreview {
+  const own = item.BackdropImageTags?.[0];
+  const parent = item.ParentBackdropItemId && item.ParentBackdropImageTags?.[0];
+  const [id, tag] = own ? [item.Id, own] : parent ? [item.ParentBackdropItemId, parent] : [];
+  return {
+    ...titles(item),
+    // The same address the title page uses (src/api/jellyfin.ts), so it's usually here already.
+    backdrop: tag ? `${server}/Items/${id}/Images/Backdrop?tag=${encodeURIComponent(tag)}&quality=90&maxWidth=1920` : undefined,
+    duration: (item.RunTimeTicks ?? 0) / TICKS,
+  };
 }
 
 /**

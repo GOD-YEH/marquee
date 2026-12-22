@@ -1,12 +1,21 @@
 import { contextBridge, ipcRenderer } from 'electron';
-import type { DownloadsInfo, GlassLayout, LocalMedia, OverlayCommand, OverlayState, PlayRequest, PlayerEvent, Session, Settings } from './types';
+import type { AppCommand, DownloadsInfo, GlassLayout, LocalMedia, OverlayCommand, OverlayState, PlayRequest, PlayerEvent, Session, Settings } from './types';
 import type { TrackMemory } from './tracks';
 import type { UpdateState } from './types';
 
 const api = {
   session: {
     get: (): Promise<Session | null> => ipcRenderer.invoke('session:get'),
-    set: (s: Session | null): Promise<void> => ipcRenderer.invoke('session:set', s),
+    /** Resolves to whether it was saved (a Mac's keychain can refuse); it's used either way until Marquee quits. */
+    set: (s: Session | null): Promise<boolean> => ipcRenderer.invoke('session:set', s),
+  },
+  /** The Mac's menu bar: Settings, Search, Back and the places to go. */
+  onCommand: (cb: (c: AppCommand) => void) => {
+    const fn = (_: unknown, c: AppCommand) => cb(c);
+    ipcRenderer.on('app:command', fn);
+    return () => {
+      ipcRenderer.off('app:command', fn);
+    };
   },
   update: {
     get: (): Promise<UpdateState> => ipcRenderer.invoke('update:get'),
@@ -51,8 +60,8 @@ const api = {
     remove: (itemId: string): Promise<void> => ipcRenderer.invoke('downloads:remove', itemId),
     /** Asks where new downloads should go. Resolves to the folder chosen, null if the dialog was closed, or an error. */
     chooseFolder: (): Promise<{ folder: string | null; error?: string }> => ipcRenderer.invoke('downloads:choose-folder'),
-    /** Shows a download (or, with no id, the downloads folder) in Explorer or the Finder. */
-    show: (itemId?: string): Promise<void> => ipcRenderer.invoke('downloads:show', itemId),
+    /** Shows a download (or, with no id, the downloads folder) in Explorer or the Finder. Resolves to why it couldn't, or null. */
+    show: (itemId?: string): Promise<string | null> => ipcRenderer.invoke('downloads:show', itemId),
     /** Sends places watched offline to the server, and fetches subtitles or artwork that didn't come. True when a place moved. */
     sync: (): Promise<boolean> => ipcRenderer.invoke('downloads:sync'),
     /** The in-page player (Mac): a downloaded title's files, or null. */
@@ -75,6 +84,8 @@ const api = {
     nativeControls: (): Promise<boolean> => ipcRenderer.invoke('mac-player:native'),
     active: (on: boolean) => ipcRenderer.send('mac-player:active', on),
     state: (s: OverlayState) => ipcRenderer.send('mac-player:state', s),
+    /** Whether a video is playing (not paused): the screen stays on while it is. */
+    playing: (on: boolean) => ipcRenderer.send('mac-player:playing', on),
     setFullScreen: (on: boolean) => ipcRenderer.send('mac-player:set-fullscreen', on),
     onCommand: (cb: (c: OverlayCommand) => void) => {
       const fn = (_: unknown, c: OverlayCommand) => cb(c);

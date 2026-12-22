@@ -4,8 +4,10 @@
 // keys, clicks and screen readers only reach the player. Used by the web version
 // and the Mac app, each with its own engine.
 import { useEffect, useRef, useState } from 'react';
-import type { OverlayState } from '../../electron/types';
+import type { OverlayState, PlayerProps } from '../../electron/types';
+import Artwork from '../overlay/Artwork';
 import PlayerOverlay from '../overlay/PlayerOverlay';
+import { useExit } from '../motion';
 import type { AssTrack, WebPlayer } from './player';
 import { IS_MAC_APP } from '../platform';
 import { cuesAt, type Cue } from './vtt';
@@ -16,22 +18,18 @@ const LEAVE_MS = 240;
 /** `controls` false: the Mac app draws them in their own view over real Liquid Glass (electron/macControls.ts). */
 export default function PlayerHost({ engine, controls = true }: { engine: WebPlayer; controls?: boolean }) {
   const [active, setActive] = useState(engine.active);
-  // Still on screen: stays a moment after the player closes, while it fades away.
-  const [shown, setShown] = useState(engine.active);
   useEffect(() => engine.onActive(setActive), [engine]);
-  useEffect(() => {
-    if (active) return setShown(true);
-    const reduced = matchMedia('(prefers-reduced-motion: reduce)').matches;
-    const t = window.setTimeout(() => setShown(false), reduced ? 0 : LEAVE_MS);
-    return () => window.clearTimeout(t);
-  }, [active]);
-  return active || shown ? <Player engine={engine} controls={controls} leaving={!active} /> : null;
+  const { shown, leaving } = useExit(active || undefined, LEAVE_MS);
+  return shown ? <Player engine={engine} controls={controls} leaving={leaving} /> : null;
 }
 
 function Player({ engine, controls, leaving }: { engine: WebPlayer; controls: boolean; leaving: boolean }) {
   const hostRef = useRef<HTMLDivElement>(null);
   const videoRef = useRef<HTMLVideoElement>(null);
   const canvasRef = useRef<HTMLCanvasElement>(null);
+  const stillRef = useRef<HTMLCanvasElement>(null);
+  const [state, setState] = useState<OverlayState>(() => engine.getState());
+  useEffect(() => engine.onState(setState), [engine]);
 
   useEffect(() => {
     const host = hostRef.current!;
@@ -43,7 +41,7 @@ function Player({ engine, controls, leaving }: { engine: WebPlayer; controls: bo
     app?.setAttribute('inert', '');
     app?.setAttribute('aria-hidden', 'true');
     host.focus();
-    engine.attach(host, video, canvasRef.current ?? undefined);
+    engine.attach(host, video, canvasRef.current ?? undefined, stillRef.current ?? undefined);
     const onFs = () => engine.setFullscreen(!!document.fullscreenElement);
     document.addEventListener('fullscreenchange', onFs);
     onFs();
@@ -53,7 +51,7 @@ function Player({ engine, controls, leaving }: { engine: WebPlayer; controls: bo
       html.classList.remove('player-open');
       app?.removeAttribute('inert');
       app?.removeAttribute('aria-hidden');
-      before?.focus?.();
+      before?.focus?.({ preventScroll: true });
     };
   }, []);
 
@@ -68,8 +66,10 @@ function Player({ engine, controls, leaving }: { engine: WebPlayer; controls: bo
     >
       <video ref={videoRef} className="web-video" playsInline preload="auto" />
       <canvas ref={canvasRef} className="web-upscale" aria-hidden="true" />
-      <Subtitles engine={engine} video={videoRef} />
-      <AssSubtitles engine={engine} video={videoRef} />
+      <canvas ref={stillRef} className="web-still" aria-hidden="true" />
+      <Artwork s={state} />
+      <Subtitles engine={engine} video={videoRef} props={state.props} />
+      <AssSubtitles engine={engine} video={videoRef} delay={Number(state.props['sub-delay']) || 0} />
       {controls ? <PlayerOverlay /> : <div className="wp-drag" />}
     </div>
   );
@@ -81,43 +81,52 @@ function Player({ engine, controls, leaving }: { engine: WebPlayer; controls: bo
  * comes from this computer when the browser allows it (the Mac app does), else a built-in fallback.
  * Loaded only when such a track is chosen, so other videos don't pay for it.
  */
-function AssSubtitles({ engine, video }: { engine: WebPlayer; video: React.RefObject<HTMLVideoElement> }) {
+function AssSubtitles({ engine, video, delay }: { engine: WebPlayer; video: React.RefObject<HTMLVideoElement>; delay: number }) {
+  const renderer = useRef<Promise<Jassub | null>>(Promise.resolve(null));
+  const delayRef = useRef(delay);
+  delayRef.current = delay;
+
   useEffect(() => {
     let shown: AssTrack | null = null;
-    let renderer: Promise<Jassub | null> = Promise.resolve(null);
-    let raf = 0;
-    const tick = () => {
-      const v = video.current;
-      if (v && engine.ass !== shown) {
-        shown = engine.ass;
-        const next = shown;
-        renderer = renderer.then(async (old) => {
-          await old?.destroy().catch(() => undefined);
-          return next && engine.ass === next ? startAss(v, next) : null;
-        });
-      }
-      const delay = Number(engine.getState().props['sub-delay']) || 0;
-      renderer.then((r) => r && (r.timeOffset = -delay));
-      raf = requestAnimationFrame(tick);
+    /** Swaps the renderer for one with the track chosen now, once the one before it is gone. */
+    const change = (track: AssTrack | null) => {
+      if (track === shown) return;
+      shown = track;
+      renderer.current = renderer.current.then(async (old) => {
+        await old?.destroy().catch(() => undefined);
+        const v = video.current;
+        return track && v && shown === track ? startAss(v, track, -delayRef.current) : null;
+      });
     };
-    raf = requestAnimationFrame(tick);
+    change(engine.ass);
+    const off = engine.onSubtitles(() => change(engine.ass));
     return () => {
-      cancelAnimationFrame(raf);
-      renderer.then((r) => r?.destroy().catch(() => undefined));
+      off();
+      change(null);
     };
-  }, [video]);
+  }, [engine, video]);
+
+  useEffect(() => {
+    renderer.current.then((r) => {
+      if (!r || r.timeOffset === -delay) return;
+      r.timeOffset = -delay;
+      // Paused, nothing else would draw it again.
+      if (video.current?.paused) r.resize(true).catch(() => undefined);
+    });
+  }, [delay, video]);
   return null;
 }
 
 type Jassub = import('jassub').default;
 
-async function startAss(video: HTMLVideoElement, track: AssTrack): Promise<Jassub | null> {
+async function startAss(video: HTMLVideoElement, track: AssTrack, timeOffset: number): Promise<Jassub | null> {
   try {
     const [{ default: JASSUB }, urls] = await Promise.all([import('jassub'), import('./jassubUrls')]);
     const r = new JASSUB({
       video,
       subContent: track.content,
       fonts: track.fonts,
+      timeOffset,
       ...urls.default,
       // Fonts the video doesn't carry: this computer's, when the browser allows it (the Mac app does).
       queryFonts: 'local',
@@ -139,46 +148,56 @@ const MIN_FONT = 16;
 const MPV_MARGIN = 22;
 
 /**
- * Draws the chosen text subtitle with the player's subtitle settings: size,
- * font, colour, bold/italic, outline, shadow, background, position and delay.
- * Lifts above the controls while they show, like mpv does on desktop.
+ * Draws the chosen text subtitle with the player's subtitle settings: size, font, colour,
+ * bold/italic, outline, shadow, background, position and delay. Lifts above the controls while they
+ * show, like mpv does on desktop. Lines the file puts at the top or in the middle go there.
  */
-function Subtitles({ engine, video }: { engine: WebPlayer; video: React.RefObject<HTMLVideoElement> }) {
-  const [s, setS] = useState<OverlayState>(engine.getState());
+function Subtitles({ engine, video, props: p }: { engine: WebPlayer; video: React.RefObject<HTMLVideoElement>; props: PlayerProps }) {
   const [shown, setShown] = useState<Cue[]>([]);
   const [view, setView] = useState({ w: window.innerWidth, h: window.innerHeight });
-  const [lift, setLift] = useState(0);
-  const delayRef = useRef(0);
-  delayRef.current = Number(s.props['sub-delay']) || 0;
-
-  useEffect(() => engine.onState(setS), []);
+  const [lift, setLift] = useState(engine.subLift);
+  const delay = Number(p['sub-delay']) || 0;
+  const delayRef = useRef(delay);
+  delayRef.current = delay;
+  const look = useRef(() => undefined as void);
 
   useEffect(() => {
-    const onResize = () => setView({ w: window.innerWidth, h: window.innerHeight });
-    window.addEventListener('resize', onResize);
+    const v = video.current!;
     let raf = 0;
     let last: Cue[] = [];
     const tick = () => {
-      const v = video.current;
-      if (v) {
-        const now = cuesAt(engine.cues, v.currentTime - delayRef.current);
-        if (now.length !== last.length || now.some((c, i) => c !== last[i])) {
-          last = now;
-          setShown(now);
-        }
-        setLift((l) => (l === engine.subLift ? l : engine.subLift));
+      const now = cuesAt(engine.cues, v.currentTime - delayRef.current);
+      if (now.length !== last.length || now.some((c, i) => c !== last[i])) {
+        last = now;
+        setShown(now);
       }
-      raf = requestAnimationFrame(tick);
+      // Every frame while the video runs and has subtitles; otherwise only when something changes.
+      raf = engine.cues.length && !v.paused && !v.ended ? requestAnimationFrame(tick) : 0;
     };
-    raf = requestAnimationFrame(tick);
+    const wake = () => {
+      cancelAnimationFrame(raf);
+      tick();
+    };
+    look.current = wake;
+    const changed = () => {
+      setLift(engine.subLift);
+      wake();
+    };
+    const off = engine.onSubtitles(changed);
+    for (const e of ['play', 'pause', 'seeking', 'seeked']) v.addEventListener(e, wake);
+    const onResize = () => setView({ w: window.innerWidth, h: window.innerHeight });
+    window.addEventListener('resize', onResize);
+    changed();
     return () => {
       cancelAnimationFrame(raf);
+      off();
+      for (const e of ['play', 'pause', 'seeking', 'seeked']) v.removeEventListener(e, wake);
       window.removeEventListener('resize', onResize);
     };
-  }, [video]);
+  }, [engine, video]);
+  useEffect(() => look.current(), [delay]);
 
   if (!shown.length) return null;
-  const p = s.props;
   // Sizes follow the window height, like mpv's, but no taller than a 16:9 picture: a phone held
   // upright shows the picture as a short band, and window-sized text would fill the screen.
   const unit = Math.min(view.h, (view.w * 9) / 16) / 720;
@@ -194,35 +213,45 @@ function Subtitles({ engine, video }: { engine: WebPlayer; video: React.RefObjec
     .filter(Boolean)
     .join(', ');
   const pos = Math.min(100, Math.max(0, Number(p['sub-pos']) || 100));
-  const bottom = (100 - pos) + lift;
+  const margin = MPV_MARGIN * unit;
+  const places: [Cue['at'], React.CSSProperties][] = [
+    ['top', { top: margin }],
+    ['middle', { top: '50%', transform: 'translateY(-50%)' }],
+    [undefined, { bottom: `calc(${100 - pos + lift}% + ${margin}px)` }],
+  ];
 
   return (
-    <div className="web-subs" aria-live="off" style={{ bottom: `calc(${bottom}% + ${MPV_MARGIN * unit}px)` }}>
-      {shown.map((c, ci) =>
-        c.lines.map((line, li) => (
-          <div
-            key={`${ci}-${li}`}
-            className="web-sub-line"
-            style={{
-              fontFamily: `"${p['sub-font']}", ${fallbackFonts}`,
-              fontSize: `${size}px`,
-              fontWeight: p['sub-bold'] || /semibold/i.test(String(p['sub-font'])) ? 600 : 400,
-              fontStyle: p['sub-italic'] ? 'italic' : undefined,
-              color,
-              textShadow: shadows || undefined,
-              background: box || undefined,
-              padding: box ? `${0.08 * size}px ${0.3 * size}px` : undefined,
-            }}
-          >
-            {line.map((span, si) => (
-              <span key={si} style={{ fontWeight: span.b ? 700 : undefined, fontStyle: span.i ? 'italic' : undefined, textDecoration: span.u ? 'underline' : undefined }}>
-                {span.text}
-              </span>
+    <>
+      {places.map(([at, style]) => {
+        const lines = shown.filter((c) => c.at === at).flatMap((c) => c.lines);
+        return lines.length ? (
+          <div key={at ?? 'bottom'} className="web-subs" aria-live="off" style={style}>
+            {lines.map((line, li) => (
+              <div
+                key={li}
+                className="web-sub-line"
+                style={{
+                  fontFamily: `"${p['sub-font']}", ${fallbackFonts}`,
+                  fontSize: `${size}px`,
+                  fontWeight: p['sub-bold'] || /semibold/i.test(String(p['sub-font'])) ? 600 : 400,
+                  fontStyle: p['sub-italic'] ? 'italic' : undefined,
+                  color,
+                  textShadow: shadows || undefined,
+                  background: box || undefined,
+                  padding: box ? `${0.08 * size}px ${0.3 * size}px` : undefined,
+                }}
+              >
+                {line.map((span, si) => (
+                  <span key={si} style={{ fontWeight: span.b ? 700 : undefined, fontStyle: span.i ? 'italic' : undefined, textDecoration: span.u ? 'underline' : undefined }}>
+                    {span.text}
+                  </span>
+                ))}
+              </div>
             ))}
           </div>
-        )),
-      )}
-    </div>
+        ) : null;
+      })}
+    </>
   );
 }
 
