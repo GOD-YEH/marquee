@@ -282,7 +282,14 @@ fun LibraryScreen(id: String, title: String, collectionType: String?) {
     val scope = rememberCoroutineScope()
     var picked by remember { mutableStateOf("") }
     val latest by rememberUpdatedState(list)
-    val atTop by remember { derivedStateOf { latest?.get((grid.firstVisibleItemIndex - HEADS).coerceAtLeast(0))?.let { letterOf(it.sortName ?: it.name) } } }
+    // Which letter you're at. A row where one starts counts as that letter's (components/Grid.tsx).
+    val atTop by remember {
+        derivedStateOf {
+            val row = grid.firstVisibleItemIndex - HEADS
+            val last = if (row < 0) 0 else row + (grid.layoutInfo.maxSpan - 1).coerceAtLeast(0)
+            latest?.let { l -> l[last.coerceAtMost(l.total - 1).coerceAtLeast(0)] }?.let { letterOf(it.sortName ?: it.name) }
+        }
+    }
     val going = remember { arrayOfNulls<Job>(1) }
 
     Box(Modifier.fillMaxSize()) {

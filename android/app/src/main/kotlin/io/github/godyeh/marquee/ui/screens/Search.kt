@@ -98,6 +98,7 @@ private class SearchModel(private val jf: Jellyfin, private val scope: Coroutine
     var failed by mutableStateOf<String?>(null)
         private set
     private var asked: String? = null
+    private var seen: Int? = null
     private var job: Job? = null
 
     fun look(q: String) {
@@ -106,6 +107,13 @@ private class SearchModel(private val jf: Jellyfin, private val scope: Coroutine
 
     fun again() {
         asked?.let { search(it, 0) }
+    }
+
+    /** The server is back: a search that failed, or was still on its way, is tried again. */
+    fun refreshed(key: Int) {
+        val before = seen
+        seen = key
+        if (before != null && before != key && found?.q != asked) again()
     }
 
     private fun search(q: String, rest: Long) {
@@ -149,6 +157,7 @@ fun SearchScreen() {
     val store: ScreenStore = viewModel()
     val model = remember(store) { store.loads.getOrPut("search") { SearchModel(jf, store.viewModelScope) } as SearchModel }
     LaunchedEffect(model, q) { model.look(q) }
+    LaunchedEffect(model, app.refreshKey) { model.refreshed(app.refreshKey) }
     LaunchedEffect(term) { app.searched = term }
     var recent by remember { mutableStateOf(prefs.searches) }
 

@@ -6,24 +6,40 @@ import android.net.Network
 import android.os.Handler
 import android.os.Looper
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import java.io.File
 import java.io.IOException
 import java.net.SocketTimeoutException
 import java.util.concurrent.TimeUnit
+import java.util.concurrent.atomic.AtomicBoolean
+import kotlinx.coroutines.channels.BufferOverflow
 import kotlinx.coroutines.flow.MutableSharedFlow
 import okhttp3.Cache
 import okhttp3.CacheControl
 import okhttp3.OkHttpClient
 
 /**
- * Whether the server answers. Goes offline when a request can't reach it and back online with the
- * next one that does; when the phone gets a network again, [back] tells the app to try.
+ * Whether the server answers, as the app's own requests find out. Goes offline when one can't reach it
+ * and back online with the next one that does. Meanwhile AppState.kt asks again by itself, and once it
+ * answers, what couldn't be loaded is tried again (docs/STANDARDS.md §6).
  */
 class Connection(context: Context) {
     var offline by mutableStateOf(false)
         private set
+
+    /** Goes up each time the server comes back: pictures that didn't come are tried again. */
+    var returns by mutableIntStateOf(0)
+        private set
+
+    /** A request didn't reach the server. */
+    val lost = MutableSharedFlow<Unit>(extraBufferCapacity = 1, onBufferOverflow = BufferOverflow.DROP_OLDEST)
+
+    /** A picture didn't come. Perhaps the server doesn't have it; perhaps the server isn't there. */
+    val doubts = MutableSharedFlow<Unit>(extraBufferCapacity = 1, onBufferOverflow = BufferOverflow.DROP_OLDEST)
+
+    private val missed = AtomicBoolean(false)
 
     /** The phone has a network again while the server was out of reach: time to retry. */
     val back = MutableSharedFlow<Unit>(extraBufferCapacity = 1)
@@ -41,9 +57,24 @@ class Connection(context: Context) {
     }
 
     /** Known before the answer (or the lack of one) is handed on, so whoever asked can go by it. */
+    @Synchronized
     internal fun reached(server: Boolean) {
+        if (server && offline) returns++
         offline = !server
+        if (server) return
+        missed.set(true)
+        lost.tryEmit(Unit)
     }
+
+    fun doubt() {
+        if (!offline) doubts.tryEmit(Unit)
+    }
+
+    /** Something couldn't be loaded, and waits for a refresh. */
+    val owes: Boolean get() = missed.get()
+
+    /** The same, for whoever brings the refresh. */
+    fun settle(): Boolean = missed.getAndSet(false)
 }
 
 /** One request's way to the server: whether it got there. */

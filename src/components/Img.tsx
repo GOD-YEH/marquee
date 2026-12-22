@@ -1,6 +1,7 @@
-import { useEffect, useLayoutEffect, useRef, useState } from 'react';
+import { useLayoutEffect, useRef, useState } from 'react';
 import type { Art } from '../api/jellyfin';
 import { blurBackground } from '../blurhash';
+import { doubt, useOnBack } from '../reach';
 
 /**
  * A picture. Until it's here a soft version of it stands in (src/blurhash.ts), and it sharpens into
@@ -32,13 +33,7 @@ export default function Img({
     if (el?.complete && el.naturalWidth) setReady({ src });
   }, [src]);
 
-  // It couldn't be loaded: try again once there's a connection.
-  useEffect(() => {
-    if (!failed) return;
-    const again = () => setFailed(undefined);
-    window.addEventListener('online', again);
-    return () => window.removeEventListener('online', again);
-  }, [failed]);
+  useOnBack(!!failed, () => setFailed(undefined));
 
   if (!src || failed === src)
     return (
@@ -60,7 +55,10 @@ export default function Img({
         decoding="async"
         draggable={false}
         onLoad={() => setReady((r) => (r.src === src ? r : { src, faded: true }))}
-        onError={() => setFailed(src)}
+        onError={() => {
+          setFailed(src);
+          doubt();
+        }}
       />
     </div>
   );

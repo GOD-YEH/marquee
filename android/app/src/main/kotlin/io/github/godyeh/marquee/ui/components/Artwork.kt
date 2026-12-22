@@ -9,6 +9,8 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.MutableState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -24,15 +26,16 @@ import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.graphics.Shape
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.IntSize
-import coil3.compose.AsyncImage
 import coil3.PlatformContext
 import coil3.SingletonImageLoader
+import coil3.compose.AsyncImage
 import coil3.compose.LocalPlatformContext
 import coil3.memory.MemoryCache
 import coil3.request.ImageRequest
@@ -40,6 +43,7 @@ import coil3.size.Size
 import coil3.toBitmap
 import io.github.godyeh.marquee.core.Art
 import io.github.godyeh.marquee.core.blurPixels
+import io.github.godyeh.marquee.graph
 import io.github.godyeh.marquee.ui.theme.MqColor
 import io.github.godyeh.marquee.ui.theme.MqShape
 import io.github.godyeh.marquee.ui.theme.MqSpace
@@ -73,6 +77,16 @@ private fun Modifier.softly(art: Art?, wide: Boolean): Modifier {
 internal fun pictureRequest(context: PlatformContext, url: String, whole: Boolean): ImageRequest =
     ImageRequest.Builder(context).data(url).memoryCacheKey(url).apply { if (whole) size(Size.ORIGINAL) }.build()
 
+/** Whether the picture at [url] couldn't be loaded. It's tried again once the server is back. */
+@Composable
+internal fun rememberFailed(url: String?): MutableState<Boolean> {
+    val connection = LocalContext.current.graph.connection
+    val state = remember(url, connection.returns) { mutableStateOf(false) }
+    // It may be the first to notice that the server is gone, if the page itself was here already.
+    if (state.value) LaunchedEffect(Unit) { connection.doubt() }
+    return state
+}
+
 /**
  * A picture from the server (components/Img.tsx): a soft version of it fills the frame at once, and
  * the picture fades in over that when it's here. Without one, or if it can't be loaded, [fallback]
@@ -90,7 +104,7 @@ fun Artwork(
     /** Loads it as large as the server sends it, not the size it's laid out at (which may be changing). */
     whole: Boolean = false,
 ) {
-    var failed by remember(art?.url) { mutableStateOf(false) }
+    var failed by rememberFailed(art?.url)
     Box(
         modifier.then(if (shape != null) Modifier.clip(shape) else Modifier).background(MqColor.bg2).softly(art, wide),
         contentAlignment = Alignment.Center,

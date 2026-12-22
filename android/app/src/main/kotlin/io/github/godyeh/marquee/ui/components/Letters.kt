@@ -61,10 +61,13 @@ fun Letters(current: String, onPick: (String) -> Unit) {
         val haptics = LocalHapticFeedback.current
         var held by remember { mutableStateOf<String?>(null) }
         var slid by remember { mutableStateOf(false) }
+        // Where this touch has gone already: letting go doesn't go there again.
+        val went = remember { arrayOfNulls<String>(1) }
+        val go = { l: String -> if (went[0] != l) { went[0] = l; pick(l) } }
         LaunchedEffect(held) {
             val l = held ?: return@LaunchedEffect
             if (slid) delay(REST_MS)
-            pick(l)
+            go(l)
         }
         val holding by animateFloatAsState(if (held != null) 1f else 0f, MqMotion.fading(), label = "held")
         val lit = held ?: current
@@ -80,12 +83,17 @@ fun Letters(current: String, onPick: (String) -> Unit) {
                         val down = awaitFirstDown()
                         down.consume()
                         slid = false
+                        went[0] = null
                         held = at(down.position.y)
                         haptics.performHapticFeedback(HapticFeedbackType.SegmentTick)
                         try {
                             while (true) {
                                 val change = awaitPointerEvent().changes.firstOrNull { it.id == down.id } ?: break
-                                if (!change.pressed) break
+                                if (!change.pressed) {
+                                    // Let go before it had rested there.
+                                    held?.let(go)
+                                    break
+                                }
                                 change.consume()
                                 val l = at(change.position.y)
                                 if (l != held) {

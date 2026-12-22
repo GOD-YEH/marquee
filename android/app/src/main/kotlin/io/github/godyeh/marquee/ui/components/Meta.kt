@@ -135,7 +135,7 @@ fun Badges(badges: List<String>, modifier: Modifier = Modifier) {
  */
 @Composable
 fun TitleLogo(name: String, logo: Art?, style: TextStyle, maxWidth: Dp, maxHeight: Dp, modifier: Modifier = Modifier) {
-    var failed by remember(logo?.url) { mutableStateOf(false) }
+    var failed by rememberFailed(logo?.url)
     if (logo != null && !failed) {
         Box(modifier.widthIn(max = maxWidth).fillMaxWidth().height(maxHeight).semantics { heading() }, contentAlignment = Alignment.BottomStart) {
             AsyncImage(

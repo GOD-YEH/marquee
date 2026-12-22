@@ -100,8 +100,12 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
     private var leftAt = 0L
 
     /** When the server last came back, and how long it's given if it goes again soon after. */
-    private var backAt = -AGAIN_MS
+    private var backAt = -SHAKY_MS
     private var againIn = 0L
+    private var askedAt = 0L
+
+    /** It's only asked because a picture didn't come. */
+    private var doubting = false
 
     init {
         viewModelScope.launch {
@@ -122,24 +126,30 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
             }
         }
         viewModelScope.launch {
-            snapshotFlow { graph.connection.offline }.collect { gone ->
-                val client = jf
-                when {
-                    client == null -> Unit
-                    // Downloads that wait for the server needn't wait any longer.
-                    !gone -> graph.downloads.resume()
-                    // Asked again until it answers, so everything comes back by itself. One that drops out
-                    // again and again is given longer each time.
-                    viewsJob?.isActive != true -> {
-                        againIn = if (SystemClock.elapsedRealtime() - backAt < AGAIN_MS) (againIn * 2).coerceIn(5_000L, AGAIN_MS) else 0
-                        loadViews(client, stale = true, after = againIn)
-                    }
-                }
+            graph.connection.lost.collect {
+                val client = jf ?: return@collect
+                if (viewsJob?.isActive == true && !doubting) return@collect
+                // Asked again until it answers, so everything comes back by itself. One that drops out
+                // again and again is given longer each time.
+                againIn = if (SystemClock.elapsedRealtime() - backAt < SHAKY_MS) (againIn * 2).coerceIn(ASK_MS, SHAKY_MS) else 0
+                loadViews(client, after = againIn)
+            }
+        }
+        viewModelScope.launch {
+            graph.connection.doubts.collect {
+                val client = jf ?: return@collect
+                if (viewsJob?.isActive == true) return@collect
+                loadViews(client, after = (askedAt + DOUBT_MS - SystemClock.elapsedRealtime()).coerceAtLeast(0))
+                doubting = true
             }
         }
         // The phone has a network again: no need to wait.
         viewModelScope.launch {
-            graph.connection.back.collect { jf?.let { loadViews(it, stale = true) } }
+            graph.connection.back.collect { jf?.let(::loadViews) }
+        }
+        // Nor for downloads that wait for the server.
+        viewModelScope.launch {
+            snapshotFlow { graph.connection.offline }.collect { if (!it && jf != null) graph.downloads.resume() }
         }
     }
 
@@ -180,37 +190,43 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
     }
 
     /**
-     * Libraries drive the header and Home: last time's first, then the server's. While it can't be
-     * reached it's asked again after 5 s, doubling to 60 s (§6), and as soon as another request gets
-     * through. [stale]: what's on screen is from before, and is asked for again once the server answers.
+     * Libraries drive the header and Home: last time's first, then the server's. They're also how the
+     * server is asked whether it's there: while it can't be reached, again and again for as long as
+     * Marquee is on screen (§6), or as soon as another request gets through. Then everything that
+     * couldn't be loaded meanwhile is.
      */
-    private fun loadViews(client: Jellyfin, stale: Boolean = false, after: Long = 0) {
+    private fun loadViews(client: Jellyfin, after: Long = 0) {
         viewsJob?.cancel()
         viewsError = null
+        doubting = false
         viewsJob = viewModelScope.launch {
             if (views == null) views = runCatching { fromLastTime { client.views().items } }.getOrNull()
             delay(after)
-            var missed = stale
-            var wait = 5_000L
+            var missed = false
+            val since = SystemClock.elapsedRealtime()
             while (jf === client) {
                 shown.first { it }
+                askedAt = SystemClock.elapsedRealtime()
                 try {
                     views = fromServer { client.views().items }
                     viewsError = null
+                    missed = graph.connection.settle() || missed
                     if (missed) backAt = SystemClock.elapsedRealtime()
                     // Places from downloads watched without a connection go to the server first, so
                     // Continue Watching shows them.
                     if (graph.downloads.sync(client) || missed) refreshKey++
-                    return@launch
+                    missed = false
+                    // Unless it went away again meanwhile.
+                    if (!graph.connection.owes) return@launch
                 } catch (e: CancellationException) {
                     throw e
                 } catch (e: Exception) {
                     missed = true
                     if (views == null) viewsError = e.message ?: WENT_WRONG
-                    if (graph.connection.offline) withTimeoutOrNull(wait) { snapshotFlow { graph.connection.offline }.first { !it } }
-                    else delay(wait)
-                    wait = (wait * 2).coerceAtMost(60_000L)
                 }
+                val wait = ((SystemClock.elapsedRealtime() - since) / 4).coerceIn(ASK_MS, ASK_LONGEST_MS)
+                if (graph.connection.offline) withTimeoutOrNull(wait) { snapshotFlow { graph.connection.offline }.first { !it } }
+                else delay(wait)
             }
         }
     }
@@ -295,8 +311,15 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
 /** What's on screen counts as out of date after this long away from it (as on the web, src/App.tsx). */
 private const val STALE_MS = 10 * 60_000L
 
-/** The longest a server that keeps dropping out is left alone before it's asked again. */
-private const val AGAIN_MS = 5 * 60_000L
+/** A server that can't be reached is asked again after a quarter of the time it has been away, but no sooner or later than this (as on the web). */
+private const val ASK_MS = 5_000L
+private const val ASK_LONGEST_MS = 30_000L
+
+/** One that drops out again within this long of coming back is given longer each time, up to as long again. */
+private const val SHAKY_MS = 5 * 60_000L
+
+/** A picture that didn't come is a reason to ask, though not more often than this. */
+private const val DOUBT_MS = 10_000L
 
 val LocalApp = staticCompositionLocalOf<AppViewModel> { error("No AppViewModel") }
 
@@ -330,6 +353,11 @@ class Load<T> internal constructor(private val scope: CoroutineScope) {
     /** What to show until the server answers, made from its answers of last time only. */
     internal var before: (suspend () -> T)? = null
     internal var seenRefresh = Int.MIN_VALUE
+    internal var seenAll = 0
+
+    /** It hasn't come (yet). */
+    internal var missing = true
+        private set
     private var job: Job? = null
 
     fun reload() = run()
@@ -337,6 +365,7 @@ class Load<T> internal constructor(private val scope: CoroutineScope) {
     internal fun run() {
         job?.cancel()
         loading = true
+        missing = true
         if (data == null) error = null
         job = scope.launch {
             try {
@@ -351,6 +380,7 @@ class Load<T> internal constructor(private val scope: CoroutineScope) {
                 data = v
                 error = null
                 lastTime = false
+                missing = false
             } catch (e: CancellationException) {
                 throw e
             } catch (e: Exception) {
@@ -376,8 +406,9 @@ class ScreenStore : ViewModel() {
 
 /**
  * Loads something for as long as its screen is on the back stack, and again (quietly) whenever
- * [refresh] goes up. With [kept], what the server said last time shows until it answers; [before]
- * makes that out of its last answers in a way of its own.
+ * [refresh] goes up. What didn't come is asked for again with the app's next refresh in any case,
+ * which is when the server is back. With [kept], what the server said last time shows until it
+ * answers; [before] makes that out of its last answers in a way of its own.
  */
 @Suppress("UNCHECKED_CAST")
 @Composable
@@ -393,9 +424,11 @@ fun <T> rememberLoad(
     val load = store.loads.getOrPut(key) { Load<T>(store.viewModelScope) } as Load<T>
     load.loader = loader
     load.before = before ?: loader.takeIf { kept }
-    LaunchedEffect(load, refresh) {
-        if (load.seenRefresh != refresh) {
+    val all = LocalApp.current.refreshKey
+    LaunchedEffect(load, refresh, all) {
+        if (load.seenRefresh != refresh || (load.missing && load.seenAll != all)) {
             load.seenRefresh = refresh
+            load.seenAll = all
             load.run()
         }
     }

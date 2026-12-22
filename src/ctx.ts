@@ -121,17 +121,27 @@ export interface Loaded<T> {
 
 /**
  * Run an async loader; re-runs when deps change, or when reload() is called (a Try Again button).
- * `initial` is shown until the first answer. A failed refresh keeps what's on screen.
+ * `initial` is shown until the first answer. A failed refresh keeps what's on screen. What didn't
+ * come is asked for again with the next refresh, which is when the server is back.
  */
 export function useAsync<T>(fn: () => Promise<T>, deps: unknown[], initial?: T): Loaded<T> {
   const [state, setState] = useState<Omit<Loaded<T>, 'reload'>>({ data: initial, loading: true });
   const [attempt, setAttempt] = useState(0);
+  const missing = useRef(true);
+  const refresh = useRefreshWhenShown();
+  const seen = useRef(refresh);
   useEffect(() => {
     let alive = true;
+    missing.current = true;
+    seen.current = refresh;
     // Trying again after an error shows it's loading, not the old error.
     setState((s) => (s.loading ? s : { data: s.data, loading: true }));
     fn().then(
-      (data) => alive && setState({ data, loading: false }),
+      (data) => {
+        if (!alive) return;
+        missing.current = false;
+        setState({ data, loading: false });
+      },
       (e) => {
         if (!alive) return;
         const failed = e?.message || String(e);
@@ -143,5 +153,9 @@ export function useAsync<T>(fn: () => Promise<T>, deps: unknown[], initial?: T):
     };
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [...deps, attempt]);
+  // After the effect above, which has seen this refresh already where `deps` include it.
+  useEffect(() => {
+    if (missing.current && seen.current !== refresh) setAttempt((n) => n + 1);
+  }, [refresh]);
   return { ...state, reload: () => setAttempt((n) => n + 1) };
 }

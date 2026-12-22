@@ -29,6 +29,7 @@ import { useExit, useHeld } from './motion';
 import { routeKey, useNavigation } from './navigation';
 import { IS_MAC_APP, IS_WEB } from './platform';
 import { usePlay } from './play';
+import { onReach } from './reach';
 import { loadSettings } from './settings';
 import { forget, refreshTitles } from './titles';
 import Toast, { clearToast, notify } from './toast';
@@ -140,48 +141,107 @@ function Starting() {
   );
 }
 
+/** A server that can't be reached is asked again after a quarter of the time it has been away, but no sooner or later than this. */
+const ASK_MS = 5_000;
+const ASK_LONGEST_MS = 30_000;
+/** One that drops out again within this long of coming back is given longer each time, up to as long again. */
+const SHAKY_MS = 5 * 60_000;
+/** A picture that didn't come is a reason to ask, though not more often than this. */
+const DOUBT_MS = 10_000;
+
+const clamp = (n: number, least: number, most: number) => Math.min(Math.max(n, least), most);
+
 /**
- * The libraries, for the header, Home and Libraries. Those of last time show at once. While the server
- * can't be reached it's asked again by itself (after 5 s, doubling to a minute), and `onBack` runs once
- * it answers, so everything recovers without a restart.
+ * The libraries, for the header, Home and Libraries. Those of last time show at once. They're also how
+ * the server is asked whether it's there: while it can't be reached (src/reach.ts), again and again for
+ * as long as Marquee is on screen, and `onBack` runs once it answers, so everything recovers by itself.
  */
 function useViews(jf: Jellyfin, onBack: () => void): Views {
   const [state, setState] = useState<Omit<Views, 'reload'>>(() => {
     const items = recall(jf.s, 'views');
     return { items: items ?? [], status: items ? 'ready' : 'loading' };
   });
-  const [attempt, setAttempt] = useState(0);
+  const askNow = useRef<() => void>(() => undefined);
   useEffect(() => {
     let alive = true;
     let timer = 0;
-    let delay = 5000;
-    let failed = false;
-    const load = () =>
+    /** Goes up with each question, so an answer to an old one doesn't count. */
+    let round = 0;
+    let asking = false;
+    /** Something couldn't be loaded, and waits for the server. */
+    let missed = false;
+    let goneAt = 0;
+    let askedAt = 0;
+    let backAt = -Infinity;
+    let rest = 0;
+
+    const ask = () => {
+      window.clearTimeout(timer);
+      asking = true;
+      askedAt = performance.now();
+      const mine = ++round;
       jf.views().then(
         (r) => {
-          if (!alive) return;
+          if (!alive || mine !== round) return;
+          asking = false;
           const items = r.Items.filter((v) => SUPPORTED_LIBS.has(v.CollectionType));
           keep(jf.s, 'views', items);
-          setState({ items, status: 'ready' });
-          if (failed) onBack();
+          setState((s) => (s.status === 'ready' && JSON.stringify(s.items) === JSON.stringify(items) ? s : { items, status: 'ready' }));
+          if (!missed) return;
+          missed = false;
+          backAt = performance.now();
+          onBack();
         },
         (e) => {
-          if (!alive) return;
-          failed = true;
+          if (!alive || mine !== round) return;
+          asking = false;
+          if (!missed) goneAt = askedAt;
+          missed = true;
           setState((s) => (s.items.length ? s : { items: [], status: 'error', error: e?.message || String(e) }));
-          timer = window.setTimeout(load, delay);
-          delay = Math.min(delay * 2, 60_000);
+          askIn(clamp((performance.now() - goneAt) / 4, ASK_MS, ASK_LONGEST_MS));
         },
       );
-    void load();
+    };
+    /** Out of sight, it can wait until Marquee is looked at again. */
+    const askIfSeen = () => {
+      if (!document.hidden) ask();
+    };
+    const onShow = () => {
+      if (missed && !asking) askIfSeen();
+    };
+
+    askNow.current = ask;
+    ask();
+    const askIn = (ms: number) => {
+      window.clearTimeout(timer);
+      timer = window.setTimeout(askIfSeen, ms);
+    };
+    const off = onReach((news) => {
+      if (news === 'away') {
+        if (missed) return;
+        missed = true;
+        goneAt = performance.now();
+        rest = goneAt - backAt < SHAKY_MS ? clamp(rest * 2, ASK_MS, SHAKY_MS) : 0;
+        // If it's being asked already, the answer to that will tell.
+        if (!asking) askIn(rest);
+      } else if (asking) return;
+      else if (news === 'back') {
+        if (missed) ask();
+      } else if (!missed) askIn(Math.max(0, askedAt + DOUBT_MS - performance.now()));
+    });
+    document.addEventListener('visibilitychange', onShow);
+    window.addEventListener('online', ask);
     return () => {
       alive = false;
       window.clearTimeout(timer);
+      off();
+      document.removeEventListener('visibilitychange', onShow);
+      window.removeEventListener('online', ask);
     };
-  }, [jf, attempt, onBack]);
+  }, [jf, onBack]);
   const reload = useCallback(() => {
     setState((s) => (s.status === 'error' ? { items: [], status: 'loading' } : s));
-    setAttempt((n) => n + 1);
+    askNow.current();
   }, []);
   return useMemo(() => ({ ...state, reload }), [state, reload]);
 }
@@ -229,11 +289,9 @@ function SignedIn({ session, onSignOut, onExpired }: { session: Session; onSignO
     };
     document.addEventListener('visibilitychange', onShow);
     window.addEventListener('focus', onShow);
-    window.addEventListener('online', reloadViews);
     return () => {
       document.removeEventListener('visibilitychange', onShow);
       window.removeEventListener('focus', onShow);
-      window.removeEventListener('online', reloadViews);
     };
   }, [changed, reloadViews]);
 

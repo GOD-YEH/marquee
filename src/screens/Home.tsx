@@ -131,6 +131,7 @@ function usePicks() {
           return r.Items;
         });
       if (!before) return next;
+      next.catch(() => undefined);
       const still = (await jf.items({ ids: before.map((x) => x.Id).join(',') })).Items;
       const left = before.filter((x) => still.some((y) => y.Id === x.Id && !y.UserData?.Played));
       return left.length ? left : next;

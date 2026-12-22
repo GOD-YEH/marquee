@@ -5,6 +5,7 @@
 import { useSyncExternalStore } from 'react';
 import type { Item } from './api/jellyfin';
 import type { DownloadEntry, DownloadsInfo } from '../electron/types';
+import { onReach } from './reach';
 import { learnDownload } from './titles';
 import { notify } from './toast';
 
@@ -93,6 +94,7 @@ export function followDownloads(told: () => void): () => void {
   start();
   void dl.info().then(setAll);
   now();
+  const offBack = onReach((news) => news === 'back' && now());
   const off = window.marquee.player.onEvent((e) => {
     if (e.type === 'ended') now();
   });
@@ -101,6 +103,7 @@ export function followDownloads(told: () => void): () => void {
     over = true;
     window.clearTimeout(timer);
     off();
+    offBack();
     window.removeEventListener('online', now);
   };
 }

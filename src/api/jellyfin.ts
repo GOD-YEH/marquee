@@ -1,7 +1,8 @@
 // Minimal typed Jellyfin REST client used by the renderer.
 import { channelsName, codecName } from '../../electron/names';
 import type { Session } from '../../electron/types';
-import { fetchJson, readableError } from '../../electron/http';
+import { fetchJson, isUnreachable, readableError } from '../../electron/http';
+import { reached } from '../reach';
 import { learn } from '../titles';
 
 export type { Session };
@@ -294,10 +295,17 @@ export class Jellyfin {
   ) {}
 
   private call<T>(path: string, init?: RequestInit) {
-    return request<T>(this.s.server, path, this.s.token, init).catch((e) => {
-      if (e?.status === 401) this.onUnauthorized?.();
-      throw e;
-    });
+    return request<T>(this.s.server, path, this.s.token, init).then(
+      (r) => {
+        reached(true);
+        return r;
+      },
+      (e) => {
+        if (e?.status === 401) this.onUnauthorized?.();
+        reached(!isUnreachable(e));
+        throw e;
+      },
+    );
   }
 
   get<T>(path: string, params: Record<string, string | number | boolean | undefined> = {}) {
