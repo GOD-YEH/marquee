@@ -4,10 +4,12 @@
 import React from 'react';
 import { createRoot } from 'react-dom/client';
 import { engine, installBridge } from './bridge';
+import { playerInHistory } from './routes';
 import ErrorBoundary from '../components/ErrorBoundary';
 import './web.css';
 
 installBridge();
+playerInHistory(engine);
 
 const html = document.documentElement;
 // platform-web drops the desktop window-button spacing; platform-mac shows ⌘ in key hints.

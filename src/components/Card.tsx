@@ -1,9 +1,20 @@
+import { memo } from 'react';
 import { cardLines, itemLabel, progressPct, type Item } from '../api/jellyfin';
 import { useApp } from '../ctx';
+import { isMenuKey, useMenuPress } from '../press';
+import { useCurrent } from '../titles';
 import Img from './Img';
 import { CheckIcon, PlayIcon } from './Icons';
 
 export type CardVariant = 'poster' | 'landscape';
+
+/** Kinds of titles that play when asked to; a show or season plays its next episode. */
+const PLAYABLE = new Set(['Movie', 'Episode', 'Series', 'Season', 'Video', 'MusicVideo']);
+export const isPlayable = (it: Item) => PLAYABLE.has(it.Type);
+
+/** Pictures are asked for at the size they're drawn, for this screen's sharpness. */
+const SHARP = Math.min(3, Math.max(1.5, typeof devicePixelRatio === 'number' ? devicePixelRatio : 1));
+export const imageWidth = (css: number) => Math.round(css * SHARP);
 
 /** Lets a clickable non-button element (a card, a list row) open with Enter or Space, like a button. */
 export function onActivateKey(fn: () => void) {
@@ -16,31 +27,68 @@ export function onActivateKey(fn: () => void) {
   };
 }
 
-/** Where clicking an item should take you. */
+/** Where clicking an item should take you. `from` is its artwork, which grows into the title page's. */
 export function useOpen() {
   const { go } = useApp();
-  return (it: Item) => {
+  return (it: Item, from?: Element | null) => {
     if (it.Type === 'CollectionFolder' || it.Type === 'Folder' || it.Type === 'UserView')
       go({ name: 'library', id: it.Id, title: it.Name, collectionType: it.CollectionType });
     else if (it.Type === 'BoxSet') go({ name: 'library', id: it.Id, title: it.Name, collectionType: 'boxset-items' });
-    else if (it.Type === 'Person') go({ name: 'person', id: it.Id, title: it.Name });
-    else if (it.Type === 'Season' && it.SeriesId) go({ name: 'detail', id: it.SeriesId, seasonId: it.Id });
-    else go({ name: 'detail', id: it.Id });
+    else if (it.Type === 'Person') go({ name: 'person', id: it.Id, title: it.Name }, from);
+    else if (it.Type === 'Season' && it.SeriesId) go({ name: 'detail', id: it.SeriesId, seasonId: it.Id }, from);
+    else go({ name: 'detail', id: it.Id }, from);
   };
 }
 
-export default function Card({ item, variant = 'poster', playOnClick = false }: { item: Item; variant?: CardVariant; playOnClick?: boolean }) {
+/** What sits on a title's artwork: the watched tick or how many are left, how far along it is, and Play under the pointer. */
+export function ArtMarks({ item, onPlay }: { item: Item; onPlay?: () => void }) {
+  const pct = progressPct(item);
+  const played = item.UserData?.Played;
+  const left = item.UserData?.UnplayedItemCount;
+  return (
+    <>
+      {played ? (
+        <span className="badge-check">
+          <CheckIcon size={14} />
+        </span>
+      ) : (
+        !!left && <span className="badge-count">{left}</span>
+      )}
+      {pct > 0 && pct < 100 && (
+        <div className="progress">
+          <div style={{ width: `${pct}%` }} />
+        </div>
+      )}
+      {onPlay && (
+        <div className="card-hover">
+          <button
+            className="card-play"
+            onClick={(e) => {
+              e.stopPropagation();
+              onPlay();
+            }}
+            title="Play"
+            aria-label={`Play ${itemLabel(item)}`}
+            tabIndex={-1}
+          >
+            <PlayIcon size={22} />
+          </button>
+        </div>
+      )}
+    </>
+  );
+}
+
+/** A title as a poster or a wide picture, with its name and one line under it. */
+export default memo(function Card({ item, variant = 'poster', playOnClick = false }: { item: Item; variant?: CardVariant; playOnClick?: boolean }) {
   const { jf, play, openMenu } = useApp();
   const open = useOpen();
-  const pct = progressPct(item);
-  const canPlay = ['Movie', 'Episode', 'Series', 'Season', 'Video', 'MusicVideo'].includes(item.Type);
-  const played = item.UserData?.Played;
-  const unplayed = item.UserData?.UnplayedItemCount;
-  const img = variant === 'landscape' ? jf.landscape(item, 560) : jf.poster(item, 360);
-
-  const activate = () => (playOnClick ? play(item) : open(item));
-  const { title, sub } = cardLines(item, variant === 'landscape');
-  const label = itemLabel(item);
+  const it = useCurrent(item);
+  const wide = variant === 'landscape';
+  const { title, sub } = cardLines(it, wide);
+  const label = itemLabel(it);
+  const activate = (el: HTMLElement) => (playOnClick ? play(it) : open(it, el.querySelector('.card-art')));
+  const press = useMenuPress((x, y) => openMenu(it, x, y));
 
   return (
     <div
@@ -48,56 +96,27 @@ export default function Card({ item, variant = 'poster', playOnClick = false }: 
       role="button"
       tabIndex={0}
       aria-label={[title, sub].filter(Boolean).join(', ')}
-      onClick={activate}
-      onKeyDown={(e) => {
-        // The Menu key or Shift+F10 opens the actions menu, as a right-click does.
-        if (e.key === 'ContextMenu' || (e.shiftKey && e.key === 'F10')) {
-          e.preventDefault();
-          const r = e.currentTarget.getBoundingClientRect();
-          openMenu(item, r.left + 16, r.top + 16);
-          return;
-        }
-        onActivateKey(activate)(e);
-      }}
-      onContextMenu={(e) => {
-        e.preventDefault();
-        openMenu(item, e.clientX, e.clientY);
-      }}
       aria-haspopup="menu"
       title={label}
+      onClick={(e) => activate(e.currentTarget)}
+      onKeyDown={(e) => {
+        const el = e.currentTarget;
+        if (isMenuKey(e)) {
+          e.preventDefault();
+          const r = el.getBoundingClientRect();
+          openMenu(it, r.left + 16, r.top + 16);
+        } else onActivateKey(() => activate(el))(e);
+      }}
+      {...press}
     >
       <div className="card-art">
-        <Img src={img} alt={label} />
-        {played && (
-          <span className="badge-check">
-            <CheckIcon size={14} />
-          </span>
-        )}
-        {!played && !!unplayed && <span className="badge-count">{unplayed}</span>}
-        {pct > 0 && pct < 100 && (
-          <div className="progress">
-            <div style={{ width: `${pct}%` }} />
-          </div>
-        )}
-        <div className="card-hover">
-          {canPlay && <button
-            className="card-play"
-            onClick={(e) => {
-              e.stopPropagation();
-              play(item);
-            }}
-            title="Play"
-            aria-label={`Play ${label}`}
-            tabIndex={-1}
-          >
-            <PlayIcon size={22} />
-          </button>}
-        </div>
+        <Img art={wide ? jf.landscape(it, imageWidth(340)) : jf.poster(it, imageWidth(230))} alt={label} wide={wide} />
+        <ArtMarks item={it} onPlay={isPlayable(it) ? () => play(it) : undefined} />
       </div>
       <div className="card-meta">
         <div className="card-title">{title}</div>
-        {sub && <div className="card-sub">{sub}</div>}
+        <div className="card-sub">{sub}</div>
       </div>
     </div>
   );
-}
+});

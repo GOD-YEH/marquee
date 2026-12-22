@@ -1,31 +1,21 @@
 import { useCallback, useEffect, useRef, useState, type ReactNode } from 'react';
 import type { Item } from '../api/jellyfin';
+import { useArrive } from '../ctx';
+import { reducedMotion } from '../motion';
 import Card, { type CardVariant } from './Card';
 import { ChevronLeft, ChevronRight } from './Icons';
 
-export default function Row({
-  title,
-  items,
-  variant = 'poster',
-  playOnClick,
-  action,
-}: {
-  title: string;
-  items: Item[];
-  variant?: CardVariant;
-  playOnClick?: boolean;
-  action?: ReactNode;
-}) {
+/** Something that scrolls sideways. With a mouse, an arrow shows on a side that has more. */
+export function Scroller({ className, count, children }: { className: string; count: number; children: ReactNode }) {
   const ref = useRef<HTMLDivElement>(null);
-  // Arrows only appear on a side that actually has more to scroll to.
-  const [edges, setEdges] = useState({ left: false, right: false });
+  const [more, setMore] = useState({ left: false, right: false });
   const update = useCallback(() => {
     const el = ref.current;
     if (!el) return;
     const left = el.scrollLeft > 4;
     const right = el.scrollLeft + el.clientWidth < el.scrollWidth - 4;
-    // Runs on every scroll frame: re-render the row only when an arrow actually appears or goes.
-    setEdges((e) => (e.left === left && e.right === right ? e : { left, right }));
+    // Runs on every scroll frame: redraw only when an arrow actually comes or goes.
+    setMore((m) => (m.left === left && m.right === right ? m : { left, right }));
   }, []);
 
   useEffect(() => {
@@ -39,36 +29,56 @@ export default function Row({
       ro.disconnect();
       el.removeEventListener('scroll', update);
     };
-  }, [update, items.length]);
+  }, [update, count]);
 
-  if (!items.length) return null;
   const scroll = (dir: number) => {
     const el = ref.current;
-    if (el) el.scrollBy({ left: dir * el.clientWidth * 0.85, behavior: 'smooth' });
+    el?.scrollBy({ left: dir * el.clientWidth * 0.85, behavior: reducedMotion() ? 'auto' : 'smooth' });
   };
+  // The keyboard goes along the row itself (src/arrows.ts), so the arrows are for the pointer only.
+  const arrow = (side: 'left' | 'right', dir: number, icon: ReactNode) => (
+    <button className={`row-arrow ${side} ${more[side] ? 'on' : ''}`} onClick={() => scroll(dir)} tabIndex={-1} aria-hidden="true">
+      {icon}
+    </button>
+  );
   return (
-    <section className="row">
+    <div className="row-wrap">
+      <div className={`row-scroll ${className}`} ref={ref}>
+        {children}
+      </div>
+      {arrow('left', -1, <ChevronLeft size={28} />)}
+      {arrow('right', 1, <ChevronRight size={28} />)}
+    </div>
+  );
+}
+
+/** A heading over a row of titles; nothing when there are none. */
+export default function Row({
+  title,
+  items,
+  variant = 'poster',
+  playOnClick,
+  action,
+}: {
+  title: string;
+  items: Item[];
+  variant?: CardVariant;
+  playOnClick?: boolean;
+  action?: ReactNode;
+}) {
+  const arrive = useArrive();
+  if (!items.length) return null;
+  return (
+    <section className={`row ${arrive}`}>
       <div className="row-head">
         <h2>{title}</h2>
         {action}
       </div>
-      <div className="row-wrap">
-        {edges.left && (
-          <button className="row-arrow left" onClick={() => scroll(-1)} aria-label="Scroll left">
-            <ChevronLeft size={28} />
-          </button>
-        )}
-        <div className={`row-scroll ${variant}`} ref={ref}>
-          {items.map((it) => (
-            <Card key={it.Id} item={it} variant={variant} playOnClick={playOnClick} />
-          ))}
-        </div>
-        {edges.right && (
-          <button className="row-arrow right" onClick={() => scroll(1)} aria-label="Scroll right">
-            <ChevronRight size={28} />
-          </button>
-        )}
-      </div>
+      <Scroller className={variant} count={items.length}>
+        {items.map((it) => (
+          <Card key={it.Id} item={it} variant={variant} playOnClick={playOnClick} />
+        ))}
+      </Scroller>
     </section>
   );
 }

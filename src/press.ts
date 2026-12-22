@@ -1,0 +1,56 @@
+// Opening the actions menu of something in a list (docs/STANDARDS.md §4): a right-click, the Menu key or
+// Shift+F10, or holding a finger on it.
+import { useRef } from 'react';
+
+/** How long a finger rests before the menu opens, and how far it may move meanwhile. */
+const HOLD_MS = 450;
+const SLOP = 8;
+
+/** Handlers for the element; `open` gets the point in the window to open the menu at. */
+export function useMenuPress(open: (x: number, y: number) => void) {
+  const hold = useRef<{ timer: number; x: number; y: number }>();
+  /** The menu opened under this finger: lifting it isn't a click as well. */
+  const opened = useRef(false);
+  const cancel = () => {
+    window.clearTimeout(hold.current?.timer);
+    hold.current = undefined;
+  };
+  return {
+    onContextMenu: (e: React.MouseEvent) => {
+      e.preventDefault();
+      cancel();
+      if (opened.current) return; // the same finger, from a browser that has its own long press
+      open(e.clientX, e.clientY);
+    },
+    onPointerDown: (e: React.PointerEvent) => {
+      opened.current = false;
+      if (e.pointerType !== 'touch' || !e.isPrimary) return;
+      const { clientX: x, clientY: y } = e;
+      cancel();
+      hold.current = {
+        x,
+        y,
+        timer: window.setTimeout(() => {
+          hold.current = undefined;
+          opened.current = true;
+          open(x, y);
+        }, HOLD_MS),
+      };
+    },
+    onPointerMove: (e: React.PointerEvent) => {
+      const h = hold.current;
+      if (h && Math.hypot(e.clientX - h.x, e.clientY - h.y) > SLOP) cancel();
+    },
+    onPointerUp: cancel,
+    onPointerCancel: cancel,
+    onClickCapture: (e: React.MouseEvent) => {
+      if (!opened.current) return;
+      opened.current = false;
+      e.preventDefault();
+      e.stopPropagation();
+    },
+  };
+}
+
+/** Whether this key press asks for the actions menu. */
+export const isMenuKey = (e: React.KeyboardEvent) => e.key === 'ContextMenu' || (e.shiftKey && e.key === 'F10');

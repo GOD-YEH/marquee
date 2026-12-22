@@ -1,14 +1,17 @@
 import { useCallback, useEffect, useState } from 'react';
 import { episodeLabel, TICKS_PER_SECOND } from '../api/jellyfin';
-import { useApp } from '../ctx';
+import { useApp, useTitle } from '../ctx';
 import { downloadLine, formatBytes, fraction, isActive, sortDownloads } from '../../electron/downloadRules';
 import type { DownloadEntry } from '../../electron/types';
-import { mediaUrl, savedItem, useDownloads } from '../downloads';
+import { HERE, mediaUrl, savedItem, showDownloads, useDownloads } from '../downloads';
 import Empty from '../components/Empty';
 import Img from '../components/Img';
-import Menu from '../components/Menu';
+import Menu, { MENU_LEAVE_MS } from '../components/Menu';
 import { onActivateKey } from '../components/Card';
-import { CheckIcon, ChevronRight, DownloadIcon, FolderIcon, MoreIcon, PlayIcon, RestartIcon, TrashIcon } from '../components/Icons';
+import { CheckIcon, DownloadIcon, FolderIcon, InfoIcon, MoreIcon, PlayIcon, RestartIcon, TrashIcon } from '../components/Icons';
+import { useExit } from '../motion';
+import { isMenuKey, useMenuPress } from '../press';
+import { notify } from '../toast';
 
 /** "Show in Finder" on a Mac, "Show in Explorer" on Windows. */
 export const SHOW_IN = document.documentElement.classList.contains('platform-mac') ? 'Show in Finder' : 'Show in Explorer';
@@ -35,12 +38,14 @@ export function useOnline() {
  * page as Android's.
  */
 export default function Downloads() {
-  const { tab } = useApp();
+  const { place } = useApp();
   const d = useDownloads();
   const online = useOnline();
   const entries = sortDownloads(d.entries);
-  const [menu, setMenu] = useState<{ itemId: string; x: number; y: number } | null>(null);
+  const [menu, setMenu] = useState<{ e: DownloadEntry; x: number; y: number } | null>(null);
   const closeMenu = useCallback(() => setMenu(null), []);
+  const open = useExit(menu, MENU_LEAVE_MS);
+  useTitle('Downloads');
   // The server may answer now: send it where things were left offline, fetch missing subtitles.
   useEffect(() => {
     void window.marquee.downloads?.sync();
@@ -49,11 +54,10 @@ export default function Downloads() {
   const done = entries.filter((e) => e.state === 'done');
   const used = entries.reduce((n, e) => n + (e.state === 'done' ? e.total : e.bytes), 0);
   const sub = entries.length
-    ? [!online && 'Offline', done.length === 1 ? '1 title' : `${done.length} titles`, `${formatBytes(used)} on this computer`, `${formatBytes(d.freeBytes)} free`]
+    ? [!online && 'Offline', done.length === 1 ? '1 title' : `${done.length} titles`, `${formatBytes(used)} on ${HERE}`, `${formatBytes(d.freeBytes)} free`]
         .filter(Boolean)
         .join(' · ')
     : '';
-  const menuEntry = menu && entries.find((e) => e.itemId === menu.itemId);
 
   return (
     <div className="page downloads">
@@ -63,7 +67,7 @@ export default function Downloads() {
           {sub && <div className="muted">{sub}</div>}
         </div>
         {entries.length > 0 && (
-          <button className="btn glass sm" onClick={() => window.marquee.downloads?.show()} title={d.folder}>
+          <button className="btn glass sm" onClick={() => showDownloads()} title={d.folder}>
             <FolderIcon size={16} /> {SHOW_IN}
           </button>
         )}
@@ -74,7 +78,7 @@ export default function Downloads() {
           title="No downloads yet"
           text="Download movies and episodes from their pages to watch them without a connection."
           action={
-            <button className="btn primary" onClick={() => tab({ name: 'libraries' })}>
+            <button className="btn glass sm" onClick={() => place({ name: 'libraries' })}>
               Browse Libraries
             </button>
           }
@@ -82,10 +86,10 @@ export default function Downloads() {
       )}
       <div className="dl-list">
         {entries.map((e) => (
-          <DownloadRow key={e.itemId} e={e} onMenu={(x, y) => setMenu({ itemId: e.itemId, x, y })} />
+          <DownloadRow key={e.itemId} e={e} onMenu={(x, y) => setMenu({ e, x, y })} />
         ))}
       </div>
-      {menu && menuEntry && <DownloadMenu e={menuEntry} x={menu.x} y={menu.y} onClose={closeMenu} />}
+      {open.shown && <DownloadMenu key={open.shown.e.itemId} {...open.shown} leaving={open.leaving} onClose={closeMenu} />}
     </div>
   );
 }
@@ -106,33 +110,33 @@ function DownloadRow({ e, onMenu }: { e: DownloadEntry; onMenu: (x: number, y: n
   const done = e.state === 'done';
   const line = downloadLine(e);
   const f = fraction(e);
-  // A finished download plays; one still coming (or stopped) opens its actions.
-  const activate = (x: number, y: number) => (done ? play(savedItem(e)) : onMenu(x, y));
   const fromButton = (el: HTMLElement) => {
     const r = el.getBoundingClientRect();
     onMenu(r.right - 220, r.bottom + 4);
   };
+  // A finished download plays; one still coming (or stopped) opens its actions.
+  const activate = (open: () => void) => (done ? play(savedItem(e)) : open());
+  const press = useMenuPress(onMenu);
   return (
     <div
       className="dl-row"
       role="button"
       tabIndex={0}
       aria-label={[title, sub, line].filter(Boolean).join(', ')}
-      onClick={(ev) => activate(ev.clientX, ev.clientY)}
+      aria-haspopup="menu"
+      onClick={(ev) => activate(() => onMenu(ev.clientX, ev.clientY))}
       onKeyDown={(ev) => {
-        if (ev.key === 'ContextMenu' || (ev.shiftKey && ev.key === 'F10')) {
+        const el = ev.currentTarget;
+        if (isMenuKey(ev)) {
           ev.preventDefault();
-          fromButton(ev.currentTarget);
-        } else onActivateKey(() => activate(0, 0))(ev);
+          fromButton(el);
+        } else onActivateKey(() => activate(() => fromButton(el)))(ev);
       }}
-      onContextMenu={(ev) => {
-        ev.preventDefault();
-        onMenu(ev.clientX, ev.clientY);
-      }}
+      {...press}
     >
       <div className="dl-art">
         {/* Without artwork the picture stays blank: the title is right beside it. */}
-        <Img src={e.art ? mediaUrl(e, e.art) : undefined} alt={title} fallback="" />
+        <Img art={e.art ? { src: mediaUrl(e, e.art) } : undefined} alt="" fallback="" wide />
         {done && watched > 0 && !e.played && (
           <div className="progress">
             <div style={{ width: `${watched}%` }} />
@@ -158,7 +162,6 @@ function DownloadRow({ e, onMenu }: { e: DownloadEntry; onMenu: (x: number, y: n
           ev.stopPropagation();
           fromButton(ev.currentTarget);
         }}
-        onKeyDown={(ev) => ev.stopPropagation()}
       >
         <MoreIcon />
       </button>
@@ -167,16 +170,17 @@ function DownloadRow({ e, onMenu }: { e: DownloadEntry; onMenu: (x: number, y: n
 }
 
 /** Actions for one download, in the actions menu (§4). */
-function DownloadMenu({ e, x, y, onClose }: { e: DownloadEntry; x: number; y: number; onClose: () => void }) {
-  const { play, go, notify } = useApp();
+function DownloadMenu({ e, x, y, leaving, onClose }: { e: DownloadEntry; x: number; y: number; leaving: boolean; onClose: () => void }) {
+  const { play, go } = useApp();
   const it = savedItem(e);
   const resume = !e.played && e.positionTicks > 30 * TICKS_PER_SECOND;
   const run = (fn: () => unknown) => () => {
+    if (leaving) return;
     onClose();
     fn();
   };
   return (
-    <Menu x={x} y={y} label={[e.item?.SeriesName, episodeLabel(it), it.Name].filter(Boolean).join(' · ')} onClose={onClose}>
+    <Menu x={x} y={y} label={[e.item?.SeriesName, episodeLabel(it), it.Name].filter(Boolean).join(' · ')} leaving={leaving} onClose={onClose}>
       {e.state === 'done' && (
         <button role="menuitem" onClick={run(() => play(it))}>
           <PlayIcon size={16} /> {resume ? 'Resume' : 'Play'}
@@ -199,9 +203,9 @@ function DownloadMenu({ e, x, y, onClose }: { e: DownloadEntry; x: number; y: nu
         </button>
       )}
       <button role="menuitem" onClick={run(() => go({ name: 'detail', id: e.itemId }))}>
-        <ChevronRight size={16} /> Open
+        <InfoIcon size={16} /> Open
       </button>
-      <button role="menuitem" onClick={run(() => window.marquee.downloads!.show(e.itemId))}>
+      <button role="menuitem" onClick={run(() => showDownloads(e.itemId))}>
         <FolderIcon size={16} /> {SHOW_IN}
       </button>
       <div className="menu-sep" role="separator" />
@@ -210,7 +214,7 @@ function DownloadMenu({ e, x, y, onClose }: { e: DownloadEntry; x: number; y: nu
         className="danger"
         onClick={run(() => {
           void window.marquee.downloads!.remove(e.itemId);
-          notify(e.state === 'done' ? `Removed ${it.Name} from this computer` : e.state === 'failed' ? `Removed ${it.Name}` : `Cancelled ${it.Name}`);
+          notify(e.state === 'done' ? `Removed ${it.Name} from ${HERE}` : e.state === 'failed' ? `Removed ${it.Name}` : `Cancelled ${it.Name}`);
         })}
       >
         <TrashIcon size={16} /> {e.state === 'done' || e.state === 'failed' ? 'Remove Download' : 'Cancel Download'}

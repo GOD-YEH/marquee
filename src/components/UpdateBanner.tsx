@@ -1,6 +1,9 @@
 import { useEffect, useState } from 'react';
 import type { UpdateState } from '../../electron/types';
-import { IS_MAC_APP } from '../platform';
+import { useExit } from '../motion';
+
+/** How long the note takes to leave (styles.css, .update-banner.leaving). */
+const LEAVE_MS = 160;
 
 /** Where updating Marquee stands, kept current. */
 export function useUpdateState() {
@@ -21,8 +24,7 @@ export function useUpdateState() {
 export function updateText(s: UpdateState) {
   switch (s.status) {
     case 'off':
-      // The Mac app is built from the repo on this Mac; `npm run mac` rebuilds and reinstalls it.
-      return IS_MAC_APP ? 'To update, run “npm run mac” in the Marquee folder.' : 'Updates are off in development builds.';
+      return 'This copy doesn’t update itself.';
     case 'idle':
       return 'Not checked yet.';
     case 'checking':
@@ -44,15 +46,17 @@ export function updateText(s: UpdateState) {
 export default function UpdateBanner() {
   const s = useUpdateState();
   const [notNow, setNotNow] = useState<string | null>(null);
-  if ((s.status !== 'ready' && s.status !== 'available') || notNow === s.version) return null;
+  const { shown, leaving } = useExit((s.status === 'ready' || s.status === 'available') && notNow !== s.version ? s : null, LEAVE_MS);
+  if (!shown) return null;
+  const ready = shown.status === 'ready';
   return (
-    <div className="update-banner" role="status">
-      <span>{s.status === 'ready' ? `Marquee ${s.version} is ready to install.` : `Marquee ${s.version} is out.`}</span>
+    <div className={`update-banner ${leaving ? 'leaving' : ''}`} role="status">
+      <span>{ready ? `Marquee ${shown.version} is ready to install.` : `Marquee ${shown.version} is out.`}</span>
       <button className="btn primary sm" onClick={() => window.marquee.update.install()}>
-        {s.status === 'ready' ? 'Restart to Update' : 'Download'}
+        {ready ? 'Restart to Update' : 'Download'}
       </button>
-      <button className="btn link small" onClick={() => setNotNow(s.version)}>
-        Not now
+      <button className="btn link small" onClick={() => setNotNow(shown.version)}>
+        Not Now
       </button>
     </div>
   );

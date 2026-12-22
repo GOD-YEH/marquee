@@ -5,6 +5,7 @@
 import { useSyncExternalStore } from 'react';
 import type { Item } from './api/jellyfin';
 import type { DownloadEntry, DownloadsInfo } from '../electron/types';
+import { notify } from './toast';
 
 // The Mac app's screens load before src/macPlayer.ts finishes window.marquee, so the preload's own
 // API (window.marqueeNative) is asked too.
@@ -48,6 +49,12 @@ export function refreshDownloads() {
 }
 
 export const findDownload = (d: DownloadsInfo, itemId: string): DownloadEntry | undefined => d.entries.find((e) => e.itemId === itemId);
+
+/** Shows a download, or the folder they're in, in the Finder or Explorer. */
+export async function showDownloads(itemId?: string) {
+  const why = await window.marquee.downloads!.show(itemId);
+  if (why) notify(why, 'error');
+}
 
 /** The address of a download's file (video, subtitle or artwork), served by the app. */
 export const mediaUrl = (e: DownloadEntry, file: string) => `marquee-media://dl/${encodeURIComponent(e.itemId)}/${encodeURIComponent(file)}`;

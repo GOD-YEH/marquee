@@ -1,4 +1,4 @@
-import { createContext, useContext, useEffect, useState } from 'react';
+import { createContext, useContext, useEffect, useRef, useState, useSyncExternalStore } from 'react';
 import type { Item, Jellyfin } from './api/jellyfin';
 
 export type Route =
@@ -23,40 +23,118 @@ export interface PlayOptions {
   remember?: { audio?: boolean; sub?: boolean };
 }
 
+/** What screens can do. These stay the same for as long as someone is signed in, so using them never redraws anything. */
 export interface AppCtx {
   jf: Jellyfin;
-  route: Route;
-  go: (r: Route) => void;
+  /** Opens a screen. `from` is the artwork that was clicked, which grows into the new screen's (src/transition.ts). */
+  go: (r: Route, from?: Element | null) => void;
   back: () => void;
-  /** The phone's tab bar: Home, or one of [TAB_ROUTES] opened over Home (see App.tsx). */
-  tab: (r: Route) => void;
+  /** Goes to one of the places in the header or the tab bar (src/navigation.ts). */
+  place: (r: Route) => void;
   play: (item: Item, opts?: PlayOptions) => void;
-  /** Increments whenever playback ends so screens can refetch watched state. */
-  refreshKey: number;
-  views: Item[];
   signOut: () => void;
-  /** Show a short message at the bottom of the window. */
-  notify: (msg: string, kind?: 'info' | 'error') => void;
-  /** Tell the window title what an item is called once it has loaded. */
-  nameItem: (id: string, name: string) => void;
   /** Open the actions menu for an item at a point in the window. */
   openMenu: (item: Item, x: number, y: number) => void;
+  /** Watched state or favorites changed here: lists made from them load again. */
+  changed: () => void;
+}
+
+export interface Views {
+  /** The libraries Marquee can show (movies, shows and other videos). */
+  items: Item[];
+  /** "error" while the server can't be reached and none are known from last time; it's asked again by itself. */
+  status: 'loading' | 'ready' | 'error';
+  error?: string;
+  reload: () => void;
+}
+
+/** What changes while the app runs. Only what shows these redraws with them. */
+export interface NowCtx {
+  views: Views;
+  /** Goes up whenever playback ends or watched state changes, so lists made from it can load again. */
+  refreshKey: number;
 }
 
 export const Ctx = createContext<AppCtx>(null as unknown as AppCtx);
-export const useApp = () => useContext(Ctx);
+export const Now = createContext<NowCtx>(null as unknown as NowCtx);
+/** Whether the screen around it is the one on top. Those under it stay in the page, hidden. */
+export const Shown = createContext(true);
+/** When the screen around it opened (performance.now()). */
+export const Opened = createContext(0);
 
-/** Run an async loader; re-runs when deps change, or when reload() is called (e.g. from a Try Again button). */
-export function useAsync<T>(fn: () => Promise<T>, deps: unknown[]) {
-  const [state, setState] = useState<{ data?: T; error?: string; loading: boolean }>({ loading: true });
+export const useApp = () => useContext(Ctx);
+export const useNow = () => useContext(Now);
+export const useShown = () => useContext(Shown);
+
+/** refreshKey for a screen that can wait: while hidden it stays put, and catches up once shown again. */
+export function useRefreshWhenShown() {
+  const { refreshKey } = useNow();
+  const shown = useShown();
+  const last = useRef(refreshKey);
+  if (shown) last.current = refreshKey;
+  return last.current;
+}
+
+/** The class for something that turns up after its screen did, because its data was on the way: it fades in, once. */
+export function useArrive() {
+  const opened = useContext(Opened);
+  const [late] = useState(() => performance.now() - opened > 100);
+  return late ? 'arrive' : '';
+}
+
+let title = '';
+const titleListeners = new Set<() => void>();
+
+/** Names the window (and the browser tab) after this screen while it's on top: "Inception · Marquee". */
+export function useTitle(name = '') {
+  const shown = useShown();
+  useEffect(() => {
+    if (!shown) return;
+    title = name;
+    document.title = name ? `${name} · Marquee` : 'Marquee';
+    titleListeners.forEach((l) => l());
+  }, [shown, name]);
+}
+
+/** The name of the screen on top (a phone's header shows it once the page's own heading has scrolled away). */
+export const useScreenTitle = () =>
+  useSyncExternalStore(
+    (l) => {
+      titleListeners.add(l);
+      return () => titleListeners.delete(l);
+    },
+    () => title,
+  );
+
+export interface Loaded<T> {
+  data?: T;
+  /** Why there's nothing to show. */
+  error?: string;
+  /** Why the last try failed, also when older data is still showing. */
+  failed?: string;
+  loading: boolean;
+  reload: () => void;
+}
+
+/**
+ * Run an async loader; re-runs when deps change, or when reload() is called (a Try Again button).
+ * `initial` is shown until the first answer. A failed refresh keeps what's on screen.
+ */
+export function useAsync<T>(fn: () => Promise<T>, deps: unknown[], initial?: T): Loaded<T> {
+  const [state, setState] = useState<Omit<Loaded<T>, 'reload'>>({ data: initial, loading: true });
   const [attempt, setAttempt] = useState(0);
   useEffect(() => {
     let alive = true;
-    setState((s) => ({ ...s, loading: true }));
-    fn()
-      .then((data) => alive && setState({ data, loading: false }))
-      // A failed background refresh keeps what's on screen; only a first load shows the error.
-      .catch((e) => alive && setState((s) => (s.data !== undefined ? { data: s.data, loading: false } : { error: e?.message || String(e), loading: false })));
+    // Trying again after an error shows it's loading, not the old error.
+    setState((s) => (s.loading ? s : { data: s.data, loading: true }));
+    fn().then(
+      (data) => alive && setState({ data, loading: false }),
+      (e) => {
+        if (!alive) return;
+        const failed = e?.message || String(e);
+        setState((s) => ({ data: s.data, error: s.data === undefined ? failed : undefined, failed, loading: false }));
+      },
+    );
     return () => {
       alive = false;
     };
@@ -64,4 +142,3 @@ export function useAsync<T>(fn: () => Promise<T>, deps: unknown[]) {
   }, [...deps, attempt]);
   return { ...state, reload: () => setAttempt((n) => n + 1) };
 }
-

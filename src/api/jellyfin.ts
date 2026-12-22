@@ -1,6 +1,7 @@
 // Minimal typed Jellyfin REST client used by the renderer.
 import type { Session } from '../../electron/types';
-import { fetchJson } from '../../electron/http';
+import { fetchJson, readableError } from '../../electron/http';
+import { learn } from '../titles';
 
 export type { Session };
 
@@ -10,6 +11,7 @@ export interface UserData {
   Played?: boolean;
   IsFavorite?: boolean;
   UnplayedItemCount?: number;
+  LastPlayedDate?: string;
 }
 
 export interface MediaStream {
@@ -55,6 +57,8 @@ export interface Person {
 export interface Item {
   Id: string;
   Name: string;
+  /** The name it's sorted by, without "The" and the like. */
+  SortName?: string;
   Type: string;
   CollectionType?: string;
   Overview?: string;
@@ -70,6 +74,8 @@ export interface Item {
   People?: Person[];
   ImageTags?: Record<string, string>;
   BackdropImageTags?: string[];
+  /** By kind of picture and its tag: a few letters that draw a soft version of it (src/blurhash.ts). */
+  ImageBlurHashes?: Partial<Record<string, Record<string, string>>>;
   ParentBackdropItemId?: string;
   ParentBackdropImageTags?: string[];
   ParentThumbItemId?: string;
@@ -89,6 +95,8 @@ export interface Item {
   PrimaryImageAspectRatio?: number;
   Status?: string;
   EndDate?: string;
+  /** A person's birthplace. */
+  ProductionLocations?: string[];
   /** false when the server doesn't allow this account to download it. */
   CanDownload?: boolean;
 }
@@ -113,14 +121,20 @@ export const ITEM_FIELDS = [
   'People',
   'ParentId',
   'CanDownload',
+  'ProductionLocations',
 ].join(',');
 
-const LIST_FIELDS = 'Overview,PrimaryImageAspectRatio,ChildCount,Genres';
+const LIST_FIELDS = 'Overview,PrimaryImageAspectRatio,ChildCount,Genres,Taglines';
 
-export function normalizeServer(input: string) {
-  let s = input.trim().replace(/\/+$/, '');
-  if (!/^https?:\/\//i.test(s)) s = `http://${s}`;
-  return s;
+/** The addresses worth trying for what was typed, best first: people leave out "https://" and the port. */
+export function serverCandidates(input: string): string[] {
+  const s = input.trim().replace(/\/+$/, '');
+  if (/^https?:\/\//i.test(s)) return [s];
+  const [host, ...path] = s.split('/');
+  const rest = path.length ? `/${path.join('/')}` : '';
+  const port = /:(\d+)$/.exec(host)?.[1];
+  if (port) return port === '443' || port === '8920' ? [`https://${s}`, `http://${s}`] : [`http://${s}`, `https://${s}`];
+  return [`https://${s}`, `http://${host}:8096${rest}`, `http://${s}`];
 }
 
 let deviceIdCache = '';
@@ -141,16 +155,77 @@ export function authHeader(token?: string) {
 }
 
 async function request<T>(server: string, path: string, token?: string, init: RequestInit = {}): Promise<T> {
-  return fetchJson<T>(
-    server + path,
-    { ...init, headers: { Authorization: authHeader(token), 'Content-Type': 'application/json', ...(init.headers || {}) } },
-    (status) => (status === 401 && token ? 'You were signed out by the server.' : `Server returned HTTP ${status}`),
-  );
+  return fetchJson<T>(server + path, { ...init, headers: { Authorization: authHeader(token), 'Content-Type': 'application/json', ...(init.headers || {}) } });
 }
 
-export async function publicInfo(server: string) {
-  return request<{ ServerName: string; Version: string; Id: string }>(server, '/System/Info/Public');
+type PublicInfo = { ServerName: string; Version: string; Id: string };
+const INFO_PATH = '/System/Info/Public';
+/** How long an address gets to answer, and how long a better one still gets once another has. */
+const FIND_MS = 8000;
+const BETTER_MS = 1200;
+
+/** Asks one address whether a Jellyfin server is there. */
+async function askServer(base: string): Promise<{ server: string; info: PublicInfo }> {
+  let res: Response;
+  let info: PublicInfo | null = null;
+  try {
+    res = await fetch(base + INFO_PATH, { signal: AbortSignal.timeout(FIND_MS) });
+    info = res.ok ? await res.json().catch(() => null) : null;
+  } catch (e) {
+    throw readableError(e);
+  }
+  if (!info?.Id || !info.Version) throw Object.assign(new Error("That address answers, but it isn't a Jellyfin server."), { answered: true });
+  // A server that moved (to https, usually) sends us on to its new address. Signing in has to go
+  // there directly: a browser that is sent on doesn't take the username and password along.
+  const at = res.url.toLowerCase().endsWith(INFO_PATH.toLowerCase()) ? res.url.slice(0, -INFO_PATH.length) : base;
+  return { server: at, info };
 }
+
+/** Finds the server for what was typed: every likely address is asked at once, and the best that answers wins. */
+export function findServer(input: string): Promise<{ server: string; info: PublicInfo }> {
+  const bases = serverCandidates(input);
+  return new Promise((resolve, reject) => {
+    const waiting = new Set(bases.keys());
+    let best: { i: number; found: { server: string; info: PublicInfo } } | undefined;
+    let error: any;
+    let timer = 0;
+    const settle = () => {
+      window.clearTimeout(timer);
+      if (best) resolve(best.found);
+      else reject(error);
+    };
+    bases.forEach((base, i) =>
+      askServer(base)
+        .then(
+          (found) => {
+            if (!best || i < best.i) best = { i, found };
+          },
+          (e) => {
+            if (!error || e?.answered) error = e;
+          },
+        )
+        .then(() => {
+          waiting.delete(i);
+          const better = best && [...waiting].some((k) => k < best!.i);
+          if (best ? !better : !waiting.size) settle();
+          else if (best && !timer) timer = window.setTimeout(settle, BETTER_MS);
+        }),
+    );
+  });
+}
+
+/** Someone the server shows on its sign-in page (each person can be left off it). */
+export interface PublicUser {
+  Id: string;
+  Name: string;
+  HasPassword?: boolean;
+  PrimaryImageTag?: string;
+}
+
+export const publicUsers = (server: string) => request<PublicUser[]>(server, '/Users/Public').then((l) => (Array.isArray(l) ? l : []));
+
+export const userImage = (server: string, u: PublicUser, w: number): Art | undefined =>
+  u.PrimaryImageTag ? { src: `${server}/UserImage${qs({ userId: u.Id, tag: u.PrimaryImageTag, quality: 90, maxWidth: w })}` } : undefined;
 
 type AuthResult = { AccessToken: string; User: { Id: string; Name: string } };
 
@@ -162,7 +237,7 @@ export async function login(server: string, username: string, password: string):
     });
     return { server, token: r.AccessToken, userId: r.User.Id, userName: r.User.Name };
   } catch (e: any) {
-    if (e?.status === 401) throw Object.assign(new Error('Invalid username or password'), { status: 401 });
+    if (e?.status === 401) throw Object.assign(new Error("That username and password don't match."), { status: 401 });
     throw e;
   }
 }
@@ -235,6 +310,14 @@ export class Jellyfin {
     return this.call<T>(path, { method: 'DELETE' });
   }
 
+  /** get for a list of titles, which src/titles.ts then knows. */
+  private async list<T extends ItemsResult | Item[]>(path: string, params: Record<string, string | number | boolean | undefined>): Promise<T> {
+    const asked = performance.now();
+    const r = await this.get<T>(path, params);
+    learn((Array.isArray(r) ? r : r?.Items) ?? [], asked);
+    return r;
+  }
+
   logout() {
     // Not this.post: signing out with a token that's already invalid isn't an "expired" event.
     return request(this.s.server, '/Sessions/Logout', this.s.token, { method: 'POST' }).catch(() => undefined);
@@ -245,7 +328,7 @@ export class Jellyfin {
   }
 
   resume(limit = 16) {
-    return this.get<ItemsResult>('/UserItems/Resume', {
+    return this.list<ItemsResult>('/UserItems/Resume', {
       userId: this.s.userId,
       limit,
       fields: LIST_FIELDS,
@@ -254,19 +337,57 @@ export class Jellyfin {
     });
   }
 
-  nextUp(limit = 16, seriesId?: string) {
-    return this.get<ItemsResult>('/Shows/NextUp', {
+  /** The next episode of each show being watched, without those already started (they're in resume()). */
+  nextUp(limit = 16) {
+    return this.list<ItemsResult>('/Shows/NextUp', {
       userId: this.s.userId,
       limit,
-      seriesId,
       fields: LIST_FIELDS,
       enableResumable: false,
       disableFirstEpisode: false,
     });
   }
 
+  /**
+   * The episode a show's Play button plays: the one stopped halfway if that's the last thing watched,
+   * else the next in line, else (all watched) the first. Specials only when there's nothing else.
+   */
+  async nextEpisode(seriesId: string): Promise<Item | undefined> {
+    const [last, next] = await Promise.all([
+      this.items({
+        parentId: seriesId,
+        recursive: true,
+        includeItemTypes: 'Episode',
+        sortBy: 'DatePlayed',
+        sortOrder: 'Descending',
+        limit: 1,
+        enableTotalRecordCount: false,
+      }).catch(() => null),
+      this.list<ItemsResult>('/Shows/NextUp', {
+        userId: this.s.userId,
+        limit: 1,
+        seriesId,
+        fields: LIST_FIELDS,
+        // Without this, a show whose next episode was started has no next episode at all.
+        enableResumable: true,
+        disableFirstEpisode: false,
+      }),
+    ]);
+    const stopped = last?.Items[0];
+    if (stopped?.UserData?.PlaybackPositionTicks && !stopped.UserData.Played) return stopped;
+    if (next.Items[0]) return next.Items[0];
+    const seasons = (await this.seasons(seriesId)).Items;
+    const season = firstUnwatched(seasons.filter((s) => s.IndexNumber !== 0)) ?? seasons[0];
+    return season && firstUnwatched((await this.episodes(seriesId, season.Id)).Items);
+  }
+
+  /** The episode a season's Play button plays. */
+  nextInSeason(season: Item): Promise<Item | undefined> {
+    return this.episodes(season.SeriesId!, season.Id).then((r) => firstUnwatched(r.Items));
+  }
+
   latest(parentId: string, limit = 20) {
-    return this.get<Item[]>('/Items/Latest', {
+    return this.list<Item[]>('/Items/Latest', {
       userId: this.s.userId,
       parentId,
       limit,
@@ -276,27 +397,37 @@ export class Jellyfin {
   }
 
   items(params: Record<string, string | number | boolean | undefined>) {
-    return this.get<ItemsResult>('/Items', { userId: this.s.userId, fields: LIST_FIELDS, ...params });
+    return this.list<ItemsResult>('/Items', { userId: this.s.userId, fields: LIST_FIELDS, ...params });
   }
 
-  item(id: string) {
-    return this.get<Item>(`/Items/${id}`, { userId: this.s.userId, fields: ITEM_FIELDS });
+  /** Titles by id, a hundred at a time (longer addresses are refused by some proxies). */
+  async byIds(ids: string[]) {
+    for (let i = 0; i < ids.length; i += 100) await this.items({ ids: ids.slice(i, i + 100).join(',') });
+  }
+
+  async item(id: string) {
+    const asked = performance.now();
+    const it = await this.get<Item>(`/Items/${id}`, { userId: this.s.userId, fields: ITEM_FIELDS });
+    learn([it], asked, true);
+    return it;
   }
 
   seasons(seriesId: string) {
-    return this.get<ItemsResult>(`/Shows/${seriesId}/Seasons`, { userId: this.s.userId, fields: LIST_FIELDS });
+    return this.list<ItemsResult>(`/Shows/${seriesId}/Seasons`, { userId: this.s.userId, fields: LIST_FIELDS, isMissing: false });
   }
 
   episodes(seriesId: string, seasonId: string) {
-    return this.get<ItemsResult>(`/Shows/${seriesId}/Episodes`, {
+    return this.list<ItemsResult>(`/Shows/${seriesId}/Episodes`, {
       userId: this.s.userId,
       seasonId,
       fields: `${LIST_FIELDS},MediaSources,CanDownload`,
+      // Not the ones the server only knows should exist: they can't be played.
+      isMissing: false,
     });
   }
 
   similar(id: string, limit = 12) {
-    return this.get<ItemsResult>(`/Items/${id}/Similar`, { userId: this.s.userId, limit, fields: LIST_FIELDS });
+    return this.list<ItemsResult>(`/Items/${id}/Similar`, { userId: this.s.userId, limit, fields: LIST_FIELDS });
   }
 
   search(term: string, limit = 40) {
@@ -340,50 +471,62 @@ export class Jellyfin {
     return fav ? this.post(p) : this.del(p);
   }
 
-  /** Builds an image URL. Returns undefined if the item doesn't have that image. */
-  image(
-    id: string | undefined,
-    type: 'Primary' | 'Backdrop' | 'Thumb' | 'Logo',
-    tag: string | undefined,
-    opts: { maxWidth?: number; maxHeight?: number; quality?: number } = {},
-  ) {
+  // ---- Artwork: undefined when there's none. Episodes and seasons fall back to their show's.
+
+  private art(it: Item | undefined, id: string | undefined, type: 'Primary' | 'Backdrop' | 'Thumb' | 'Logo', tag: string | undefined, w: number): Art | undefined {
     if (!id || !tag) return undefined;
-    return `${this.s.server}/Items/${id}/Images/${type}${qs({ tag, quality: opts.quality ?? 90, ...opts })}`;
+    return { src: `${this.s.server}/Items/${id}/Images/${type}${qs({ tag, quality: 90, maxWidth: w })}`, hash: it?.ImageBlurHashes?.[type]?.[tag] };
   }
 
-  // ---- Artwork helpers that fall back to parent (series) images ----
+  /** A title's own main picture: a poster, an episode's still, a person's photo, a library's tile. */
+  primary(it: Item, w = 400) {
+    return this.art(it, it.Id, 'Primary', it.ImageTags?.Primary, w);
+  }
 
   poster(it: Item, w = 400) {
-    if (it.ImageTags?.Primary && it.Type !== 'Episode') return this.image(it.Id, 'Primary', it.ImageTags.Primary, { maxWidth: w });
-    if (it.SeriesId && it.SeriesPrimaryImageTag) return this.image(it.SeriesId, 'Primary', it.SeriesPrimaryImageTag, { maxWidth: w });
-    return this.image(it.Id, 'Primary', it.ImageTags?.Primary, { maxWidth: w });
+    return (it.Type !== 'Episode' && this.primary(it, w)) || this.art(it, it.SeriesId, 'Primary', it.SeriesPrimaryImageTag, w) || this.primary(it, w);
   }
 
-  backdrop(it: Item, w = 1920) {
-    if (it.BackdropImageTags?.length) return this.image(it.Id, 'Backdrop', it.BackdropImageTags[0], { maxWidth: w });
-    if (it.ParentBackdropItemId && it.ParentBackdropImageTags?.length)
-      return this.image(it.ParentBackdropItemId, 'Backdrop', it.ParentBackdropImageTags[0], { maxWidth: w });
-    return undefined;
+  backdrop(it: Item, w = SCREEN_W) {
+    return this.art(it, it.Id, 'Backdrop', it.BackdropImageTags?.[0], w) ?? this.art(it, it.ParentBackdropItemId, 'Backdrop', it.ParentBackdropImageTags?.[0], w);
   }
 
-  /** Landscape art for "Continue Watching" style cards. */
+  /** Wide artwork, for "Continue Watching" style cards. */
   landscape(it: Item, w = 640) {
-    if (it.Type === 'Episode' && it.ImageTags?.Primary) return this.image(it.Id, 'Primary', it.ImageTags.Primary, { maxWidth: w });
-    if (it.ImageTags?.Thumb) return this.image(it.Id, 'Thumb', it.ImageTags.Thumb, { maxWidth: w });
-    if (it.ParentThumbItemId && it.ParentThumbImageTag) return this.image(it.ParentThumbItemId, 'Thumb', it.ParentThumbImageTag, { maxWidth: w });
-    return this.backdrop(it, w) || this.poster(it, w);
+    return (
+      (it.Type === 'Episode' ? this.primary(it, w) : undefined) ??
+      this.art(it, it.Id, 'Thumb', it.ImageTags?.Thumb, w) ??
+      this.art(it, it.ParentThumbItemId, 'Thumb', it.ParentThumbImageTag, w) ??
+      this.backdrop(it, w) ??
+      this.poster(it, w)
+    );
   }
 
   logo(it: Item, w = 800) {
-    if (it.ImageTags?.Logo) return this.image(it.Id, 'Logo', it.ImageTags.Logo, { maxWidth: w });
-    if (it.ParentLogoItemId && it.ParentLogoImageTag) return this.image(it.ParentLogoItemId, 'Logo', it.ParentLogoImageTag, { maxWidth: w });
-    return undefined;
+    return (this.art(it, it.Id, 'Logo', it.ImageTags?.Logo, w) ?? this.art(it, it.ParentLogoItemId, 'Logo', it.ParentLogoImageTag, w))?.src;
   }
 
   personImage(p: Person, w = 240) {
-    return this.image(p.Id, 'Primary', p.PrimaryImageTag, { maxWidth: w });
+    return this.art(undefined, p.Id, 'Primary', p.PrimaryImageTag, w);
   }
 }
+
+/** How wide a picture that fills the window is asked for: one of a few sizes, so the server keeps few copies. */
+const SCREEN_W = (() => {
+  if (typeof innerWidth !== 'number') return 1920;
+  // On a phone it's across the top of the screen only.
+  const css = innerWidth < 720 ? 960 : Math.max(innerWidth, (innerHeight * 16) / 9);
+  return [1280, 1920, 2560].find((w) => w >= 0.8 * css * Math.min(2, devicePixelRatio || 1)) ?? 3840;
+})();
+
+/** A picture's address, and the soft version of it to show until it's there. */
+export interface Art {
+  src: string;
+  hash?: string;
+}
+
+/** The first one not watched yet, or the first when all are. */
+const firstUnwatched = (list: Item[]): Item | undefined => list.find((x) => !x.UserData?.Played) ?? list[0];
 
 // ---- Formatting helpers ----
 
@@ -402,6 +545,18 @@ export function remaining(it: Item) {
   const left = Math.max(0, it.RunTimeTicks - pos);
   return `${formatRuntime(left)} left`;
 }
+
+const DAY = 86_400_000;
+/** The day a date stands for: servers keep it as midnight where they are, turned into UTC, so it's the nearest UTC midnight. */
+const dayOf = (iso?: string) => new Date(Math.round(Date.parse(iso ?? '') / DAY) * DAY);
+
+/** A release date or birthday: "Jan 7, 2022". */
+export function formatDate(iso?: string) {
+  const d = dayOf(iso);
+  return isNaN(+d) ? '' : d.toLocaleDateString('en-US', { timeZone: 'UTC', year: 'numeric', month: 'short', day: 'numeric' });
+}
+
+export const yearOf = (iso?: string) => dayOf(iso).getUTCFullYear();
 
 export function episodeLabel(it: Item) {
   if (it.Type !== 'Episode') return '';

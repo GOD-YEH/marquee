@@ -10,7 +10,9 @@
 //   /settings             Settings
 //
 // Each history entry also stores the whole screen stack, so going back
-// restores the screens behind the current one exactly as they were.
+// restores the screens behind the current one exactly as they were, and how
+// many of the app's own pages came before it. The player is an entry of its
+// own while it's open (playerInHistory).
 import type { Route } from '../ctx';
 
 const enc = encodeURIComponent;
@@ -71,15 +73,39 @@ export function initialStack(): Route[] {
   return r.name === 'home' ? [r] : [{ name: 'home' }, r];
 }
 
+/** How many of the app's own pages the browser's Back can go through from here. */
+export const stepsBack = (): number => history.state?.n ?? 0;
+
 export function pushStack(stack: Route[]) {
-  history.pushState({ stack }, '', routeToPath(stack[stack.length - 1]));
+  history.pushState({ stack, n: stepsBack() + 1 }, '', routeToPath(stack[stack.length - 1]));
 }
 
 export function replaceStack(stack: Route[]) {
   // Keep the query (e.g. ?q= on Search) when the screen itself hasn't changed.
   const path = routeToPath(stack[stack.length - 1]);
   const keep = location.pathname === path.split('?')[0] && !path.includes('?') ? location.search : '';
-  history.replaceState({ stack }, '', path + keep);
+  history.replaceState({ stack, n: stepsBack(), player: atPlayer() }, '', path + keep);
+}
+
+const atPlayer = (): boolean => history.state?.player === true;
+
+/**
+ * Makes the open player a page over the screen it was opened from, so the browser's Back closes it
+ * rather than leaving that screen. There's no going forward to it again.
+ */
+export function playerInHistory(player: { onActive(cb: (on: boolean) => void): unknown; stop(): Promise<void> }) {
+  let open = false;
+  // Reloaded while a video played: the player is gone, so its page goes too.
+  if (atPlayer()) history.back();
+  player.onActive((on) => {
+    open = on;
+    if (on && !atPlayer()) history.pushState({ ...history.state, player: true }, '');
+    else if (!on && atPlayer()) history.back();
+  });
+  window.addEventListener('popstate', () => {
+    if (open && !atPlayer()) void player.stop();
+    else if (!open && atPlayer()) history.back();
+  });
 }
 
 /** The search term in the address bar, for opening /search?q=… directly. */

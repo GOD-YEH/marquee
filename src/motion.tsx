@@ -1,7 +1,15 @@
 // Pieces for things that move (docs/STANDARDS.md §2.6; the lengths and curves are in motion.css).
-import { useEffect, useLayoutEffect, useRef, useState } from 'react';
+import { useEffect, useLayoutEffect, useRef, useState, type RefObject } from 'react';
 
 export const reducedMotion = () => typeof matchMedia === 'function' && matchMedia('(prefers-reduced-motion: reduce)').matches;
+
+/** A length (in milliseconds) or a curve from motion.css, for animations started from here. */
+export function motionToken(name: `--t-${string}`): number;
+export function motionToken(name: `--ease-${string}`): string;
+export function motionToken(name: string) {
+  const v = getComputedStyle(document.documentElement).getPropertyValue(name).trim();
+  return name.startsWith('--t-') ? parseFloat(v) * 1000 : v;
+}
 
 /**
  * Keeps the last `value` for `ms` after it goes away, so what shows it can leave with an animation
@@ -9,19 +17,32 @@ export const reducedMotion = () => typeof matchMedia === 'function' && matchMedi
  */
 export function useExit<T>(value: T | null | undefined, ms: number): { shown?: T; leaving: boolean } {
   const here = value != null;
+  // Kept outside the state, which lags a render behind when something opens and closes at once.
   const last = useRef<T>();
   if (here) last.current = value;
-  const [gone, setGone] = useState(!here);
+  const [, redraw] = useState(0);
   useEffect(() => {
-    if (here) return setGone(false);
+    if (here || last.current === undefined) return;
     const t = window.setTimeout(() => {
       last.current = undefined;
-      setGone(true);
-    }, reducedMotion() ? 0 : ms);
+      redraw((n) => n + 1);
+    }, ms);
     return () => window.clearTimeout(t);
   }, [here, ms]);
-  const shown = here ? value : gone ? undefined : last.current;
-  return { shown, leaving: !here && shown !== undefined };
+  return { shown: last.current, leaving: !here && last.current !== undefined };
+}
+
+/** What's in `ref` was replaced (another season's episodes, another filter's titles) when `key` changes: the new comes in. */
+export function useSwap(ref: RefObject<HTMLElement | null>, key: unknown) {
+  const was = useRef(key);
+  useLayoutEffect(() => {
+    const first = was.current === undefined;
+    if (was.current === key) return;
+    was.current = key;
+    if (first || !ref.current?.animate) return;
+    const from = reducedMotion() ? { opacity: 0 } : { opacity: 0, transform: 'translateY(8px)' };
+    ref.current.animate([from, {}], { duration: motionToken('--t-slow'), easing: motionToken('--ease-out') });
+  }, [ref, key]);
 }
 
 /** Whether `on` has been true for `ms` now: for a spinner that shouldn't flash up over every short wait. */
