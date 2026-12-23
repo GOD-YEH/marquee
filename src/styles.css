@@ -16,6 +16,7 @@
   /* The picture at the top of Home leaves room for the first row under it, which starts a little way up into it (.rows). */
   --hero-h: max(min(460px, 100vh), min((100vh - var(--land-row-h) - var(--sp-6)) / 0.91, 84vh, 56vw));
   --card-meta-h: 48px; /* the name and the line under a card's picture (components/Grid.tsx counts on it) */
+  --words-w: 600px; /* what a title is about, on Home and on its page: as wide on both, so its lines stay the same */
 }
 
 html,
@@ -191,8 +192,8 @@ h2 {
   pointer-events: none;
 }
 ::view-transition-group(*) {
-  animation-duration: var(--t-slow);
-  animation-timing-function: var(--ease-move);
+  animation-duration: var(--t-screen);
+  animation-timing-function: var(--ease-screen);
 }
 /* The new one is drawn over the old one, rather than their light added up, which flashes. */
 ::view-transition-old(*) {
@@ -281,29 +282,60 @@ h2 {
   border-radius: var(--r-full);
   backdrop-filter: var(--glass-blur);
 }
-/* Opening something: both slide left, the new one from the right just as the old one has gone. Going back
-   is the other way round. Another tab only fades, since tabs sit side by side rather than one deeper than
-   the other. */
+/* Deeper is closer. Opening something goes towards it: the old screen comes nearer and is gone, the new one comes up
+   from behind it. Going back moves away again, the same way round. It all happens about what was opened (--at), or the
+   middle of the window. Another tab only fades, since tabs sit side by side rather than one deeper than the other. */
+::view-transition-old(root),
+::view-transition-new(root),
+::view-transition-old(art):only-child {
+  transform-origin: var(--at, 50% 50%);
+}
 :root[data-nav='in']::view-transition-old(root) {
   animation:
-    fade-out var(--t-press) linear both,
-    to-left var(--t-slow) var(--ease-out) both;
+    fade-out var(--t-fast) linear both,
+    nearer var(--t-screen) var(--ease-screen) both;
 }
 :root[data-nav='in']::view-transition-new(root) {
   animation:
-    fade-in var(--t-base) var(--ease-out) var(--t-gap) both,
-    from-right var(--t-slow) var(--ease-out) var(--t-gap) both;
+    fade-in var(--t-base) linear var(--t-press) both,
+    from-behind var(--t-screen) var(--ease-screen) both;
 }
-:root[data-nav='back']::view-transition-old(root) {
+:root[data-nav='back']::view-transition-old(root),
+:root[data-nav='back']::view-transition-old(art):only-child {
   animation:
-    fade-out var(--t-press) linear both,
-    to-right var(--t-slow) var(--ease-out) both;
+    fade-out var(--t-fast) linear both,
+    farther var(--t-screen) var(--ease-screen) both;
 }
 :root[data-nav='back']::view-transition-new(root) {
   animation:
-    fade-in var(--t-base) var(--ease-out) var(--t-gap) both,
-    from-left var(--t-slow) var(--ease-out) var(--t-gap) both;
+    fade-in var(--t-base) linear var(--t-press) both,
+    from-near var(--t-screen) var(--ease-screen) both;
 }
+@keyframes nearer {
+  to {
+    transform: scale(1.06);
+  }
+}
+@keyframes farther {
+  to {
+    transform: scale(0.94);
+  }
+}
+@keyframes from-behind {
+  from {
+    transform: scale(0.96);
+  }
+}
+@keyframes from-near {
+  from {
+    transform: scale(1.06);
+  }
+}
+/* A light passing over grey shapes would have the whole page drawn again for every frame. */
+:root[data-nav] .skel {
+  animation-play-state: paused;
+}
+/* The sign-in page's steps are side by side. */
 @keyframes from-right {
   from {
     transform: translateX(28px);
@@ -325,9 +357,17 @@ h2 {
   }
 }
 
-/* With artwork to carry along: it grows into the new screen's picture (or shrinks back into the card)
-   while the screens change behind it, and the title page's text comes in over it. */
+/* With artwork to carry along: it grows into the new screen's picture (or shrinks back into the card) while the
+   screens change behind it. Where everything is at which moment comes from src/transition.ts. */
+:root[data-art='page'] {
+  view-transition-name: art;
+}
 :root[data-art]::view-transition-group(art) {
+  transform-origin: 0 0;
+  animation: none;
+}
+/* Over whatever's on either screen; a pick's words stay on top of it. */
+:root[data-art]:not([data-pick])::view-transition-group(art) {
   z-index: 1;
 }
 :root[data-art]::view-transition-image-pair(art) {
@@ -335,31 +375,55 @@ h2 {
 }
 :root[data-art]::view-transition-old(art),
 :root[data-art]::view-transition-new(art) {
-  width: 100%;
-  height: 100%;
-  object-fit: cover;
+  inset: 0 auto auto 0;
+  width: auto;
+  height: auto;
+  transform-origin: 0 0;
+  animation: none;
 }
-/* The old picture stays until the new one covers it, so the page behind never shows through the change. It draws in
-   by a pixel meanwhile, or the last fraction of one would show as a line along the new one's edge. */
-:root[data-art]::view-transition-old(art) {
-  animation:
-    draw-in var(--t-base) linear both,
-    fade-out var(--t-press) linear var(--t-base) both;
-}
-@keyframes draw-in {
-  to {
-    clip-path: inset(1px);
-  }
-}
-:root[data-art]::view-transition-new(art) {
-  animation: fade-in var(--t-base) linear both;
-}
-/* The old screen is nearly gone before the new one shows, so their words don't mix. */
-:root[data-art]::view-transition-old(root) {
+/* One changes into the other while they're small: soon on the way in, late on the way back. */
+:root[data-over='old']::view-transition-old(art) {
+  z-index: 1;
   animation: fade-out var(--t-fast) linear both;
 }
-:root[data-art]::view-transition-new(root) {
-  animation: fade-in var(--t-base) linear 0.1s both;
+:root[data-over='new']::view-transition-new(art) {
+  animation: fade-in var(--t-base) linear calc(var(--t-screen) * 0.4) both;
+}
+/* One of Home's picks is the same picture on both, so the change doesn't show. Home's ends in the page, though: it's the
+   one on top, and its page's is there under it as soon as the rows are gone. */
+:root[data-pick][data-nav='in']::view-transition-old(art) {
+  z-index: 1;
+  animation: fade-out var(--t-base) linear var(--t-gap) both;
+}
+:root[data-pick][data-nav='in']::view-transition-new(art) {
+  animation: fade-in var(--t-gap) linear both;
+}
+:root[data-pick][data-nav='back']::view-transition-old(art) {
+  animation: fade-out var(--t-press) linear var(--t-base) both;
+}
+:root[data-pick][data-nav='back']::view-transition-new(art) {
+  animation: fade-in var(--t-base) linear both;
+}
+/* A card under the pointer is a little larger: it's carried at its own size. */
+:is(.card-art, .episode-art, .person-art)[style*='view-transition-name'] {
+  transform: none !important;
+  transition: none !important;
+}
+/* The screen behind it changes from the first moment, the new one over the old one. On the way in that's only the
+   colour the picture ends in; on the way back the leaving page is no more than that, once its words are gone. */
+:root[data-nav='in'][data-art='to']::view-transition-old(root) {
+  animation: nearer var(--t-screen) var(--ease-screen) both;
+}
+:root[data-nav='in'][data-art='to']::view-transition-new(root) {
+  animation: fade-in var(--t-base) linear both;
+}
+:root[data-nav='back'][data-art='to']::view-transition-old(root) {
+  animation: farther var(--t-screen) var(--ease-screen) both;
+}
+:root[data-nav='back'][data-art='to']::view-transition-new(root) {
+  animation:
+    fade-in var(--t-base) linear both,
+    from-near var(--t-screen) var(--ease-screen) both;
 }
 :root[data-nav='in'][data-art='to'] .detail-body,
 :root[data-nav='back'][data-art='from'] .detail-body {
@@ -376,7 +440,7 @@ h2 {
 ::view-transition-new(body) {
   animation: none;
 }
-:root[data-lines] :is(.detail-head > *, .detail-body > :not(.detail-head), .person-head > :not(.person-photo)) {
+:root[data-lines] :is(.detail-head > *, .detail-body > :not(.detail-head), .person-head > :not(.person-photo), .person-page > :not(.person-head)) {
   animation: rise var(--t-slow) var(--ease-out) calc(var(--t-fast) + var(--nth, 0) * 0.035s) backwards;
 }
 :root[data-lines] :is(.detail-head, .person-head) {
@@ -396,8 +460,61 @@ h2 {
     --nth: 5;
   }
 }
-:root[data-lines] .detail-body > :not(.detail-head) {
+:root[data-lines] :is(.detail-body > :not(.detail-head), .person-page > :not(.person-head)) {
   --nth: 6;
+}
+/* What one of Home's picks and its page both say goes from its place on one to its place on the other (src/transition.ts).
+   What's the same on both doesn't change at all on the way; what's only on one comes or goes. */
+::view-transition-group(*.pick) {
+  animation: none;
+}
+::view-transition-old(*.pick),
+::view-transition-new(*.pick) {
+  width: auto;
+  height: auto;
+  animation: fade-in var(--t-base) linear both;
+  mix-blend-mode: plus-lighter;
+}
+::view-transition-old(*.pick) {
+  animation-name: fade-out;
+}
+::view-transition-old(*.pick):only-child {
+  animation-duration: var(--t-press);
+}
+::view-transition-new(*.pick):only-child {
+  animation-delay: var(--t-fast);
+}
+/* Play is one button all the way. */
+::view-transition-group(pick-play),
+::view-transition-old(pick-play),
+::view-transition-new(pick-play) {
+  transform-origin: 0 0;
+}
+::view-transition-image-pair(pick-play) {
+  overflow: clip;
+  background: var(--primary);
+}
+::view-transition-old(pick-play),
+::view-transition-new(pick-play) {
+  inset: 0 auto auto 0;
+  mix-blend-mode: normal;
+}
+::view-transition-old(pick-play):not(:only-child) {
+  animation: none;
+}
+:root[data-pick] [data-starts]::before {
+  visibility: hidden;
+}
+:root[data-lines='pick'] .detail-head > :is(.logo, .facts, .words, .btns) {
+  animation: none;
+}
+/* What's only on the page can come at once: there's nothing to make way for it. */
+:root[data-lines='pick'] :is(.detail-head > :not(.logo, .facts, .words, .btns), .btns > :not(.primary), .detail-body > :not(.detail-head)) {
+  animation: rise var(--t-slow) var(--ease-out) calc(var(--t-press) + var(--nth, 0) * 0.035s) backwards;
+}
+/* But the line over what it's about waits until that has gone down. */
+:root[data-lines='pick'] .words > .tagline {
+  animation: fade-in var(--t-base) linear var(--t-base) backwards;
 }
 /* What was written on the old one is gone before the new one's words are there. */
 :root[data-art]::view-transition-old(body),
@@ -412,7 +529,7 @@ h2 {
   animation: fade-in var(--t-base) linear 0.1s both;
 }
 /* What sits on a card's picture (the tick, how far along it is, Play) doesn't grow with it. */
-[style*='view-transition-name'] > :not(.img, .hero-bg, .detail-pic, .detail-shade) {
+[style*='view-transition-name: art'] > :not(.img, .hero-bg, .detail-pic, .detail-shade) {
   opacity: 0 !important;
   transition: none !important;
 }
@@ -1065,7 +1182,7 @@ h2 {
   pointer-events: none;
 }
 .btn.primary {
-  background: #f4f4f6;
+  background: var(--primary);
   color: var(--on-accent);
 }
 /* Working on it: a spinner where its label was, at the same width. */
@@ -1416,7 +1533,7 @@ div.picker {
 }
 /* No nudge: PlayIcon is already drawn so its triangle's centre of mass is the icon's centre. */
 .card-play {
-  background: #f4f4f6;
+  background: var(--primary);
   color: var(--on-accent);
 }
 .card-more {
@@ -1795,7 +1912,7 @@ div.picker {
   position: absolute;
   left: var(--pad);
   bottom: 14%;
-  width: min(600px, 50vw);
+  width: min(var(--words-w), 50vw);
 }
 .fresh .hero-body.on {
   animation: fade-in var(--t-slow) var(--ease-out);
@@ -2183,6 +2300,7 @@ div.picker {
 }
 .detail-head .words {
   margin-top: var(--sp-4);
+  max-width: var(--words-w);
 }
 .tagline {
   margin: 0 0 var(--sp-1);
@@ -3021,6 +3139,7 @@ input.switch:focus:not(:focus-visible) {
     --land-w: clamp(220px, 72vw, 300px);
     --nav-h: calc(56px + env(safe-area-inset-top));
     --page-end: var(--tabbar-space);
+    --words-w: 100%;
   }
   /* The header is two round glass buttons, Back and Settings, with the page's name between them once its
      own heading has gone under it. A tab's own page has that heading on this line to start with. */

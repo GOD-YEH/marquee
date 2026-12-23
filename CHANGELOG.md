@@ -26,7 +26,10 @@ One look for all four apps: calmer, with the pictures first.
 - **Cards** show a small Play and a button for the menu when the pointer is on them.
 - **The player** has the same rounded glass, sizes and icons as the rest of Marquee. Up Next counts down in a ring around Play, statistics are a tidy table, and Reset shows only where something was changed.
 - **The player's settings open right above the control bar**, as wide as the bar and as tall as what's in them, instead of off to the side. Everything on a tab shows at once in most windows, the tabs stay under the pointer, and the subtitles stand on the panel's upper edge, whole, while you style them. On a phone or tablet held upright the panel opens under the picture, which moves up for it, and on a phone on its side it opens beside the picture.
-- **Animations are redone**, after the twelve principles of animation. The highlight behind tabs stretches as it goes and settles where it lands. Icons act out what they do: the arrow of "10 seconds" turns, a tick is written, a heart springs up. Pictures travel to their page in a slight arc, and its words follow a line at a time. When a video opens the picture comes first, then its title, then the controls, and the timeline glides to where a jump lands. With reduced motion on, things still only fade.
+- **Pages open from what you tapped, and go back into it.** A picture grows into its page's, a person's photo too, with one picture all the way instead of two fading through each other. Every step back has its movement, also the second and the third: the picture shrinks into its card again, or the whole page does once you've scrolled down it.
+- **From Home's big picture to More Info nothing blinks.** The picture, the title, its facts and Play stay, and slide to their places on the page.
+- **Another season, genre or order** blends in where the last one was, instead of replacing it at a stroke.
+- **Animations are redone**, after the twelve principles of animation. The highlight behind tabs stretches as it goes and settles where it lands. Icons act out what they do: the arrow of "10 seconds" turns, a tick is written, a heart springs up. A page's words follow its picture a line at a time. When a video opens the picture comes first, then its title, then the controls, and the timeline glides to where a jump lands. With reduced motion on, things still only fade.
 - **Going full screen and back is smooth.** The controls step aside, the picture goes alone, and they come back in their new place. The title used to jump about on the way, on the Mac most of all.
 - **The preview over the timeline** floats above the controls instead of covering them.
 - **Words fall into even lines** on Android: no heading breaks oddly, and no single word is left alone on a line.
@@ -44,6 +47,9 @@ One look for all four apps: calmer, with the pictures first.
 - The keyboard works in the Mac player as soon as the window is back from the Dock. Space and the arrows did nothing until you clicked.
 - The first subtitle comes with the film's picture, on the web and the Mac. It could be there before it.
 - The time on the left of the timeline follows while you drag, like the one on the right.
+- A person's page opens at once, however many of their movies and shows you have, and their photo is there from the start.
+- Posters are no longer blown up to a blur, half a title showing, while a page opens or closes.
+- A picture that's on screen small already no longer turns back into a blur while the large one is on its way.
 - A page that couldn't be loaded says so in the middle of the page, instead of in a box at the top of an empty one.
 - The scroll bar on Windows, and on a Mac with a mouse, no longer leaves an empty strip beside the pictures.
 - **Going back to Home on Android**, the picture at the top no longer goes dark for a moment, and it's still the title you opened. In every app the rows stay in front of that picture on its way.

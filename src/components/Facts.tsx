@@ -4,16 +4,19 @@ import type { Item } from '../api/jellyfin';
 
 /**
  * A line of facts with dots between, such as what's known about a title: "8.2 · 2024 · 1h 52m · Drama,
- * Mystery". Empty ones are left out, and a line that wraps never starts or ends with a dot.
+ * Mystery". Each by its name, so it can be told which one is where on another screen (src/transition.ts).
+ * Empty ones are left out, and a line that wraps never starts or ends with a dot.
  */
-export default function Facts({ of, className = 'facts' }: { of: (ReactNode | false | undefined)[]; className?: string }) {
-  const facts = of.filter((f) => f != null && f !== false && f !== '');
+export default function Facts({ of, className = 'facts' }: { of: Record<string, ReactNode | false | undefined>; className?: string }) {
+  const facts = Object.entries(of).filter(([, f]) => f != null && f !== false && f !== '');
   if (!facts.length) return null;
   return (
     <div className={`dotted ${className}`}>
       <div>
-        {facts.map((f, i) => (
-          <span key={i}>{f}</span>
+        {facts.map(([what, f]) => (
+          <span key={what} data-fact={what}>
+            {f}
+          </span>
         ))}
       </div>
     </div>

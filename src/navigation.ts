@@ -69,7 +69,7 @@ export function useNavigation() {
         (el && top.contains(el) ? el : top).focus({ preventScroll: true });
       }
     };
-    if (animated) transition(step, update, { from, to: () => (back ? opener : artOnTop()) });
+    if (animated) transition(step, update, { from, opener, to: () => (back ? opener : artOnTop()) });
     else update();
   }, []);
 

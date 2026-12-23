@@ -150,16 +150,16 @@ function Header({ item, waits: more }: { item: Saved; waits: boolean }) {
       )}
       <Logo src={it.Type === 'Episode' || it.offline ? undefined : jf.logo(it)} name={it.Name} />
       <Facts
-        of={[
-          it.Type === 'Episode' && episodeLabel(it),
-          stars(it),
-          it.CriticRating && `${it.CriticRating}% critics`,
-          aired,
-          it.Type !== 'Series' && formatRuntime(it.RunTimeTicks),
-          seasonsLabel(it),
-          !marks.length && rated,
-          it.Genres?.slice(0, 3).join(', '),
-        ]}
+        of={{
+          episode: it.Type === 'Episode' && episodeLabel(it),
+          stars: stars(it),
+          critics: it.CriticRating && `${it.CriticRating}% critics`,
+          year: aired,
+          length: it.Type !== 'Series' && formatRuntime(it.RunTimeTicks),
+          seasons: seasonsLabel(it),
+          genres: it.Genres?.slice(0, 3).join(', '),
+          rated: !marks.length && rated,
+        }}
       />
       <Marks of={marks} waits={waits && !badges.length} />
       {(it.Taglines?.[0] || it.Overview) && (

@@ -6,7 +6,8 @@
    - Arriving uses --ease-out: quick off the mark, then settling.
    - Leaving uses --ease-in and is shorter than arriving: what's going shouldn't hold anything up.
    - Moving from place to place on screen uses --ease-move, or --spring for things
-     you flick or press.
+     you flick or press. What fills the screen uses --ease-screen, which starts and
+     stops more softly: the larger something is, the calmer it goes.
    - What glides stretches on the way: its front edge goes by --lead, its back one by --trail.
      An icon that acts out what it does comes back by --lively, which only something that small may.
    - One screen's words are gone (--t-press) before the next one's can be read (--t-gap later):
@@ -16,21 +17,28 @@
   --t-press: 0.1s; /* a press giving way */
   --t-fast: 0.16s; /* hover and colour; small things leaving */
   --t-base: 0.24s; /* menus, sheets, notes; the player's controls */
-  --t-slow: 0.38s; /* screens, artwork, one thing turning into another */
+  --t-slow: 0.38s; /* one thing turning into another; what turns up after its screen */
+  --t-screen: 0.56s; /* one screen turning into another, and the artwork that goes along */
   --t-spring: 0.5s; /* how long --spring takes to settle */
   --t-gap: 0.06s; /* how long the next screen lets the last one go first */
   --ease-out: cubic-bezier(0.16, 1, 0.3, 1);
   --ease-in: cubic-bezier(0.5, 0, 0.9, 0.4);
   --ease-move: cubic-bezier(0.3, 0, 0.1, 1);
+  --ease-screen: cubic-bezier(0.25, 0.1, 0.1, 1);
   --spring: cubic-bezier(0.2, 1.2, 0.4, 1);
   --lead: cubic-bezier(0.1, 0.6, 0.3, 1);
   --trail: cubic-bezier(0.3, 0.9, 0.4, 1);
   --lively: cubic-bezier(0.2, 1.7, 0.4, 1);
 }
 /* Real springs where the browser can draw them. --spring: response 0.34 s, 3 % past the mark and back.
-   --lead: 0.26 s, never past it. --trail: 0.4 s, 3 % past it. --lively: 0.3 s, 16 % past it. */
+   --lead: 0.26 s, never past it. --trail: 0.4 s, 3 % past it. --lively: 0.3 s, 16 % past it.
+   --ease-screen: 0.48 s, never past it. */
 @supports (transition-timing-function: linear(0, 1)) {
   :root {
+    --ease-screen: linear(
+      0, 0.029, 0.0978, 0.1866, 0.2824, 0.3773, 0.4668, 0.5482, 0.6205, 0.6837, 0.738, 0.7843, 0.8234, 0.8561, 0.8833, 0.9058, 0.9244, 0.9397,
+      0.9522, 0.9624, 0.9707, 0.9775, 0.983, 0.9874, 0.9911, 0.994, 0.9964, 0.9984, 1
+    );
     --spring: linear(
       0, 0.053, 0.176, 0.329, 0.485, 0.627, 0.747, 0.843, 0.914, 0.965, 0.999, 1.018, 1.028, 1.032, 1.03, 1.027, 1.022, 1.017, 1.012, 1.008, 1.005,
       1.003, 1.001, 1, 0.999, 0.999, 1

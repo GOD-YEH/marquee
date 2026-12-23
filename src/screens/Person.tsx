@@ -1,8 +1,9 @@
 import { useState } from 'react';
 import { formatDate, type Item } from '../api/jellyfin';
 import { useApp, useAsync, useRefreshWhenShown, useTitle } from '../ctx';
-import Card, { imageWidth } from '../components/Card';
+import { imageWidth } from '../components/Card';
 import Clamp from '../components/Clamp';
+import Grid from '../components/Grid';
 import Img from '../components/Img';
 import ErrorBox from '../components/ErrorBox';
 import { SkeletonGrid } from '../components/Skeleton';
@@ -23,6 +24,8 @@ export default function Person({ id, title: given }: { id: string; title: string
   const [before] = useState(() => known(id));
   const person = useAsync(() => jf.item(id), [jf, id], before.whole ? before.item : undefined);
   const p = person.data;
+  // The cast list it was opened from has shown the photo already.
+  const seen = p ?? before.item;
   // Opened from a link (web), the name isn't known until the person loads.
   const name = given || p?.Name || '';
   useTitle(name);
@@ -38,7 +41,7 @@ export default function Person({ id, title: given }: { id: string; title: string
     <div className="page person-page">
       <div className="person-head">
         <div className="person-photo" data-art-target>
-          <Img art={p && jf.primary(p, imageWidth(200))} alt={name} fallback={p ? name : ''} />
+          <Img art={seen && jf.primary(seen, imageWidth(200))} alt={name} fallback={seen ? name : ''} />
         </div>
         <h1>{name || <span className="skel skel-title" />}</h1>
         <div className="person-facts">{facts}</div>
@@ -57,11 +60,7 @@ export default function Person({ id, title: given }: { id: string; title: string
       {credits.loading && !credits.data && <SkeletonGrid count={6} />}
       {credits.error && <ErrorBox title={`Couldn’t load ${name ? `${name}’s` : 'their'} titles`} detail={credits.error} onRetry={credits.reload} />}
       {credits.data?.length === 0 && <Empty title="Not in your library" text={`None of the movies or shows with ${name} are in your library.`} />}
-      <div className="grid">
-        {credits.data?.map((it) => (
-          <Card key={it.Id} item={it} />
-        ))}
-      </div>
+      {!!credits.data?.length && <Grid total={credits.data.length} at={(i) => credits.data![i]} />}
     </div>
   );
 }

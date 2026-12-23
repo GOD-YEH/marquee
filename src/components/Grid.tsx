@@ -30,7 +30,7 @@ export default function Grid({
   /** The title at a place in the list, once it's here. */
   at: (i: number) => Item | undefined;
   /** The places drawn now, whenever that changes. */
-  onRange: (from: number, to: number) => void;
+  onRange?: (from: number, to: number) => void;
   /** The last place in the row at the top of the window: a row where a letter starts counts as that letter's. */
   onTop?: (i: number) => void;
   handle?: Ref<GridHandle>;
@@ -101,7 +101,7 @@ export default function Grid({
   const from = rows.from * size.cols;
   const to = Math.min(total, rows.to * size.cols);
   useEffect(() => {
-    if (to > from) cb.current.onRange(from, to);
+    if (to > from) cb.current.onRange?.(from, to);
   }, [from, to]);
 
   useImperativeHandle(

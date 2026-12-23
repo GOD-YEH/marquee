@@ -103,7 +103,16 @@ export default function Hero({ items }: { items: Item[] }) {
       {(old ? [old, now] : [now]).map((it) => (
         <div key={it.Id} className={`hero-body ${it === now ? 'on' : ''}`} aria-hidden={it !== now} {...(it !== now && { inert: '' })}>
           <Logo src={jf.logo(it)} name={it.Name} />
-          <Facts of={[stars(it), it.ProductionYear, it.Type === 'Movie' ? formatRuntime(it.RunTimeTicks) : seasonsLabel(it), it.OfficialRating, it.Genres?.slice(0, 2).join(', ')]} />
+          <Facts
+            of={{
+              stars: stars(it),
+              year: it.ProductionYear,
+              length: it.Type === 'Movie' && formatRuntime(it.RunTimeTicks),
+              seasons: seasonsLabel(it),
+              genres: it.Genres?.slice(0, 2).join(', '),
+              rated: it.OfficialRating,
+            }}
+          />
           {it.Overview && <p className="words">{it.Overview}</p>}
           <div className="btns">
             <button className="btn primary" onClick={() => play(it)}>

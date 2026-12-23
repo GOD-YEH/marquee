@@ -17,7 +17,7 @@ None of it has been run against a real Jellyfin server from here: running a down
 
 ## Open work
 
-**0.7.2 has to go out** (branch `polish/design-pass`, pull request 25). Since the last full round of checks the way a video opens on the Mac was reworked, so first: the web checks of the pages (123) and the player (63) on a fresh `npm run web:build`, the Mac's `mac7.mjs`, `sweep.mjs`, `fs.mjs` and `fsopen.mjs`, and the Windows checks of the last push (the group `silent offline pages quitting` failed once because it looked before mpv had added its subtitles; the check waits now). Then merge, tag `v0.7.2`, release notes, seven files, `npm run mac`. The scripts named here are in `.mock-media/tools/` on the Mac, outside git.
+**0.7.2 has to go out** (branch `polish/design-pass`, pull request 25). Two things are being worked on first, both the user's: Android still moves between pages the old way (a 28 dp slide, the poster blown up to the page's picture, no way back into the card once the page is scrolled), while the others follow STANDARDS §2.6; and going full screen on the Mac should be one movement that scales to the screen, instead of macOS's cross-fade of two pictures of different shapes. Then, since the last full round of checks the way a video opens on the Mac was reworked: the web checks of the pages (123) and the player (63) on a fresh `npm run web:build`, the Mac's `mac7.mjs`, `sweep.mjs`, `fs.mjs` and `fsopen.mjs`, and the Windows checks of the last push (the group `silent offline pages quitting` failed once because it looked before mpv had added its subtitles; the check waits now). Then merge, tag `v0.7.2`, release notes, seven files, `npm run mac`. The scripts named here are in `.mock-media/tools/` on the Mac, outside git.
 
 Since 0.7.2 the four apps share one look and one set of parts, and [STANDARDS](docs/STANDARDS.md) was rewritten for it: read its §1 to §4 before touching the UI.
 
@@ -38,7 +38,7 @@ STANDARDS says how things should behave; the files themselves say at the top wha
 | What | Web, Mac, Windows | Android |
 |---|---|---|
 | The look: values, shared parts, glass | `src/shared.css`, `src/styles.css`, `src/components/` (`Tabs`, `Picker`, `Group`, `Facts`, `MarkButtons`, `Icons` …), `src/tone.ts` | `ui/theme/Tokens.kt`, `ui/theme/Theme.kt`, `ui/Glass.kt`, `ui/components/`, `ui/Tone.kt` |
-| Movement | `src/motion.css`, `motion.tsx`, `transition.ts` (artwork travelling between pages) | `ui/Motion.kt`, `ui/ScreenMotion.kt`, `ui/Carry.kt`, `MqMotion` in `ui/theme/Tokens.kt` |
+| Movement | `src/motion.css`, `motion.tsx`, `transition.ts` (artwork travelling between pages), `pictures.ts` (which pictures are here already) | `ui/Motion.kt`, `ui/ScreenMotion.kt`, `ui/Carry.kt`, `MqMotion` in `ui/theme/Tokens.kt` |
 | Which screens are open | `src/navigation.ts` (five stay alive), `src/web/routes.ts`, `src/back.ts` | `ui/Nav.kt`, `ui/AppRoot.kt` |
 | What's known about titles, watched, favourites, places | `src/titles.ts`, `src/marks.ts` | core `Titles.kt`, `ui/AppState.kt` |
 | The server is gone, and back | `src/reach.ts`, `useAsync` in `src/ctx.ts` | `data/Offline.kt` (`Connection`), `ui/AppState.kt` |
@@ -92,6 +92,9 @@ Things that cost time to find out.
 - When a server disappears, a media element can stay silent about it for 30 seconds, so the player asks the server itself after 5.
 - The subtitle worker must keep its name, `jassub-worker`.
 - While a view transition runs, presses land on `<html>` and nothing on the page hears of them (`src/transition.ts` ends the change and passes the press on).
+- In a view transition the browser moves `width` and `height` of `::view-transition-group` on the page's own thread and transforms on the compositor's: mixed, the frame and the picture in it drift apart whenever the page is busy, as it always is right after opening. `transition.ts` moves everything with transforms alone, which it works out itself at `ready`.
+- Whatever a change starts from has to be measured before the page changes: a screen that has been put away is 0 wide. At `ready` the group of something that was the whole document stands at the identity, so the window's corner is read from the header's group.
+- Vite's CSS minifier writes `.029` for `0.029`: read numbers out of a custom property with `/[\d.]+/g`.
 - Chrome draws a moving layer that holds nothing but a small stretched picture at the picture's own size, which smears its last pixel into a dark edge. A background colour under it helps.
 - A `radial-gradient` whose size mixes `%` and `px` in `max()` isn't drawn at all, without a warning.
 

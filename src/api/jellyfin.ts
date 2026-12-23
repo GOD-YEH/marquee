@@ -57,6 +57,7 @@ export interface Person {
   Role?: string;
   Type?: string;
   PrimaryImageTag?: string;
+  ImageBlurHashes?: Item['ImageBlurHashes'];
 }
 
 export interface Item {
@@ -426,6 +427,8 @@ export class Jellyfin {
     const asked = performance.now();
     const it = await this.get<Item>(`/Items/${id}`, { userId: this.s.userId, fields: ITEM_FIELDS });
     learn([it], asked, true);
+    // Its cast, as far as this says: enough for a person's page to open with their photo.
+    learn((it.People ?? []).map(asItem), asked);
     return it;
   }
 
@@ -524,9 +527,18 @@ export class Jellyfin {
   }
 
   personImage(p: Person, w = 240) {
-    return this.art(undefined, p.Id, 'Primary', p.PrimaryImageTag, w);
+    return this.primary(asItem(p), w);
   }
 }
+
+/** Someone in a title's cast, as the item they are. */
+const asItem = (p: Person): Item => ({
+  Id: p.Id,
+  Name: p.Name,
+  Type: 'Person',
+  ImageTags: p.PrimaryImageTag ? { Primary: p.PrimaryImageTag } : undefined,
+  ImageBlurHashes: p.ImageBlurHashes,
+});
 
 /** How wide a picture that fills the window is asked for: one of a few sizes, so the server keeps few copies. */
 const SCREEN_W = (() => {

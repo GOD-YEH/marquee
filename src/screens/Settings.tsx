@@ -44,7 +44,7 @@ function Account() {
       <SetRow
         picture={<Avatar server={server} user={me ?? { Id: userId, Name: userName }} size={44} />}
         label={userName}
-        sub={<Facts className="" of={[serverName, server]} />}
+        sub={<Facts className="" of={{ name: serverName, address: server }} />}
       >
         <button className="btn glass sm" onClick={signOut}>
           Sign Out

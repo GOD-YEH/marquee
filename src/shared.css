@@ -30,6 +30,7 @@
   --muted: #a0a3ad; /* what goes with something: a second line, a label */
   --dim: #80848f; /* the least of all; still 4.5:1 on the darkest panels */
   /* Amber says "on": chosen, how far along, the keyboard's focus. White is the one thing to do. */
+  --primary: #f4f4f6;
   --accent: #f6b84b;
   --accent-2: #ff8a3d;
   --accent-soft: rgba(246, 184, 75, 0.15);

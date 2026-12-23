@@ -32,17 +32,54 @@ export function useExit<T>(value: T | null | undefined, ms: number): { shown?: T
   return { shown: last.current, leaving: !here && last.current !== undefined };
 }
 
-/** What's in `ref` was replaced (another season's episodes, another filter's titles) when `key` changes: the new comes in. */
+/**
+ * What's in `ref` was replaced (another season's episodes, another filter's titles) when `key` changes: what was
+ * there fades where it was, and the new comes in as that goes.
+ */
 export function useSwap(ref: RefObject<HTMLElement | null>, key: unknown) {
   const was = useRef(key);
+  const watched = useRef<HTMLElement | null>(null);
+  const changes = useRef<MutationObserver>();
   useLayoutEffect(() => {
+    const box = ref.current;
+    // What React has just taken out of it. Only the browser can still tell.
+    const gone = changes.current?.takeRecords().flatMap((r) => [...r.removedNodes]) ?? [];
+    const same = box === watched.current;
+    if (!same) {
+      changes.current?.disconnect();
+      changes.current = box ? new MutationObserver(() => undefined) : undefined;
+      if (box) changes.current!.observe(box, { childList: true });
+      watched.current = box;
+    }
     const first = was.current === undefined;
     if (was.current === key) return;
     was.current = key;
-    if (first || !ref.current?.animate) return;
+    if (first || !box?.offsetWidth || !box.animate) return;
+    if (same && gone.length) fadeAway(gone, box);
     const from = reducedMotion() ? { opacity: 0 } : { opacity: 0, transform: 'translateY(8px)' };
-    ref.current.animate([from, {}], { duration: motionToken('--t-slow'), easing: motionToken('--ease-out') });
-  }, [ref, key]);
+    box.animate([from, {}], { duration: motionToken('--t-slow'), delay: motionToken('--t-gap'), easing: motionToken('--ease-out'), fill: 'backwards' });
+  });
+  useEffect(() => () => changes.current?.disconnect(), []);
+}
+
+/** Shows what was in `box` over it once more, as far as the window goes, and lets it fade. */
+function fadeAway(gone: Node[], box: HTMLElement) {
+  const last = box.cloneNode(false) as HTMLElement;
+  last.append(...gone);
+  last.inert = true;
+  Object.assign(last.style, {
+    position: 'absolute',
+    margin: '0',
+    left: `${box.offsetLeft}px`,
+    top: `${box.offsetTop}px`,
+    width: `${box.offsetWidth}px`,
+    height: `${Math.max(0, innerHeight - box.getBoundingClientRect().top)}px`,
+    overflow: 'clip',
+  });
+  // It was dimmed already if the new took its time.
+  const now = getComputedStyle(box).opacity;
+  box.after(last);
+  last.animate([{ opacity: now }, { opacity: 0 }], { duration: motionToken('--t-press'), fill: 'forwards' }).onfinish = () => last.remove();
 }
 
 type Places = Map<HTMLElement, { at: DOMRect; part?: string }>;
