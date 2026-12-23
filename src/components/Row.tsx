@@ -1,7 +1,7 @@
 import { useEffect, useLayoutEffect, useRef, useState, type ReactNode, type RefObject } from 'react';
 import type { Item } from '../api/jellyfin';
 import { useArrive } from '../ctx';
-import { reducedMotion } from '../motion';
+import { reducedMotion, useRoom } from '../motion';
 import Card, { type CardLines, type CardVariant } from './Card';
 import { ChevronLeft, ChevronRight } from './Icons';
 
@@ -29,17 +29,28 @@ export function useMore(ref: RefObject<HTMLElement | null>, count: number) {
   return more;
 }
 
-/** Something that scrolls sideways. With a mouse, an arrow shows on a side that has more. */
-export function Scroller({ className, count, start = 0, children }: { className: string; count: number; start?: number; children: ReactNode }) {
+/**
+ * Something that scrolls sideways. With a mouse, an arrow shows on a side that has more. `ids` says what's in it:
+ * when that changes, the ones that stay make room.
+ */
+export function Scroller({ className, ids, start = 0, children }: { className: string; ids: string[]; start?: number; children: ReactNode }) {
   const ref = useRef<HTMLDivElement>(null);
-  const more = useMore(ref, count);
-  // It opens at the one it's about, when that isn't the first.
+  const more = useMore(ref, ids.length);
+  const what = ids.join();
+  const opened = useRef(false);
   useLayoutEffect(() => {
     const row = ref.current;
     const [first, at] = [row?.children[0], row?.children[start]] as HTMLElement[];
-    if (row && at && start > 0) row.scrollLeft = at.offsetLeft - first.offsetLeft;
+    // It opens at the one it's about, when that isn't the first.
+    if (!opened.current) {
+      opened.current = true;
+      if (row && at && start > 0) row.scrollLeft = at.offsetLeft - first.offsetLeft;
+    }
+    // At its start it stays there. The browser would follow the card that was first to where it is now.
+    else if (row && !more.left) row.scrollLeft = 0;
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, []);
+  }, [what]);
+  useRoom(ref, what);
 
   const scroll = (dir: number) => {
     const el = ref.current;
@@ -105,7 +116,7 @@ export default function Row({
   return (
     <section className={`row ${arrive}`}>
       <RowHead title={title} onOpen={onOpen} />
-      <Scroller className={variant} count={items.length} start={now ? items.findIndex((it) => it.Id === now) : 0}>
+      <Scroller className={variant} ids={items.map((it) => it.Id)} start={now ? items.findIndex((it) => it.Id === now) : 0}>
         {items.map((it) => (
           <Card key={it.Id} item={it} variant={variant} playOnClick={playOnClick} now={it.Id === now} lines={lines} />
         ))}

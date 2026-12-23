@@ -555,7 +555,7 @@ function Cast({ people }: { people: Person[] }) {
   return (
     <section className={`row ${arrive}`}>
       <RowHead title="Cast & Crew" />
-      <Scroller className="people" count={cast.length}>
+      <Scroller className="people" ids={cast.map((c) => c.person.Id)}>
         {cast.map(({ person: p, part }) => (
           <button
             key={p.Id}

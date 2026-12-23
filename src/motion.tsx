@@ -45,6 +45,39 @@ export function useSwap(ref: RefObject<HTMLElement | null>, key: unknown) {
   }, [ref, key]);
 }
 
+type Places = Map<Element, { at: DOMRect; part?: string }>;
+const placesIn = (box: HTMLElement): Places => new Map([...box.children].map((el) => [el, { at: el.getBoundingClientRect(), part: (el as HTMLElement).dataset.part }]));
+
+/**
+ * What's in `ref` makes room when something in it comes, goes or changes places: what stays slides to where it
+ * is now, and what's new fades in, unless it arrives in a way of its own. `what` says what's in it, in order.
+ * One whose `data-part` changed (a download that's done) counts as new, so it doesn't travel across the others.
+ */
+export function useRoom(ref: RefObject<HTMLElement | null>, what: string) {
+  const was = useRef(what);
+  const before = useRef<Places>();
+  // Where everything is just before it changes: while drawing, since React offers no later moment.
+  if (was.current !== what && ref.current?.offsetWidth) before.current ??= placesIn(ref.current);
+  useLayoutEffect(() => {
+    const from = before.current;
+    was.current = what;
+    before.current = undefined;
+    const box = ref.current;
+    if (!from?.size || !box?.offsetWidth || !box.animate) return;
+    const seen = (r: DOMRect) => r.right > 0 && r.left < window.innerWidth && r.bottom > 0 && r.top < window.innerHeight;
+    const slide = { duration: motionToken('--t-slow'), easing: motionToken('--ease-move') };
+    for (const [el, now] of placesIn(box)) {
+      const old = from.get(el);
+      if (!old || old.part !== now.part) {
+        if (seen(now.at) && !el.getAnimations().length) el.animate([{ opacity: 0 }, {}], motionToken('--t-base'));
+        continue;
+      }
+      const [x, y] = [old.at.left - now.at.left, old.at.top - now.at.top];
+      if ((x || y) && !reducedMotion() && (seen(old.at) || seen(now.at))) el.animate([{ transform: `translate(${x}px, ${y}px)` }, {}], slide);
+    }
+  }, [ref, what]);
+}
+
 /** Whether `on` has been true for `ms` now: for a spinner that shouldn't flash up over every short wait. */
 export function useHeld(on: boolean, ms: number) {
   const [held, setHeld] = useState(false);

@@ -310,12 +310,12 @@ export function artwork(it, type) {
   const { defs, body } = scenery(it, w, h);
   if (type === 'Thumb') {
     const f = lettering(it.Name, t, { w: 1000, most: 170, longest: 12 });
-    return svg(w, h, defs + body + f.words.map((l, i) => text(l, 110, h - 130 - f.step * (f.words.length - 1 - i), f.size, t, `fill="#fff" textLength="${f.width(l)}" lengthAdjust="spacingAndGlyphs"`)).join(''));
+    return svg(w, h, defs + body + f.words.map((l, i) => text(l, 110, h - 250 - f.step * (f.words.length - 1 - i), f.size, t, `fill="#fff" textLength="${f.width(l)}" lengthAdjust="spacingAndGlyphs"`)).join(''));
   }
   if (wide) return svg(w, h, defs + body);
   const name = it.Type === 'Season' ? it.SeriesName : it.Name;
   const f = lettering(name, t, { w: 480, most: 118, longest: 10 });
-  const top = h - 92 - f.step * (f.words.length - 1);
+  const top = h - 116 - f.step * (f.words.length - 1);
   const small = it.Type === 'Season' ? it.Name : '';
   return svg(
     w,

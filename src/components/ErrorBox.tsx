@@ -1,3 +1,4 @@
+import { useArrive } from '../ctx';
 import Empty from './Empty';
 import { AlertIcon } from './Icons';
 
@@ -6,6 +7,7 @@ import { AlertIcon } from './Icons';
  * it would have been, or in the middle when it's the `whole` page.
  */
 export default function ErrorBox({ title, detail, onRetry, whole = false }: { title: string; detail?: string; onRetry?: () => void; whole?: boolean }) {
+  const arrive = useArrive();
   const retry = onRetry && (
     <button className="btn glass sm" onClick={onRetry}>
       Try Again
@@ -18,7 +20,7 @@ export default function ErrorBox({ title, detail, onRetry, whole = false }: { ti
       </div>
     );
   return (
-    <div className="error-box" role="alert">
+    <div className={`error-box ${arrive}`} role="alert">
       <AlertIcon size={20} />
       <div className="error-text">
         <strong>{title}</strong>

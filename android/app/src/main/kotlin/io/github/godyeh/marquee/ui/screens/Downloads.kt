@@ -125,8 +125,9 @@ fun DownloadsScreen() {
                 }
             }
         }
-        items(entries, key = { it.itemId }, contentType = { "download" }) { e ->
-            // One that's done, or gone, makes the others move over.
+        // One that comes or goes makes the others move over. One that's done is another one to the list, so it fades in
+        // at its place rather than travelling there across the others.
+        items(entries, key = { if (it.done) it.itemId else "coming-${it.itemId}" }, contentType = { "download" }) { e ->
             DownloadRow(e, Modifier.animateItem(MqMotion.fading(MqMotion.base), MqMotion.moving(), MqMotion.leaving()), onMore = { sheetFor = e.itemId })
         }
     }

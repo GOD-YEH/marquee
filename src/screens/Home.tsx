@@ -1,5 +1,5 @@
-import { useMemo, useState } from 'react';
-import { useApp, useAsync, useNow, useRefreshWhenShown, useTitle } from '../ctx';
+import { useMemo, useRef, useState } from 'react';
+import { useApp, useArrive, useAsync, useNow, useRefreshWhenShown, useTitle } from '../ctx';
 import type { Item } from '../api/jellyfin';
 import Hero, { SkeletonHero } from '../components/Hero';
 import LibraryTiles, { SkeletonTiles } from '../components/LibraryTiles';
@@ -10,6 +10,8 @@ import { SkeletonRow } from '../components/Skeleton';
 import { DownloadIcon, LibrariesIcon } from '../components/Icons';
 import { useDownloads } from '../downloads';
 import { keep, recall, useKept } from '../kept';
+import { useRoom } from '../motion';
+import { useAway } from '../reach';
 import { useOnline } from './Downloads';
 
 export default function Home() {
@@ -34,18 +36,23 @@ export default function Home() {
   // Without the server, what's downloaded still plays (desktop app).
   const saved = useDownloads((d) => d.entries.filter((e) => e.state === 'done' && !e.away).length);
   const failed = views.error ?? resume.failed;
+  // Also when nothing failed because all of it could be shown from last time.
+  const away = useAway();
+  const lost = !!failed || (away && !!resume.data);
   const retry = () => {
     views.reload();
     changed();
     if (!picks.data) picks.reload();
   };
   const nothing = views.status === 'ready' && !views.items.length;
+  const rows = useRef<HTMLDivElement>(null);
+  useRoom(rows, `${lost} ${watching.length > 0}`);
 
   return (
     <div className="home">
       {picks.data?.length ? <Hero items={picks.data} /> : picks.loading && !failed && !nothing ? <SkeletonHero /> : <div className="hero-none" />}
-      <div className="rows">
-        {failed &&
+      <div className="rows" ref={rows}>
+        {lost &&
           (saved > 0 ? (
             <OfflineNote saved={saved} onRetry={retry} />
           ) : (
@@ -56,7 +63,7 @@ export default function Home() {
         ) : (
           <Row title="Continue Watching" items={watching} variant="landscape" playOnClick />
         )}
-        {views.items.filter((v) => v.CollectionType !== 'boxsets').map((v) => <Latest key={v.Id} view={v} quiet={!!failed} />)}
+        {views.items.filter((v) => v.CollectionType !== 'boxsets').map((v) => <Latest key={v.Id} view={v} quiet={lost} />)}
         {views.status === 'loading' && <SkeletonRow />}
         {!nothing && !(views.status === 'error') && (
           <section className="row">
@@ -133,8 +140,9 @@ function usePicks() {
 function OfflineNote({ saved, onRetry }: { saved: number; onRetry: () => void }) {
   const { place } = useApp();
   const online = useOnline();
+  const arrive = useArrive();
   return (
-    <section className="offline-note" role="status">
+    <section className={`offline-note ${arrive}`} role="status">
       <h2>{online ? 'Can’t reach your server' : 'You’re offline'}</h2>
       <p>Downloaded titles play as usual, and where you stop is sent to the server when it’s back.</p>
       <div className="btns">
