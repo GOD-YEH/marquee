@@ -22,7 +22,8 @@
 // Japanese and English, for someone who set English as the one to hear though it comes second. Every
 // other file is H.264 with one AAC track.
 // MOCK_BIG=1500 adds a library of that many movies. MOCK_REDIRECT_PORT=8098 opens a second port that
-// sends everything on to this one, as a server that moved to https does.
+// sends everything on to this one, as a server that moved to https does. MOCK_CHROME=9222 has a Chrome
+// with that debugging port draw the apps' pictures (browsers draw theirs themselves).
 //
 // Requests to /Sessions/* are logged to .mock-media/requests.log.
 import http from 'node:http';
@@ -30,6 +31,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { randomBytes } from 'node:crypto';
 import { execFileSync, spawnSync } from 'node:child_process';
+import { artwork, colourAt } from './mock-art.mjs';
 import { artPng, trickplayPng } from './mock-pictures.mjs';
 
 const PORT = Number(process.env.MOCK_PORT || 8097);
@@ -504,21 +506,9 @@ const B83 = '0123456789ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz#$%*+
 const b83 = (n, len) => Array.from({ length: len }, (_, i) => B83[Math.floor(n / 83 ** (len - 1 - i)) % 83]).join('');
 const toLinear = (v) => ((v /= 255) <= 0.04045 ? v / 12.92 : ((v + 0.055) / 1.055) ** 2.4);
 const toSrgb = (v) => Math.round(255 * ((v = Math.min(1, Math.max(0, v))) <= 0.0031308 ? v * 12.92 : 1.055 * v ** (1 / 2.4) - 0.055));
-const rgb = (hex) => [1, 3, 5].map((i) => parseInt(hex.slice(i, i + 2), 16));
-function blurhash([from, to], w, h, cx, cy) {
-  const [a, b] = [rgb(from), rgb(to)];
-  const soft = (x, y, bx, by, r) => 1 / (1 + Math.exp((Math.hypot((x - bx) * w, (y - by) * h) / Math.hypot(w, h) / 0.707 - r) * 24));
+function blurhash(colour, w, h, cx, cy) {
   const px = [];
-  for (let j = 0; j < h; j++)
-    for (let i = 0; i < w; i++) {
-      const [x, y] = [(i + 0.5) / w, (j + 0.5) / h];
-      const [right, left] = [0.55 * soft(x, y, 0.78, 0.28, 0.38), 0.12 * soft(x, y, 0.18, 0.82, 0.3)];
-      px.push([0, 1, 2].map((c) => {
-        const base = a[c] + (b[c] - a[c]) * ((x + y) / 2);
-        const lit = base + (b[c] - base) * right;
-        return toLinear(lit + (255 - lit) * left);
-      }));
-    }
+  for (let j = 0; j < h; j++) for (let i = 0; i < w; i++) px.push(colour((i + 0.5) / w, (j + 0.5) / h).map(toLinear));
   const parts = [];
   for (let j = 0; j < cy; j++)
     for (let i = 0; i < cx; i++) {
@@ -537,16 +527,17 @@ function blurhash([from, to], w, h, cx, cy) {
   return b83(cx - 1 + (cy - 1) * 9, 1) + b83(q, 1) + b83((toSrgb(dc[0]) << 16) | (toSrgb(dc[1]) << 8) | toSrgb(dc[2]), 4) + ac.map(([r, g, bl]) => b83(level(r) * 361 + level(g) * 19 + level(bl), 2)).join('');
 }
 const hashes = new Map();
-const hashOf = (pal, wide) => {
-  const key = pal + wide;
-  if (!hashes.has(key)) hashes.set(key, wide ? blurhash(pal, 32, 18, 5, 3) : blurhash(pal, 20, 30, 3, 4));
+const hashOf = (it, wide) => {
+  const key = `${it.SeriesName ?? it.Name} ${wide}`;
+  const colour = (x, y) => colourAt(it, x, y, wide);
+  if (!hashes.has(key)) hashes.set(key, wide ? blurhash(colour, 32, 18, 5, 3) : blurhash(colour, 20, 30, 3, 4));
   return hashes.get(key);
 };
 /** As Jellyfin sends them: by kind of picture, then by the picture's tag (a parent's pictures too). */
 function blurHashes(it) {
   if (!it._palette) return undefined;
-  const wide = hashOf(it._palette, true);
-  const own = ['Episode', 'CollectionFolder'].includes(it.Type) ? wide : hashOf(it._palette, false);
+  const wide = hashOf(it, true);
+  const own = ['Episode', 'CollectionFolder'].includes(it.Type) ? wide : hashOf(it, false);
   return { Primary: { p: own }, Backdrop: { b: wide }, Thumb: { t: wide } };
 }
 
@@ -594,35 +585,39 @@ function withUserData(it) {
   return out;
 }
 
-// ---------------------------------------------------------------- artwork (SVG for browsers, PNG for apps)
-const esc = (s) => String(s).replace(/&/g, '&amp;').replace(/</g, '&lt;');
-function art(it, type) {
-  const [a, b] = it._palette || PALETTE[0];
-  const title = esc(it.Type === 'Episode' ? `${it.SeriesName}` : it.Name);
-  const blobs = `<circle cx="78%" cy="28%" r="38%" fill="${b}" opacity=".55" filter="url(#bl)"/><circle cx="18%" cy="82%" r="30%" fill="#ffffff" opacity=".12" filter="url(#bl)"/>`;
-  const defs = (w) => `<defs><linearGradient id="g" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="${a}"/><stop offset="1" stop-color="${b}"/></linearGradient><filter id="bl"><feGaussianBlur stdDeviation="${w / 18}"/></filter></defs>`;
-  const svg = (w, h, body) => `<svg xmlns="http://www.w3.org/2000/svg" width="${w}" height="${h}" viewBox="0 0 ${w} ${h}">${body}</svg>`;
-  const font = `font-family="Segoe UI, sans-serif"`;
-  if (type === 'Logo') {
-    // Size the wordmark to the title so long names still fit the 900px canvas.
-    const size = Math.min(150, Math.floor(1500 / Math.max(1, it.Name.length)));
-    return svg(900, 260, `<text x="0" y="${130 + size * 0.4}" ${font} font-size="${size}" font-weight="800" fill="#fff" letter-spacing="-2" style="paint-order:stroke" stroke="rgba(0,0,0,.25)" stroke-width="4">${title}</text>`);
-  }
-  if (it.Type === 'Person') {
-    const initials = it.Name.split(' ').map((x) => x[0]).join('');
-    return svg(400, 400, `${defs(400)}<rect width="400" height="400" fill="url(#g)"/>${blobs}<text x="200" y="245" text-anchor="middle" ${font} font-size="140" font-weight="700" fill="#fff" opacity=".9">${initials}</text>`);
-  }
-  if (type === 'Backdrop' || type === 'Thumb' || it.Type === 'Episode' || it.Type === 'CollectionFolder') {
-    const label = type === 'Thumb' ? `<text x="60" y="610" ${font} font-size="110" font-weight="800" fill="#fff">${title}</text>` : '';
-    const ep = it.Type === 'Episode' && type === 'Primary' ? `<text x="60" y="640" ${font} font-size="90" font-weight="700" fill="#fff" opacity=".85">S${it.ParentIndexNumber} · E${it.IndexNumber}</text>` : '';
-    return svg(1280, 720, `${defs(1280)}<rect width="1280" height="720" fill="url(#g)"/>${blobs}${label}${ep}`);
-  }
-  // Poster
-  return svg(
-    600,
-    900,
-    `${defs(600)}<rect width="600" height="900" fill="url(#g)"/>${blobs}<text x="50" y="770" ${font} font-size="68" font-weight="800" fill="#fff">${title.length > 14 ? title.slice(0, 14) + '…' : title}</text><text x="52" y="830" ${font} font-size="30" fill="#fff" opacity=".75">${it.ProductionYear || ''}</text>`,
-  );
+// ---------------------------------------------------------------- artwork (mock-art.mjs)
+// Browsers get it as SVG. Apps can't draw that: with MOCK_CHROME=<port>, a Chrome started with
+// --remote-debugging-port draws it for them, and without it they get plainer pictures (mock-pictures.mjs).
+const CHROME = Number(process.env.MOCK_CHROME || 0);
+const drawn = new Map(); // what's been drawn, by picture and size
+let painter; // the page in Chrome that draws
+function paint(svg, width, clear) {
+  painter ??= (async () => {
+    const page = await (await fetch(`http://127.0.0.1:${CHROME}/json/new?about:blank`, { method: 'PUT' })).json();
+    const ws = new WebSocket(page.webSocketDebuggerUrl);
+    await new Promise((ok, no) => (ws.addEventListener('open', ok), ws.addEventListener('error', no)));
+    const asked = [];
+    ws.addEventListener('message', (e) => {
+      const m = JSON.parse(e.data);
+      asked[m.id]?.(m.result?.result?.value);
+    });
+    // Chrome went away: whoever is waiting gets the plain pictures, and the next one asks again.
+    ws.addEventListener('close', () => (asked.forEach((ok) => ok('')), (painter = undefined)));
+    return (expression) =>
+      new Promise((ok) => ws.send(JSON.stringify({ id: asked.push(ok) - 1, method: 'Runtime.evaluate', params: { expression, awaitPromise: true, returnByValue: true } })));
+  })();
+  return painter.then(async (run) => {
+    const url = await run(`(async () => {
+      const img = new Image();
+      img.src = 'data:image/svg+xml;base64,${Buffer.from(svg).toString('base64')}';
+      await img.decode();
+      const w = Math.min(${width || 1920}, img.naturalWidth);
+      const c = Object.assign(document.createElement('canvas'), { width: w, height: Math.round((img.naturalHeight / img.naturalWidth) * w) });
+      c.getContext('2d').drawImage(img, 0, 0, c.width, c.height);
+      return c.toDataURL(${clear ? "'image/png'" : "'image/jpeg', 0.9"});
+    })()`);
+    return Buffer.from(url.split(',')[1], 'base64');
+  });
 }
 
 // ---------------------------------------------------------------- http
@@ -643,8 +638,15 @@ const send = (res, code, body, type = 'application/json') => {
 };
 /** Browsers say they take SVG in an image's Accept header; apps get a PNG. */
 const showsSvg = (req) => /svg/.test(req.headers.accept || '');
-const sendArt = (req, res, it, type, maxWidth) =>
-  showsSvg(req) ? send(res, 200, art(it, type), 'image/svg+xml') : send(res, 200, artPng(it, type, it._palette || PALETTE[0], maxWidth), 'image/png');
+const sendArt = async (req, res, it, type, maxWidth) => {
+  if (showsSvg(req)) return send(res, 200, artwork(it, type), 'image/svg+xml');
+  const plain = () => send(res, 200, artPng(it, type, it._palette || PALETTE[0], maxWidth), 'image/png');
+  if (!CHROME) return plain();
+  const key = `${it.Id ?? it.Name} ${type} ${maxWidth}`;
+  if (!drawn.has(key)) drawn.set(key, paint(artwork(it, type), maxWidth, type === 'Logo'));
+  const picture = await drawn.get(key).catch(() => undefined);
+  return picture ? send(res, 200, picture, type === 'Logo' ? 'image/png' : 'image/jpeg') : plain();
+};
 // Like Jellyfin 12, which accepts only the Authorization header (MediaBrowser scheme) and the ApiKey
 // parameter. MOCK_LEGACY_AUTH=1 also takes the old ways (X-Emby-Token, X-Emby-Authorization, api_key),
 // as Jellyfin 10.x and a 12 server with EnableLegacyAuthorization switched back on do.
@@ -759,7 +761,7 @@ const server = http.createServer(async (req, res) => {
   // ---- public
   if (p === '/System/Info/Public') return send(res, 200, { ServerName: 'Mock Jellyfin', Version: '10.10.3', Id: 'mock-server', ProductName: 'Jellyfin Server' });
   if (p === '/Users/Public') return send(res, 200, [USER, KID]);
-  if (p === '/UserImage') return sendArt(req, res, { Name: USER.Name, Type: 'Person' }, 'Primary', Number(q.get('maxWidth')));
+  if (p === '/UserImage') return sendArt(req, res, { Name: USER.Name, Type: 'User' }, 'Primary', Number(q.get('maxWidth')));
   if (p === '/Users/AuthenticateByName' && req.method === 'POST') {
     const b = await readBody(req);
     if (b.Username === KID.Name && !b.Pw) return send(res, 200, { AccessToken: TOKEN, User: KID, ServerId: 'mock-server' });
