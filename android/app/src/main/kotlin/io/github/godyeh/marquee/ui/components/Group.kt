@@ -141,7 +141,7 @@ fun MqSwitchRow(label: String, checked: Boolean, onChange: (Boolean) -> Unit, mo
 @Composable
 private fun RowWords(label: String, sub: String?, facts: List<String?>?, subColor: Color, modifier: Modifier) {
     Column(modifier, verticalArrangement = Arrangement.spacedBy(2.dp)) {
-        Text(label, color = MqColor.text, fontSize = MqType.md, fontWeight = FontWeight.Medium)
+        Text(label, color = MqColor.text, fontSize = MqType.md)
         if (sub != null) Text(sub, color = subColor, style = MaterialTheme.typography.bodySmall)
         // Each of them stays whole: a server's address isn't broken off in the middle.
         if (facts != null) Facts(facts.map { it?.let(::Fact) }, color = subColor, size = MaterialTheme.typography.bodySmall.fontSize, weight = FontWeight.Normal)

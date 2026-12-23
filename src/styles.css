@@ -2388,6 +2388,7 @@ div.picker {
   font-size: var(--fs-lg);
 }
 .group-rows {
+  overflow: clip;
   border-radius: var(--r-box);
   background: var(--panel);
 }
@@ -2442,6 +2443,11 @@ div.picker {
 }
 label.set-row {
   cursor: pointer;
+}
+/* A row that is itself what you press lights up while it's pressed. */
+label.set-row:active,
+a.set-row:active {
+  background: var(--panel-2);
 }
 /* A row that goes somewhere else. */
 a.set-row > svg {
@@ -3203,6 +3209,7 @@ input.switch:focus:not(:focus-visible) {
     flex-direction: column;
     align-items: stretch;
     gap: 0;
+    overflow: clip;
     border-radius: var(--r-box);
     background: var(--panel);
   }
@@ -3224,8 +3231,12 @@ input.switch:focus:not(:focus-visible) {
     backdrop-filter: none;
     color: var(--text);
     font-size: var(--fs-md);
-    font-weight: 500;
+    font-weight: 400;
     transform: none;
+  }
+  .pickers .picker:active,
+  .set-row:has(.picker:active) {
+    background: var(--panel-2);
   }
   .pickers > * + *::before {
     content: '';
@@ -3238,6 +3249,7 @@ input.switch:focus:not(:focus-visible) {
     display: block;
     flex: 1 0 auto;
     color: var(--text);
+    font-weight: inherit;
     text-align: left;
   }
   .pickers .picker-value {
@@ -3312,6 +3324,22 @@ input.switch:focus:not(:focus-visible) {
 
   .settings h1 {
     margin-bottom: var(--sp-5);
+  }
+  /* A choice is the whole row, as on a title's page: what's chosen in plain words, and the arrows. */
+  .set-control .picker,
+  .set-control .picker:is(:hover, [aria-expanded='true']) {
+    height: auto;
+    padding: 0;
+    background: none;
+    color: var(--muted);
+    font-size: var(--fs-md);
+    font-weight: 400;
+    transform: none;
+  }
+  .set-control .picker::after {
+    content: '';
+    position: absolute;
+    inset: 0;
   }
   .set-field {
     flex-basis: 100%;

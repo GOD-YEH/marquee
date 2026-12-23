@@ -127,9 +127,9 @@ fun PickerRow(label: String, options: List<String>, selected: Int, onSelect: (In
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.spacedBy(MqSpace.sp2),
         ) {
-            Text(label, color = MqColor.text, fontSize = MqType.md, fontWeight = FontWeight.Medium, maxLines = 1, modifier = Modifier.clearAndSetSemantics {})
+            Text(label, color = MqColor.text, fontSize = MqType.md, maxLines = 1, modifier = Modifier.clearAndSetSemantics {})
             Text(
-                now, color = MqColor.muted, fontSize = MqType.md, fontWeight = FontWeight.Medium, maxLines = 1, overflow = TextOverflow.Ellipsis, textAlign = TextAlign.End,
+                now, color = MqColor.muted, fontSize = MqType.md, maxLines = 1, overflow = TextOverflow.Ellipsis, textAlign = TextAlign.End,
                 modifier = Modifier.weight(1f).clearAndSetSemantics {},
             )
             Arrows()
@@ -147,8 +147,8 @@ fun ValueRow(label: String, value: String?, height: Dp = 48.dp) {
         Modifier.fillMaxWidth().heightIn(min = height).padding(horizontal = MqSpace.sp5, vertical = MqSpace.sp2),
         verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(MqSpace.sp4),
     ) {
-        Text(label, color = MqColor.text, fontSize = MqType.md, fontWeight = FontWeight.Medium, maxLines = 1)
-        if (value != null) Text(value, color = MqColor.muted, fontSize = MqType.md, fontWeight = FontWeight.Medium, textAlign = TextAlign.End, modifier = Modifier.weight(1f))
+        Text(label, color = MqColor.text, fontSize = MqType.md, maxLines = 1)
+        if (value != null) Text(value, color = MqColor.muted, fontSize = MqType.md, textAlign = TextAlign.End, modifier = Modifier.weight(1f))
         else {
             Spacer(Modifier.weight(1f))
             SkeletonBox(Modifier.width(120.dp).height(12.dp))
