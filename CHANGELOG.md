@@ -30,7 +30,6 @@ One look for all four apps: calmer, with the pictures first.
 - The time on the left of the timeline follows while you drag, like the one on the right.
 - A page that couldn't be loaded says so in the middle of the page, instead of in a box at the top of an empty one.
 - The scroll bar on Windows, and on a Mac with a mouse, no longer leaves an empty strip beside the pictures.
-- **Clicks and taps right after opening a page count.** For about half a second they were lost, on the web, the Mac and Windows.
 - **Going back to Home on Android**, the picture at the top no longer goes dark for a moment, and it's still the title you opened. In every app the rows stay in front of that picture on its way.
 - Closing a video fades it away without a bright frame around it, on Android and the web.
 - Subtitles at the top of the picture move under the title while the controls show, on the web, the Mac and Android.
@@ -41,6 +40,13 @@ One look for all four apps: calmer, with the pictures first.
 - A picture that can't be fetched stays a soft version of itself instead of a grey shape, on the web, the Mac and Windows.
 - A downloaded title you've watched keeps its Play sign; the tick is in the corner, as on every card.
 - A message at the bottom of the window no longer covers the note about an update.
+
+## [0.7.1] - 2026-12-23
+
+### Fixed
+
+- **The header can be clicked again on the Mac.** Since 0.7.0 a click on the tabs, Back, Downloads, Favorites, Search or Settings did nothing: it took hold of the window, as if to move it. So did a click on anything just under the header.
+- **A click right after opening a page counts.** For about half a second it was lost, on the web, the Mac and Windows.
 
 ## [0.7.0] - 2026-12-23
 
@@ -332,7 +338,8 @@ The first public release: a Jellyfin player for Windows 10 and 11 that plays vid
 - Skip Intro (Enter), Up Next (N) and the next episode playing on its own.
 - Subtitle styling: any installed font (including Chinese, Japanese and Korean), colour, outline, position and delay.
 
-[Unreleased]: https://github.com/GOD-YEH/marquee/compare/v0.7.0...HEAD
+[Unreleased]: https://github.com/GOD-YEH/marquee/compare/v0.7.1...HEAD
+[0.7.1]: https://github.com/GOD-YEH/marquee/compare/v0.7.0...v0.7.1
 [0.7.0]: https://github.com/GOD-YEH/marquee/compare/v0.6.2...v0.7.0
 [0.6.2]: https://github.com/GOD-YEH/marquee/compare/v0.6.1...v0.6.2
 [0.6.1]: https://github.com/GOD-YEH/marquee/compare/v0.6.0...v0.6.1

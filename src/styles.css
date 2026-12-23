@@ -498,6 +498,8 @@ h2 {
   padding: var(--inset);
   border-radius: var(--r-box);
   animation: menu-in var(--t-base) var(--ease-out);
+  /* One that reaches up over the header is pressed, not dragged. */
+  -webkit-app-region: no-drag;
 }
 .menu.leaving {
   pointer-events: none;
@@ -794,6 +796,13 @@ h2 {
 }
 .nav.solid::after {
   opacity: 1;
+}
+/* The header drags the window and its buttons press. What's in it inherits the dragging, and of two that overlap the
+   later one wins, so the shades above would lie over every button: only the header's own box and its buttons count. */
+.nav *,
+.nav::before,
+.nav::after {
+  -webkit-app-region: initial;
 }
 .nav button {
   -webkit-app-region: no-drag;

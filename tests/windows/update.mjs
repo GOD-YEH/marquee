@@ -10,7 +10,7 @@ import { execFileSync } from 'node:child_process';
 import fs from 'node:fs';
 import http from 'node:http';
 import path from 'node:path';
-import { appGone, closeWindow, controlsWindow, errors, key, mpvWindows, OUT, page, pipes, ROOT, screen, SERVER, sleep, startApp, startLine, startServer, stopAll, until, windows } from './app.mjs';
+import { appGone, appWindow, closeWindow, controlsWindow, errors, key, mpvWindows, OUT, page, pipes, ROOT, screen, SERVER, sleep, startApp, startLine, startServer, stopAll, until } from './app.mjs';
 
 if (!process.env.CI) {
   console.error('This installs Marquee on this computer and removes it again, with its settings. Set CI=1 if that’s what you want.');
@@ -34,7 +34,6 @@ function ok(what, value, more) {
 }
 const installed = () => ['marquee', 'Marquee'].map((n) => path.join(process.env.LOCALAPPDATA, 'Programs', n, 'Marquee.exe')).find((f) => fs.existsSync(f));
 const versionOf = (exe) => execFileSync('powershell.exe', ['-NoProfile', '-Command', `(Get-Item '${exe}').VersionInfo.ProductVersion`]).toString().trim().replace(/\.0$/, (m, i, s) => (s.split('.').length > 3 ? '' : m));
-const appWindow = () => windows().find((w) => w.title === 'Marquee' && !w.owner);
 const took = async (run) => {
   const t = Date.now();
   await run();
