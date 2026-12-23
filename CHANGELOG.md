@@ -6,6 +6,10 @@ Releases are on [GitHub Releases](https://github.com/GOD-YEH/marquee/releases): 
 
 ## [Unreleased]
 
+### Added
+
+- **Quality, in the player and in Settings** (Mac and web so far): Auto, the original, or a smaller version that your server makes as you watch, from 4K at 40 Mbps down to 360p. Auto plays the original and changes to something smaller by itself when your connection can’t keep up, instead of stopping every few seconds.
+
 ### Fixed
 
 - **Mac: pages go into full screen smoothly too,** not only videos. The window's edge moves evenly, the page is already there when it arrives, and no dark strip runs along the right and lower edges any more.

@@ -15,6 +15,9 @@
 //   curl "http://127.0.0.1:8097/mock?file=m-4:mpeg2.mkv"  (m-4 is that file in .mock-media, described as
 //      ffprobe finds it. mpeg2.mkv is made here: a picture phones and browsers can't show. Any other can be put there.)
 //   curl "http://127.0.0.1:8097/mock?kbps=200"   (downloads come at 200 KB a second)
+//   curl "http://127.0.0.1:8097/mock?line=5000"  (what's played comes at 5000 kbit a second in all. The titles claim more
+//      than the sample takes; with file=m-4:big.mp4, which is made then, one takes what it says: 1080p at 8 Mbit/s)
+//   curl "http://127.0.0.1:8097/mock?convert=no" (nothing is converted, as for an account that may not)
 //   curl "http://127.0.0.1:8097/mock?replaced=m-4"  (m-4's file is another one now, to a download half done)
 //   curl "http://127.0.0.1:8097/mock"            (back to normal)
 // Two movies have the sound tracks they say, and are converted for a player that doesn't list the one
@@ -30,7 +33,7 @@ import http from 'node:http';
 import fs from 'node:fs';
 import path from 'node:path';
 import { randomBytes } from 'node:crypto';
-import { execFileSync, spawnSync } from 'node:child_process';
+import { execFileSync, spawn, spawnSync } from 'node:child_process';
 import { artwork, colourAt } from './mock-art.mjs';
 import { artPng, trickplayPng } from './mock-pictures.mjs';
 
@@ -120,6 +123,36 @@ for (const [name, file, track] of [['h264-jpn', LANGUAGES, 0], ['h264-commentary
   }
   if (fs.existsSync(path.join(dir, 'master.m3u8'))) HLS[name] = dir;
 }
+
+/**
+ * A stream for a player that asks for no more than so many bits a second and so many lines: really that much smaller. It's
+ * made the first time it's asked for, which takes some seconds as on a real server, and kept.
+ */
+const smaller = new Map();
+const makeSmaller = (file, track, { bitrate, height }) => {
+  const name = `${path.parse(file).name}-${track}-${height}p-${Math.round(bitrate / 1000)}k`;
+  const dir = path.join(ROOT, `hls-${name}`);
+  const make = () =>
+    new Promise((made) => {
+      if (fs.existsSync(path.join(dir, 'master.m3u8'))) return made(dir);
+      fs.mkdirSync(dir, { recursive: true });
+      const most = Math.round(Math.max(bitrate - 128_000, bitrate / 2) / 1000);
+      const picture = ['-vf', `scale=-2:min(${height}\\,ih)`, '-c:v', 'libx264', '-preset', 'superfast', '-pix_fmt', 'yuv420p', '-crf', '23', '-maxrate', `${most}k`, '-bufsize', `${most}k`];
+      spawn(ffmpeg, ['-y', '-loglevel', 'error', '-i', file, '-map', '0:v:0', '-map', `0:a:${track}`, ...picture, '-g', '72', ...HLS_OUT, 'main.m3u8'], { cwd: dir, stdio: 'inherit' }).on('close', () => made(dir));
+    });
+  if (!smaller.has(name)) smaller.set(name, make());
+  return name;
+};
+
+/** A file that takes as much as it says, for a line that's too slow for it (/mock?line=): a minute and a half of 1080p at 8 Mbit/s. */
+const BIG_FILE = path.join(ROOT, 'big.mp4');
+const makeBig = () => {
+  if (!ffmpeg || fs.existsSync(BIG_FILE)) return;
+  console.log('Generating big.mp4 with ffmpeg…');
+  const inputs = ['testsrc2=s=1920x1080:r=24:d=90,noise=alls=12:allf=t', 'sine=f=220:d=90'].flatMap((i) => ['-f', 'lavfi', '-i', i]);
+  const rate = ['-b:v', '8M', '-minrate', '8M', '-maxrate', '8M', '-bufsize', '8M'];
+  spawnSync(ffmpeg, ['-y', '-loglevel', 'error', ...inputs, '-c:v', 'libx264', '-preset', 'ultrafast', '-pix_fmt', 'yuv420p', ...rate, '-g', '72', '-c:a', 'aac', '-movflags', '+faststart', BIG_FILE], { stdio: 'inherit' });
+};
 
 // A picture phones and browsers have no decoder for.
 const MPEG2 = path.join(ROOT, 'mpeg2.mkv');
@@ -305,7 +338,15 @@ const soundOf = (id, m, audio) => {
   const s = m.MediaStreams.find((x) => x.Type === 'Audio' && x.Index === (audio ?? m.DefaultAudioStreamIndex));
   return !OWN_SOUND[items.get(id)?.Name] ? '' : s?.Title ? '-commentary' : s?.Language === 'jpn' ? '-jpn' : '';
 };
-/** Whether a player that sent this profile plays a file with these streams as it is, listening to `audio`. */
+/** Which of its file's sound tracks that is. The sample has one, whatever a title says. */
+const trackOf = (id, m, audio) =>
+  fileOf(id) === VIDEO ? 0 : Math.max(0, m.MediaStreams.filter((s) => s.Type === 'Audio').findIndex((s) => s.Index === (audio ?? m.DefaultAudioStreamIndex)));
+/** What a player asks the server to keep to, when the file takes more: so many bits a second, and the lines its profile allows whatever the codec. */
+const limitIn = (ask, m) => {
+  const bitrate = Math.min(...[ask.MaxStreamingBitrate, ask.DeviceProfile?.MaxStreamingBitrate].filter((n) => n > 0));
+  const rules = (ask.DeviceProfile?.CodecProfiles || []).filter((c) => c.Type === 'Video' && !c.Codec).flatMap((c) => c.Conditions);
+  return bitrate < m.Bitrate ? { bitrate, height: Math.min(1080, ...rules.filter((r) => r.Property === 'Height').map((r) => Number(r.Value))) } : undefined;
+};
 /** Whether a profile's conditions for a codec hold, by Jellyfin's own rule: what isn't known counts as fine. */
 const meets = (conditions, s) =>
   conditions.every(({ Condition, Property, Value }) => {
@@ -314,6 +355,7 @@ const meets = (conditions, s) =>
     const any = Value.toLowerCase().split('|').includes(String(is).toLowerCase());
     return Condition === 'LessThanEqual' ? is <= Number(Value) : Condition === 'NotEquals' ? !any : Condition === 'Equals' || Condition === 'EqualsAny' ? any : true;
   });
+/** Whether a player that sent this profile plays a file with these streams as it is, listening to `audio`. */
 const playsAsIs = (profile, m, audio) => {
   const sound = m.MediaStreams.find((s) => s.Type === 'Audio' && s.Index === (audio ?? m.DefaultAudioStreamIndex));
   const picture = m.MediaStreams.find((s) => s.Type === 'Video');
@@ -724,13 +766,34 @@ function nextUpFor(seriesId, resumable) {
 }
 
 // Set while it runs, at /mock (see the top of this file).
-const slow = { latency: 0, fail: [], junk: [], files: new Map(), replaced: [], kbps: DOWNLOAD_KBPS };
+const slow = { latency: 0, fail: [], junk: [], files: new Map(), replaced: [], kbps: DOWNLOAD_KBPS, line: 0, converts: true };
+/** Sends what's played, over a line that carries so much and no more for all of it together. */
+let busyUntil = 0;
+const play = async (res, file, range) => {
+  const stream = fs.createReadStream(file, { ...range, highWaterMark: slow.line ? 16_384 : 65_536 });
+  if (!slow.line) return stream.pipe(res);
+  res.on('close', () => stream.destroy());
+  try {
+    for await (const chunk of stream) {
+      if (slow.line) {
+        // A timer that's a little late is made up for.
+        busyUntil = Math.max(busyUntil, Date.now() - 100) + (chunk.length * 8) / slow.line;
+        await new Promise((r) => setTimeout(r, busyUntil - Date.now()));
+      }
+      if (!res.write(chunk)) await new Promise((r) => (res.once('drain', r), res.once('close', r)));
+    }
+    res.end();
+  } catch {
+    /* the player has had enough of it */
+  }
+};
 /** Titles as they were before they became another file ("m-4:mpeg2.mkv"). */
 const usual = new Map();
 const swapFiles = (list) => {
   for (const [id, was] of usual) Object.assign(items.get(id), was);
   slow.files = new Map(list.map((x) => x.split(':')).map(([id, name]) => [id, path.join(ROOT, path.basename(name))]));
   for (const [id, file] of slow.files) {
+    if (file === BIG_FILE) makeBig();
     const it = items.get(id);
     usual.set(id, usual.get(id) ?? { MediaSources: it.MediaSources, RunTimeTicks: it.RunTimeTicks });
     Object.assign(it, describe(id, file));
@@ -754,6 +817,8 @@ const server = http.createServer(async (req, res) => {
     }
     slow.replaced = (q.get('replaced') || '').split(',').filter(Boolean);
     slow.kbps = Number(q.get('kbps') || DOWNLOAD_KBPS);
+    slow.line = Number(q.get('line') || 0);
+    slow.converts = q.get('convert') !== 'no';
     return send(res, 200, { ...slow, files: [...slow.files] });
   }
   const picture = parts[0] === 'Items' && parts[2] === 'Images';
@@ -871,16 +936,19 @@ const server = http.createServer(async (req, res) => {
     // The file actually served (sample.mkv) is H.264 + AAC, which browsers play as is, so say it
     // can play directly, as a real server does when the player's DeviceProfile allows it. "Low Tide"
     // always has to be converted (to HEVC), and so does anything asked for that way (to H.264). Files
-    // whose sound is what they say go by the profile, like everything on a real server.
+    // whose sound is what they say go by the profile, like everything on a real server. A file that takes more than the
+    // player wants is made smaller.
     // External subtitles get the address to fetch them from, as Jellyfin gives them (the Android app uses it).
     const asIs = fileOf(it.Id) === VIDEO || playsAsIs(ask.DeviceProfile, it.MediaSources[0], ask.AudioStreamIndex);
     const kind = it.Name === 'Low Tide' ? 'hevc' : ask.EnableDirectPlay === false || !asIs ? `h264${soundOf(it.Id, it.MediaSources[0], ask.AudioStreamIndex)}` : undefined;
-    const converted = kind && ask.EnableTranscoding !== false ? HLS[kind] && kind : undefined;
+    const limit = limitIn(ask, it.MediaSources[0]);
+    const may = ffmpeg && slow.converts && ask.EnableTranscoding !== false;
+    const converted = !may ? undefined : limit ? makeSmaller(fileOf(it.Id), trackOf(it.Id, it.MediaSources[0], ask.AudioStreamIndex), limit) : HLS[kind] && kind;
     log(`playback item=${it.Id} audio=${ask.AudioStreamIndex} sub=${ask.SubtitleStreamIndex}${converted ? ` converted to ${converted}` : ''}`);
     const MediaSources = it.MediaSources.map((m) => ({
       ...m,
-      SupportsDirectPlay: !converted,
-      SupportsDirectStream: !converted,
+      SupportsDirectPlay: !converted && !limit,
+      SupportsDirectStream: !converted && !limit,
       ...(converted && {
         SupportsTranscoding: true,
         TranscodingUrl: `/videos/${it.Id}/hls/${converted}/master.m3u8?MediaSourceId=${m.Id}&ApiKey=${TOKEN}`,
@@ -899,15 +967,18 @@ const server = http.createServer(async (req, res) => {
     const it = items.get(parts[1]);
     return it ? send(res, 200, withUserData(it)) : send(res, 404);
   }
-  if (parts[0]?.toLowerCase() === 'videos' && parts[2] === 'hls' && HLS[parts[3]] && /^[\w.-]+$/.test(parts[4] || '')) {
-    const file = path.join(HLS[parts[3]], parts[4]);
+  const made = parts[0]?.toLowerCase() === 'videos' && parts[2] === 'hls' && (HLS[parts[3]] ?? (await smaller.get(parts[3])));
+  if (made && /^[\w.-]+$/.test(parts[4] || '')) {
+    const file = path.join(made, parts[4]);
     if (!fs.existsSync(file)) return send(res, 404);
     // Every address in the playlists carries the token, as Jellyfin's do.
     if (file.endsWith('.m3u8')) {
       const text = fs.readFileSync(file, 'utf8').replace(/^(?!#)(.+)$/gm, `$1?ApiKey=${TOKEN}`).replace(/URI="([^"]+)"/g, `URI="$1?ApiKey=${TOKEN}"`);
       return send(res, 200, text, 'application/vnd.apple.mpegurl');
     }
-    return send(res, 200, fs.readFileSync(file), 'video/mp4');
+    log(`piece    item=${parts[1]} ${parts[3]} ${parts[4]}`);
+    res.writeHead(200, { 'Content-Type': 'video/mp4', 'Content-Length': fs.statSync(file).size, ...CORS });
+    return play(res, file);
   }
   if ((parts[0] === 'UserPlayedItems' || parts[0] === 'UserFavoriteItems') && parts[1]) {
     const u = ud(parts[1]);
@@ -966,10 +1037,10 @@ const server = http.createServer(async (req, res) => {
       const start = m[1] ? Number(m[1]) : 0;
       const end = m[2] ? Math.min(Number(m[2]), size - 1) : size - 1;
       res.writeHead(206, { 'Content-Type': typeOf(file), 'Content-Range': `bytes ${start}-${end}/${size}`, 'Content-Length': end - start + 1, 'Accept-Ranges': 'bytes', ...CORS });
-      return fs.createReadStream(file, { start, end }).pipe(res);
+      return play(res, file, { start, end });
     }
     res.writeHead(200, { 'Content-Type': typeOf(file), 'Content-Length': size, 'Accept-Ranges': 'bytes', ...CORS });
-    return fs.createReadStream(file).pipe(res);
+    return play(res, file);
   }
   // The original file, for downloads (the server checks the account may download). Like the real one,
   // it goes on from the middle only while the file is the one the download began with (If-Range).

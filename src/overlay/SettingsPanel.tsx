@@ -1,9 +1,10 @@
 // The player's sheet: subtitles, audio and video. It stands on the bar, as wide as that, and is as tall as what's in
 // it; its tabs are at its foot, so they stay under the pointer. It's made of the app's own parts (docs/STANDARDS.md §4):
 // the tabs, a menu's choices, the switch, and one slider for everything that slides.
-import { useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode, type RefObject } from 'react';
-import { PLAYER_DEFAULTS, type OverlayState, type PictureModeState, type PlayerProp, type TrackInfo, type UpscalingState } from '../../electron/types';
+import { useEffect, useLayoutEffect, useMemo, useRef, useState, type CSSProperties, type ReactNode, type RefObject } from 'react';
+import { PLAYER_DEFAULTS, type OverlayState, type PictureModeState, type PlayerProp, type QualityState, type TrackInfo, type UpscalingState } from '../../electron/types';
 import { trackLabel } from '../../electron/names';
+import { limitName, qualityName, rateName, type Quality } from '../../electron/quality';
 import { CheckIcon, ChevronLeft, ChevronRight, CloseIcon, MinusIcon, PlusIcon } from '../components/Icons';
 import { cmd, Slider } from './bits';
 import { installedSubFonts, subFont, type SubFont } from './fonts';
@@ -47,12 +48,13 @@ export default function SettingsPanel({
   /** Closing: it fades away before it's gone. */
   leaving?: boolean;
 }) {
-  // Drill-in page inside the sheet (like a settings app): currently only the font list.
-  const [page, setPage] = useState<'main' | 'font'>('main');
-  useEffect(() => setPage('main'), [tab]);
+  // A page further in, opened from one of the tabs' rows (like a settings app). The next video may not have one.
+  const [further, setPage] = useState<'font' | 'quality' | null>(null);
+  useEffect(() => setPage(null), [tab]);
+  const page = further === 'quality' && !s.quality ? null : further;
 
-  // What comes in slides from the side it's on: tabs lie side by side, and the font list is further in.
-  const place = TABS.findIndex(([t]) => t === tab) + (page === 'font' ? 10 : 0);
+  // What comes in slides from the side it's on: tabs lie side by side, and those pages are further in.
+  const place = TABS.findIndex(([t]) => t === tab) + (page ? 10 : 0);
   const was = useRef({ place, from: '' });
   if (was.current.place !== place) was.current = { place, from: place > was.current.place ? 'from-right' : 'from-left' };
   const ref = useRef<HTMLDivElement>(null);
@@ -62,17 +64,18 @@ export default function SettingsPanel({
     <div ref={ref} className={`g sheet ${leaving ? 'leaving' : ''}`} data-glass="panel" onClick={(e) => e.stopPropagation()}>
       <div key={place} className={`sheet-body ${was.current.from}`}>
         {page === 'font' && <FontPicker current={String(s.props['sub-font'])} onPick={(f) => set('sub-font', f.family)} />}
-        {page === 'main' && tab === 'subtitles' && <Subtitles s={s} onFont={() => setPage('font')} />}
-        {page === 'main' && tab === 'audio' && <Audio s={s} />}
-        {page === 'main' && tab === 'video' && <Video s={s} />}
+        {page === 'quality' && <QualityPicker q={s.quality!} />}
+        {!page && tab === 'subtitles' && <Subtitles s={s} onFont={() => setPage('font')} />}
+        {!page && tab === 'audio' && <Audio s={s} />}
+        {!page && tab === 'video' && <Video s={s} onQuality={() => setPage('quality')} />}
       </div>
       <div className="sheet-foot">
-        {page === 'font' ? (
+        {page ? (
           <>
-            <button className="sheet-btn" onClick={() => setPage('main')} title="Back">
+            <button className="sheet-btn" onClick={() => setPage(null)} title="Back">
               <ChevronLeft size={20} />
             </button>
-            <div className="sheet-title">Font</div>
+            <div className="sheet-title">{page === 'font' ? 'Font' : 'Quality'}</div>
           </>
         ) : (
           <Seg className="big" label="Settings" value={tab} options={TABS} onChange={(t) => setTab(t as Tab)} stretch />
@@ -157,13 +160,7 @@ function Subtitles({ s, onFont }: { s: OverlayState; onFont: () => void }) {
       </div>
       <div className="col">
         <Section title="Text" onReset={resets(s, 'sub-font', 'sub-scale', 'sub-bold', 'sub-italic')}>
-          <button className="row row-btn" onClick={onFont}>
-            <span className="row-label">Font</span>
-            <span className="row-value" style={font?.css}>
-              {font?.label ?? (String(p['sub-font']) || 'Default')}
-            </span>
-            <ChevronRight size={16} />
-          </button>
+          <FurtherRow label="Font" value={font?.label ?? (String(p['sub-font']) || 'Default')} css={font?.css} onClick={onFont} />
           <SliderRow label="Size" min={0.5} max={2} step={0.05} value={p['sub-scale']} text={(v) => `${Math.round(v * 100)}%`} onChange={(v) => set('sub-scale', v)} onReset={() => reset('sub-scale')} />
           <div className="pair">
             <Row label="Bold">
@@ -286,8 +283,37 @@ function pictureModeHint(m: PictureModeState): string {
   return 'The video as it was made';
 }
 
-function Video({ s }: { s: OverlayState }) {
+/** The file as it is, or a smaller one that the server makes of it (electron/quality.ts). */
+function QualityPicker({ q }: { q: QualityState }) {
+  const option = (quality: Quality, main: string, sub?: string) => {
+    const on = q.chosen === quality;
+    return (
+      <button key={quality} className={`opt ${on ? 'on' : ''}`} onClick={() => cmd({ type: 'quality', quality })} aria-pressed={on}>
+        <Tick on={on} />
+        <span className="opt-main">{main}</span>
+        {sub && <span className="opt-sub">{sub}</span>}
+      </button>
+    );
+  };
+  return (
+    <>
+      <div className="col">
+        <div className="opts">
+          {option('auto', 'Auto', q.chosen === 'auto' && q.now ? `${limitName(q.now)} now` : undefined)}
+          {option('original', 'Original', q.file)}
+        </div>
+        <div className="note">Auto plays the original, or something smaller when your connection can’t keep up. Your server converts it as you watch.</div>
+      </div>
+      <div className="col">
+        <div className="opts sizes">{q.limits.map((l) => option(l.bitrate, limitName(l), rateName(l.bitrate)))}</div>
+      </div>
+    </>
+  );
+}
+
+function Video({ s, onQuality }: { s: OverlayState; onQuality: () => void }) {
   const p = s.props;
+  const q = s.quality;
   const n = Number(p['video-aspect-override']);
   const aspect = ASPECTS.find(([, , a]) => (a < 0 ? !(n > 0) : Math.abs(a - n) < 0.01))?.[0] ?? '-1';
   const deint = String(p.deinterlace) === 'yes' || (p.deinterlace as unknown) === true;
@@ -297,6 +323,7 @@ function Video({ s }: { s: OverlayState }) {
   return (
     <>
       <div className="col">
+        {q && <FurtherRow label="Quality" value={[qualityName(q.chosen), q.chosen === 'auto' && q.now && limitName(q.now)].filter(Boolean).join(' · ')} onClick={onQuality} />}
         <Section
           title="Picture"
           onReset={
@@ -393,6 +420,19 @@ function Row({ label, hint, wide, children }: { label: string; hint?: string; wi
       </div>
       <div className="row-ctl">{children}</div>
     </div>
+  );
+}
+
+/** A setting with a page of its own, further in. */
+function FurtherRow({ label, value, css, onClick }: { label: string; value: string; css?: CSSProperties; onClick: () => void }) {
+  return (
+    <button className="row row-btn" onClick={onClick}>
+      <span className="row-label">{label}</span>
+      <span className="row-value" style={css}>
+        {value}
+      </span>
+      <ChevronRight size={16} />
+    </button>
   );
 }
 

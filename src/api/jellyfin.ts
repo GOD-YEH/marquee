@@ -1,5 +1,5 @@
 // Minimal typed Jellyfin REST client used by the renderer.
-import { channelsName, codecName } from '../../electron/names';
+import { channelsName, codecName, sizeName } from '../../electron/names';
 import { carryOn } from '../../electron/playerInfo';
 import type { Session } from '../../electron/types';
 import { fetchJson, isUnreachable, readableError } from '../../electron/http';
@@ -640,12 +640,7 @@ export function mediaBadges(src?: MediaSource): string[] {
   if (!src?.MediaStreams) return [];
   const out: string[] = [];
   const v = src.MediaStreams.find((s) => s.Type === 'Video');
-  if (v?.Width) {
-    if (v.Width >= 3800) out.push('4K');
-    else if (v.Width >= 1900) out.push('1080p');
-    else if (v.Width >= 1260) out.push('720p');
-    else out.push('SD');
-  }
+  if (v?.Width) out.push(sizeName(v.Width));
   const range = `${v?.VideoRangeType || v?.VideoRange || ''}`.toUpperCase();
   if (range.includes('DOVI')) out.push('Dolby Vision');
   else if (range.includes('HDR10PLUS')) out.push('HDR10+');

@@ -663,6 +663,11 @@ html.overlay-mode body {
   -webkit-mask: linear-gradient(transparent, #000 var(--sp-3), #000 calc(100% - var(--sp-3)), transparent);
   mask: linear-gradient(transparent, #000 var(--sp-3), #000 calc(100% - var(--sp-3)), transparent);
 }
+/* A row at the top stands on the line of the heading beside it. */
+.ov .col > .row-btn:first-child {
+  margin-top: calc((32px - var(--row-h)) / 2);
+  margin-bottom: calc((32px - var(--row-h)) / 2);
+}
 /* No room for two side by side: one under the other. */
 @container sheet (max-width: 579px) {
   .ov .sheet-body {
@@ -895,6 +900,10 @@ html.overlay-mode body {
   white-space: nowrap;
   overflow: hidden;
   text-overflow: ellipsis;
+}
+/* Sizes with what each takes: one column for each. */
+.ov .sizes .opt-main {
+  min-width: 42px;
 }
 .ov .opt-sample {
   margin-left: auto;

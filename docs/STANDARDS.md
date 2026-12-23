@@ -377,6 +377,13 @@ Same controls and behaviour on every client; only the engine differs (mpv on Win
 
 **Sound and picture that can't be played.** What's marked in the sheet is what's heard, always. Each engine picks tracks by the server's index, never by "the default one". A sound track the device can't decode is converted by the server; without the server, another track in the same language stands in, and if there's none the picture plays without sound and a note says why. A picture the device can't show counts as not opened: the server converts it, and a downloaded file says "It plays from the server when you’re connected."
 
+**Quality** (`electron/quality.ts`, core `Quality.kt`): Auto, Original or a smaller version, which the server makes while it's watched.
+
+- Auto plays the file as it is. When the connection brings less than the video takes, it goes down at the first real stop to the best size that fits (85 % of what the connection carried, sound included), and says so: "Switching to 720p for your connection". The next video on that server starts there for half an hour. It goes up again when a jump has to load anyway and the connection would carry more, never in the middle of a scene. A wait after a jump doesn't count, and neither does a connection that's gone.
+- The sizes, each with the most it takes: 4K 40, 1080p 20 and 10, 720p 4, 480p 1.5, 360p 0.7 Mbps. Only those below the file's own rate show, and none larger than its picture.
+- It's the first row on the sheet's Video tab and opens a page of its own: Auto and Original on the left, with what the file is beside it ("4K HEVC · 58 Mbps"), the sizes on the right. A change goes on from the same place, and a pause stays a pause. It lasts until the player closes, for the episodes that follow too; what every video starts with is in Settings.
+- When the server can't convert, the video plays as it is and a note says so. A downloaded file has no Quality row.
+
 **When something goes wrong**
 
 - The stream stops coming: a spinner after 300 ms, "Reconnecting…" under it after about 5 s, and the video goes on by itself from the same place.

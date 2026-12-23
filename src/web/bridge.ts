@@ -9,6 +9,7 @@
 import { setDeviceName } from '../api/jellyfin';
 import type { MarqueeApi } from '../../electron/preload';
 import type { PlayerProps, Session, Settings } from '../../electron/types';
+import { savedQuality } from '../../electron/quality';
 import { withChoice } from '../../electron/tracks';
 import { WebPlayer } from './player';
 import { inPagePlayerApi } from './playerApi';
@@ -103,6 +104,7 @@ export const engine = new WebPlayer({
   upscaling: () => loadSettings().upscaling ?? true,
   saveUpscaling: (on) => saveSettings({ upscaling: on }),
   pictureMode: () => loadSettings().pictureMode ?? 'standard',
+  quality: () => savedQuality(loadSettings().quality),
   skipPrefs: () => loadSettings().skip ?? {},
   autoplayNext: () => loadSettings().autoplayNext ?? true,
   savePictureMode: (mode) => saveSettings({ pictureMode: mode }),

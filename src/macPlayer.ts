@@ -4,6 +4,7 @@
 // (window.marqueeNative) with the in-page player and controls in place of mpv's.
 import type { MarqueeApi } from '../electron/preload';
 import type { PlayerProps, Settings } from '../electron/types';
+import { savedQuality } from '../electron/quality';
 import { withChoice } from '../electron/tracks';
 import { setDeviceName } from './api/jellyfin';
 import { WebPlayer } from './web/player';
@@ -60,6 +61,7 @@ export async function installMacPlayer(native: MarqueeApi): Promise<{ engine: We
     upscaling: () => settings.upscaling ?? true,
     saveUpscaling: (on) => save({ upscaling: on }),
     pictureMode: () => settings.pictureMode ?? 'standard',
+    quality: () => savedQuality(settings.quality),
     savePictureMode: (mode) => save({ pictureMode: mode }),
     skipPrefs: () => settings.skip ?? {},
     autoplayNext: () => settings.autoplayNext ?? true,
