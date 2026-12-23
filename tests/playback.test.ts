@@ -184,7 +184,7 @@ describe('the Windows player', { skip: process.platform === 'win32', concurrency
     const p = player(t, server, 1, 300);
     await p.play('m');
     const [mpv] = (p.playback as any).all;
-    await mpv.command('quit');
+    await mpv.command('quit').catch(() => undefined); // it may be gone before it has answered
     await until(() => !mpv.alive);
     assert.equal(p.onScreen, false, 'the player goes at once');
     assert.ok(running(p.pids[0]));
