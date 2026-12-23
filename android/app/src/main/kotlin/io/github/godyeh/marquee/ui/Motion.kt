@@ -1,16 +1,10 @@
 package io.github.godyeh.marquee.ui
 
-import androidx.compose.animation.EnterTransition
-import androidx.compose.animation.ExitTransition
 import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.Easing
 import androidx.compose.animation.core.LinearEasing
 import androidx.compose.animation.core.VectorConverter
 import androidx.compose.animation.core.animateFloatAsState
-import androidx.compose.animation.fadeIn
-import androidx.compose.animation.fadeOut
-import androidx.compose.animation.slideInVertically
-import androidx.compose.animation.slideOutVertically
 import androidx.compose.foundation.interaction.InteractionSource
 import androidx.compose.foundation.interaction.PressInteraction
 import androidx.compose.foundation.layout.Box
@@ -38,7 +32,6 @@ import androidx.compose.ui.graphics.TransformOrigin
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.layout.boundsInParent
 import androidx.compose.ui.layout.onPlaced
-import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.DpOffset
 import androidx.compose.ui.unit.dp
@@ -63,22 +56,6 @@ fun <T : Any> rememberLast(value: T?): T? {
     val last = remember { Holder<T?>(null) }
     if (value != null) last.value = value
     return last.value
-}
-
-/** Something arriving over the page (a toast, a note, a prompt): fades in while it rises [from] below. */
-@Composable
-fun arrive(from: Dp = 12.dp): EnterTransition {
-    val px = with(LocalDensity.current) { from.roundToPx() }
-    val fade = fadeIn(MqMotion.arriving())
-    return if (LocalReducedMotion.current) fade else fade + slideInVertically(MqMotion.arriving()) { px }
-}
-
-/** The same thing leaving: sooner, sinking [to]. */
-@Composable
-fun leave(to: Dp = 8.dp): ExitTransition {
-    val px = with(LocalDensity.current) { to.roundToPx() }
-    val fade = fadeOut(MqMotion.leaving())
-    return if (LocalReducedMotion.current) fade else fade + slideOutVertically(MqMotion.leaving()) { px }
 }
 
 /**
@@ -253,6 +230,7 @@ private const val DRIFT_GAP_MS = 120L
 /**
  * Something that floats over the rest comes and goes: it fades in as it moves [from] a little off its place
  * (and from [scale] to its size), and fades out where it is. [rememberLast] has what it says on its way out.
+ * With [already], what's visible from the start makes no entrance.
  * AnimatedVisibility would cut its shadow off until it's all there; here everything in it fades by itself.
  */
 @Composable
@@ -264,10 +242,12 @@ fun Floats(
     origin: TransformOrigin = TransformOrigin.Center,
     comes: Int = MqMotion.base,
     goes: Int = MqMotion.fast,
+    already: Boolean = false,
     content: @Composable () -> Unit,
 ) {
-    val there = remember { Animatable(0f) }
-    val placed = remember { Animatable(0f) }
+    val start = if (already && visible) 1f else 0f
+    val there = remember { Animatable(start) }
+    val placed = remember { Animatable(start) }
     LaunchedEffect(visible) {
         if (visible) {
             if (there.value == 0f) placed.snapTo(0f)

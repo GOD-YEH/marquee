@@ -24,6 +24,7 @@ import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.heading
@@ -139,12 +140,14 @@ private fun PersonHead(id: String, name: String, p: Item?, loading: Boolean, fli
     Column(Modifier.padding(bottom = if (layout.compact) MqSpace.sp8 else MqSpace.sp10)) {
         Row(Modifier.zIndex(1f), horizontalArrangement = Arrangement.spacedBy(if (layout.compact) MqSpace.sp4 else MqSpace.sp8)) {
             Box(Modifier.zIndex(1f).width(if (layout.compact) 112.dp else 180.dp).aspectRatio(2f / 3f)) {
-                Box(Modifier.fillMaxSize().flies(flight)) {
-                    val came = flight.carried?.art
+                val came = flight.carried?.art
+                // One that flew here brings its corners along (Carry.kt).
+                Box(Modifier.fillMaxSize().flies(flight).then(if (came == null) Modifier.clip(MqShape.art) else Modifier)) {
                     Artwork(p?.let { jf.primary(it) } ?: came, Modifier.fillMaxSize(), shape = null, fallback = if (p != null) name else null)
                     SeenPicture(came, Modifier.fillMaxSize().graphicsLayer { alpha = flight.cover })
+                    // It comes with the picture, so there's no empty frame while that's on its way.
+                    Spacer(Modifier.fillMaxSize().graphicsLayer { alpha = flight.progress }.artEdge(MqShape.art))
                 }
-                Spacer(words.fillMaxSize().artEdge(MqShape.art))
             }
             Column(words.weight(1f)) {
                 val style = MaterialTheme.typography.displayMedium

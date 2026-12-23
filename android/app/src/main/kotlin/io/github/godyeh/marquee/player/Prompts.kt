@@ -104,6 +104,7 @@ import io.github.godyeh.marquee.ui.theme.MqMotion
 import io.github.godyeh.marquee.ui.theme.MqShape
 import io.github.godyeh.marquee.ui.theme.MqSize
 import io.github.godyeh.marquee.ui.theme.MqType
+import io.github.godyeh.marquee.ui.theme.even
 import kotlin.math.ceil
 import kotlinx.coroutines.delay
 
@@ -284,7 +285,7 @@ private fun UpNext(title: String, code: String, art: Art?, auto: Boolean, left: 
  * where the finger is for a double tap. The sheet beside the picture has [taken] some of the right side.
  */
 @Composable
-internal fun BoxScope.Notes(model: PlayerModel, frame: Frame, taken: Dp, aside: State<Dp>, middle: Modifier) {
+internal fun BoxScope.Notes(model: PlayerModel, frame: Frame, taken: Dp, aside: State<Dp>, modifier: Modifier) {
     val note = model.note
     // As long as it takes to read (PlayerOverlay.tsx).
     val reading = NOTE_MS + ((note?.text?.length ?: 0) - 20).coerceAtLeast(0) * 60L
@@ -308,14 +309,14 @@ internal fun BoxScope.Notes(model: PlayerModel, frame: Frame, taken: Dp, aside: 
                 .padding(horizontal = 18.dp, vertical = 8.dp)
                 .semantics { liveRegion = LiveRegionMode.Polite },
             contentAlignment = Alignment.Center,
-        ) { Text(top?.text.orEmpty(), color = Over.text, fontSize = MqType.xs, lineHeight = 20.sp, fontWeight = FontWeight.SemiBold, style = Digits, maxLines = 3, textAlign = TextAlign.Center) }
+        ) { Text(top?.text.orEmpty(), color = Over.text, fontSize = MqType.xs, lineHeight = 20.sp, fontWeight = FontWeight.SemiBold, style = Digits.even(), maxLines = 3, textAlign = TextAlign.Center) }
     }
     for (side in SIDES) {
         val last = rememberLast(note?.takeIf { it.side == side })
         Floats(
             note?.side == side,
             // In the middle of the third that takes the taps.
-            Modifier.align(if (side < 0) Alignment.CenterStart else Alignment.CenterEnd).then(middle).padding(horizontal = (frame.width * 0.17f - 60.dp).coerceAtLeast(0.dp)),
+            Modifier.align(if (side < 0) Alignment.CenterStart else Alignment.CenterEnd).then(modifier).padding(horizontal = (frame.width * 0.17f - 60.dp).coerceAtLeast(0.dp)),
             from = DpOffset.Zero, scale = 0.8f,
         ) {
             Box(Modifier.size(120.dp), contentAlignment = Alignment.Center) {
@@ -381,7 +382,7 @@ internal fun BoxScope.PlayerError(message: String?, onRetry: () -> Unit, onClose
         ) {
             Text("Can’t Play This", color = Over.text, style = MaterialTheme.typography.titleMedium, textAlign = TextAlign.Center)
             Spacer(Modifier.height(6.dp))
-            Text(last.orEmpty(), color = Over.text2, style = MaterialTheme.typography.bodyMedium, textAlign = TextAlign.Center)
+            Text(last.orEmpty(), color = Over.text2, style = MaterialTheme.typography.bodyMedium.even(), textAlign = TextAlign.Center)
             Spacer(Modifier.height(20.dp))
             Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 MqButton("Close", onClose)

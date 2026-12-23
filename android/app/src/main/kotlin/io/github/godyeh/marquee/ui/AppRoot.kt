@@ -7,13 +7,10 @@ import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.EnterExitState
-import androidx.compose.animation.SizeTransform
 import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.core.animateDpAsState
-import androidx.compose.animation.core.snap
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
-import androidx.compose.animation.scaleIn
 import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
@@ -23,7 +20,6 @@ import androidx.compose.foundation.layout.BoxScope
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.heightIn
@@ -41,6 +37,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.key
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -53,6 +50,7 @@ import androidx.compose.ui.semantics.LiveRegionMode
 import androidx.compose.ui.semantics.liveRegion
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.unit.DpOffset
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.em
 import androidx.core.content.ContextCompat
@@ -259,16 +257,10 @@ private fun ToastHost() {
             app.dismissToast(t.id)
         }
     }
-    val rise = arrive(MqSpace.sp4)
-    val come = if (LocalReducedMotion.current) rise else rise + scaleIn(MqMotion.arriving(), initialScale = 0.96f)
-    val go = leave()
-    AnimatedContent(
-        t,
-        contentKey = { it?.id },
-        contentAlignment = Alignment.BottomCenter,
-        transitionSpec = { (come togetherWith go).using(SizeTransform(clip = false) { _, _ -> snap() }) },
-        label = "toast",
-    ) { shown -> if (shown == null) Spacer(Modifier) else ToastCard(shown) { app.dismissToast(shown.id) } }
+    val said = rememberLast(t) ?: return
+    key(said.id) {
+        Floats(t != null, from = DpOffset(0.dp, MqSpace.sp4), scale = 0.96f, comes = MqMotion.slow) { ToastCard(said) { app.dismissToast(said.id) } }
+    }
 }
 
 @Composable

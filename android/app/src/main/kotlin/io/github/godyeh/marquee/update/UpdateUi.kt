@@ -1,10 +1,7 @@
 package io.github.godyeh.marquee.update
 
-import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.foundation.layout.Arrangement
-import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.material3.Text
@@ -23,14 +20,14 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import io.github.godyeh.marquee.core.formatBytes
 import io.github.godyeh.marquee.graph
-import io.github.godyeh.marquee.ui.arrive
+import io.github.godyeh.marquee.ui.Floats
 import io.github.godyeh.marquee.ui.components.ButtonKind
 import io.github.godyeh.marquee.ui.components.MqButton
 import io.github.godyeh.marquee.ui.glassy
-import io.github.godyeh.marquee.ui.leave
 import io.github.godyeh.marquee.ui.rememberLast
 import io.github.godyeh.marquee.ui.theme.LocalMqLayout
 import io.github.godyeh.marquee.ui.theme.MqColor
+import io.github.godyeh.marquee.ui.theme.MqMotion
 import io.github.godyeh.marquee.ui.theme.MqShape
 import io.github.godyeh.marquee.ui.theme.MqSize
 import io.github.godyeh.marquee.ui.theme.MqSpace
@@ -54,7 +51,7 @@ private data class News(val version: String, val ready: Boolean, val busy: Boole
 
 /**
  * A note at the bottom once a new version is ready to install, or out (on mobile data), like the
- * desktop's update note: Update, or Not Now until the next version. On a phone its buttons are under it.
+ * desktop's update note: Update, or Not Now until the next version. On a phone it's as wide as the tab bar.
  * It keeps [quiet] in Settings, which says the same.
  */
 @Composable
@@ -69,39 +66,27 @@ fun UpdateNote(quiet: Boolean, modifier: Modifier = Modifier) {
         else -> null
     }?.takeIf { it.version != notNow && !quiet }
     val said = rememberLast(news)
-    AnimatedVisibility(visible = news != null, modifier = modifier, enter = arrive(), exit = leave(), label = "update note") {
-        if (said == null) return@AnimatedVisibility
+    Floats(news != null, modifier, comes = MqMotion.slow) {
+        if (said == null) return@Floats
         val compact = LocalMqLayout.current.compact
-        val text = @Composable { m: Modifier ->
+        Row(
+            Modifier
+                .padding(start = MqSpace.sp4, end = MqSpace.sp4, bottom = if (compact) MqSpace.sp2 else MqSpace.sp6)
+                .widthIn(max = if (compact) 520.dp else 560.dp)
+                .glassy(MqShape.box, thick = true)
+                .semantics { liveRegion = LiveRegionMode.Polite }
+                // Its buttons sit 4 dp inside it, like every capsule's.
+                .padding(start = MqSpace.sp5, end = MqSize.inset, top = MqSize.inset, bottom = MqSize.inset),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(MqSpace.sp1),
+        ) {
             Text(
-                if (said.ready) "Marquee ${said.version} is ready to install" else "Marquee ${said.version} is out",
-                color = MqColor.text, fontSize = MqType.sm, fontWeight = FontWeight.Medium, modifier = m,
+                if (said.ready) "Marquee ${said.version} is ready" else "Marquee ${said.version} is out",
+                color = MqColor.text, fontSize = MqType.sm, fontWeight = FontWeight.Medium,
+                modifier = Modifier.weight(1f, fill = compact).padding(end = MqSpace.sp2),
             )
-        }
-        val buttons = @Composable {
             MqButton("Not Now", { notNow = said.version }, small = true)
             MqButton(if (said.ready) "Update" else "Download", { if (said.ready) updater.install() else updater.downloadNow() }, kind = ButtonKind.Primary, small = true, busy = said.busy)
-        }
-        // Its buttons sit 4 dp inside it, like every capsule's.
-        val frame = Modifier
-            .padding(start = MqSpace.sp4, end = MqSpace.sp4, bottom = if (compact) MqSpace.sp2 else MqSpace.sp6)
-            .widthIn(max = 560.dp)
-            .glassy(MqShape.box, thick = true)
-            .semantics { liveRegion = LiveRegionMode.Polite }
-        if (compact) {
-            Column(frame.fillMaxWidth().padding(start = MqSpace.sp5, end = MqSize.inset, top = MqSpace.sp3, bottom = MqSize.inset)) {
-                text(Modifier.padding(end = MqSpace.sp4))
-                Row(Modifier.align(Alignment.End), horizontalArrangement = Arrangement.spacedBy(MqSpace.sp1)) { buttons() }
-            }
-        } else {
-            Row(
-                frame.padding(start = MqSpace.sp5, end = MqSize.inset, top = MqSize.inset, bottom = MqSize.inset),
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(MqSpace.sp3),
-            ) {
-                text(Modifier.weight(1f, fill = false))
-                Row(horizontalArrangement = Arrangement.spacedBy(MqSpace.sp1)) { buttons() }
-            }
         }
     }
 }

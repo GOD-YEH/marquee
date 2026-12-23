@@ -19,6 +19,9 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Rect
+import androidx.compose.ui.geometry.Size
+import androidx.compose.ui.graphics.Outline
+import androidx.compose.ui.graphics.Shape
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.layout.LayoutCoordinates
 import androidx.compose.ui.layout.boundsInRoot
@@ -28,7 +31,9 @@ import androidx.compose.ui.layout.onPlaced
 import androidx.compose.ui.layout.positionInRoot
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.unit.Constraints
+import androidx.compose.ui.unit.Density
 import androidx.compose.ui.unit.Dp
+import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.util.lerp
 import androidx.navigation.NavBackStackEntry
@@ -61,6 +66,9 @@ class ArtSpot internal constructor(internal val place: String) {
     internal var corner = 0f
     internal var banner = false
 
+    /** How much of the banner's picture, from below, the page's rows start over. */
+    internal var foot = 0f
+
     /** How much the banner's picture is enlarged at the moment. */
     internal var zoom: () -> Float = { 1f }
 
@@ -81,6 +89,7 @@ class Carried internal constructor(from: ArtSpot, internal val screen: String, i
     val art: Art? = from.art
     internal val corner = from.corner
     val banner = from.banner
+    internal val foot = from.foot
     internal val zoom = from.zoom()
 
     /** Whether the title page's picture can be seen, so it can go back the way it came. The page says so. */
@@ -99,6 +108,9 @@ class Carries {
     /** The title page whose picture moves in the change of screens that's going on, if any. */
     internal var page: String? = null
         private set
+
+    /** Whether that picture is the banner's. */
+    internal val overBanner: Boolean get() = opened[page]?.banner == true
 
     /** The picture on its way: its card is empty meanwhile. */
     internal var inAir by mutableStateOf<Carried?>(null)
@@ -133,13 +145,14 @@ class Carries {
 
 /** A place artwork can leave from and come back to. */
 @Composable
-fun rememberArtSpot(id: String, art: Art?, corner: Dp = MqRadius.art, banner: Boolean = false, zoom: () -> Float = { 1f }): ArtSpot {
+fun rememberArtSpot(id: String, art: Art?, corner: Dp = MqRadius.art, banner: Boolean = false, foot: Float = 0f, zoom: () -> Float = { 1f }): ArtSpot {
     val carries = LocalNav.current.carries
     val place = LocalPlace.current
     val spot = remember(place, id) { ArtSpot("$place/$id") }
     spot.art = art
     spot.corner = with(LocalDensity.current) { corner.toPx() }
     spot.banner = banner
+    spot.foot = foot
     spot.zoom = zoom
     DisposableEffect(spot) {
         carries.add(spot)
@@ -159,8 +172,9 @@ fun ArtSpot.away(): State<Boolean> {
 fun Modifier.artSpot(spot: ArtSpot, carries: Carries, scale: () -> Float = { 1f }): Modifier =
     onPlaced { spot.coords = it }.graphicsLayer {
         val c = carries.inAir
-        // From the moment it's back in place both are the same, so the card can show underneath.
-        alpha = if (c != null && c.place == spot.place && c.progress() > 0.02f) 0f else 1f
+        // From the moment it's back in place both are the same, so the card can show underneath. The banner
+        // stays: its picture is covered all the way, and has to be there when it's uncovered (Flight.alpha).
+        alpha = if (c != null && c.place == spot.place && !spot.banner && c.progress() > 0.02f) 0f else 1f
         val s = scale()
         scaleX = s
         scaleY = s
@@ -175,6 +189,7 @@ class Flight internal constructor(
     private val going: State<Float>,
     private val covering: State<Float>,
     private val words: State<Float>,
+    private val over: State<Float>,
     /** The picture's own corners at its place here. */
     private val rounded: Float,
     private val leaving: () -> Boolean,
@@ -190,21 +205,33 @@ class Flight internal constructor(
     /** The page's words and lists. */
     val body: Float get() = if (on) words.value else 1f
 
-    /** The picture itself, which only fades when its card isn't there any more, or into the banner it came from. */
+    /** The picture itself, which only fades when its card isn't there any more, or over the banner, whose words it covers. */
     val alpha: Float
         get() = when {
-            !on || !leaving() -> 1f
-            to() == null -> words.value
-            carried!!.banner -> (going.value / 0.3f).coerceAtMost(1f)
+            !on -> 1f
+            leaving() && to() == null -> words.value
+            carried!!.banner -> over.value
             else -> 1f
         }
 
-    val zoom: Float get() = if (on) lerp(carried!!.zoom, 1f, going.value) else 1f
+    val zoom: Float
+        get() {
+            if (!on) return 1f
+            // The banner has gone on settling since.
+            val there = carries.spot(carried!!)?.takeIf { carried.banner && leaving() }?.zoom?.invoke() ?: carried.zoom
+            return lerp(there, 1f, going.value)
+        }
     val corner: Float get() = if (on && to() != null) lerp(carried!!.corner, rounded, going.value) else rounded
+
+    /** How much of its height it leaves off from below, so it doesn't go over the rows that start on the banner. */
+    internal val foot: Float get() = if (on) carried!!.foot * (1f - going.value) else 0f
 
     /** Where the card is now; on the way here, at least where it was. */
     internal fun to(): Rect? = carried?.let { c -> carries.spot(c)?.rect() ?: c.start.takeIf { !leaving() } }
 }
+
+/** Going back to the banner, its page is all there after this long, and only then does the picture on its way uncover it. */
+internal const val BANNER_THERE_MS = 200
 
 /** Follows the picture that came along when this page was opened, there and back. [corner] is how round it is here. */
 @Composable
@@ -215,7 +242,7 @@ fun rememberFlight(corner: Dp = 0.dp): Flight {
     val carried = remember(screen) { screen?.let { carries.of(it.entry.id) } }
     if (screen == null) {
         val one = remember { mutableFloatStateOf(1f) }
-        return remember { Flight(carries, null, null, one, one, one, rounded) { false } }
+        return remember { Flight(carries, null, null, one, one, one, one, rounded) { false } }
     }
     val t = screen.transition
     val going = t.animateFloat({ MqMotion.moving() }, label = "artwork") { if (it == EnterExitState.Visible) 1f else 0f }
@@ -223,6 +250,10 @@ fun rememberFlight(corner: Dp = 0.dp): Flight {
     val words = t.animateFloat(
         { if (targetState == EnterExitState.Visible) MqMotion.arriving(delay = 100) else MqMotion.fading(MqMotion.press) },
         label = "words",
+    ) { if (it == EnterExitState.Visible) 1f else 0f }
+    val over = t.animateFloat(
+        { if (targetState == EnterExitState.Visible) MqMotion.fading(60) else MqMotion.fading(140, delay = BANNER_THERE_MS) },
+        label = "over the banner",
     ) { if (it == EnterExitState.Visible) 1f else 0f }
     if (carried != null) {
         val moving = t.targetState != EnterExitState.Visible || t.currentState != EnterExitState.Visible
@@ -232,7 +263,7 @@ fun rememberFlight(corner: Dp = 0.dp): Flight {
         }
         DisposableEffect(carried) { onDispose { if (carries.inAir === carried) carries.inAir = null } }
     }
-    return remember(screen, carried, rounded) { Flight(carries, screen.entry.id, carried, going, cover, words, rounded) { t.targetState == EnterExitState.PostExit } }
+    return remember(screen, carried, rounded) { Flight(carries, screen.entry.id, carried, going, cover, words, over, rounded) { t.targetState == EnterExitState.PostExit } }
 }
 
 /** Lays the title page's picture out between its card and its place here. Its parent gives it that place's size. */
@@ -252,8 +283,13 @@ fun Modifier.flies(f: Flight): Modifier = if (f.carried == null) this else layou
         }
     }
 }.graphicsLayer {
-    val r = f.corner
+    val foot = f.foot
     clip = true
-    shape = RoundedCornerShape(r)
+    shape = if (foot > 0f) Above(foot) else RoundedCornerShape(f.corner)
     alpha = f.alpha
+}
+
+/** All of it but the last [foot] of its height. */
+private class Above(private val foot: Float) : Shape {
+    override fun createOutline(size: Size, layoutDirection: LayoutDirection, density: Density) = Outline.Rectangle(Rect(0f, 0f, size.width, size.height * (1f - foot)))
 }

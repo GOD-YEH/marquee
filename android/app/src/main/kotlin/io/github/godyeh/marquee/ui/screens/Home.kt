@@ -8,12 +8,16 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.wrapContentHeight
 import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.LazyItemScope
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalDensity
@@ -46,6 +50,24 @@ import io.github.godyeh.marquee.ui.theme.MqMotion
 import io.github.godyeh.marquee.ui.theme.MqSpace
 import kotlinx.coroutines.async
 import kotlinx.coroutines.coroutineScope
+import kotlinx.coroutines.delay
+
+/** What Home says without the server and without downloads. */
+private const val AWAY = "What you see is from last time. Marquee keeps trying."
+
+/** The server is away, and for longer than a moment: a request that didn't get through moves nothing on the page. */
+@Composable
+private fun rememberAway(): Boolean {
+    val offline = LocalApp.current.graph.connection.offline
+    var away by remember { mutableStateOf(offline) }
+    LaunchedEffect(offline) {
+        if (offline) delay(HICCUP_MS)
+        away = offline
+    }
+    return away
+}
+
+private const val HICCUP_MS = 1500L
 
 @Composable
 fun HomeScreen() {
@@ -68,7 +90,9 @@ fun HomeScreen() {
         (resume.data.orEmpty() + nextUp.data.orEmpty()).filter { seen.add(it.seriesId ?: it.id) }
     }
     val saved = app.graph.downloads.entries.count { it.done }
-    val failed = app.viewsError ?: resume.error
+    // Also when nothing failed because all of it could be shown from last time.
+    val away = rememberAway()
+    val failed = app.viewsError ?: resume.error ?: AWAY.takeIf { away }
     val nothing = libs != null && libs.isEmpty()
     val featured = picks.data.orEmpty()
 
@@ -93,9 +117,9 @@ fun HomeScreen() {
         }
         if (failed != null) {
             item("failed", contentType = "note") {
-                Box(Modifier.padding(horizontal = layout.pad).padding(bottom = rowGap())) {
+                Box(Modifier.moves(this, fades = true).padding(horizontal = layout.pad).padding(bottom = rowGap())) {
                     if (saved > 0) OfflineNote(saved, app::reload)
-                    else if (resume.data != null) ErrorBox("Couldn’t reach your server", "This is from last time. $failed", app::reload)
+                    else if (resume.data != null) ErrorBox("Couldn’t reach your server", if (away) AWAY else "What you see is from last time. $failed", app::reload)
                     else ErrorBox("Couldn’t load your library", failed, app::reload)
                 }
             }
@@ -127,9 +151,9 @@ fun HomeScreen() {
     }
 }
 
-/** Makes room, or closes up, when a row above it comes or goes. */
-private fun Modifier.moves(scope: androidx.compose.foundation.lazy.LazyItemScope): Modifier =
-    with(scope) { this@moves.animateItem(fadeInSpec = null, placementSpec = MqMotion.moving(), fadeOutSpec = MqMotion.fading()) }
+/** Makes room, or closes up, when a row above it comes or goes. [fades]: it's what comes, over a page that's there already. */
+private fun Modifier.moves(scope: LazyItemScope, fades: Boolean = false): Modifier =
+    with(scope) { this@moves.animateItem(fadeInSpec = if (fades) MqMotion.fading() else null, placementSpec = MqMotion.moving(), fadeOutSpec = MqMotion.fading()) }
 
 /** What's new in one library. [quiet] leaves out its own error when Home already says the server can't be reached. */
 @Composable

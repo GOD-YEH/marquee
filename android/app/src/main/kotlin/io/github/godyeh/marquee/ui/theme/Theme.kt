@@ -8,6 +8,7 @@ import android.os.Looper
 import android.provider.Settings
 import androidx.compose.animation.core.FiniteAnimationSpec
 import androidx.compose.material3.ColorScheme
+import androidx.compose.material3.LocalTextStyle
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.MotionScheme
 import androidx.compose.material3.Shapes
@@ -28,6 +29,7 @@ import androidx.compose.ui.platform.LocalWindowInfo
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.LineBreak
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.TextUnit
 import androidx.compose.ui.unit.dp
@@ -101,20 +103,26 @@ private fun style(size: TextUnit, weight: Int, lineHeight: Float, spacing: TextU
 /** Headings are set a little tighter than running text. */
 private val tight = (-0.01).em
 
+/** Lines of about the same length, for a heading or a few words in the middle of something. */
+fun TextStyle.even(): TextStyle = copy(lineBreak = LineBreak.Heading)
+
+/** Running text doesn't leave one word alone on its last line. */
+private fun TextStyle.running() = copy(lineBreak = LineBreak.Paragraph)
+
 /** The phone's own font at the §2.2 sizes and weights: 400 running text, 600 names and buttons, 700 headings, 800 a title in letters. */
 private val MarqueeType = Typography(
-    displayLarge = style(MqType.xl4, 800, 1.05f, (-0.02).em),
-    displayMedium = style(MqType.xl3, 700, 1.2f, tight),
-    displaySmall = style(MqType.xl2, 700, 1.2f, tight),
-    headlineLarge = style(MqType.xl3, 700, 1.2f, tight),
-    headlineMedium = style(MqType.xl, 700, 1.3f, tight),
-    headlineSmall = style(MqType.lg, 700, 1.3f, tight),
+    displayLarge = style(MqType.xl4, 800, 1.05f, (-0.02).em).even(),
+    displayMedium = style(MqType.xl3, 700, 1.2f, tight).even(),
+    displaySmall = style(MqType.xl2, 700, 1.2f, tight).even(),
+    headlineLarge = style(MqType.xl3, 700, 1.2f, tight).even(),
+    headlineMedium = style(MqType.xl, 700, 1.3f, tight).even(),
+    headlineSmall = style(MqType.lg, 700, 1.3f, tight).even(),
     titleLarge = style(MqType.lg, 600, 1.3f),
     titleMedium = style(MqType.md, 600, 1.3f),
     titleSmall = style(MqType.sm, 600, 1.43f),
-    bodyLarge = style(MqType.md, 400, 1.4f),
-    bodyMedium = style(MqType.sm, 400, 1.4f),
-    bodySmall = style(MqType.xs, 400, 1.4f),
+    bodyLarge = style(MqType.md, 400, 1.4f).running(),
+    bodyMedium = style(MqType.sm, 400, 1.4f).running(),
+    bodySmall = style(MqType.xs, 400, 1.4f).running(),
     labelLarge = style(MqType.md, 600, 1.2f),
     labelMedium = style(MqType.sm, 600, 1.2f),
     labelSmall = style(MqType.xs2, 600, 1.2f),
@@ -169,6 +177,12 @@ private fun reducedMotion(): Boolean {
 fun MarqueeTheme(content: @Composable () -> Unit) {
     val width = with(LocalDensity.current) { LocalWindowInfo.current.containerSize.width.toDp() }
     MaterialTheme(colorScheme = MarqueeColors, motionScheme = MarqueeMotion, typography = MarqueeType, shapes = MarqueeShapes) {
-        CompositionLocalProvider(LocalReducedMotion provides reducedMotion(), LocalMqLayout provides remember(width) { layoutFor(width) }, content = content)
+        CompositionLocalProvider(
+            LocalReducedMotion provides reducedMotion(),
+            LocalMqLayout provides remember(width) { layoutFor(width) },
+            // Most words are one line: those needn't look for the best place to break.
+            LocalTextStyle provides MarqueeType.bodyLarge.copy(lineBreak = LineBreak.Simple),
+            content = content,
+        )
     }
 }

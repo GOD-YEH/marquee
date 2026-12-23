@@ -118,13 +118,13 @@ internal fun rememberSeasons(show: Item, first: String?): SeasonsState {
     return SeasonsState(seasons, chosen, { picked = it }, load, mine ?: last[0]?.second?.takeIf { stale }, stale, come, dim)
 }
 
-internal fun LazyListScope.seasons(s: SeasonsState) {
+internal fun LazyListScope.seasons(s: SeasonsState, quiet: Boolean) {
     val list = s.seasons.data
     val failed = s.seasons.error
     if (list == null) {
         item("seasons") {
-            if (failed != null) Box(Modifier.padding(horizontal = LocalMqLayout.current.pad)) { ErrorBox("Couldn’t load the seasons", failed, s.seasons::reload) }
-            else SkeletonSeasons()
+            if (failed == null) SkeletonSeasons()
+            else if (!quiet) Box(Modifier.padding(horizontal = LocalMqLayout.current.pad)) { ErrorBox("Couldn’t load the seasons", failed, s.seasons::reload) }
         }
         return
     }
@@ -137,8 +137,8 @@ internal fun LazyListScope.seasons(s: SeasonsState) {
     if (episodes == null) {
         item("episodes") {
             val e = s.load.error
-            if (e != null) Box(Modifier.padding(horizontal = LocalMqLayout.current.pad)) { ErrorBox("Couldn’t load the episodes", e, s.load::reload) }
-            else Column(Modifier.padding(horizontal = LocalMqLayout.current.pad)) { SkeletonEpisodes() }
+            if (e == null) Column(Modifier.padding(horizontal = LocalMqLayout.current.pad)) { SkeletonEpisodes() }
+            else if (!quiet) Box(Modifier.padding(horizontal = LocalMqLayout.current.pad)) { ErrorBox("Couldn’t load the episodes", e, s.load::reload) }
         }
     } else {
         if (episodes.isEmpty()) item("no episodes") { EmptyState("No episodes yet", text = "Episodes added to this season on the server show up here.") }

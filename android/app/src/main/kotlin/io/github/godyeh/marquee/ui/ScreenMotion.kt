@@ -34,7 +34,7 @@ class ScreenMotion(private val slide: Int, private val reduced: Boolean, private
             reduced -> fadeIn(MqMotion.fading(MqMotion.base, MqMotion.gap))
             carries.goesAlong(initialState, targetState, back) ->
                 // The title page brings itself in (rememberFlight); the screen behind it only fades.
-                if (back) fadeIn(MqMotion.fading(MqMotion.base, delay = 100)) else EnterTransition.None
+                if (back) behind() else EnterTransition.None
             switchingTabs() -> fadeIn(MqMotion.arriving(MqMotion.base, MqMotion.gap))
             else -> fadeIn(MqMotion.arriving(MqMotion.base, MqMotion.gap)) + slideInHorizontally(MqMotion.arriving(delay = MqMotion.gap)) { if (back) -slide else slide }
         }
@@ -43,7 +43,12 @@ class ScreenMotion(private val slide: Int, private val reduced: Boolean, private
     fun exit(scope: AnimatedContentTransitionScope<NavBackStackEntry>, back: Boolean): ExitTransition = with(scope) {
         when {
             reduced -> fadeOut(MqMotion.fading(MqMotion.press))
-            carries.goesAlong(initialState, targetState, back) -> if (back) ExitTransition.None else fadeOut(MqMotion.fading())
+            carries.goesAlong(initialState, targetState, back) -> when {
+                back -> ExitTransition.None
+                // Not before the picture has come over the banner's own.
+                carries.overBanner -> fadeOut(MqMotion.fading(MqMotion.press, delay = 60))
+                else -> fadeOut(MqMotion.fading())
+            }
             switchingTabs() -> fadeOut(MqMotion.fading(MqMotion.press))
             else -> fadeOut(MqMotion.fading(MqMotion.press)) + slideOutHorizontally(MqMotion.arriving()) { if (back) slide else -slide }
         }
@@ -58,7 +63,7 @@ class ScreenMotion(private val slide: Int, private val reduced: Boolean, private
         val shows = fadeIn(MqMotion.fading(MqMotion.slow - HALFWAY, HALFWAY))
         when {
             reduced -> shows
-            carries.goesAlong(initialState, targetState, back = true) -> fadeIn(MqMotion.fading(MqMotion.base, delay = 100))
+            carries.goesAlong(initialState, targetState, back = true) -> behind()
             switchingTabs() -> shows
             else -> shows + slideInHorizontally(tween(MqMotion.slow, easing = LinearEasing)) { -way(edge) }
         }
@@ -73,6 +78,9 @@ class ScreenMotion(private val slide: Int, private val reduced: Boolean, private
             else -> goes + slideOutHorizontally(tween(MqMotion.slow, easing = LinearEasing)) { way(edge) }
         }
     }
+
+    /** The screen a picture goes back to. Under the banner's it has to be all there in time ([BANNER_THERE_MS]). */
+    private fun behind() = fadeIn(if (carries.overBanner) MqMotion.fading(BANNER_THERE_MS - 60, delay = 60) else MqMotion.fading(MqMotion.base, delay = 100))
 
     /** With the finger, which comes from the right when that's where the gesture started. */
     private fun way(edge: Int) = if (edge == BackEventCompat.EDGE_RIGHT) -2 * slide else 2 * slide

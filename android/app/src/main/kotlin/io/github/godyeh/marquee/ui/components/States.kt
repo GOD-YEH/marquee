@@ -59,6 +59,7 @@ import io.github.godyeh.marquee.ui.theme.MqMotion
 import io.github.godyeh.marquee.ui.theme.MqShape
 import io.github.godyeh.marquee.ui.theme.MqSpace
 import io.github.godyeh.marquee.ui.theme.MqType
+import io.github.godyeh.marquee.ui.theme.even
 import io.github.godyeh.marquee.ui.theme.textScale
 
 /** A part of a page that couldn't be loaded (§4), where it would have been: what, why, and Try Again. Announced like role=alert. [floating] over a list rather than in it. */
@@ -124,7 +125,7 @@ fun EmptyState(
         Text(title, color = MqColor.text, style = MaterialTheme.typography.headlineMedium, textAlign = TextAlign.Center, modifier = Modifier.semantics { heading() })
         if (text != null) {
             Spacer(Modifier.height(MqSpace.sp2))
-            Text(text, color = MqColor.muted, style = MaterialTheme.typography.bodyLarge, textAlign = TextAlign.Center, modifier = Modifier.widthIn(max = 380.dp))
+            Text(text, color = MqColor.muted, style = MaterialTheme.typography.bodyLarge.even(), textAlign = TextAlign.Center, modifier = Modifier.widthIn(max = 380.dp))
         }
         if (action != null && onAction != null) {
             Spacer(Modifier.height(MqSpace.sp6))

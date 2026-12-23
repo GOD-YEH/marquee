@@ -281,15 +281,17 @@ private fun TopLine(model: PlayerModel, frame: Frame, onPip: (() -> Unit)?, modi
     ) {
         PlayerButton(R.drawable.ic_close, "Close", { model.stop() }, Modifier.pokes(model).size(MqSize.touch), glass = true)
         Spacer(Modifier.width(12.dp - out))
-        // A note over the middle has room beside the names where there's any.
-        Column(if (frame.roomy) Modifier.widthIn(max = frame.width / 2 - frame.headStart - 240.dp).weight(1f, fill = false) else Modifier.weight(1f)) {
-            Text(
-                model.title, color = Over.text, fontSize = if (frame.phone) MqType.md else MqType.lg, lineHeight = 1.3.em, fontWeight = FontWeight.SemiBold, style = OnVideo,
-                maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.semantics { heading() },
-            )
-            if (model.line.isNotEmpty()) Text(model.line, color = Over.text2, fontSize = MqType.xs, lineHeight = 1.35.em, style = OnVideo, maxLines = 1, overflow = TextOverflow.Ellipsis)
+        Box(Modifier.weight(1f)) {
+            // A note over the middle has room beside the names where there's any.
+            Column(if (frame.roomy) Modifier.widthIn(max = frame.width / 2 - frame.headStart - 240.dp) else Modifier) {
+                Text(
+                    model.title, color = Over.text, fontSize = if (frame.phone) MqType.md else MqType.lg, lineHeight = 1.3.em, fontWeight = FontWeight.SemiBold, style = OnVideo,
+                    maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.semantics { heading() },
+                )
+                if (model.line.isNotEmpty()) Text(model.line, color = Over.text2, fontSize = MqType.xs, lineHeight = 1.35.em, style = OnVideo, maxLines = 1, overflow = TextOverflow.Ellipsis)
+            }
         }
-        if (frame.roomy) Spacer(Modifier.weight(1f)) else Spacer(Modifier.width(12.dp - out))
+        Spacer(Modifier.width(12.dp - out))
         // Beside the picture the sheet has the whole height.
         val there by animateFloatAsState(if (frame.short && model.sheet != null) 0f else 1f, MqMotion.fading(), label = "screen")
         if (there > 0f) {

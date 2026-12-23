@@ -54,17 +54,16 @@ import io.github.godyeh.marquee.core.downloadLine
 import io.github.godyeh.marquee.core.episodeLabel
 import io.github.godyeh.marquee.core.formatBytes
 import io.github.godyeh.marquee.core.inProgress
-import io.github.godyeh.marquee.core.progressPct
 import io.github.godyeh.marquee.core.sortDownloads
 import io.github.godyeh.marquee.player.PlayRequest
 import io.github.godyeh.marquee.ui.LocalApp
 import io.github.godyeh.marquee.ui.LocalNav
 import io.github.godyeh.marquee.ui.Routes
 import io.github.godyeh.marquee.ui.Tab
+import io.github.godyeh.marquee.ui.components.ArtMarks
 import io.github.godyeh.marquee.ui.components.Artwork
 import io.github.godyeh.marquee.ui.components.ButtonKind
 import io.github.godyeh.marquee.ui.components.EmptyState
-import io.github.godyeh.marquee.ui.components.FootLine
 import io.github.godyeh.marquee.ui.components.MqButton
 import io.github.godyeh.marquee.ui.components.MqIconButton
 import io.github.godyeh.marquee.ui.components.MqSheet
@@ -100,7 +99,7 @@ fun DownloadsScreen() {
     LazyColumn(state = list, contentPadding = listPadding(), modifier = Modifier.fillMaxSize()) {
         item("title") {
             val sub = if (entries.isEmpty()) null else listOfNotNull(
-                "Offline".takeIf { app.graph.connection.offline },
+                "Offline".takeIf { !app.graph.connection.network },
                 entries.count { it.done }.takeIf { it > 0 }?.let { countLabel(it, "title") },
                 "${formatBytes(downloads.usedBytes())} on ${thisDevice()}",
                 "${formatBytes(downloads.freeBytes())} free",
@@ -144,7 +143,6 @@ private fun DownloadRow(e: DownloadEntry, modifier: Modifier, onMore: () -> Unit
     val title = if (it.type == "Episode") it.seriesName ?: it.name else it.name
     val line = downloadLine(e, app.graph.downloads.perSecond)
     val sub = if (it.type == "Episode") listOf(episodeLabel(it), it.name).filter { s -> s.isNotEmpty() }.joinToString(" · ") else it.productionYear?.toString()
-    val watched = (progressPct(it) / 100).toFloat()
     Pressable(
         onClick = { if (e.done) nav.play(it) else onMore() },
         label = listOfNotNull(title, sub, line).joinToString(", "),
@@ -162,9 +160,9 @@ private fun DownloadRow(e: DownloadEntry, modifier: Modifier, onMore: () -> Unit
                 // Without artwork the picture stays blank: the title is right beside it.
                 Artwork(art, Modifier.fillMaxSize(), wide = true, fallback = "")
                 if (e.done) {
-                    Box(Modifier.matchParentSize().clip(MqShape.art)) { FootLine(watched) }
+                    ArtMarks(it, Modifier.clip(MqShape.art))
                     Box(Modifier.align(Alignment.Center).size(MqSize.ctlHSm).background(PlayFill, MqShape.full), contentAlignment = Alignment.Center) {
-                        Icon(painterResource(if (e.played) R.drawable.ic_check else R.drawable.ic_play), contentDescription = null, tint = Color.White, modifier = Modifier.size(if (e.played) 16.dp else 18.dp))
+                        Icon(painterResource(R.drawable.ic_play), contentDescription = null, tint = Color.White, modifier = Modifier.size(18.dp))
                     }
                 }
             }
@@ -253,7 +251,7 @@ fun OfflineNote(saved: Int, onRetry: () -> Unit) {
     val nav = LocalNav.current
     Column(Modifier.widthIn(max = 640.dp)) {
         Text(
-            if (app.graph.connection.offline) "You’re offline" else "Can’t reach your server",
+            if (app.graph.connection.network) "Can’t reach your server" else "You’re offline",
             color = MqColor.text, style = MaterialTheme.typography.headlineMedium, modifier = Modifier.semantics { heading() },
         )
         Text(

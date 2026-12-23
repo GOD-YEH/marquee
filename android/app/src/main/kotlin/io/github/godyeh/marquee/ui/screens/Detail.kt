@@ -104,6 +104,7 @@ import io.github.godyeh.marquee.ui.components.TitleLogo
 import io.github.godyeh.marquee.ui.components.ValueRow
 import io.github.godyeh.marquee.ui.components.WatchedButton
 import io.github.godyeh.marquee.ui.components.nameGap
+import io.github.godyeh.marquee.ui.components.rowGap
 import io.github.godyeh.marquee.ui.components.titleFacts
 import io.github.godyeh.marquee.ui.components.topShade
 import io.github.godyeh.marquee.ui.flies
@@ -200,12 +201,15 @@ fun DetailScreen(id: String, seasonId: String?) {
                 translationY = (1f - flight.body) * 12.dp.toPx()
             },
         ) {
-            item("head", contentType = "head") { DetailHead(it, whole, shown.saved, places) { nameEnd.floatValue = it } }
+            item("head", contentType = "head") { DetailHead(it, !whole && load.loading, shown.saved, places) { nameEnd.floatValue = it } }
             val failed = load.error
             if (!whole && failed != null) {
-                item("failed") { Box(Modifier.padding(horizontal = layout.pad)) { ErrorBox("Couldn’t load everything about this title", failed, load::reload) } }
+                // One message for the whole page, and one button that tries all of it again.
+                item("failed") {
+                    Box(Modifier.padding(horizontal = layout.pad).padding(bottom = rowGap())) { ErrorBox("Couldn’t load everything about this title", failed, app::reload) }
+                }
             }
-            if (seasons != null) seasons(seasons)
+            if (seasons != null) seasons(seasons, quiet = !whole)
             if (!shown.saved) {
                 if (it.type == "Episode") item("season") { SameSeason(it) }
                 if (whole) {
@@ -214,7 +218,7 @@ fun DetailScreen(id: String, seasonId: String?) {
                 } else if (load.loading) {
                     item("cast") { SkeletonPeople() }
                 }
-                if (it.type == "Movie" || it.type == "Series") item("similar") { Similar(it.id) }
+                if (it.type == "Movie" || it.type == "Series") item("similar") { Similar(it.id, quiet = !whole) }
             }
         }
     }
@@ -243,10 +247,10 @@ private fun Backdrop(it: Item, saved: Boolean, flight: Flight, height: Dp, gone:
             .height(height)
             // Past its own height it's out of sight, however far the page has gone.
             .offset { IntOffset(0, -gone().coerceAtMost(height.toPx()).toInt()) }
-            .clipToBounds()
             .clearAndSetSemantics {},
     ) {
-        Box(Modifier.fillMaxSize().flies(flight)) {
+        // Cut off at its own edges, wherever it is: on its way from a card further down it's outside its place here.
+        Box(Modifier.fillMaxSize().flies(flight).clipToBounds()) {
             Box(
                 Modifier.fillMaxSize().graphicsLayer {
                     val p = if (reduced) 0f else (gone() / far).coerceIn(0f, 1f)
@@ -319,7 +323,7 @@ private fun rememberTracks(it: Item, source: MediaSource?): Tracks {
 
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
-private fun DetailHead(given: Item, whole: Boolean, saved: Boolean, places: DetailPlaces, onNameEnd: (Float) -> Unit) {
+private fun DetailHead(given: Item, more: Boolean, saved: Boolean, places: DetailPlaces, onNameEnd: (Float) -> Unit) {
     val app = LocalApp.current
     val jf = LocalJf.current
     val nav = LocalNav.current
@@ -340,7 +344,7 @@ private fun DetailHead(given: Item, whole: Boolean, saved: Boolean, places: Deta
     // For a show, Play plays the episode it's up to, and says which.
     val next = if (it.type == "Series") rememberLoad("detail.next", it.id, kept = true) { jf.nextEpisode(it.id) }.data?.let { n -> app.titles.current(n) } else null
     // Room for what's still on its way, so nothing moves when it comes.
-    val waits = video && !whole
+    val waits = video && more
 
     val head = remember { arrayOfNulls<LayoutCoordinates>(1) }
     Column(
@@ -492,12 +496,12 @@ private fun DownloadButton(it: Item, sourceId: String?, modifier: Modifier, wide
 }
 
 @Composable
-private fun Similar(id: String) {
+private fun Similar(id: String, quiet: Boolean) {
     val jf = LocalJf.current
     val sim = rememberLoad("similar", id, refresh = 0, kept = true) { jf.similar(id).items }
     val e = sim.error
     if (sim.data == null && e != null) {
-        Box(Modifier.padding(horizontal = LocalMqLayout.current.pad)) { ErrorBox("Couldn’t load more like this", e, sim::reload) }
+        if (!quiet) Box(Modifier.padding(horizontal = LocalMqLayout.current.pad)) { ErrorBox("Couldn’t load more like this", e, sim::reload) }
         return
     }
     Arrives(sim.data != null, waiting = { SkeletonRow("More Like This") }) { CardRow("More Like This", sim.data.orEmpty()) }

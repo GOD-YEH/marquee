@@ -1,13 +1,8 @@
 package io.github.godyeh.marquee.ui
 
 import androidx.annotation.DrawableRes
-import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.core.animateFloatAsState
-import androidx.compose.animation.fadeIn
-import androidx.compose.animation.fadeOut
-import androidx.compose.animation.slideInVertically
-import androidx.compose.animation.slideOutVertically
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.interaction.collectIsFocusedAsState
 import androidx.compose.foundation.layout.Arrangement
@@ -48,6 +43,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.rememberTextMeasurer
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
+import androidx.compose.ui.unit.DpOffset
 import androidx.compose.ui.unit.TextUnit
 import androidx.compose.ui.unit.dp
 import androidx.navigation.NavBackStackEntry
@@ -105,16 +101,7 @@ fun TabBar(modifier: Modifier = Modifier) {
     val nav = LocalNav.current
     val entry by nav.controller.currentBackStackEntryAsState()
     val current = Tab.of(entry)
-    val reduced = LocalReducedMotion.current
-    val enter = fadeIn(MqMotion.arriving(MqMotion.base))
-    val exit = fadeOut(MqMotion.leaving())
-    AnimatedVisibility(
-        !WindowInsets.isImeVisible,
-        modifier,
-        enter = if (reduced) enter else enter + slideInVertically(MqMotion.arriving()) { it / 2 },
-        exit = if (reduced) exit else exit + slideOutVertically(MqMotion.leaving()) { it / 2 },
-        label = "tab bar",
-    ) {
+    Floats(!WindowInsets.isImeVisible, modifier, from = DpOffset(0.dp, TabBarHeight / 2), already = true) {
         BoxWithConstraints(
             Modifier
                 .windowInsetsPadding(WindowInsets.navigationBars)

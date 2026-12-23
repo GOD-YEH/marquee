@@ -1,5 +1,6 @@
 package io.github.godyeh.marquee.ui.components
 
+import androidx.compose.animation.EnterExitState
 import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.LinearEasing
 import androidx.compose.animation.core.animateDpAsState
@@ -77,6 +78,7 @@ import io.github.godyeh.marquee.ui.ArtSpot
 import io.github.godyeh.marquee.ui.LocalJf
 import io.github.godyeh.marquee.ui.LocalNav
 import io.github.godyeh.marquee.ui.LocalPage
+import io.github.godyeh.marquee.ui.LocalScreen
 import io.github.godyeh.marquee.ui.artSpot
 import io.github.godyeh.marquee.ui.drift
 import io.github.godyeh.marquee.ui.fade
@@ -185,6 +187,11 @@ private class Picks(private val scope: CoroutineScope, private val place: Mutabl
     fun settled() {
         old = null
     }
+
+    /** Leaves the one that's showing where it is, also when the next is being loaded. */
+    fun stay() {
+        turning?.cancel()
+    }
 }
 
 /** How high the picks are: most of the screen, and never so high that their buttons are off it. */
@@ -197,7 +204,10 @@ fun heroHeight(): Dp {
 
 /** How far up the page's rows start into the picks, where their shade has turned into the page. */
 @Composable
-fun heroOverlap(): Dp = heroHeight() * if (LocalMqLayout.current.compact) 0.05f else 0.09f
+fun heroOverlap(): Dp = heroHeight() * heroFoot()
+
+@Composable
+private fun heroFoot() = if (LocalMqLayout.current.compact) 0.05f else 0.09f
 
 /**
  * The picks at the top of Home (components/Hero.tsx), each for 9 seconds. The lit dot fills up as the
@@ -222,9 +232,12 @@ fun Hero(items: List<Item>, height: Dp, scrolled: () -> Float, modifier: Modifie
     var touched by remember { mutableStateOf(false) }
     val heightPx = with(density) { height.toPx() }
     val away by remember(heightPx) { derivedStateOf { scrolled() > 0.7f * heightPx } }
+    // A title opened from here comes back to the pick it was on, so that doesn't change while the page goes.
+    val leaving = LocalScreen.current?.transition?.targetState == EnterExitState.PostExit
 
-    LaunchedEffect(now.id, touched, away, reduced, n) {
-        if (n < 2 || reduced || touched || away) return@LaunchedEffect
+    LaunchedEffect(leaving) { if (leaving) picks.stay() }
+    LaunchedEffect(now.id, touched, away, leaving, reduced, n) {
+        if (n < 2 || reduced || touched || away || leaving) return@LaunchedEffect
         drift(picks.time, 1f, ((1f - picks.time) * STAY_MS).roundToInt()) { picks.time = it }
         picks.to(picks.at + 1)
     }
@@ -329,7 +342,7 @@ private fun HeroPicture(it: Item, first: Boolean, away: Boolean, onSpot: (ArtSpo
     }
     val jf = LocalJf.current
     val art = remember(jf, it) { jf.backdrop(it) }
-    val spot = rememberArtSpot(it.id, art, corner = 0.dp, banner = true) { zoom }
+    val spot = rememberArtSpot(it.id, art, corner = 0.dp, banner = true, foot = heroFoot()) { zoom }
     SideEffect { onSpot(spot) }
     Box(Modifier.fillMaxSize().artSpot(spot, LocalNav.current.carries).graphicsLayer { alpha = shown.value; clip = true }) {
         Artwork(

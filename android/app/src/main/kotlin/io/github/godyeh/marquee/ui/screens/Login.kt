@@ -65,6 +65,7 @@ import androidx.compose.ui.graphics.drawscope.translate
 import androidx.compose.ui.graphics.drawscope.withTransform
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.input.InputMode
+import androidx.compose.ui.layout.layout
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.platform.LocalInputModeManager
@@ -88,6 +89,7 @@ import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.em
+import androidx.compose.ui.unit.offset
 import io.github.godyeh.marquee.R
 import io.github.godyeh.marquee.core.ApiException
 import io.github.godyeh.marquee.core.PublicUser
@@ -114,6 +116,7 @@ import io.github.godyeh.marquee.ui.theme.MqMotion
 import io.github.godyeh.marquee.ui.theme.MqShape
 import io.github.godyeh.marquee.ui.theme.MqSpace
 import io.github.godyeh.marquee.ui.theme.MqType
+import io.github.godyeh.marquee.ui.theme.even
 import io.github.godyeh.marquee.ui.theme.thisDevice
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.delay
@@ -314,7 +317,7 @@ fun LoginScreen(given: Relogin?) {
                 Spacer(Modifier.height(MqSpace.sp6))
                 AnimatedContent(step, Modifier.fillMaxWidth(), transitionSpec = stepping(), contentAlignment = Alignment.TopCenter, label = "sign-in step") { at ->
                     Column(
-                        Modifier.fillMaxWidth().animateContentSize(MqMotion.arriving(MqMotion.base)),
+                        Modifier.fillMaxWidth().grows(),
                         verticalArrangement = Arrangement.spacedBy(MqSpace.sp3), horizontalAlignment = Alignment.CenterHorizontally,
                     ) {
                         val where = listOf(serverName, server.replace(Regex("^https?://"), "")).filter { it.isNotEmpty() }.joinToString(" · ")
@@ -406,7 +409,7 @@ fun LoginScreen(given: Relogin?) {
                                         withStyle(SpanStyle(color = MqColor.text, fontWeight = FontWeight.SemiBold)) { append("Quick Connect") }
                                         append(" and enter this code:")
                                     },
-                                    color = MqColor.text2, style = MaterialTheme.typography.bodyLarge, textAlign = TextAlign.Center, modifier = Modifier.padding(bottom = MqSpace.sp2),
+                                    color = MqColor.text2, style = MaterialTheme.typography.bodyLarge.even(), textAlign = TextAlign.Center, modifier = Modifier.padding(bottom = MqSpace.sp2),
                                 )
                                 val c = quick
                                 if (c != null) {
@@ -433,6 +436,18 @@ private val FACE = 84.dp
 /** How much room each person has: three beside each other on most phones. */
 @Composable
 private fun tileWidth(): Dp = if (LocalMqLayout.current.compact) 100.dp else 108.dp
+
+/**
+ * What's in it changes its height smoothly. animateContentSize cuts off what's outside its content, so it
+ * gets a little more room all round: the rings around the fields and buttons are there.
+ */
+private fun Modifier.grows() = layout { inside, space ->
+    val o = RING_ROOM.roundToPx()
+    val p = inside.measure(space.offset(2 * o, 2 * o))
+    layout(p.width - 2 * o, p.height - 2 * o) { p.place(-o, -o) }
+}.animateContentSize(MqMotion.arriving(MqMotion.base)).padding(RING_ROOM)
+
+private val RING_ROOM = 5.dp
 
 /** From one step to the next, like screens: one goes out and the other comes in, while the card changes size around them. */
 @Composable
@@ -496,10 +511,12 @@ private fun Glow() {
                 compositingStrategy = CompositingStrategy.ModulateAlpha
             }
             .drawBehind {
-                // Ovals as wide and high as the window asks for: circles, stretched.
+                // Ovals as wide and high as the window asks for: circles, stretched. Not narrower than they'd be
+                // in one of 733 dp, or they'd be a column on a phone.
+                val width = maxOf(size.width, 733.dp.toPx())
                 fun light(brush: Brush, y: Float, wide: Float, high: Float) = withTransform({
                     translate(size.width / 2, size.height * y)
-                    scale(size.width * wide / 1000f, size.height * high / 1000f, Offset.Zero)
+                    scale(width * wide / 1000f, size.height * high / 1000f, Offset.Zero)
                 }) { drawCircle(brush, 1000f, Offset.Zero) }
                 light(lights[0], -0.032f, 0.294f, 0.403f)
                 light(lights[1], -0.088f, 0.55f, 0.6f)
@@ -513,12 +530,12 @@ private fun Title(text: String, under: String) = Column(
     Modifier.padding(bottom = MqSpace.sp2), horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(MqSpace.sp1),
 ) {
     Text(text, style = MaterialTheme.typography.displaySmall, color = MqColor.text, textAlign = TextAlign.Center, modifier = Modifier.semantics { heading() })
-    if (under.isNotEmpty()) Text(under, style = MaterialTheme.typography.bodyLarge, color = MqColor.muted, textAlign = TextAlign.Center)
+    if (under.isNotEmpty()) Text(under, style = MaterialTheme.typography.bodyLarge.even(), color = MqColor.muted, textAlign = TextAlign.Center)
 }
 
 @Composable
 private fun Notice(text: String) = Text(
-    text, style = MaterialTheme.typography.bodySmall.copy(lineHeight = 1.45.em), color = MqColor.text, textAlign = TextAlign.Center,
+    text, style = MaterialTheme.typography.bodySmall.copy(lineHeight = 1.45.em).even(), color = MqColor.text, textAlign = TextAlign.Center,
     modifier = Modifier
         .fillMaxWidth()
         .background(MqColor.accentSoft, MqShape.art)
@@ -529,7 +546,7 @@ private fun Notice(text: String) = Text(
 private fun FormError(err: String) {
     if (err.isEmpty()) return
     Text(
-        err, color = MqColor.danger, style = MaterialTheme.typography.bodySmall.copy(lineHeight = 1.45.em), textAlign = TextAlign.Center,
+        err, color = MqColor.danger, style = MaterialTheme.typography.bodySmall.copy(lineHeight = 1.45.em).even(), textAlign = TextAlign.Center,
         modifier = Modifier.fillMaxWidth().semantics { liveRegion = LiveRegionMode.Assertive },
     )
 }
