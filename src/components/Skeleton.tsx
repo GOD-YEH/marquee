@@ -1,4 +1,5 @@
 import type { CardVariant } from './Card';
+import { RowHead } from './Row';
 
 /** Grey stand-ins for cards while they load, so the layout doesn't jump when they arrive. */
 export function SkeletonCard({ variant = 'poster' }: { variant?: CardVariant }) {
@@ -41,9 +42,7 @@ export function SkeletonGrid({ count = 24 }: { count?: number }) {
 export function SkeletonPeople({ count = 10 }: { count?: number }) {
   return (
     <section className="row" aria-hidden="true">
-      <div className="row-head">
-        <h2>Cast &amp; Crew</h2>
-      </div>
+      <RowHead title="Cast & Crew" />
       <div className="row-scroll people">
         {Array.from({ length: count }, (_, i) => (
           <div className="person" key={i}>
@@ -66,7 +65,7 @@ export function SkeletonDetail() {
           <div className="skel skel-line" style={{ width: 260 }} />
           <div className="skel skel-line" style={{ width: '90%', marginTop: 'var(--sp-5)' }} />
           <div className="skel skel-line" style={{ width: '70%' }} />
-          <div className="skel-actions">
+          <div className="btns">
             <div className="skel skel-btn" />
             <div className="skel skel-btn round" />
             <div className="skel skel-btn round" />

@@ -26,7 +26,7 @@ import { followDownloads } from './downloads';
 import { clearSearches } from './recent';
 import { clearKept, keep, recall } from './kept';
 import { useExit, useHeld } from './motion';
-import { routeKey, useNavigation } from './navigation';
+import { isTab, routeKey, useNavigation } from './navigation';
 import { IS_MAC_APP, IS_WEB } from './platform';
 import { usePlay } from './play';
 import { onReach } from './reach';
@@ -325,7 +325,7 @@ function SignedIn({ session, onSignOut, onExpired }: { session: Session; onSignO
       if (e.defaultPrevented || document.documentElement.classList.contains('player-open')) return;
       const el = e.target as HTMLElement;
       const field = el?.tagName === 'INPUT' || el?.tagName === 'TEXTAREA';
-      const typing = field || el?.tagName === 'SELECT' || el?.isContentEditable;
+      const typing = field || el?.isContentEditable;
       const mod = (e.ctrlKey || e.metaKey) && !e.altKey;
       // Ctrl+F (Cmd+F on Mac) opens Search from anywhere, and Ctrl+, Settings, as in most desktop apps.
       if (mod && e.key.toLowerCase() === 'f') find();
@@ -384,7 +384,7 @@ const Screen = memo(function Screen({ route: r, top }: { route: Route; top: bool
   const fresh = useRef(true);
   if (!top) fresh.current = false;
   return (
-    <main className={fresh.current ? 'screen fresh' : 'screen'} hidden={!top} tabIndex={-1}>
+    <main className={fresh.current ? 'screen fresh' : 'screen'} data-tab={(isTab(r) && r.name !== 'home') || undefined} hidden={!top} tabIndex={-1}>
       <Opened.Provider value={opened}>
         <Shown.Provider value={top}>
           <ErrorBoundary title="This screen couldn’t be shown." className="page">

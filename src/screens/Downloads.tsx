@@ -66,7 +66,7 @@ export default function Downloads() {
       <div className="page-head">
         <div>
           <h1>Downloads</h1>
-          {sub && <div className="muted">{sub}</div>}
+          {sub && <div className="page-count">{sub}</div>}
         </div>
         {entries.length > 0 && (
           <button className="btn glass sm" onClick={() => showDownloads()} title={d.folder}>
@@ -80,7 +80,7 @@ export default function Downloads() {
           title="No downloads yet"
           text="Download movies and episodes from their pages to watch them without a connection."
           action={
-            <button className="btn glass sm" onClick={() => place({ name: 'libraries' })}>
+            <button className="btn glass" onClick={() => place({ name: 'libraries' })}>
               Browse Libraries
             </button>
           }

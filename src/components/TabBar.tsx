@@ -15,21 +15,24 @@ const TABS: { route: Route; label: string; icon: ReactNode }[] = [
 
 /**
  * The tab bar (STANDARDS §7): on a phone-sized window, the places you switch between sit at the
- * bottom, in reach of a thumb, in the player dock's glass. The lit pill glides to the tab you pick.
- * Hidden on wider windows (styles.css), where the header has them.
+ * bottom, in reach of a thumb. The lit pill glides to the tab you pick, and the page fades out behind
+ * the bar. Hidden on wider windows (styles.css), where the header has them.
  */
 export default function TabBar({ stack }: { stack: Route[] }) {
   const { place } = useApp();
   const at = Math.max(0, TABS.findIndex((t) => t.route.name === stack[tabAt(stack)].name));
   return (
-    <nav className="tabbar" aria-label="Places">
-      <span className="tabbar-pill" aria-hidden="true" style={{ '--n': TABS.length, '--i': at } as CSSProperties} />
-      {TABS.map((t, i) => (
-        <button key={t.label} className={i === at ? 'on' : ''} aria-current={i === at ? 'page' : undefined} onClick={() => place(t.route)}>
-          {t.icon}
-          <span>{t.label}</span>
-        </button>
-      ))}
-    </nav>
+    <>
+      <div className="tabbar-fade" aria-hidden="true" />
+      <nav className="tabbar glassy" aria-label="Places">
+        <span className="tabbar-pill" aria-hidden="true" style={{ '--n': TABS.length, '--i': at } as CSSProperties} />
+        {TABS.map((t, i) => (
+          <button key={t.label} className={i === at ? 'on' : ''} aria-current={i === at ? 'page' : undefined} onClick={() => place(t.route)}>
+            {t.icon}
+            <span>{t.label}</span>
+          </button>
+        ))}
+      </nav>
+    </>
   );
 }

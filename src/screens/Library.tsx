@@ -6,7 +6,8 @@ import { SkeletonGrid } from '../components/Skeleton';
 import Empty from '../components/Empty';
 import Grid, { type GridHandle } from '../components/Grid';
 import Letters, { letterOf } from '../components/Letters';
-import { LibrariesIcon, ShuffleIcon } from '../components/Icons';
+import Picker from '../components/Picker';
+import { LibrariesIcon, ShuffleIcon, SortIcon } from '../components/Icons';
 import { useSwap } from '../motion';
 
 /** Titles come this many at a time, the ones in view first. */
@@ -205,37 +206,24 @@ export default function Library({ id, title, collectionType }: { id: string; tit
       <div className="page-head">
         <div>
           <h1>{title}</h1>
-          <div className="muted page-count">{list && (random && list.of > total ? `${number(total)} of ${countLabel(list.of)}, picked at random` : countLabel(total))}</div>
+          <div className="page-count">{list && (random && list.of > total ? `${number(total)} of ${countLabel(list.of)}, picked at random` : countLabel(total))}</div>
         </div>
         <div className="filters">
           {random && (
-            <button className="btn glass" onClick={() => setShuffles((n) => n + 1)}>
+            <button className="btn glass sm" onClick={() => setShuffles((n) => n + 1)}>
               <ShuffleIcon size={18} /> Shuffle Again
             </button>
           )}
           {!isFolder && !!genres.data?.length && (
-            <select value={genre} onChange={(e) => setGenre(e.target.value)} aria-label="Genre">
-              <option value="">All Genres</option>
-              {genres.data.map((g) => (
-                <option key={g} value={g}>
-                  {g}
-                </option>
-              ))}
-            </select>
+            <Picker label="Genre" value={genre} onChange={setGenre} choices={[{ value: '', label: 'All Genres' }, ...genres.data.map((g) => ({ value: g, label: g }))]} />
           )}
-          <select value={sort} onChange={(e) => setSort(Number(e.target.value))} aria-label="Sort by">
-            {SORTS.map((s, i) => (
-              <option key={s.label} value={i}>
-                {s.label}
-              </option>
-            ))}
-          </select>
+          <Picker icon={<SortIcon size={16} />} label="Sort By" value={sort} onChange={setSort} choices={SORTS.map((s, i) => ({ value: i, label: s.label }))} />
           <button className={`chip ${unwatched ? 'on' : ''}`} aria-pressed={unwatched} onClick={() => setUnwatched((u) => !u)}>
             Unwatched
           </button>
         </div>
       </div>
-      {!list && (failed ? <ErrorBox title="Couldn’t load this library." detail={failed} onRetry={retry} /> : <SkeletonGrid />)}
+      {!list && (failed ? <ErrorBox whole title="Couldn’t load this library" detail={failed} onRetry={retry} /> : <SkeletonGrid />)}
       {list && total > 0 && (
         <div ref={area} className={`waits ${stale ? 'stale' : ''}`}>
           <Grid key={list.params} total={total} at={at} onRange={onRange} onTop={byTitle ? onTop : undefined} handle={grid} />
@@ -249,7 +237,7 @@ export default function Library({ id, title, collectionType }: { id: string; tit
             text="Clear them to see everything in this library."
             action={
               <button
-                className="btn glass sm"
+                className="btn glass"
                 onClick={() => {
                   setUnwatched(false);
                   setGenre('');
@@ -266,7 +254,7 @@ export default function Library({ id, title, collectionType }: { id: string; tit
       {/* A part that fails says so where you are, and is asked for again from there. */}
       {list && failed && (
         <div className="grid-error">
-          <ErrorBox title="Couldn’t load more." detail={failed} onRetry={retry} />
+          <ErrorBox title="Couldn’t load more" detail={failed} onRetry={retry} />
         </div>
       )}
       {byTitle && !stale && <Letters current={letter} onPick={pick} />}

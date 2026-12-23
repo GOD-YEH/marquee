@@ -9,6 +9,8 @@ import { learn } from '../titles';
 export type { Session };
 
 export interface UserData {
+  /** How much of it has been watched: for a show, of its episodes. */
+  PlayedPercentage?: number;
   PlaybackPositionTicks?: number;
   Played?: boolean;
   IsFavorite?: boolean;
@@ -333,6 +335,11 @@ export class Jellyfin {
     return request(this.s.server, '/Sessions/Logout', this.s.token, { method: 'POST' }).catch(() => undefined);
   }
 
+  /** Who's signed in, with their picture. */
+  me() {
+    return this.get<PublicUser>('/Users/Me');
+  }
+
   views() {
     return this.get<ItemsResult>('/UserViews', { userId: this.s.userId });
   }
@@ -610,6 +617,12 @@ export function itemLabel(it: Item) {
   return show ? `${show} · ${it.Name}` : it.Name;
 }
 
+/** How its picture is coded, for the line about the file: "HEVC". */
+export function codecOf(src?: MediaSource) {
+  const codec = src?.MediaStreams?.find((s) => s.Type === 'Video')?.Codec;
+  return codec ? codecName(codec) : '';
+}
+
 /** Quality badges (4K, HDR, Dolby Vision, Atmos, 5.1 ...) for a media source. */
 export function mediaBadges(src?: MediaSource): string[] {
   if (!src?.MediaStreams) return [];
@@ -625,7 +638,6 @@ export function mediaBadges(src?: MediaSource): string[] {
   if (range.includes('DOVI')) out.push('Dolby Vision');
   else if (range.includes('HDR10PLUS')) out.push('HDR10+');
   else if (range.includes('HDR') || range.includes('HLG') || range.includes('PQ')) out.push('HDR');
-  if (v?.Codec) out.push(codecName(v.Codec));
   const a = src.MediaStreams.find((s) => s.Type === 'Audio' && (s.IsDefault ?? true)) || src.MediaStreams.find((s) => s.Type === 'Audio');
   if (a) {
     const t = `${a.DisplayTitle || ''} ${a.Profile || ''}`.toLowerCase();

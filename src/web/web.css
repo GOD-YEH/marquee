@@ -6,8 +6,6 @@
 .web-player {
   position: fixed;
   inset: 0;
-  /* As wide as the window from the start, the scroll bar's place included. */
-  right: calc(-1 * var(--bar, 0px));
   z-index: 1000;
   background: #000;
   overflow: hidden;
@@ -154,17 +152,6 @@
 html.player-open,
 html.player-open body {
   overflow: hidden;
-}
-/* Nothing is ever painted in the place kept for a scroll bar (--bar). It's the player's as soon as the
-   page behind is out of sight, which then keeps its width and so its layout (PlayerHost.tsx). */
-html.player-covers {
-  scrollbar-gutter: auto;
-}
-html.player-covers body {
-  padding-right: var(--bar);
-}
-html.player-covers .web-player {
-  right: 0;
 }
 
 @media (prefers-reduced-motion: reduce) {

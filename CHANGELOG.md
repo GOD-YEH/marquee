@@ -6,7 +6,22 @@ Releases are on [GitHub Releases](https://github.com/GOD-YEH/marquee/releases): 
 
 ## [Unreleased]
 
-Nothing yet.
+One look for all four apps: calmer, with the pictures first.
+
+### Changed
+
+- **Pictures go to every edge** of the window, brighter than before, and are shaded only where words sit on them. A title's page takes on a little of its artwork's colour.
+- **What stays on screen floats** as one kind of rounded glass: the groups in the header, the bar at the bottom of a phone, menus and notes. The bar across the top is gone, and pages fade out behind it.
+- **A title's page** has its facts on one line, and Resume shows how far you are. An episode's page has the rest of its season under it.
+- **Lists to choose from** (sound, subtitles, genre, order) are Marquee's own now, the same on every system.
+- **Settings** are in groups, with words on the left and switches on the right.
+- **Search** offers what you haven't watched before you type.
+- **Cards** show a small Play and a button for the menu when the pointer is on them.
+
+### Fixed
+
+- A page that couldn't be loaded says so in the middle of the page, instead of in a box at the top of an empty one.
+- The scroll bar on Windows, and on a Mac with a mouse, no longer leaves an empty strip beside the pictures.
 
 ## [0.7.0] - 2026-12-23
 

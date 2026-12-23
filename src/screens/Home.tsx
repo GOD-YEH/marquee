@@ -3,7 +3,7 @@ import { useApp, useAsync, useNow, useRefreshWhenShown, useTitle } from '../ctx'
 import type { Item } from '../api/jellyfin';
 import Hero, { SkeletonHero } from '../components/Hero';
 import LibraryTiles, { SkeletonTiles } from '../components/LibraryTiles';
-import Row from '../components/Row';
+import Row, { RowHead } from '../components/Row';
 import ErrorBox from '../components/ErrorBox';
 import Empty from '../components/Empty';
 import { SkeletonRow } from '../components/Skeleton';
@@ -49,7 +49,7 @@ export default function Home() {
           (saved > 0 ? (
             <OfflineNote saved={saved} onRetry={retry} />
           ) : (
-            <ErrorBox title={resume.data ? 'Couldn’t reach your server. This is from last time.' : 'Couldn’t load your library.'} detail={failed} onRetry={retry} />
+            <ErrorBox title={resume.data ? 'Couldn’t reach your server' : 'Couldn’t load your library'} detail={resume.data ? `This is from last time. ${failed}` : failed} onRetry={retry} />
           ))}
         {!resume.data && resume.loading ? (
           <SkeletonRow title="Continue Watching" variant="landscape" count={6} />
@@ -60,9 +60,7 @@ export default function Home() {
         {views.status === 'loading' && <SkeletonRow />}
         {!nothing && !(views.status === 'error') && (
           <section className="row">
-            <div className="row-head">
-              <h2>Libraries</h2>
-            </div>
+            <RowHead title="Libraries" />
             {views.status === 'loading' ? <SkeletonTiles /> : <LibraryTiles libs={views.items} />}
           </section>
         )}
@@ -72,7 +70,7 @@ export default function Home() {
             title="No movies or shows yet"
             text="Libraries of movies, shows and other videos on your server show up here."
             action={
-              <button className="btn glass sm" onClick={retry}>
+              <button className="btn glass" onClick={retry}>
                 Check Again
               </button>
             }
@@ -89,19 +87,9 @@ function Latest({ view, quiet }: { view: Item; quiet: boolean }) {
   const refreshKey = useRefreshWhenShown();
   const latest = useKept(`latest.${view.Id}`, () => jf.latest(view.Id), [jf, view.Id, refreshKey]);
   const title = `Recently Added in ${view.Name}`;
-  if (latest.error) return quiet ? null : <ErrorBox title={`Couldn’t load what’s new in ${view.Name}.`} detail={latest.error} onRetry={latest.reload} />;
+  if (latest.error) return quiet ? null : <ErrorBox title={`Couldn’t load what’s new in ${view.Name}`} detail={latest.error} onRetry={latest.reload} />;
   if (!latest.data) return <SkeletonRow title={title} />;
-  return (
-    <Row
-      title={title}
-      items={latest.data}
-      action={
-        <button className="btn link small" onClick={() => go({ name: 'library', id: view.Id, title: view.Name, collectionType: view.CollectionType })}>
-          See All
-        </button>
-      }
-    />
-  );
+  return <Row title={title} items={latest.data} onOpen={() => go({ name: 'library', id: view.Id, title: view.Name, collectionType: view.CollectionType })} />;
 }
 
 /**

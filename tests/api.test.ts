@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { authHeader, cardLines, countLabel, episodeLabel, findServer, formatDate, formatRuntime, itemLabel, Jellyfin, login, mediaBadges, progressPct, quickConnectStart, remaining, serverCandidates, setDeviceId, setDeviceName, yearOf, type Item } from '../src/api/jellyfin';
+import { authHeader, cardLines, codecOf, countLabel, episodeLabel, findServer, formatDate, formatRuntime, itemLabel, Jellyfin, login, mediaBadges, progressPct, quickConnectStart, remaining, serverCandidates, setDeviceId, setDeviceName, yearOf, type Item } from '../src/api/jellyfin';
 import { onReach } from '../src/reach';
 import { json, serve } from './support/server';
 
@@ -51,10 +51,13 @@ test('badges', () => {
   const src = (video: object, ...rest: object[]) => ({ MediaStreams: [{ Type: 'Video', ...video }, ...rest] }) as any;
   assert.deepEqual(
     mediaBadges(src({ Width: 3840, Codec: 'hevc', VideoRangeType: 'DOVIWithHDR10' }, { Type: 'Audio', Codec: 'truehd', Profile: 'Dolby TrueHD + Dolby Atmos', Channels: 8 }, { Type: 'Subtitle' })),
-    ['4K', 'Dolby Vision', 'HEVC', 'Atmos', '7.1', 'CC'],
+    ['4K', 'Dolby Vision', 'Atmos', '7.1', 'CC'],
   );
-  assert.deepEqual(mediaBadges(src({ Width: 1920, Codec: 'h264', VideoRange: 'SDR' }, { Type: 'Audio', Codec: 'aac', Channels: 2 })), ['1080p', 'H.264', 'AAC', 'Stereo']);
+  assert.deepEqual(mediaBadges(src({ Width: 1920, Codec: 'h264', VideoRange: 'SDR' }, { Type: 'Audio', Codec: 'aac', Channels: 2 })), ['1080p', 'AAC', 'Stereo']);
   assert.deepEqual(mediaBadges(undefined), []);
+  // The codec is for the file's own line, not a badge.
+  assert.equal(codecOf(src({ Codec: 'hevc' })), 'HEVC');
+  assert.equal(codecOf(src({ Codec: 'h264' })), 'H.264');
 });
 
 test('the addresses tried for what was typed', () => {

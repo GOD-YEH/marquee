@@ -1,17 +1,25 @@
-import { useEffect, useLayoutEffect, useRef, useState, type ReactNode } from 'react';
+import { useEffect, useLayoutEffect, useRef, useState, type CSSProperties, type ReactNode } from 'react';
 import { useBackCloses } from '../back';
 
 /** How long a menu takes to leave (styles.css, .menu.leaving): keep it in the page that long, with useExit. */
 export const MENU_LEAVE_MS = 160;
 
+/** Room between a menu and the window's edge, and between it and the button it's under. */
+const EDGE = 8;
+const GAP = 6;
+/** Letters typed this soon after one another are one word. */
+const WORD_MS = 700;
+
 /**
- * An actions menu at a point in the window (STANDARDS §4), growing from there and kept inside the
- * window; on a phone, a sheet at the bottom. The first item has the focus, the arrow keys move, and Esc,
- * Tab, Back, a click elsewhere, scrolling, resizing or leaving the window closes it.
+ * A menu (STANDARDS §4), growing from a point in the window, or from the button it's `under`, and kept
+ * inside the window; on a phone, a sheet at the bottom. The first item has the focus, or the one that's
+ * ticked. The arrow keys move, and so do letters, to what starts with them. Esc, Tab, Back, a click
+ * elsewhere, scrolling, resizing or leaving the window closes it.
  */
 export default function Menu({
   x,
   y,
+  under,
   label,
   leaving,
   onClose,
@@ -19,6 +27,8 @@ export default function Menu({
 }: {
   x: number;
   y: number;
+  /** The button it belongs to: at least as wide, and over it when there's more room there. */
+  under?: DOMRect;
   /** What it's for: the title's name. */
   label: string;
   leaving: boolean;
@@ -28,17 +38,28 @@ export default function Menu({
   const ref = useRef<HTMLDivElement>(null);
   // Where the focus was when the menu opened, to put it back.
   const opener = useRef(document.activeElement as HTMLElement | null);
-  const [pos, setPos] = useState({ left: x, top: y });
+  const [pos, setPos] = useState<CSSProperties>({ left: x, top: y });
+  const typed = useRef({ word: '', at: 0 });
 
   useLayoutEffect(() => {
     const el = ref.current;
     if (!el) return;
-    setPos({
-      left: Math.max(8, Math.min(x, window.innerWidth - el.offsetWidth - 8)),
-      top: Math.max(8, Math.min(y, window.innerHeight - el.offsetHeight - 8)),
-    });
-    el.querySelector<HTMLButtonElement>('button')?.focus({ preventScroll: true });
-  }, [x, y]);
+    const [w, h] = [el.offsetWidth, el.offsetHeight];
+    let [left, top] = [x, y];
+    let from = [x, y];
+    if (under) {
+      if (left + w > innerWidth - EDGE) left = under.right - w;
+      const over = top + h > innerHeight - EDGE && under.top > innerHeight - under.bottom;
+      if (over) top = under.top - GAP - h;
+      from = [under.left + under.width / 2, over ? under.top : under.bottom];
+    }
+    left = Math.max(EDGE, Math.min(left, innerWidth - w - EDGE));
+    top = Math.max(EDGE, Math.min(top, innerHeight - h - EDGE));
+    setPos({ left, top, transformOrigin: `${from[0] - left}px ${from[1] - top}px` });
+    const ticked = el.querySelector<HTMLButtonElement>('[aria-checked="true"]');
+    (ticked ?? el.querySelector('button'))?.focus({ preventScroll: true });
+    if (ticked) el.scrollTop = ticked.offsetTop - (el.clientHeight - ticked.offsetHeight) / 2;
+  }, [x, y, under]);
 
   useBackCloses(!leaving, onClose);
   useEffect(() => {
@@ -74,7 +95,17 @@ export default function Menu({
     else if (e.key === 'ArrowUp') items[(i - 1 + n) % n]?.focus();
     else if (e.key === 'Home') items[0]?.focus();
     else if (e.key === 'End') items[n - 1]?.focus();
-    else return;
+    else if (e.key.length === 1 && e.key !== ' ' && !e.ctrlKey && !e.metaKey && !e.altKey) {
+      const now = performance.now();
+      const word = (now - typed.current.at < WORD_MS ? typed.current.word : '') + e.key.toLowerCase();
+      typed.current = { word, at: now };
+      // The same letter again goes to the next one with it.
+      const again = word.length > 1 && [...word].every((c) => c === word[0]);
+      const from = again || word.length === 1 ? i + 1 : i;
+      const start = again ? word[0] : word;
+      const next = [...items.slice(from), ...items.slice(0, from)].find((b) => b.textContent!.trim().toLowerCase().startsWith(start));
+      next?.focus();
+    } else return;
     e.preventDefault();
   };
 
@@ -91,11 +122,11 @@ export default function Menu({
         }}
       />
       <div
-        className={`menu ${state}`}
+        className={`menu glassy thick ${state}`}
         role="menu"
         aria-label={label}
         ref={ref}
-        style={{ ...pos, transformOrigin: `${x - pos.left}px ${y - pos.top}px` }}
+        style={{ ...pos, minWidth: under && Math.max(180, under.width) }}
         onKeyDown={onKeyDown}
         onContextMenu={(e) => e.preventDefault()}
       >

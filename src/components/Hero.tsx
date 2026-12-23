@@ -3,7 +3,8 @@ import { formatRuntime, type Item } from '../api/jellyfin';
 import { useApp } from '../ctx';
 import { reducedMotion } from '../motion';
 import { useOpen } from './Card';
-import { PlayIcon, StarIcon } from './Icons';
+import Facts, { seasonsLabel, stars } from './Facts';
+import { PlayIcon } from './Icons';
 import Img from './Img';
 import Logo from './Logo';
 
@@ -101,20 +102,9 @@ export default function Hero({ items }: { items: Item[] }) {
       <div className="hero-shade" />
       {(old ? [old, now] : [now]).map((it) => (
         <div key={it.Id} className={`hero-body ${it === now ? 'on' : ''}`} aria-hidden={it !== now} {...(it !== now && { inert: '' })}>
-          <Logo src={jf.logo(it)} name={it.Name} className="hero-title" />
-          <div className="meta-line">
-            {it.CommunityRating ? (
-              <span className="rating">
-                <StarIcon /> {it.CommunityRating.toFixed(1)}
-              </span>
-            ) : null}
-            {it.ProductionYear && <span>{it.ProductionYear}</span>}
-            {it.OfficialRating && <span className="pill">{it.OfficialRating}</span>}
-            {it.Type === 'Movie' && it.RunTimeTicks ? <span>{formatRuntime(it.RunTimeTicks)}</span> : null}
-            {it.Type === 'Series' && it.ChildCount ? <span>{it.ChildCount === 1 ? '1 Season' : `${it.ChildCount} Seasons`}</span> : null}
-            {it.Genres?.slice(0, 3).map((g) => <span key={g}>{g}</span>)}
-          </div>
-          {it.Overview && <p className="hero-overview">{it.Overview}</p>}
+          <Logo src={jf.logo(it)} name={it.Name} />
+          <Facts of={[stars(it), it.ProductionYear, it.Type === 'Movie' ? formatRuntime(it.RunTimeTicks) : seasonsLabel(it), it.OfficialRating, it.Genres?.slice(0, 2).join(', ')]} />
+          {it.Overview && <p className="words">{it.Overview}</p>}
           <div className="btns">
             <button className="btn primary" onClick={() => play(it)}>
               <PlayIcon size={18} /> Play
@@ -151,7 +141,7 @@ export function SkeletonHero() {
         <div className="skel skel-line" style={{ width: 260 }} />
         <div className="skel skel-line" style={{ width: '90%', marginTop: 'var(--sp-5)' }} />
         <div className="skel skel-line" style={{ width: '70%' }} />
-        <div className="skel-actions">
+        <div className="btns">
           <div className="skel skel-btn" />
           <div className="skel skel-btn" />
         </div>

@@ -1,9 +1,10 @@
-// Settings > Player Keys: every player shortcut, each one changeable. Click a key and press the new
+// Settings > Keys in the Player: every player shortcut, each one changeable. Click a key and press the new
 // one; the plus adds another key for the same action. A key another action had moves over (and says
 // so). Esc and the media play/pause key stay as they are. Saved as the changes from the defaults
 // (Settings.playerKeys); the player reads them when it opens.
 import { useEffect, useRef, useState } from 'react';
 import { comboLabel, comboOf, FIXED_KEYS, PLAYER_ACTIONS, playerKeys, type KeyMap, type PlayerAction } from '../../electron/keys';
+import { Group, SetRow } from '../components/Group';
 import { CloseIcon, PlusIcon } from '../components/Icons';
 
 const MAC = typeof document !== 'undefined' && document.documentElement.classList.contains('platform-mac');
@@ -73,12 +74,13 @@ export default function PlayerKeys({ custom, onSave }: { custom?: KeyMap; onSave
   };
 
   return (
-    <section className="panel">
-      <div className="panel-head">
-        <h2>Player Keys</h2>
-        {changed && (
+    <Group
+      title="Keys in the Player"
+      note="Click a key to change it, then press the new one. Esc always steps back out of the player."
+      action={
+        changed && (
           <button
-            className="btn glass sm"
+            className="btn link"
             onClick={() => {
               setRec(null);
               setNote(null);
@@ -87,52 +89,43 @@ export default function PlayerKeys({ custom, onSave }: { custom?: KeyMap; onSave
           >
             Reset to Defaults
           </button>
-        )}
-      </div>
-      <p className="set-hint panel-intro">Click a key to change it, then press the new one. Esc always steps back out of the player.</p>
-      <div className="keys editable">
-        {PLAYER_ACTIONS.map((a) => {
-          const list = keys[a.id];
-          const recHere = rec?.action === a.id;
-          return (
-            <div key={a.id} className="key-row">
-              <div className="key-caps">
-                {list.map((k, i) =>
-                  recHere && rec.index === i ? (
-                    <span key={k} className="key-edit">
-                      <button className="key-cap recording" onClick={() => setRec(null)} aria-label={`Press the new key for ${a.label}, or Esc to cancel`}>
-                        Press a key…
-                      </button>
-                      <button className="key-remove" onClick={() => remove(a.id, i)} aria-label={`Remove ${comboLabel(k, MAC)} from ${a.label}`} title="Remove This Key">
-                        <CloseIcon size={14} />
-                      </button>
-                    </span>
-                  ) : (
-                    <button key={k} className="key-cap" onClick={() => setRec({ action: a.id, index: i })} aria-label={`${a.label}: ${comboLabel(k, MAC)}. Change`}>
-                      {comboLabel(k, MAC)}
-                    </button>
-                  ),
-                )}
-                {recHere && rec.index === -1 ? (
-                  <button className="key-cap recording" onClick={() => setRec(null)} aria-label={`Press a new key for ${a.label}, or Esc to cancel`}>
+        )
+      }
+    >
+      {PLAYER_ACTIONS.map((a) => {
+        const list = keys[a.id];
+        const recHere = rec?.action === a.id;
+        return (
+          <SetRow key={a.id} keys label={a.label} sub={note?.action === a.id && <span role="status">{note.text}</span>}>
+            {!recHere && list.length < MAX_KEYS && (
+              <button className="key quiet add" onClick={() => setRec({ action: a.id, index: -1 })} aria-label={`Add a key for ${a.label}`} title="Add a Key">
+                <PlusIcon size={14} />
+              </button>
+            )}
+            {list.map((k, i) =>
+              recHere && rec.index === i ? (
+                <span key={k} className="key-edit">
+                  <button className="key quiet" onClick={() => remove(a.id, i)} aria-label={`Remove ${comboLabel(k, MAC)} from ${a.label}`} title="Remove This Key">
+                    <CloseIcon size={14} />
+                  </button>
+                  <button className="key recording" onClick={() => setRec(null)} aria-label={`Press the new key for ${a.label}, or Esc to cancel`}>
                     Press a key…
                   </button>
-                ) : (
-                  list.length < MAX_KEYS && (
-                    <button className="key-add" onClick={() => setRec({ action: a.id, index: -1 })} aria-label={`Add a key for ${a.label}`} title="Add a Key">
-                      <PlusIcon size={14} />
-                    </button>
-                  )
-                )}
-              </div>
-              <span className="key-label">
-                {a.label}
-                {note?.action === a.id && <span className="set-hint key-note">{note.text}</span>}
-              </span>
-            </div>
-          );
-        })}
-      </div>
-    </section>
+                </span>
+              ) : (
+                <button key={k} className="key" onClick={() => setRec({ action: a.id, index: i })} aria-label={`${a.label}: ${comboLabel(k, MAC)}. Change`}>
+                  {comboLabel(k, MAC)}
+                </button>
+              ),
+            )}
+            {recHere && rec.index === -1 && (
+              <button className="key recording" onClick={() => setRec(null)} aria-label={`Press a new key for ${a.label}, or Esc to cancel`}>
+                Press a key…
+              </button>
+            )}
+          </SetRow>
+        );
+      })}
+    </Group>
   );
 }

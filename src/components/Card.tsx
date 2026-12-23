@@ -4,7 +4,7 @@ import { useApp } from '../ctx';
 import { isMenuKey, useMenuPress } from '../press';
 import { useCurrent } from '../titles';
 import Img from './Img';
-import { CheckIcon, PlayIcon } from './Icons';
+import { CheckIcon, MoreIcon, PlayIcon } from './Icons';
 
 export type CardVariant = 'poster' | 'landscape';
 
@@ -40,27 +40,31 @@ export function useOpen() {
   };
 }
 
-/** What sits on a title's artwork: the watched tick or how many are left, how far along it is, and Play under the pointer. */
+/**
+ * What sits on a title's artwork: the watched tick or how many are left, and how far along it is. Under
+ * the pointer, Play and the title's actions.
+ */
 export function ArtMarks({ item, onPlay }: { item: Item; onPlay?: () => void }) {
+  const { openMenu } = useApp();
   const pct = progressPct(item);
   const played = item.UserData?.Played;
   const left = item.UserData?.UnplayedItemCount;
   return (
     <>
       {played ? (
-        <span className="badge-check">
-          <CheckIcon size={14} />
+        <span className="badge seen">
+          <CheckIcon size={13} />
         </span>
       ) : (
-        !!left && <span className="badge-count">{left}</span>
+        !!left && <span className="badge">{left}</span>
       )}
       {pct > 0 && (
         <div className="progress">
           <div style={{ width: `${pct}%` }} />
         </div>
       )}
-      {onPlay && (
-        <div className="card-hover">
+      <div className="card-hover">
+        {onPlay ? (
           <button
             className="card-play"
             onClick={(e) => {
@@ -71,30 +75,61 @@ export function ArtMarks({ item, onPlay }: { item: Item; onPlay?: () => void }) 
             aria-label={`Play ${itemLabel(item)}`}
             tabIndex={-1}
           >
-            <PlayIcon size={22} />
+            <PlayIcon size={18} />
           </button>
-        </div>
-      )}
+        ) : (
+          <span />
+        )}
+        <button
+          className="card-more"
+          onClick={(e) => {
+            e.stopPropagation();
+            const r = e.currentTarget.getBoundingClientRect();
+            openMenu(item, r.left, r.bottom + 6);
+          }}
+          title="More"
+          aria-label={`More for ${itemLabel(item)}`}
+          tabIndex={-1}
+        >
+          <MoreIcon size={18} />
+        </button>
+      </div>
     </>
   );
 }
 
+export type CardLines = { title: string; sub: string };
+
 /** A title as a poster or a wide picture, with its name and one line under it. */
-export default memo(function Card({ item, variant = 'poster', playOnClick = false }: { item: Item; variant?: CardVariant; playOnClick?: boolean }) {
+export default memo(function Card({
+  item,
+  variant = 'poster',
+  playOnClick = false,
+  now = false,
+  lines,
+}: {
+  item: Item;
+  variant?: CardVariant;
+  playOnClick?: boolean;
+  /** The page it's on is this title's. */
+  now?: boolean;
+  lines?: (it: Item) => CardLines;
+}) {
   const { jf, play, openMenu } = useApp();
   const open = useOpen();
   const it = useCurrent(item);
   const wide = variant === 'landscape';
-  const { title, sub } = cardLines(it, wide);
+  const { title, sub } = lines?.(it) ?? cardLines(it, wide);
   const label = itemLabel(it);
   const activate = (el: HTMLElement) => (playOnClick ? play(it) : open(it, el.querySelector('.card-art')));
   const press = useMenuPress((x, y) => openMenu(it, x, y));
 
   return (
     <div
-      className={`card ${variant}`}
+      className={`card ${variant} ${now ? 'now' : ''}`}
       role="button"
       tabIndex={0}
+      aria-current={now || undefined}
       aria-label={[title, sub].filter(Boolean).join(', ')}
       aria-haspopup="menu"
       title={label}

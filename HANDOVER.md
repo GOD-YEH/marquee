@@ -2,7 +2,7 @@
 
 Where Marquee stands right now, for whoever picks it up next: you, or a Claude Code session on the other computer. Work moves between a Mac and a Windows PC, and this file is how each side knows what the other did. Read it first; update it before you stop (see [Keeping this file current](#keeping-this-file-current)).
 
-**Last updated:** 2026-12-23, on the Mac. 0.7.0, a full pass over all four apps, is released and installed on the Mac. Next: the next release in [Ideas for next](#ideas-for-next), and the few [Windows checks](#check-on-windows) that need a real PC whenever there is one.
+**Last updated:** 2026-12-23, on the Mac. 0.7.0 is released and installed on the Mac. A design pass over all four apps is under way on the branch `polish/design-pass` (see [Open work](#open-work)); it's to be released before 0.8. After it: [Ideas for next](#ideas-for-next), and the few [Windows checks](#check-on-windows) that need a real PC whenever there is one.
 
 ## Where things stand
 
@@ -17,7 +17,9 @@ None of it has been run against a real Jellyfin server from here: running a down
 
 ## Open work
 
-Nothing is half done. Known and left as they are:
+**The design pass** (`polish/design-pass`), to make every screen of every app one calm, consistent whole. Done: the pages on the web, Mac and Windows (`src/styles.css` is new, with `Tabs`, `Picker`, `Group`, `Facts`, `MarkButtons`, `Avatar` in `src/components` and the page's colour in `src/tone.ts`), and better stand-in artwork from the fake server. Still to do: the player's controls (`src/overlay`), Android, STANDARDS, and the class names in `tests/windows/check.mjs`.
+
+Known and left as they are:
 
 - With statistics on, the box covers the first letters of a very wide subtitle on a phone.
 - In a window half the screen wide with the settings sheet open, a line at the top of the picture runs under Close.
@@ -223,6 +225,7 @@ Keep this file about the present. Trim the log to the last 10 entries; git histo
 
 Newest first: date, computer, what was done, what's next.
 
+- **2026-12-23, Mac.** The user asked for one pass on consistency and beauty over the whole product before 0.8, with a free hand to redesign. On `polish/design-pass`: looked at every screen of every app, wrote down what was inconsistent (three kinds of bars, system drop-downs, dimmed pictures, thin rows, two-column settings, five greys, half-pixel type), and redesigned the pages of the web, Mac and Windows apps from the tokens up. Next: the player's controls, Android, STANDARDS, then a release before 0.8.
 - **2026-12-23, Mac.** The user asked for "a industry level product": find everything insufficient, all bugs and UI issues, rework transitions and animations. On `fix/full-audit`: read all the code, then reworked the shared screens and player (web, Mac, Windows), rebuilt Android's screens and player to match, rewrote downloads on both sides, gave every app one motion system, merged the skip kinds that were half done, and added unit tests for the shared TypeScript (`npm test`, 121) beside Android's (109). Everything was run against the fake server, which learned to behave more like Jellyfin on the way (see the table and [Testing tricks](#testing-tricks)). Also: open-source notices in every app, and touch in the browser's player. Then, on `check/windows-player`, ran the Windows app for the first time since v0.2.0, on GitHub's Windows machine (`tests/windows`), and reworked its engine from what that showed: closing and starting, lost connections, media keys, slow graphics, the window itself. Released 0.7.0 and installed it on the Mac. Next: 0.8.
 - **2026-12-21, Mac.** The user sent a screenshot of 0.6.1's player with doubled, faded controls ("fix this"), set the skip-segments work aside for it. Found the cause in Electron 35's single-layer drawing (dumped the window's views and layers) and moved the Mac controls into a child window above the glass; released 0.6.2. The Mac's screen was locked for the later tests, so full screen and the traffic lights' colour were reasoned from AppKit's rules and checked by flags, not seen. Next: check those two on the Mac, then `feature/skip-segments`.
 - **2026-12-21, Mac.** The user asked for an audit against Infuse, then for the roadmap to be worked through without waiting ("start and go on recursively urself"). 0.6.1 on `fix/jellyfin-12`: Jellyfin 12's sign-in rules (read in Jellyfin's `AuthorizationContext.cs`: with legacy authorization off only `Authorization: MediaBrowser …` and `ApiKey` count; `ApiKey` works back to 10.8) applied to mpv, the web player and the Mac app; the fake server made as strict; HDR kinds and Android decoder limits in the device profiles; Electron 33 to 45 and electron-builder 25 to 26; mpv pinned with its checksum. Tested in a test copy on the Mac against the strict fake server (see the table). Running a real Jellyfin 12.4 server here was refused by auto mode (Docker isn't installed, and the downloaded server wasn't allowed to run), so that check waits for the user or for CI in 0.7. Next: 0.7.

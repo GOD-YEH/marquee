@@ -1,4 +1,5 @@
-// Small inline SVG icon set (stroke icons, currentColor).
+// Small inline SVG icon set (stroke icons, currentColor). Each is drawn about 18 of its 24 units wide, so
+// they look the same size side by side.
 type P = { size?: number };
 const base = (size = 20) => ({
   width: size,
@@ -34,14 +35,14 @@ export const LibrariesIcon = ({ size }: P) => (
 );
 export const SearchIcon = ({ size }: P) => (
   <svg {...base(size)}>
-    <circle cx="11" cy="11" r="7" />
-    <path d="m20 20-3.5-3.5" />
+    <circle cx="10.8" cy="10.8" r="7.1" />
+    <path d="m20.4 20.4-4.5-4.5" />
   </svg>
 );
 export const GearIcon = ({ size }: P) => (
   <svg {...base(size)}>
-    <circle cx="12" cy="12" r="3" />
-    <path d="M19.4 15a1.7 1.7 0 0 0 .3 1.8l.1.1a2 2 0 1 1-2.8 2.8l-.1-.1a1.7 1.7 0 0 0-1.8-.3 1.7 1.7 0 0 0-1 1.5V21a2 2 0 1 1-4 0v-.1a1.7 1.7 0 0 0-1.1-1.5 1.7 1.7 0 0 0-1.8.3l-.1.1a2 2 0 1 1-2.8-2.8l.1-.1a1.7 1.7 0 0 0 .3-1.8 1.7 1.7 0 0 0-1.5-1H3a2 2 0 1 1 0-4h.1a1.7 1.7 0 0 0 1.5-1.1 1.7 1.7 0 0 0-.3-1.8l-.1-.1a2 2 0 1 1 2.8-2.8l.1.1a1.7 1.7 0 0 0 1.8.3H9a1.7 1.7 0 0 0 1-1.5V3a2 2 0 1 1 4 0v.1a1.7 1.7 0 0 0 1 1.5 1.7 1.7 0 0 0 1.8-.3l.1-.1a2 2 0 1 1 2.8 2.8l-.1.1a1.7 1.7 0 0 0-.3 1.8V9a1.7 1.7 0 0 0 1.5 1H21a2 2 0 1 1 0 4h-.1a1.7 1.7 0 0 0-1.5 1z" />
+    <circle cx="12" cy="12" r="2.7" />
+    <path d="M18.36 14.58a1.46 1.46 0 0 0 .26 1.55l.09 .09a1.72 1.72 0 1 1 -2.41 2.41l-.09 -.09a1.46 1.46 0 0 0 -1.55 -.26 1.46 1.46 0 0 0 -.86 1.29V19.74a1.72 1.72 0 1 1 -3.44 0v-.09a1.46 1.46 0 0 0 -.95 -1.29 1.46 1.46 0 0 0 -1.55 .26l-.09 .09a1.72 1.72 0 1 1 -2.41 -2.41l.09 -.09a1.46 1.46 0 0 0 .26 -1.55 1.46 1.46 0 0 0 -1.29 -.86H4.26a1.72 1.72 0 1 1 0 -3.44h.09a1.46 1.46 0 0 0 1.29 -.95 1.46 1.46 0 0 0 -.26 -1.55l-.09 -.09a1.72 1.72 0 1 1 2.41 -2.41l.09 .09a1.46 1.46 0 0 0 1.55 .26H9.42a1.46 1.46 0 0 0 .86 -1.29V4.26a1.72 1.72 0 1 1 3.44 0v.09a1.46 1.46 0 0 0 .86 1.29 1.46 1.46 0 0 0 1.55 -.26l.09 -.09a1.72 1.72 0 1 1 2.41 2.41l-.09 .09a1.46 1.46 0 0 0 -.26 1.55V9.42a1.46 1.46 0 0 0 1.29 .86H19.74a1.72 1.72 0 1 1 0 3.44h-.09a1.46 1.46 0 0 0 -1.29 .86z" />
   </svg>
 );
 export const BackIcon = ({ size }: P) => (
@@ -55,6 +56,12 @@ export const ChevronRight = ({ size }: P) => (
   </svg>
 );
 export const ChevronLeft = BackIcon;
+/** One of several (components/Picker.tsx). */
+export const ChevronsIcon = ({ size }: P) => (
+  <svg {...base(size)}>
+    <path d="m8 10 4-4 4 4M8 14l4 4 4-4" />
+  </svg>
+);
 export const CheckIcon = ({ size }: P) => (
   <svg {...base(size)} strokeWidth={3}>
     <path d="M20 6 9 17l-5-5" />
@@ -62,7 +69,7 @@ export const CheckIcon = ({ size }: P) => (
 );
 export const HeartIcon = ({ size, filled }: P & { filled?: boolean }) => (
   <svg {...base(size)} fill={filled ? 'currentColor' : 'none'}>
-    <path d="M20.8 4.6a5.5 5.5 0 0 0-7.8 0L12 5.7l-1-1.1a5.5 5.5 0 0 0-7.8 7.8l1 1.1L12 21l7.8-7.5 1-1.1a5.5 5.5 0 0 0 0-7.8z" />
+    <path d="M12 20.2 4.6 12.9a4.9 4.9 0 0 1 0-6.9 4.9 4.9 0 0 1 6.9 0l.5.5.5-.5a4.9 4.9 0 0 1 6.9 6.9z" />
   </svg>
 );
 export const RestartIcon = ({ size }: P) => (
@@ -150,5 +157,24 @@ export const MoreIcon = ({ size }: P) => (
     <circle cx="5" cy="12" r="1.8" />
     <circle cx="12" cy="12" r="1.8" />
     <circle cx="19" cy="12" r="1.8" />
+  </svg>
+);
+/** The order things are in. */
+export const SortIcon = ({ size }: P) => (
+  <svg {...base(size)}>
+    <path d="M4 7h16M4 12h10.5M4 17h5" />
+  </svg>
+);
+/** Something didn't work. */
+export const AlertIcon = ({ size }: P) => (
+  <svg {...base(size)}>
+    <circle cx="12" cy="12" r="9" />
+    <path d="M12 7.5v5M12 16.2v.1" />
+  </svg>
+);
+/** Opens somewhere else: in the browser. */
+export const OutIcon = ({ size }: P) => (
+  <svg {...base(size)}>
+    <path d="M8 6h10v10M18 6 6.5 17.5" />
   </svg>
 );

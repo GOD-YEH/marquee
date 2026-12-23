@@ -21,7 +21,8 @@ export const placeAt = (stack: Route[]) => Math.max(0, stack.map(isPlace).lastIn
 
 /** The places in the phone's tab bar. */
 const TABS = new Set<Route['name']>(['home', 'libraries', 'search', 'favorites', 'downloads']);
-export const tabAt = (stack: Route[]) => Math.max(0, stack.map((r) => TABS.has(r.name)).lastIndexOf(true));
+export const isTab = (r: Route) => TABS.has(r.name);
+export const tabAt = (stack: Route[]) => Math.max(0, stack.map(isTab).lastIndexOf(true));
 
 /** Phone-sized: the tab bar is showing (styles.css, "Phones"). */
 export const isPhone = () => matchMedia('(max-width: 719px)').matches;
