@@ -357,7 +357,8 @@ h2 {
 }
 ::view-transition-group(body),
 ::view-transition-group(words),
-::view-transition-group(dots) {
+::view-transition-group(dots),
+::view-transition-group(rows) {
   z-index: 2;
 }
 ::view-transition-new(body) {
@@ -366,11 +367,13 @@ h2 {
 /* What was written on the old one is gone before the new one's words are there. */
 :root[data-art]::view-transition-old(body),
 ::view-transition-old(words),
-::view-transition-old(dots) {
+::view-transition-old(dots),
+::view-transition-old(rows) {
   animation: fade-out var(--t-press) linear both;
 }
 ::view-transition-new(words),
-::view-transition-new(dots) {
+::view-transition-new(dots),
+::view-transition-new(rows) {
   animation: fade-in var(--t-base) linear 0.1s both;
 }
 /* What sits on a card's picture (the tick, how far along it is, Play) doesn't grow with it. */
@@ -642,6 +645,12 @@ h2 {
   to {
     opacity: 0;
     transform: translateY(8px);
+  }
+}
+/* Not wide enough for a message beside it: then that goes over it. */
+@media (max-width: 1500px) {
+  :root:has(.update-banner) .toast {
+    bottom: calc(var(--sp-6) + var(--ctl-h) + var(--sp-3));
   }
 }
 /* A part of a page that couldn't be loaded, where it would have been. */
@@ -1624,6 +1633,12 @@ div.picker {
   background-position: center 20%;
   object-position: center 20%;
 }
+/* Something under the soft version: a moving layer with nothing but a tiny picture in it is drawn at the
+   picture's own size by Chrome and stretched, which smears its last pixel into a dark edge. */
+.hero-bg .img,
+.detail-bg .img {
+  background-color: var(--bg);
+}
 /* The next pick fades in over the last one while the picture settles slowly the whole time it's up. */
 .hero.changing .hero-bg.on {
   animation: fade-in 0.9s linear;
@@ -1659,7 +1674,7 @@ div.picker {
   pointer-events: none;
 }
 /* On the way to its title page (and back) the picture takes the shade along, and what's written on it
-   fades above it ("Between screens"). It ends in nothing at the bottom, since the first row is there. */
+   fades above it ("Between screens"), with the rows, which start over its foot. */
 .hero-pics[style*='view-transition-name'] {
   mask-image: var(--under-mask);
 }
@@ -1677,6 +1692,9 @@ div.picker {
 }
 .hero-pics[style*='view-transition-name'] ~ .hero-dots {
   view-transition-name: dots;
+}
+.hero:has(> .hero-pics[style*='view-transition-name']) ~ .rows {
+  view-transition-name: rows;
 }
 .hero-body {
   position: absolute;
@@ -2601,10 +2619,10 @@ input.switch:focus:not(:focus-visible) {
   overflow: hidden;
   -webkit-app-region: drag;
 }
-/* The lights of the marquee, above the card. */
+/* The lights of the marquee, above the card. At least 880 px wide, or they'd be a column on a phone. */
 .login-glow {
   position: absolute;
-  inset: -20% -10%;
+  inset: -20% min(-10%, 50% - 440px);
   background:
     radial-gradient(34% 40% at 50% 12%, rgba(255, 190, 110, 0.2), transparent 72%),
     radial-gradient(62% 58% at 50% 8%, rgba(255, 120, 60, 0.15), transparent 74%);
@@ -2984,7 +3002,7 @@ input.switch:focus:not(:focus-visible) {
   .tabbar-fade {
     display: block;
   }
-  /* Every screen's end, the toasts and the update note clear the bar. */
+  /* Every screen's end and the messages clear the bar. */
   .screen {
     padding-bottom: var(--tabbar-space);
   }
@@ -3004,20 +3022,6 @@ input.switch:focus:not(:focus-visible) {
   }
   .toast {
     bottom: calc(var(--sp-3) + var(--tabbar-space));
-  }
-  .update-banner {
-    left: var(--sp-4);
-    right: var(--sp-4);
-    bottom: calc(var(--sp-2) + var(--tabbar-space));
-    flex-wrap: wrap;
-    justify-content: flex-end;
-    padding-top: var(--sp-3);
-  }
-  .update-banner > span {
-    flex: 1 1 100%;
-  }
-  :root:has(.update-banner) .toast {
-    bottom: calc(104px + var(--tabbar-space));
   }
   .error-box {
     flex-wrap: wrap;

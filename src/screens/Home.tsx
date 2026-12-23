@@ -49,7 +49,7 @@ export default function Home() {
           (saved > 0 ? (
             <OfflineNote saved={saved} onRetry={retry} />
           ) : (
-            <ErrorBox title={resume.data ? 'Couldn’t reach your server' : 'Couldn’t load your library'} detail={resume.data ? `This is from last time. ${failed}` : failed} onRetry={retry} />
+            <ErrorBox title={resume.data ? 'Couldn’t reach your server' : 'Couldn’t load your library'} detail={resume.data ? 'What you see is from last time. Marquee keeps trying.' : failed} onRetry={retry} />
           ))}
         {!resume.data && resume.loading ? (
           <SkeletonRow title="Continue Watching" variant="landscape" count={6} />

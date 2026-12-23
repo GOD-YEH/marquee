@@ -16,9 +16,10 @@
   animation: player-in var(--t-slow) var(--ease-out) backwards;
 }
 /* Closing fades it away over the app (PlayerHost keeps it a moment for this), with the picture it
-   stopped on (.web-still). The controls go at once: there's nothing left for them to control. */
+   stopped on (.web-still). It keeps its size: the page behind would show as a bright frame around it.
+   The controls go at once: there's nothing left for them to control. */
 .web-player.leaving {
-  animation: player-out var(--t-base) var(--ease-in) forwards;
+  animation: fade-out var(--t-base) var(--ease-in) forwards;
   pointer-events: none;
 }
 .web-player.leaving .ov {
@@ -30,19 +31,10 @@
     transform: scale(0.96);
   }
 }
-@keyframes player-out {
-  to {
-    opacity: 0;
-    transform: scale(0.98);
-  }
-}
 /* In the Mac app the controls are drawn natively over the page and don't scale with it, so the
    player only fades there. */
-.web-player.native-controls {
+.web-player.native-controls:not(.leaving) {
   animation-name: fade-in;
-}
-.web-player.native-controls.leaving {
-  animation-name: fade-out;
 }
 /* Mac app: the window drags by the player's top edge. The controls' window lets clicks on that strip
    through to this page (electron/macControls.ts); the window buttons sit on it too. */
@@ -170,11 +162,8 @@ html.player-open body {
 }
 
 @media (prefers-reduced-motion: reduce) {
-  .web-player {
+  .web-player:not(.leaving) {
     animation-name: fade-in;
-  }
-  .web-player.leaving {
-    animation-name: fade-out;
   }
   .web-player :is(.web-video, .web-upscale, .web-still, .web-subs, canvas.JASSUB) {
     transition: none;

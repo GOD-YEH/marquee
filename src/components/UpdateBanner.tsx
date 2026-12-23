@@ -55,7 +55,7 @@ export default function UpdateBanner({ quiet }: { quiet: boolean }) {
   const ready = shown.status === 'ready';
   return (
     <div className={`update-banner glassy thick ${leaving ? 'leaving' : ''}`} role="status">
-      <span>{ready ? `Marquee ${shown.version} is ready to install` : `Marquee ${shown.version} is out`}</span>
+      <span>{ready ? `Marquee ${shown.version} is ready` : `Marquee ${shown.version} is out`}</span>
       <button className="btn glass sm" onClick={() => setNotNow(shown.version)}>
         Not Now
       </button>

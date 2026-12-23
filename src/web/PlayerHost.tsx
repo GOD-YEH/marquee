@@ -14,7 +14,7 @@ import type { AssTrack, WebPlayer } from './player';
 import { IS_MAC_APP } from '../platform';
 import { cuesAt, type Cue } from './vtt';
 
-/** How long closing keeps the player on screen to fade it away (web.css, player-out). */
+/** How long closing keeps the player on screen to fade it away (web.css, .web-player.leaving). */
 const LEAVE_MS = 240;
 
 /** `controls` false: the Mac app draws them in their own view over real Liquid Glass (electron/macControls.ts). */

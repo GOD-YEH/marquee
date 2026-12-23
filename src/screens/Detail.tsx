@@ -49,7 +49,7 @@ const inProgress = (it: Item) => !!carryOn(it);
  * overview, ready to play), and the rest (tracks, cast, file details) fills in where it belongs.
  */
 export default function Detail({ id, seasonId }: { id: string; seasonId?: string }) {
-  const { jf } = useApp();
+  const { jf, changed } = useApp();
   const refreshKey = useRefreshWhenShown();
   const [before] = useState(() => known(id));
   const item = useAsync<Saved>(
@@ -79,12 +79,13 @@ export default function Detail({ id, seasonId }: { id: string; seasonId?: string
     <div className="detail">
       <Backdrop item={it} />
       <div className="detail-body">
-        <Header item={it} whole={whole} />
-        {!whole && item.failed && <ErrorBox title="Couldn’t load everything about this title" detail={item.failed} onRetry={item.reload} />}
-        {it.Type === 'Series' && <Seasons series={it} initialSeason={seasonId} />}
+        <Header item={it} waits={!whole && item.loading} />
+        {/* One message for the whole page, and one button that tries all of it again. */}
+        {!whole && item.failed && <ErrorBox title="Couldn’t load everything about this title" detail={item.failed} onRetry={changed} />}
+        {it.Type === 'Series' && <Seasons series={it} initialSeason={seasonId} quiet={!whole} />}
         {it.Type === 'Episode' && !it.offline && <SameSeason episode={it} />}
         {!it.offline && (whole ? <Cast people={it.People ?? []} /> : item.loading && <SkeletonPeople />)}
-        {!it.offline && (it.Type === 'Movie' || it.Type === 'Series') && <Similar id={it.Id} />}
+        {!it.offline && (it.Type === 'Movie' || it.Type === 'Series') && <Similar id={it.Id} quiet={!whole} />}
       </div>
     </div>
   );
@@ -109,7 +110,7 @@ function Backdrop({ item }: { item: Saved }) {
   );
 }
 
-function Header({ item, whole }: { item: Saved; whole: boolean }) {
+function Header({ item, waits: more }: { item: Saved; waits: boolean }) {
   const { jf, play, go } = useApp();
   const live = useCurrent(item);
   // Offline, where it was left on this computer is newer than what the server last said.
@@ -134,7 +135,7 @@ function Header({ item, whole }: { item: Saved; whole: boolean }) {
 
   const opts = { mediaSourceId: source?.Id, audioIndex: tracks.audio, subtitleIndex: tracks.sub, remember: tracks.touched };
   // Room for what's still on its way, so nothing moves when it comes.
-  const waits = video && !whole;
+  const waits = video && more;
   const badges = mediaBadges(source);
   const rated = it.OfficialRating;
   const marks = badges.length || waits ? [rated, ...badges].filter((x) => !!x) as string[] : [];
@@ -354,7 +355,7 @@ function useTracks(source?: MediaSource, memory?: TrackMemory | null) {
   };
 }
 
-function Seasons({ series, initialSeason }: { series: Item; initialSeason?: string }) {
+function Seasons({ series, initialSeason, quiet }: { series: Item; initialSeason?: string; quiet: boolean }) {
   const { jf } = useApp();
   const refreshKey = useRefreshWhenShown();
   const seasons = useAsync(() => jf.seasons(series.Id).then((r) => r.Items), [jf, series.Id, refreshKey]);
@@ -366,7 +367,7 @@ function Seasons({ series, initialSeason }: { series: Item; initialSeason?: stri
   if (!start && list.length) setStart((regular.find((s) => !s.UserData?.Played) || regular[0] || list[0]).Id);
   const sel = list.some((s) => s.Id === chosen) ? chosen : start;
 
-  if (seasons.error) return <ErrorBox title="Couldn’t load the seasons" detail={seasons.error} onRetry={seasons.reload} />;
+  if (seasons.error) return quiet ? null : <ErrorBox title="Couldn’t load the seasons" detail={seasons.error} onRetry={seasons.reload} />;
   if (!seasons.data)
     return (
       <section className="seasons" aria-hidden="true">
@@ -574,9 +575,9 @@ function Cast({ people }: { people: Person[] }) {
   );
 }
 
-function Similar({ id }: { id: string }) {
+function Similar({ id, quiet }: { id: string; quiet: boolean }) {
   const { jf } = useApp();
   const sim = useAsync(() => jf.similar(id).then((r) => r.Items), [jf, id]);
-  if (sim.error) return <ErrorBox title="Couldn’t load more like this" detail={sim.error} onRetry={sim.reload} />;
+  if (sim.error) return quiet ? null : <ErrorBox title="Couldn’t load more like this" detail={sim.error} onRetry={sim.reload} />;
   return sim.data ? <Row title="More Like This" items={sim.data} /> : <SkeletonRow title="More Like This" />;
 }

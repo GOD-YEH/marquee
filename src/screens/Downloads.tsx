@@ -151,7 +151,16 @@ const DownloadRow = memo(function DownloadRow({ e, perSecond, openMenu }: { e: D
             <div style={{ width: `${watched}%` }} />
           </div>
         )}
-        {done && <span className="dl-art-icon">{e.played ? <CheckIcon size={16} /> : <PlayIcon size={18} />}</span>}
+        {done && e.played && (
+          <span className="badge seen">
+            <CheckIcon size={13} />
+          </span>
+        )}
+        {done && (
+          <span className="dl-art-icon">
+            <PlayIcon size={18} />
+          </span>
+        )}
       </div>
       <div className="dl-info">
         <div className="dl-title">{title}</div>

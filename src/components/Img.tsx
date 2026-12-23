@@ -6,7 +6,7 @@ import { doubt, useOnBack } from '../reach';
 /**
  * A picture. Until it's here a soft version of it stands in (src/blurhash.ts), and it sharpens into
  * place; one that's already here is simply there. Without one, or when it can't be loaded, it says
- * what it would show.
+ * what it would show; one with nothing to say (behind a page's words) stays soft.
  */
 export default function Img({
   art,
@@ -35,6 +35,7 @@ export default function Img({
 
   useOnBack(!!failed, () => setFailed(undefined));
 
+  if (src && failed === src && fallback === '' && art.hash) return <div className={`img ${className}`} style={{ backgroundImage: blurBackground(art.hash, wide) }} />;
   if (!src || failed === src)
     return (
       <div className={`img placeholder ${className}`} role="img" aria-label={alt}>
