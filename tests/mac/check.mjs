@@ -171,20 +171,23 @@ const checks = {
       ok('and back, to its place', (await isFull(false)) && (await isAt(WINDOW)), await place());
     };
     say(`     ${path.basename(await film('home', 6, thereAndBack))}`);
-    // Once more with the page all green, so that a strip without it would show. It's laid out anew on the way.
-    await app.eval(`(() => {
-      const cover = document.createElement('div');
-      cover.id = 'cover';
-      cover.style.cssText = 'position: fixed; inset: 0; z-index: 9999; background: #0f0';
-      document.body.append(cover);
-      window.sizes = [];
-      addEventListener('resize', () => window.sizes.push(innerWidth));
-    })()`);
-    const filled = fills(await film('filled', 6, thereAndBack), WINDOW, FULL);
-    ok('the page fills its window on the whole way', !filled.faults.length && Math.min(...filled.steps) >= STEPS, inWords(filled));
-    const between = await app.eval(`(document.getElementById('cover').remove(), window.sizes.filter((w) => w > ${WINDOW.width} && w < ${FULL.width}))`);
-    ok('and is laid out for sizes in between', between.length >= STEPS, between);
-    ok('all of it is there again', await app.eval(`innerWidth === ${WINDOW.width} && innerHeight === ${WINDOW.height}`));
+    // Twice more with the page all green, so that a strip without it would show: over Home, which takes a Mac without a
+    // graphics card too long to be laid out on the way, and with nothing else there, which doesn't.
+    for (const [name, rest] of [['filled', 'block'], ['plain', 'none']]) {
+      await app.eval(`(() => {
+        const cover = document.createElement('div');
+        cover.id = 'cover';
+        cover.style.cssText = 'position: fixed; inset: 0; z-index: 9999; background: #0f0';
+        document.body.append(cover);
+        document.getElementById('root').style.display = '${rest}';
+        window.sizes = [];
+        window.onresize = () => window.sizes.push(innerWidth);
+      })()`);
+      const filled = fills(await film(name, 6, thereAndBack), WINDOW, FULL);
+      const between = await app.eval(`(document.getElementById('cover').remove(), document.getElementById('root').style.display = '', window.onresize = null, window.sizes.filter((w) => w > ${WINDOW.width} && w < ${FULL.width}).length)`);
+      ok('the page fills its window on the whole way', !filled.faults.length && Math.min(...filled.steps) >= STEPS, `${between} sizes in between, ${inWords(filled)}`);
+      ok('and is as large as its window again', await app.eval(`innerWidth === ${WINDOW.width} && innerHeight === ${WINDOW.height}`));
+    }
   },
 
   async keys() {

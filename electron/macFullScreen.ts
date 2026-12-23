@@ -11,7 +11,8 @@
 // A video is the same picture in both sizes: the page is drawn once, and scaled. Any other page is laid out anew on the
 // way, for one size after the other (follows). Chromium gives it the window's size, but goes by the page's own view, so
 // that gets another. A larger page is there before the edge that uncovers it, a smaller one after the edge that covers
-// it, so there's never an empty strip beside it.
+// it, so there's never an empty strip beside it. Where the page takes too long for that, it's laid out once, for the whole
+// screen, before anything moves.
 //
 // A window has its new size at once, and the page in it a moment later: until then it would show in a corner of the
 // larger window, as small as before, or cut off by the smaller one. So the screen stays as it is until the page has been
@@ -37,6 +38,8 @@ const DRAWN_MS = 400;
 const HELD_MS = 25;
 /** How long a page takes to be on the screen, once it has been laid out: frames. */
 const SHOWN = 2;
+/** A page that takes longer than this for a new size can't keep up with an edge that moves: milliseconds. */
+const SLOW_MS = 120;
 
 const all = new Set<MacFullScreen>();
 const of = (window: Ptr) => [...all].find((m) => same(m.window, window));
@@ -172,6 +175,10 @@ export class MacFullScreen {
     this.timer = setTimeout(() => this.there(), ASKED_MS);
     // It has had two sizes by then, the window's and its own again: that's as long as one takes when it comes at a bad moment.
     this.takes = (await drawn) + (SHOWN * 1000) / hz(to);
+    if (look.page && this.takes > SLOW_MS && this.ready === look) {
+      look.page = undefined;
+      await this.unseen(to.width, ...this.paged(to, to));
+    }
     return this.ready === look;
   }
 
@@ -324,7 +331,7 @@ export class MacFullScreen {
     const ratio = this.tell.picture();
     const scaled = ratio ? shownAs(frame, full, ratio) : null;
     const shown = scaled ?? cornerOf(frame, full);
-    return { ...shown, corner: this.corner / shown.scale, page: scaled ? undefined : frame };
+    return { ...shown, corner: this.corner / shown.scale, page: scaled || this.takes > SLOW_MS ? undefined : frame };
   }
 
   /** The page's own size, in the upper left corner of a window as large as `full`. */
@@ -354,7 +361,7 @@ export class MacFullScreen {
     const calls: Call[] = [[this.window, 'setBackgroundColor:', ptrBytes(colour)]];
     const close = r.nth(this.window, r.sel('standardWindowButton:'), 0);
     const bar = close && r.id(r.id(close, r.sel('superview')), r.sel('superview'));
-    if (bar) calls.push([bar, 'setAlphaValue:', doubleBytes(look && !look.page ? 0 : 1)]);
+    if (bar) calls.push([bar, 'setAlphaValue:', doubleBytes(look && look.scale !== 1 ? 0 : 1)]);
     if (!on) calls.push([this.layer, 'removeAnimationForKey:', ptrBytes(r.string(KEY))]);
     return calls;
   }
@@ -393,7 +400,7 @@ export class MacFullScreen {
 }
 
 type Call = [obj: Ptr, name: string, ...args: Buffer[]];
-/** `page`: it isn't scaled, but laid out for a window there. */
+/** `page`: it's laid out anew on the way, and there for a window at this place. Otherwise it's as large as the screen all the time. */
 type Look = Shown & { corner: number; page?: Rectangle };
 
 /** How many pictures a second the screen shows that `r` is on. */
