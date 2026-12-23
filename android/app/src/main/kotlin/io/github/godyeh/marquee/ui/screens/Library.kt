@@ -34,6 +34,7 @@ import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.unit.dp
 import androidx.lifecycle.viewModelScope
 import androidx.lifecycle.viewmodel.compose.viewModel
 import io.github.godyeh.marquee.R
@@ -65,6 +66,7 @@ import io.github.godyeh.marquee.ui.components.gridGap
 import io.github.godyeh.marquee.ui.components.gridRowGap
 import io.github.godyeh.marquee.ui.rememberLoad
 import io.github.godyeh.marquee.ui.rememberSwap
+import io.github.godyeh.marquee.ui.swaps
 import io.github.godyeh.marquee.ui.theme.LocalMqLayout
 import io.github.godyeh.marquee.ui.theme.MqMotion
 import io.github.godyeh.marquee.ui.theme.MqSpace
@@ -268,10 +270,14 @@ fun LibraryScreen(id: String, title: String, collectionType: String?) {
     // Another list starts from the top, from the very frame it shows in.
     val shown = list?.filters
     val first = remember { arrayOf(shown) }
-    remember(shown) {
-        if (first[0] != null && first[0] != shown) grid.requestScrollToItem(0)
+    val nth = remember { intArrayOf(0) }
+    val which = remember(shown) {
+        if (first[0] != null && first[0] != shown) {
+            grid.requestScrollToItem(0)
+            nth[0]++
+        }
         first[0] = shown
-        shown
+        nth[0]
     }
     val dim by animateFloatAsState(if (model.stale) 0.4f else 1f, MqMotion.fading(MqMotion.base), label = "waits")
     val come = rememberSwap(shown)
@@ -321,9 +327,9 @@ fun LibraryScreen(id: String, title: String, collectionType: String?) {
                 } else {
                     // Places, not titles, are what's counted: a title the server moved between two pages is
                     // then only seen twice.
-                    items(total, key = { "at-$it" }, contentType = { CARD }) { i ->
+                    items(total, key = { "$which at $it" }, contentType = { CARD }) { i ->
                         val it = list[i]
-                        val m = Modifier.fillMaxWidth().arriving(come).graphicsLayer { alpha = dim }.padding(bottom = gridRowGap())
+                        val m = Modifier.swaps(this).fillMaxWidth().arriving(come, rise = 8.dp).graphicsLayer { alpha = dim }.padding(bottom = gridRowGap())
                         if (it != null) ItemCard(it, m) else SkeletonCard(m)
                     }
                     if (total == 0 && !model.stale) {

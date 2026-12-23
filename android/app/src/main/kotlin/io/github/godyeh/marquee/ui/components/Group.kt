@@ -144,7 +144,7 @@ private fun RowWords(label: String, sub: String?, facts: List<String?>?, subColo
         Text(label, color = MqColor.text, fontSize = MqType.md)
         if (sub != null) Text(sub, color = subColor, style = MaterialTheme.typography.bodySmall)
         // Each of them stays whole: a server's address isn't broken off in the middle.
-        if (facts != null) Facts(facts.map { it?.let(::Fact) }, color = subColor, size = MaterialTheme.typography.bodySmall.fontSize, weight = FontWeight.Normal)
+        if (facts != null) Facts(facts.mapIndexed { i, f -> f?.let { Fact("$i", it) } }, color = subColor, size = MaterialTheme.typography.bodySmall.fontSize, weight = FontWeight.Normal)
     }
 }
 

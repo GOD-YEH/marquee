@@ -22,10 +22,12 @@ import androidx.compose.foundation.lazy.grid.rememberLazyGridState
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.semantics
@@ -86,6 +88,9 @@ fun PersonScreen(id: String, title: String) {
     val p = person.data ?: known?.takeIf { it.whole }?.item
     val flight = rememberFlight(MqRadius.art)
     val grid = rememberLazyGridState()
+    val photo = photoWidth() * 1.5f
+    val photoPx = with(LocalDensity.current) { photo.toPx() }
+    SideEffect { flight.carried?.inView = { grid.firstVisibleItemIndex == 0 && grid.firstVisibleItemScrollOffset < 0.3f * photoPx } }
     ScrollTopOn(Routes.person(id, title), grid)
     GridHeader(grid, title)
     val come = rememberArrival(credits.data != null)
@@ -123,6 +128,10 @@ fun PersonScreen(id: String, title: String) {
     }
 }
 
+/** A person's photo is half as high again as it's wide. */
+@Composable
+private fun photoWidth() = if (LocalMqLayout.current.compact) 112.dp else 180.dp
+
 @Composable
 private fun PersonHead(id: String, name: String, p: Item?, loading: Boolean, flight: Flight) {
     val app = LocalApp.current
@@ -140,7 +149,7 @@ private fun PersonHead(id: String, name: String, p: Item?, loading: Boolean, fli
     }
     Column(Modifier.padding(bottom = if (layout.compact) MqSpace.sp8 else MqSpace.sp10)) {
         Row(Modifier.zIndex(1f), horizontalArrangement = Arrangement.spacedBy(if (layout.compact) MqSpace.sp4 else MqSpace.sp8)) {
-            Box(Modifier.zIndex(1f).width(if (layout.compact) 112.dp else 180.dp).aspectRatio(2f / 3f)) {
+            Box(Modifier.zIndex(1f).width(photoWidth()).aspectRatio(2f / 3f)) {
                 val came = flight.carried?.art
                 // One that flew here brings its corners along (Carry.kt).
                 Box(Modifier.fillMaxSize().flies(flight).then(if (came == null) Modifier.clip(MqShape.art) else Modifier)) {

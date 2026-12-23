@@ -131,7 +131,7 @@ private fun Signed() {
     val top by controller.currentBackStackEntryAsState()
     val header = top?.let { headerOf(it) }
     // The whole window takes on the page's colour, and goes over to the next page's with it.
-    val page = animateColorAsState(header?.tone ?: MqColor.bg, MqMotion.moving(), label = "page")
+    val page = animateColorAsState(header?.tone ?: MqColor.bg, MqMotion.settling(), label = "page")
     CompositionLocalProvider(LocalNav provides nav, LocalPage provides page, LocalTabBarSpace provides if (compact) TabBarSpace else 0.dp) {
         // What the glass over it shows: the page, and how it fades out under the header and the tab bar.
         BehindGlass(Modifier.fillMaxSize().drawBehind { drawRect(page.value) }) {
@@ -192,7 +192,7 @@ private fun NavGraphBuilder.screen(route: String, arguments: List<NamedNavArgume
     composable(route, arguments) { entry ->
         val screen = remember(entry, transition) { Screen(entry, transition) }
         CompositionLocalProvider(LocalScreen provides screen, LocalPlace provides entry.id) {
-            Box(Modifier.fillMaxSize()) {
+            Box(Modifier.fillMaxSize().goesWhole(screen)) {
                 content(entry)
                 if (transition.targetState == EnterExitState.PostExit) Box(Modifier.matchParentSize().pointerInput(Unit) { swallowTouches() })
             }

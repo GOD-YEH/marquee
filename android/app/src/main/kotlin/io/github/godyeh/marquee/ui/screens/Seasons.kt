@@ -70,6 +70,7 @@ import io.github.godyeh.marquee.ui.components.SkeletonBox
 import io.github.godyeh.marquee.ui.rememberArtSpot
 import io.github.godyeh.marquee.ui.rememberLoad
 import io.github.godyeh.marquee.ui.rememberSwap
+import io.github.godyeh.marquee.ui.swaps
 import io.github.godyeh.marquee.ui.theme.LocalMqLayout
 import io.github.godyeh.marquee.ui.theme.MqColor
 import io.github.godyeh.marquee.ui.theme.MqMotion
@@ -144,7 +145,7 @@ internal fun LazyListScope.seasons(s: SeasonsState, quiet: Boolean, rest: Modifi
     } else {
         if (episodes.isEmpty()) item("no episodes") { Box(rest) { EmptyState("No episodes yet", text = "Episodes added to this season on the server show up here.") } }
         items(episodes, key = { "ep-" + it.id }, contentType = { "episode" }) { ep ->
-            Box(rest.arriving(s.come).graphicsLayer { alpha = s.dim.value }) { EpisodeRow(ep) }
+            Box(rest.swaps(this).arriving(s.come, rise = 8.dp).graphicsLayer { alpha = s.dim.value }) { EpisodeRow(ep) }
         }
     }
     item("after seasons") { Spacer(Modifier.height(if (LocalMqLayout.current.compact) MqSpace.sp10 else MqSpace.sp12)) }

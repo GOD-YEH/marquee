@@ -25,6 +25,7 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.wrapContentWidth
 import androidx.compose.foundation.selection.toggleable
 import androidx.compose.foundation.shape.CornerBasedShape
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -175,6 +176,8 @@ fun MqButton(
     height: Dp = if (small || kind == ButtonKind.Link) MqSize.ctlHSm else MqSize.ctlH,
     /** Working on it: a spinner where the label was, at the same width. */
     busy: Boolean = false,
+    /** What it said on the screen it comes from, while it's on its way from there: that goes first. */
+    before: Before? = null,
 ) {
     val source = remember { MutableInteractionSource() }
     val pressed by source.collectIsHeldAsState()
@@ -206,12 +209,20 @@ fun MqButton(
             .padding(horizontal = if (kind == ButtonKind.Link) 0.dp else if (small) MqSpace.sp4 else MqSpace.sp6),
         contentAlignment = Alignment.Center,
     ) {
+        val sign = @Composable { if (icon != null) Icon(painterResource(icon), contentDescription = null, tint = fg, modifier = Modifier.size((if (small) 16.dp else 18.dp) * textScale())) }
+        if (before != null) {
+            Row(Modifier.graphicsLayer { alpha = before.left().coerceIn(0f, 1f) }.clearAndSetSemantics {}, verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(MqSpace.sp2)) {
+                sign()
+                Text(before.text, color = fg, style = name, maxLines = 1)
+            }
+        }
         Row(
-            Modifier.alpha(if (busy) 0f else 1f),
+            // On its way it may have less room than it needs yet.
+            if (before != null) Modifier.wrapContentWidth(unbounded = true).graphicsLayer { alpha = before.there().coerceIn(0f, 1f) } else Modifier.alpha(if (busy) 0f else 1f),
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.spacedBy(MqSpace.sp2),
         ) {
-            if (icon != null) Icon(painterResource(icon), contentDescription = null, tint = fg, modifier = Modifier.size((if (small) 16.dp else 18.dp) * textScale()))
+            sign()
             Text(text, color = fg, style = name, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f, fill = false))
             if (progress != null) {
                 Spacer(
@@ -226,6 +237,9 @@ fun MqButton(
         if (busy) MqSpinner(size = 18.dp, dark = kind == ButtonKind.Primary)
     }
 }
+
+/** What a button said before it says something else: how much of that is [left], and how much of the new is [there]; under 0 is none. */
+class Before(val text: String, val left: () -> Float, val there: () -> Float)
 
 /**
  * A button that is only an icon, and always has a name: a long press shows it. Bare and 36 dp, [round] and 44

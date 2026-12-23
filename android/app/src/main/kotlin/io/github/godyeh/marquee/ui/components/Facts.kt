@@ -29,6 +29,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clipToBounds
 import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.layout.layout
 import androidx.compose.ui.res.painterResource
@@ -54,7 +55,10 @@ import io.github.godyeh.marquee.core.formatDate
 import io.github.godyeh.marquee.core.formatRuntime
 import io.github.godyeh.marquee.core.seasonsLabel
 import io.github.godyeh.marquee.core.yearLabel
+import io.github.godyeh.marquee.ui.Says
+import io.github.godyeh.marquee.ui.Telling
 import io.github.godyeh.marquee.ui.screens.windowHeight
+import io.github.godyeh.marquee.ui.tellsFact
 import io.github.godyeh.marquee.ui.theme.LocalMqLayout
 import io.github.godyeh.marquee.ui.theme.MqColor
 import io.github.godyeh.marquee.ui.theme.MqMotion
@@ -64,8 +68,8 @@ import io.github.godyeh.marquee.ui.theme.MqType
 import io.github.godyeh.marquee.ui.theme.textScale
 import kotlin.math.roundToInt
 
-/** One thing known about something. [star] puts a star before it, and [said] is how a screen reader says it. */
-class Fact(val text: String, val star: Boolean = false, val said: String? = null)
+/** One thing known about something: [what] it is and how it reads. [star] puts a star before it, and [said] is how a screen reader says it. */
+class Fact(val what: String, val text: String, val star: Boolean = false, val said: String? = null)
 
 /** Before every fact there's a dot in a place this wide; the first one's, on every line, is cut off with the edge. */
 private val DOT = 18.dp
@@ -73,9 +77,18 @@ private val DOT = 18.dp
 /**
  * A line of facts with dots between (components/Facts.tsx), such as what's known about a title: "8.2 · 2024 ·
  * 1h 52m · Drama, Mystery". Empty ones are left out, and a line that wraps never starts or ends with a dot.
+ * With [telling] they go along between one of Home's picks and its page, where [before] is what the pick said.
  */
 @Composable
-fun Facts(of: List<Fact?>, modifier: Modifier = Modifier, color: Color = MqColor.text2, size: TextUnit = MqType.sm, weight: FontWeight = FontWeight.Medium) {
+fun Facts(
+    of: List<Fact?>,
+    modifier: Modifier = Modifier,
+    color: Color = MqColor.text2,
+    size: TextUnit = MqType.sm,
+    weight: FontWeight = FontWeight.Medium,
+    telling: Telling? = null,
+    before: List<Fact?> = emptyList(),
+) {
     val facts = of.filterNotNull().filter { it.text.isNotEmpty() }
     if (facts.isEmpty()) return
     FlowRow(
@@ -87,42 +100,61 @@ fun Facts(of: List<Fact?>, modifier: Modifier = Modifier, color: Color = MqColor
         verticalArrangement = Arrangement.spacedBy(2.dp),
     ) {
         facts.forEach { f ->
-            Row(if (f.said != null) Modifier.clearAndSetSemantics { contentDescription = f.said } else Modifier, verticalAlignment = Alignment.CenterVertically) {
+            Row(
+                (if (telling != null) Modifier.tellsFact(telling, f.what) else Modifier).then(if (f.said != null) Modifier.clearAndSetSemantics { contentDescription = f.said } else Modifier),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
                 Spacer(Modifier.size(DOT).drawBehind { drawCircle(MqColor.dim, 1.5.dp.toPx()) })
                 if (f.star) {
                     Icon(painterResource(R.drawable.ic_star), contentDescription = null, tint = MqColor.accent, modifier = Modifier.size(14.dp * textScale()))
                     Spacer(Modifier.width(5.dp))
                 }
-                Text(f.text, color = if (f.star) MqColor.text else color, fontSize = size, fontWeight = if (f.star) FontWeight.SemiBold else weight, lineHeight = 1.57.em)
+                Turning(telling, Says.FACT + f.what, before.firstOrNull { b -> b?.what == f.what }?.text?.takeIf { it != f.text }, f.text) { text, m ->
+                    Text(text, color = if (f.star) MqColor.text else color, fontSize = size, fontWeight = if (f.star) FontWeight.SemiBold else weight, lineHeight = 1.57.em, modifier = m)
+                }
             }
         }
     }
 }
 
-private fun stars(it: Item): Fact? = it.communityRating?.takeIf { r -> r > 0 }?.let { r -> english("%.1f", r) }?.let { r -> Fact(r, star = true, said = "Rated $r out of 10") }
+private fun stars(it: Item): Fact? = it.communityRating?.takeIf { r -> r > 0 }?.let { r -> english("%.1f", r) }?.let { r -> Fact("stars", r, star = true, said = "Rated $r out of 10") }
 
-/** What fits a banner: rating, year, length or seasons, age rating, two genres. */
+/** What fits a banner: rating, year, length or seasons, two genres, age rating. */
 fun bannerFacts(it: Item): List<Fact?> = listOf(
     stars(it),
-    it.productionYear?.let { y -> Fact(y.toString()) },
-    if (it.type == "Movie") Fact(formatRuntime(it.runTimeTicks)) else seasons(it),
-    it.officialRating?.let(::Fact),
-    Fact(it.genres.take(2).joinToString(", ")),
+    it.productionYear?.let { y -> Fact("year", y.toString()) },
+    if (it.type == "Movie") Fact("length", formatRuntime(it.runTimeTicks)) else seasons(it),
+    Fact("genres", it.genres.take(2).joinToString(", ")),
+    it.officialRating?.let { r -> Fact("rated", r) },
 )
 
 /** Everything there is on a title's own page. [marked] has its age rating among the marks under it. */
 fun titleFacts(it: Item, marked: Boolean): List<Fact?> = listOf(
-    if (it.type == "Episode") Fact(episodeLabel(it)) else null,
+    if (it.type == "Episode") Fact("episode", episodeLabel(it)) else null,
     stars(it),
-    it.criticRating?.takeIf { r -> r > 0 }?.let { r -> Fact("${r.roundToInt()}% critics") },
-    Fact(if (it.type == "Episode") formatDate(it.premiereDate) else yearLabel(it)),
-    if (it.type != "Series") Fact(formatRuntime(it.runTimeTicks)) else null,
+    it.criticRating?.takeIf { r -> r > 0 }?.let { r -> Fact("critics", "${r.roundToInt()}% critics") },
+    Fact("year", if (it.type == "Episode") formatDate(it.premiereDate) else yearLabel(it)),
+    if (it.type != "Series") Fact("length", formatRuntime(it.runTimeTicks)) else null,
     seasons(it),
-    if (marked) null else it.officialRating?.let(::Fact),
-    Fact(it.genres.take(3).joinToString(", ")),
+    Fact("genres", it.genres.take(3).joinToString(", ")),
+    if (marked) null else it.officialRating?.let { r -> Fact("rated", r) },
 )
 
-private fun seasons(it: Item): Fact? = it.childCount?.takeIf { n -> n > 0 && it.type == "Series" }?.let { n -> Fact(seasonsLabel(n)) }
+private fun seasons(it: Item): Fact? = it.childCount?.takeIf { n -> n > 0 && it.type == "Series" }?.let { n -> Fact("seasons", seasonsLabel(n)) }
+
+/**
+ * [now], drawn by [content]. While it's on its way between one of Home's picks, which says less ([before]), and its
+ * page, that's under it, and the rest of it comes in over it.
+ */
+@Composable
+fun Turning(telling: Telling?, what: String, before: String?, now: String, content: @Composable (String, Modifier) -> Unit) {
+    val f = telling?.flight
+    if (f == null || before == null) return content(now, Modifier)
+    Box {
+        content(before, Modifier.clearAndSetSemantics {}.graphicsLayer { alpha = if (f.comesAlong(what)) 1f else 0f })
+        content(now, Modifier.graphicsLayer { alpha = if (f.comesAlong(what)) f.turned else 1f })
+    }
+}
 
 /** Quiet marks after the facts: what it's rated, and the picture and sound it comes in. [waits] while that isn't known. */
 @Composable

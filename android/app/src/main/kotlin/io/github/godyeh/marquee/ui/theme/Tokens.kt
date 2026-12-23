@@ -1,6 +1,7 @@
 package io.github.godyeh.marquee.ui.theme
 
 import androidx.compose.animation.core.CubicBezierEasing
+import androidx.compose.animation.core.Easing
 import androidx.compose.animation.core.FiniteAnimationSpec
 import androidx.compose.animation.core.LinearEasing
 import androidx.compose.animation.core.spring as springSpec
@@ -12,6 +13,8 @@ import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.coerceIn
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import kotlin.math.PI
+import kotlin.math.exp
 
 /*
  * The values everything is made of (docs/STANDARDS.md §2). Same names and numbers as src/shared.css and
@@ -190,8 +193,11 @@ object MqMotion {
     /** Menus, sheets, notes; the player's controls. */
     const val base = 240
 
-    /** Screens, artwork, one thing turning into another. */
+    /** One thing turning into another; what turns up after its screen. */
     const val slow = 380
+
+    /** One screen turning into another, and the artwork that goes along. */
+    const val screen = 560
 
     /** How long the next screen lets the last one go first (it's gone after [press]): words over words are a blur. */
     const val gap = 60
@@ -199,6 +205,10 @@ object MqMotion {
     val easeOut = CubicBezierEasing(0.16f, 1f, 0.3f, 1f)
     val easeIn = CubicBezierEasing(0.5f, 0f, 0.9f, 0.4f)
     val easeMove = CubicBezierEasing(0.3f, 0f, 0.1f, 1f)
+
+    /** A spring that never passes its mark, response 0.48 s: most of the way in the first third, then it settles. */
+    val easeScreen = Easing { t -> settled(t) / settled(1f) }
+    private fun settled(t: Float): Float = (2 * PI.toFloat() / 0.48f * screen / 1000 * t).let { x -> 1f - (1f + x) * exp(-x) }
 
     /** Response 0.34 s, 3 % past the mark and back. */
     fun <T> spring(visibilityThreshold: T? = null): FiniteAnimationSpec<T> = springSpec(dampingRatio = 0.745f, stiffness = 341f, visibilityThreshold)
@@ -215,6 +225,12 @@ object MqMotion {
     fun <T> arriving(ms: Int = slow, delay: Int = 0): FiniteAnimationSpec<T> = tween(ms, delay, easeOut)
     fun <T> leaving(ms: Int = fast): FiniteAnimationSpec<T> = tween(ms, 0, easeIn)
     fun <T> moving(ms: Int = slow, delay: Int = 0): FiniteAnimationSpec<T> = tween(ms, delay, easeMove)
+
+    /** What fills the screen. */
+    fun <T> settling(): FiniteAnimationSpec<T> = tween(screen, 0, easeScreen)
+
+    /** The same under a finger: it keeps pace with that, and what's left when it lets go still ends softly. */
+    fun <T> following(): FiniteAnimationSpec<T> = tween(screen, 0) { t -> 1 - (1 - t) * (1 - t) }
 
     /** Colours and fades that aren't something arriving or leaving. */
     fun <T> fading(ms: Int = fast, delay: Int = 0): FiniteAnimationSpec<T> = tween(ms, delay, LinearEasing)

@@ -70,6 +70,7 @@ import io.github.godyeh.marquee.core.isDownloadable
 import io.github.godyeh.marquee.core.mediaBadges
 import io.github.godyeh.marquee.core.pickAudio
 import io.github.godyeh.marquee.core.pickSubtitle
+import io.github.godyeh.marquee.core.pictureOf
 import io.github.godyeh.marquee.core.progressPct
 import io.github.godyeh.marquee.core.remaining
 import io.github.godyeh.marquee.core.trackName
@@ -82,11 +83,14 @@ import io.github.godyeh.marquee.ui.LocalJf
 import io.github.godyeh.marquee.ui.LocalNav
 import io.github.godyeh.marquee.ui.REST
 import io.github.godyeh.marquee.ui.Routes
+import io.github.godyeh.marquee.ui.Says
 import io.github.godyeh.marquee.ui.ScreenHeader
+import io.github.godyeh.marquee.ui.Telling
 import io.github.godyeh.marquee.ui.acts
 import io.github.godyeh.marquee.ui.arriving
 import io.github.godyeh.marquee.ui.components.Artwork
 import io.github.godyeh.marquee.ui.components.BannerCrop
+import io.github.godyeh.marquee.ui.components.Before
 import io.github.godyeh.marquee.ui.components.ButtonKind
 import io.github.godyeh.marquee.ui.components.CardRow
 import io.github.godyeh.marquee.ui.components.CastRow
@@ -101,6 +105,7 @@ import io.github.godyeh.marquee.ui.components.Marks
 import io.github.godyeh.marquee.ui.components.MqButton
 import io.github.godyeh.marquee.ui.components.MqIconButton
 import io.github.godyeh.marquee.ui.components.MqPicker
+import io.github.godyeh.marquee.ui.components.PickOverview
 import io.github.godyeh.marquee.ui.components.PickerRow
 import io.github.godyeh.marquee.ui.components.Rows
 import io.github.godyeh.marquee.ui.components.SeenPicture
@@ -110,6 +115,8 @@ import io.github.godyeh.marquee.ui.components.SkeletonRow
 import io.github.godyeh.marquee.ui.components.TitleLogo
 import io.github.godyeh.marquee.ui.components.ValueRow
 import io.github.godyeh.marquee.ui.components.WatchedButton
+import io.github.godyeh.marquee.ui.components.WordsWidth
+import io.github.godyeh.marquee.ui.components.bannerFacts
 import io.github.godyeh.marquee.ui.components.nameGap
 import io.github.godyeh.marquee.ui.components.rowGap
 import io.github.godyeh.marquee.ui.components.titleFacts
@@ -121,6 +128,9 @@ import io.github.godyeh.marquee.ui.rememberActing
 import io.github.godyeh.marquee.ui.rememberArrival
 import io.github.godyeh.marquee.ui.rememberFlight
 import io.github.godyeh.marquee.ui.rememberLoad
+import io.github.godyeh.marquee.ui.stands
+import io.github.godyeh.marquee.ui.tells
+import io.github.godyeh.marquee.ui.tellsPlay
 import io.github.godyeh.marquee.ui.theme.LocalMqLayout
 import io.github.godyeh.marquee.ui.theme.LocalReducedMotion
 import io.github.godyeh.marquee.ui.theme.MqColor
@@ -180,10 +190,10 @@ fun DetailScreen(id: String, seasonId: String?) {
     val list = rememberLazyListState()
     ScrollTopOn(Routes.detail(id, seasonId), list)
     val solid by rememberSolidHeader(list)
-    // The page's name joins the header once the one on the page has gone under it.
+    // The page's name joins the header once the one on the page has gone under it. Coming back to a page far down, that isn't there at all.
     val nameEnd = remember { mutableFloatStateOf(0f) }
     val headerPx = with(LocalDensity.current) { headerTop().toPx() }
-    val named by remember(list, headerPx) { derivedStateOf { nameEnd.floatValue > 0f && nameEnd.floatValue - list.gone() < headerPx } }
+    val named by remember(list, headerPx) { derivedStateOf { list.firstVisibleItemIndex > 0 || (nameEnd.floatValue > 0f && nameEnd.floatValue - list.gone() < headerPx) } }
     // What the page's colour comes from: known before the picture is here.
     val tone = remember(jf, it) { pageColor(it?.let { t -> jf.backdrop(t) ?: jf.landscape(t) }) }
     ScreenHeader(solid, overArt = it != null, title = it?.let { t -> if (t.type == "Episode" && t.seriesName != null) "${t.seriesName}: ${t.name}" else t.name }, named = named, tone = tone)
@@ -192,7 +202,7 @@ fun DetailScreen(id: String, seasonId: String?) {
     val flight = rememberFlight()
     val places = detailPlaces()
     val picturePx = with(LocalDensity.current) { places.picture.toPx() }
-    SideEffect { flight.carried?.inView = { list.gone() < 0.7f * picturePx } }
+    SideEffect { flight.carried?.inView = { list.gone() < 0.3f * picturePx } }
 
     Box(Modifier.fillMaxSize()) {
         if (it == null) {
@@ -270,7 +280,10 @@ private fun Backdrop(it: Item, saved: Boolean, flight: Flight, height: Dp, gone:
                 }
             }
             val came = flight.carried?.art
-            if (came != null && came.url != wide?.url) SeenPicture(came, Modifier.fillMaxSize().graphicsLayer { alpha = flight.cover }, BannerCrop)
+            if (came != null && came.url != wide?.url) {
+                val over = Modifier.graphicsLayer { alpha = flight.cover }
+                if (wide != null && pictureOf(came.url) == pictureOf(wide.url)) SeenPicture(came, over.fillMaxSize(), BannerCrop) else SeenPicture(came, over.stands(flight))
+            }
             // Over the banner it comes from, the shade was there already.
             Spacer(Modifier.fillMaxSize().graphicsLayer { alpha = if (flight.carried?.banner == true) 1f else flight.progress }.topShade())
         }
@@ -351,6 +364,9 @@ private fun DetailHead(given: Item, more: Boolean, saved: Boolean, places: Detai
     val waits = video && more
 
     val head = remember { arrayOfNulls<LayoutCoordinates>(1) }
+    val telling = remember(flight) { Telling(flight) }
+    // While it comes from one of Home's picks or goes back there: what that says, where it's not the same.
+    val pick = flight.withWords
     Column(
         Modifier
             .fillMaxWidth()
@@ -371,28 +387,36 @@ private fun DetailHead(given: Item, more: Boolean, saved: Boolean, places: Detai
         TitleLogo(
             it.name, if (episode || saved) null else remember(jf, it.id) { jf.logo(it) }, episode = episode,
             // Where it's going to be: measured outside of its movement.
-            modifier = Modifier.onPlaced { c -> head[0]?.takeIf { h -> h.isAttached }?.let { h -> onNameEnd(h.localPositionOf(c, Offset(0f, c.size.height - gap)).y) } }.follows(flight, 0),
+            modifier = Modifier.onPlaced { c -> head[0]?.takeIf { h -> h.isAttached }?.let { h -> onNameEnd(h.localPositionOf(c, Offset(0f, c.size.height - gap)).y) } }
+                .tells(telling, Says.NAME).widthIn(max = if (compact) Dp.Infinity else WordsWidth),
         )
         val badges = mediaBadges(source)
         val marks = if (badges.isNotEmpty() || waits) listOfNotNull(it.officialRating?.ifEmpty { null }) + badges else emptyList()
-        Facts(titleFacts(it, marked = marks.isNotEmpty()), Modifier.follows(flight, 1))
-        Marks(marks, Modifier.follows(flight, 2).padding(top = 10.dp), waits = waits && badges.isEmpty())
+        Facts(titleFacts(it, marked = marks.isNotEmpty()), Modifier.tells(telling, Says.FACTS, 1), telling = telling, before = if (pick) bannerFacts(it) else emptyList())
+        // What it’s about goes by here on its way from one of Home’s picks.
+        Marks(marks, Modifier.follows(flight, if (flight.carried?.banner == true) 4 else 2).padding(top = 10.dp), waits = waits && badges.isEmpty())
         val tagline = it.taglines.firstOrNull()?.takeIf { t -> t.isNotBlank() && !places.low }
         val overview = it.overview?.takeIf { o -> o.isNotBlank() }
-        if (tagline != null || overview != null) {
-            Column(Modifier.follows(flight, 3).padding(top = MqSpace.sp4), verticalArrangement = Arrangement.spacedBy(MqSpace.sp1)) {
-                val body = MaterialTheme.typography.bodyLarge.copy(lineHeight = 1.55.em)
-                if (tagline != null) Text(tagline, color = MqColor.text, style = body, fontWeight = FontWeight.SemiBold)
-                if (overview != null) Clamp(overview, 4, body, MqColor.text2)
+        val body = MaterialTheme.typography.bodyLarge.copy(lineHeight = 1.55.em)
+        if (tagline != null) {
+            // What it's about goes by here on its way from Home's pick.
+            val comes = if (flight.carried?.banner == true) Modifier.graphicsLayer { alpha = flight.last } else Modifier.follows(flight, 3)
+            Text(tagline, color = MqColor.text, style = body, fontWeight = FontWeight.SemiBold, modifier = comes.padding(top = MqSpace.sp4))
+        }
+        if (overview != null) {
+            Box(Modifier.padding(top = if (tagline != null) MqSpace.sp1 else MqSpace.sp4).tells(telling, Says.ABOUT, 3).widthIn(max = if (compact) Dp.Infinity else WordsWidth).fillMaxWidth()) {
+                if (pick) PickOverview(overview, Modifier.clearAndSetSemantics {}.graphicsLayer { alpha = if (flight.comesAlong(Says.ABOUT)) 1f else 0f })
+                Clamp(overview, 4, body, MqColor.text2, Modifier.graphicsLayer { alpha = if (flight.comesAlong(Says.ABOUT)) flight.turned else 1f })
             }
         }
         val plays = if (it.type == "Series") next else it
         val resume = plays?.inProgress == true
         val play = @Composable { m: Modifier ->
+            val says = listOfNotNull(if (resume) "Resume" else "Play", if (it.type == "Series" && next != null) episodeLabel(next) else null).joinToString(" ")
             MqButton(
-                listOfNotNull(if (resume) "Resume" else "Play", if (it.type == "Series" && next != null) episodeLabel(next) else null).joinToString(" "),
-                { if (it.type == "Series") nav.play(next ?: it) else nav.play(it, request) }, m, kind = ButtonKind.Primary, icon = R.drawable.ic_play,
+                says, { if (it.type == "Series") nav.play(next ?: it) else nav.play(it, request) }, m.tellsPlay(flight, 4), kind = ButtonKind.Primary, icon = R.drawable.ic_play,
                 progress = if (resume) (progressPct(plays) / 100).toFloat() else null, sub = if (resume) remaining(plays) else null, height = if (compact) MqSize.touch else MqSize.ctlH,
+                before = if (pick && says != "Play") Before("Play", left = { 1 - 2 * flight.turned }, there = { 2 * flight.turned - 1 }) else null,
             )
         }
         val others = @Composable { m: Modifier ->
@@ -403,10 +427,10 @@ private fun DetailHead(given: Item, more: Boolean, saved: Boolean, places: Detai
         }
         if (compact) {
             // Play across the page, and the rest in equal parts under it.
-            play(Modifier.follows(flight, 4).padding(top = MqSpace.sp6).fillMaxWidth())
+            play(Modifier.padding(top = MqSpace.sp6).fillMaxWidth())
             Row(Modifier.follows(flight, 5).padding(top = 10.dp), horizontalArrangement = Arrangement.spacedBy(MqSpace.sp2)) { others(Modifier.weight(1f)) }
         } else {
-            Row(Modifier.follows(flight, 4).padding(top = MqSpace.sp6), horizontalArrangement = Arrangement.spacedBy(MqSpace.sp3)) { play(Modifier.weight(1f, fill = false)); others(Modifier) }
+            Row(Modifier.padding(top = MqSpace.sp6), horizontalArrangement = Arrangement.spacedBy(MqSpace.sp3)) { play(Modifier.weight(1f, fill = false)); others(Modifier.follows(flight, 4)) }
         }
         downloads.entry(it.id)?.takeIf { video }?.let { e ->
             Text(

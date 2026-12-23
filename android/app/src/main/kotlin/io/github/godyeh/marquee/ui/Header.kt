@@ -1,6 +1,10 @@
 package io.github.godyeh.marquee.ui
 
+import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.PaddingValues
@@ -19,7 +23,6 @@ import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.getValue
-import androidx.compose.runtime.key
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -114,33 +117,40 @@ private fun PhoneHeader(entry: NavBackStackEntry) {
             if (brand > 0f) Brand(Modifier.graphicsLayer { alpha = brand }) { nav.go(Routes.HOME) }
             val back by animateFloatAsState(if (pastTab) 1f else 0f, MqMotion.fading(), label = "back")
             if (back > 0f) MqIconButton(R.drawable.ic_back, "Back", { nav.back() }, Modifier.graphicsLayer { alpha = back }, glass = true, iconSize = 22.dp)
-            // A new page's name isn't there yet, rather than the last one's leaving.
-            key(entry.id) {
-                val shown by animateFloatAsState(if (info.named) 1f else 0f, MqMotion.arriving(MqMotion.base), label = "page name")
-                val title = info.title
-                if (title != null && target != Routes.HOME) {
-                    Text(
-                        title,
-                        color = MqColor.text,
-                        fontSize = MqType.lg,
-                        fontWeight = FontWeight.SemiBold,
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis,
-                        modifier = Modifier
-                            .padding(start = if (pastTab) MqSize.ctlH + MqSpace.sp4 else MqSpace.sp1, end = MqSpace.sp3)
-                            .graphicsLayer {
-                                alpha = shown
-                                translationY = (1f - shown) * 6.dp.toPx()
-                            }
-                            // The page's own heading says it.
-                            .clearAndSetSemantics {},
-                    )
-                }
-            }
+            // The name of the page before goes, and then this one's comes, if it's one that shows its name already.
+            AnimatedContent(
+                PageName(info.takeIf { target != Routes.HOME }, if (pastTab) MqSize.ctlH + MqSpace.sp4 else MqSpace.sp1), contentAlignment = Alignment.CenterStart, contentKey = { it.of },
+                transitionSpec = { fadeIn(MqMotion.fading(MqMotion.base, MqMotion.gap)).togetherWith(fadeOut(MqMotion.fading(MqMotion.press))).using(null) }, label = "page before",
+            ) { it.Show() }
         }
         // In Settings itself the gear has nothing left to do.
         val gear by animateFloatAsState(if (target == Routes.SETTINGS) 0f else 1f, MqMotion.fading(), label = "gear")
         if (gear > 0f) MqIconButton(R.drawable.ic_gear, "Settings", { nav.go(Routes.SETTINGS) }, Modifier.graphicsLayer { alpha = gear }, glass = true)
+    }
+}
+
+/** The name of the page that [of] is about, once its own heading has gone under the header; [start] is where it begins. */
+private data class PageName(val of: HeaderInfo?, val start: Dp) {
+    @Composable
+    fun Show() {
+        val shown by animateFloatAsState(if (of?.named == true) 1f else 0f, MqMotion.arriving(MqMotion.base), label = "page name")
+        val title = of?.title ?: return
+        Text(
+            title,
+            color = MqColor.text,
+            fontSize = MqType.lg,
+            fontWeight = FontWeight.SemiBold,
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis,
+            modifier = Modifier
+                .padding(start = start, end = MqSpace.sp3)
+                .graphicsLayer {
+                    alpha = shown
+                    translationY = (1f - shown) * 6.dp.toPx()
+                }
+                // The page's own heading says it.
+                .clearAndSetSemantics {},
+        )
     }
 }
 

@@ -9,6 +9,7 @@ import androidx.compose.foundation.interaction.InteractionSource
 import androidx.compose.foundation.interaction.PressInteraction
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.lazy.LazyItemScope
+import androidx.compose.foundation.lazy.grid.LazyGridItemScope
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.Stable
@@ -64,6 +65,13 @@ fun Modifier.makesRoom(list: LazyItemScope, fades: Boolean = true): Modifier = w
     )
 }
 
+/**
+ * One of a list that another takes the place of (another season's episodes, another filter's titles): it fades where
+ * it was, as the next one comes in ([rememberSwap]). Each list's items need keys of their own for that.
+ */
+fun Modifier.swaps(list: LazyItemScope): Modifier = with(list) { this@swaps.animateItem(fadeInSpec = null, placementSpec = null, fadeOutSpec = MqMotion.fading(MqMotion.press)) }
+fun Modifier.swaps(grid: LazyGridItemScope): Modifier = with(grid) { this@swaps.animateItem(fadeInSpec = null, placementSpec = null, fadeOutSpec = MqMotion.fading(MqMotion.press)) }
+
 private class Holder<T>(var value: T)
 
 /** What [value] last was: something on its way out still has to show what it said. */
@@ -102,14 +110,14 @@ fun Arrives(ready: Boolean, modifier: Modifier = Modifier, waiting: @Composable 
     Box(if (ready) modifier.arriving(come) else modifier) { if (ready) content() else waiting() }
 }
 
-/** 0 to 1 each time [key] changes: one thing taking another's place comes in. What's there first is simply there. */
+/** 0 to 1 each time [key] changes: one thing taking another's place comes in as that goes ([swaps]). What's there first is simply there. */
 @Composable
 fun rememberSwap(key: Any?): State<Float> {
     val first = remember { Holder(true) }
     val a = remember(key) { Animatable(if (first.value) 1f else 0f) }
     LaunchedEffect(a) {
         first.value = false
-        a.animateTo(1f, MqMotion.arriving())
+        a.animateTo(1f, MqMotion.arriving(delay = MqMotion.gap))
     }
     return a.asState()
 }

@@ -53,6 +53,7 @@ One look for all four apps: calmer, with the pictures first.
 - A page that couldn't be loaded says so in the middle of the page, instead of in a box at the top of an empty one.
 - The scroll bar on Windows, and on a Mac with a mouse, no longer leaves an empty strip beside the pictures.
 - **Going back to Home on Android**, the picture at the top no longer goes dark for a moment, and it's still the title you opened. In every app the rows stay in front of that picture on its way.
+- A page you come back to far down has its name at the top again, on Android.
 - Opening and closing a video no longer shows a bright frame of the page around it, on Android and the web.
 - Subtitles at the top of the picture move under the title while the controls show, on the web, the Mac and Android.
 - The player shows long titles in full on a phone held sideways in a browser, on a tablet held upright, and in windows less than about 1000 pixels wide.

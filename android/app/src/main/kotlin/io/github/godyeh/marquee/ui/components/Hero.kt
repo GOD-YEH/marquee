@@ -79,12 +79,16 @@ import io.github.godyeh.marquee.ui.LocalJf
 import io.github.godyeh.marquee.ui.LocalNav
 import io.github.godyeh.marquee.ui.LocalPage
 import io.github.godyeh.marquee.ui.LocalScreen
+import io.github.godyeh.marquee.ui.Says
+import io.github.godyeh.marquee.ui.Telling
 import io.github.godyeh.marquee.ui.artSpot
 import io.github.godyeh.marquee.ui.drift
 import io.github.godyeh.marquee.ui.fade
+import io.github.godyeh.marquee.ui.onBanner
 import io.github.godyeh.marquee.ui.rememberArtSpot
 import io.github.godyeh.marquee.ui.screens.bottomInset
 import io.github.godyeh.marquee.ui.screens.windowHeight
+import io.github.godyeh.marquee.ui.tells
 import io.github.godyeh.marquee.ui.theme.LocalMqLayout
 import io.github.godyeh.marquee.ui.theme.LocalReducedMotion
 import io.github.godyeh.marquee.ui.theme.MqColor
@@ -122,6 +126,12 @@ private const val LOAD_MS = 2_500L
 
 /** How far a finger goes sideways to turn to the next one. */
 private val SWIPE = 48.dp
+
+/** How wide a title's name and what it's about are at the most, here and on its page, so their lines break at the same words. */
+val WordsWidth = 600.dp
+
+/** How many lines of what it's about there are here. */
+internal const val PICK_LINES = 3
 
 /** The part of a wide picture that shows where it doesn't fit: a little above the middle, where faces are. */
 val BannerCrop = BiasAlignment(0f, -0.6f)
@@ -258,7 +268,7 @@ fun Hero(items: List<Item>, height: Dp, scrolled: () -> Float, modifier: Modifie
     }
 
     val shown = listOfNotNull(picks.old, now)
-    val spot = remember { arrayOfNulls<ArtSpot>(1) }
+    val spots = remember { HashMap<String, ArtSpot>() }
     val far = with(density) { windowHeight().toPx() } * 0.9f
     Box(
         modifier
@@ -297,25 +307,25 @@ fun Hero(items: List<Item>, height: Dp, scrolled: () -> Float, modifier: Modifie
                 alpha = 1f - 0.65f * (s / far).coerceIn(0f, 1f)
             },
         ) {
-            shown.forEach { x -> key(x.id) { HeroPicture(x, first = !picks.turned, away = away, onSpot = { if (x.id == now.id) spot[0] = it }) } }
+            shown.forEach { x -> key(x.id) { HeroPicture(x, first = !picks.turned, away = away, onSpot = { spots[x.id] = it }) } }
         }
         Spacer(Modifier.matchParentSize().topShade())
         shown.forEach { x ->
             key(x.id) {
                 HeroWords(
-                    x, on = x.id == now.id, first = !picks.turned, onOpen = { nav.open(x, spot[0]) },
+                    x, on = x.id == now.id, first = !picks.turned, spot = { spots[x.id] },
                     modifier = Modifier
                         .align(Alignment.BottomStart)
                         .padding(start = pad, end = pad, bottom = if (compact) height * 0.09f + (if (n > 1) MqSpace.sp10 else 0.dp) else height * 0.14f)
-                        .widthIn(max = if (compact) Dp.Infinity else minOf(600.dp, layoutWidth * 0.5f)),
+                        .widthIn(max = if (compact) Dp.Infinity else minOf(WordsWidth, layoutWidth * 0.5f)),
                 )
             }
         }
         if (n > 1) {
             Dots(
                 picks, reduced,
-                if (compact) Modifier.align(Alignment.BottomStart).padding(start = pad - DOT_PAD, bottom = height * 0.09f).height(MqSpace.sp8)
-                else Modifier.align(Alignment.BottomEnd).padding(end = pad - DOT_PAD, bottom = height * 0.14f).height(MqSize.ctlH),
+                (if (compact) Modifier.align(Alignment.BottomStart).padding(start = pad - DOT_PAD, bottom = height * 0.09f).height(MqSpace.sp8)
+                else Modifier.align(Alignment.BottomEnd).padding(end = pad - DOT_PAD, bottom = height * 0.14f).height(MqSize.ctlH)).onBanner(nav.carries),
             )
         }
     }
@@ -355,7 +365,7 @@ private fun HeroPicture(it: Item, first: Boolean, away: Boolean, onSpot: (ArtSpo
 }
 
 @Composable
-private fun HeroWords(it: Item, on: Boolean, first: Boolean, onOpen: () -> Unit, modifier: Modifier) {
+private fun HeroWords(it: Item, on: Boolean, first: Boolean, spot: () -> ArtSpot?, modifier: Modifier) {
     val nav = LocalNav.current
     val jf = LocalJf.current
     val layout = LocalMqLayout.current
@@ -367,20 +377,26 @@ private fun HeroWords(it: Item, on: Boolean, first: Boolean, onOpen: () -> Unit,
         alpha = p
         translationY = (1f - p) * 12.dp.toPx()
     }
+    // Its page says the same, so all but More Info goes along there.
+    val telling = remember(nav, it.id) { Telling(nav.carries, spot) }
     Column(modifier.graphicsLayer { alpha = here }.then(if (on) Modifier else Modifier.clearAndSetSemantics {})) {
-        TitleLogo(it.name, remember(jf, it) { jf.logo(it) }, Modifier.line(0))
-        Facts(bannerFacts(it), Modifier.line(1))
-        it.overview?.let { o ->
-            Text(
-                o, color = MqColor.text2, style = MaterialTheme.typography.bodyLarge.copy(lineHeight = 1.55.em),
-                maxLines = 3, overflow = TextOverflow.Ellipsis, modifier = Modifier.padding(top = MqSpace.sp3).line(2),
-            )
-        }
+        TitleLogo(it.name, remember(jf, it) { jf.logo(it) }, Modifier.line(0).tells(telling, Says.NAME))
+        Facts(bannerFacts(it), Modifier.line(1).tells(telling, Says.FACTS), telling = telling)
+        it.overview?.let { o -> PickOverview(o, Modifier.padding(top = MqSpace.sp3).line(2).tells(telling, Says.ABOUT)) }
         Row(Modifier.padding(top = if (layout.compact) MqSpace.sp5 else MqSpace.sp6).line(3), horizontalArrangement = Arrangement.spacedBy(MqSpace.sp3)) {
-            MqButton("Play", { nav.play(it) }, kind = ButtonKind.Primary, icon = R.drawable.ic_play)
-            MqButton("More Info", onOpen)
+            MqButton("Play", { nav.play(it) }, Modifier.tells(telling, Says.PLAY), kind = ButtonKind.Primary, icon = R.drawable.ic_play)
+            MqButton("More Info", { nav.open(it, spot()) }, Modifier.onBanner(nav.carries))
         }
     }
+}
+
+/** What a pick is about, as wide as there's room for: its page has it as wide. */
+@Composable
+internal fun PickOverview(text: String, modifier: Modifier = Modifier) {
+    Text(
+        text, color = MqColor.text2, style = MaterialTheme.typography.bodyLarge.copy(lineHeight = 1.55.em),
+        maxLines = PICK_LINES, overflow = TextOverflow.Ellipsis, modifier = modifier.fillMaxWidth(),
+    )
 }
 
 private val DOT_PAD = 4.dp
@@ -425,7 +441,7 @@ fun SkeletonHero(height: Dp) {
         Column(
             Modifier.align(Alignment.BottomStart).padding(horizontal = layout.pad)
                 .padding(bottom = if (layout.compact) height * 0.09f + MqSpace.sp10 else height * 0.14f)
-                .widthIn(max = if (layout.compact) Dp.Infinity else minOf(600.dp, layout.width * 0.5f)),
+                .widthIn(max = if (layout.compact) Dp.Infinity else minOf(WordsWidth, layout.width * 0.5f)),
             verticalArrangement = Arrangement.spacedBy(MqSpace.sp3),
         ) {
             SkeletonBox(Modifier.widthIn(max = 420.dp).fillMaxWidth(0.7f).height(44.dp))

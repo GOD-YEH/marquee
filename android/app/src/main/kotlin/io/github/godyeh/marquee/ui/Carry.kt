@@ -1,6 +1,7 @@
 package io.github.godyeh.marquee.ui
 
 import androidx.compose.animation.EnterExitState
+import androidx.compose.animation.core.FiniteAnimationSpec
 import androidx.compose.animation.core.Transition
 import androidx.compose.animation.core.animateFloat
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -17,11 +18,14 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.drawWithContent
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Rect
-import androidx.compose.ui.geometry.Size
-import androidx.compose.ui.graphics.Outline
-import androidx.compose.ui.graphics.Shape
+import androidx.compose.ui.graphics.BlendMode
+import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.CompositingStrategy
+import androidx.compose.ui.graphics.TransformOrigin
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.layout.LayoutCoordinates
 import androidx.compose.ui.layout.boundsInRoot
@@ -31,9 +35,7 @@ import androidx.compose.ui.layout.onPlaced
 import androidx.compose.ui.layout.positionInRoot
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.unit.Constraints
-import androidx.compose.ui.unit.Density
 import androidx.compose.ui.unit.Dp
-import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.util.lerp
 import androidx.navigation.NavBackStackEntry
@@ -48,12 +50,17 @@ import kotlin.math.roundToInt
  * Artwork that goes along (docs/STANDARDS.md §2.6): opening a title, the picture that was tapped grows
  * into the title page's; going back, it shrinks into its card again, under the finger when that's a
  * back gesture. The page's own picture does the travelling, so nothing is laid out twice. A person's
- * photo does the same.
+ * photo does the same. What one of Home's picks says goes along with its picture (CarryWords.kt), and a
+ * page whose picture has been scrolled away goes back whole (CarryPage.kt).
  */
 
 /** The screen being drawn: its entry on the back stack, and how it comes and goes. */
 @Stable
-class Screen(val entry: NavBackStackEntry, val transition: Transition<EnterExitState>)
+class Screen(val entry: NavBackStackEntry, val transition: Transition<EnterExitState>) {
+    /** On its way in or out. */
+    internal val moving: Boolean get() = transition.currentState != EnterExitState.Visible || transition.targetState != EnterExitState.Visible
+    internal val leaving: Boolean get() = transition.targetState == EnterExitState.PostExit
+}
 
 val LocalScreen = compositionLocalOf<Screen?> { null }
 
@@ -73,6 +80,9 @@ class ArtSpot internal constructor(internal val place: String) {
 
     /** How much the banner's picture is enlarged at the moment. */
     internal var zoom: () -> Float = { 1f }
+
+    /** What the banner says over its picture, and where ([tells]). */
+    internal val says = HashMap<String, LayoutCoordinates>()
 
     internal fun rect(): Rect? = coords?.takeIf { it.isAttached }?.let { it.findRootCoordinates().localBoundingBoxOf(it, clipBounds = false) }
 
@@ -94,12 +104,25 @@ class Carried internal constructor(from: ArtSpot, internal val screen: String, i
     internal val foot = from.foot
     internal val zoom = from.zoom()
 
-    /** Whether the title page's picture can be seen, so it can go back the way it came. The page says so. */
+    /** The middle of the card, as a part of the window: the screens move about it. */
+    internal val about = from.coords!!.findRootCoordinates().size.let { TransformOrigin(start.center.x / it.width, start.center.y / it.height) }
+
+    /** Where the banner had what it says, and where the page has the same. */
+    internal val said: Map<String, Said> = from.says.mapNotNull { (what, at) -> at.said()?.let { what to it } }.toMap()
+    internal val says = HashMap<String, LayoutCoordinates>()
+
+    /** Whether most of the title page's picture can be seen, so it can go back the way it came. The page says so. */
     internal var inView: () -> Boolean = { true }
 
     /** 0 at the card, 1 at its place on the title page. */
     internal var progress: () -> Float = { 1f }
+
+    /** How much of the banner the page's picture covers. */
+    internal var covers: () -> Float = { 0f }
 }
+
+/** From this near to its card on, what flew covers it exactly. */
+internal const val LANDED = 0.004f
 
 /** Every picture that can go along, and the ones that have. One for the whole app ([Navigator.carries]). */
 @Stable
@@ -107,14 +130,20 @@ class Carries {
     private val spots = HashMap<String, ArtSpot>()
     private val opened = LinkedHashMap<String, Carried>()
 
-    /** The title page whose picture moves in the change of screens that's going on, if any. */
+    /** The title page whose picture moves in the change of screens that's going on, if any; or all of which does. */
     internal var page: String? = null
+        private set
+    internal var whole: String? = null
         private set
 
     /** Whether that picture is the banner's. */
     internal val overBanner: Boolean get() = opened[page]?.banner == true
 
-    /** The picture on its way: its card is empty meanwhile. */
+    /** Whether a back gesture is doing it. Then what moves goes with the finger. */
+    internal var held = false
+    internal fun <T> travels(): FiniteAnimationSpec<T> = if (held) MqMotion.following() else MqMotion.settling()
+
+    /** What's on its way: its card is empty meanwhile. */
     internal var inAir by mutableStateOf<Carried?>(null)
 
     internal fun add(s: ArtSpot) { spots[s.place] = s }
@@ -131,14 +160,28 @@ class Carries {
         while (opened.size > MAX_OPENED) opened.remove(opened.keys.first())
     }
 
-    /** Whether going [from] one screen [to] another takes a picture along. */
-    internal fun goesAlong(from: NavBackStackEntry, to: NavBackStackEntry, back: Boolean): Boolean {
+    /**
+     * Whether going [from] one screen [to] another takes something along: the title page's picture, or on the way
+     * back all of the page once that has been scrolled away. Home's pick is as large as the page itself, so for
+     * that there'd be nothing to see.
+     */
+    internal fun takesAlong(from: NavBackStackEntry, to: NavBackStackEntry, back: Boolean): Boolean {
         val page = if (back) from else to
         val other = if (back) to else from
-        val c = opened[page.id]?.takeIf { it.screen == other.id && (!back || it.inView()) }
-        this.page = if (c != null) page.id else null
-        return c != null
+        val c = opened[page.id]?.takeIf { it.screen == other.id }
+        val picture = c != null && (!back || c.inView())
+        this.page = page.id.takeIf { picture }
+        whole = page.id.takeIf { c != null && !picture && !c.banner }
+        return this.page != null || whole != null
     }
+
+    internal fun takeNothing() {
+        page = null
+        whole = null
+    }
+
+    /** The middle of the card that something goes from or back to. */
+    internal fun about(): TransformOrigin = opened[page ?: whole]?.about ?: TransformOrigin.Center
 
     private companion object {
         const val MAX_OPENED = 40
@@ -176,28 +219,36 @@ fun Modifier.artSpot(spot: ArtSpot, carries: Carries, scale: () -> Float = { 1f 
         val c = carries.inAir
         // From the moment it's back in place both are the same, so the card can show underneath. The banner
         // stays: its picture is covered all the way, and has to be there when it's uncovered (Flight.alpha).
-        alpha = if (c != null && c.place == spot.place && !spot.banner && c.progress() > 0.02f) 0f else 1f
+        alpha = if (c != null && c.place == spot.place && !spot.banner && c.progress() > LANDED) 0f else 1f
         val s = scale()
         scaleX = s
         scaleY = s
     }
 
+/** What's on the banner and not on the page: it's away for as long as the page's picture is over it, whose lower edge can be seen through. */
+fun Modifier.onBanner(carries: Carries): Modifier = graphicsLayer { alpha = 1f - (carries.inAir?.takeIf { it.banner }?.covers?.invoke() ?: 0f) }
+
 /** The title page's side of it: how far its picture and its words have come. */
 @Stable
 class Flight internal constructor(
     private val carries: Carries,
-    private val page: String?,
+    private val screen: Screen?,
     val carried: Carried?,
     private val going: State<Float>,
     private val covering: State<Float>,
     private val words: State<Float>,
     private val lines: List<State<Float>>,
     private val over: State<Float>,
+    private val turning: State<Float>,
+    private val lasting: State<Float>,
     /** The picture's own corners at its place here. */
     private val rounded: Float,
-    private val leaving: () -> Boolean,
 ) {
-    private val on get() = carried != null && carries.page == page
+    private val on get() = carried != null && carries.page == screen?.entry?.id
+    private val leaving get() = screen?.leaving == true
+
+    /** Over one of Home's picks, whose words go along, and on the way at the moment. To be asked while composing. */
+    val withWords: Boolean get() = carried?.banner == true && screen?.moving == true
 
     /** 0 where the picture came from, 1 at its place here. */
     val progress: Float get() = if (on) going.value else 1f
@@ -208,14 +259,23 @@ class Flight internal constructor(
     /** How much of the page's line [n] is there, counted from the top: they follow the picture one after another, and go together. */
     fun line(n: Int): Float = if (on) lines[n.coerceAtMost(LINES - 1)].value else 1f
 
-    /** Lines only rise on their way in. */
-    internal val comes: Boolean get() = on && !leaving()
+    /** How much is there of the words that are only here. */
+    val own: Float get() = if (on) words.value else 1f
 
-    /** The picture itself, which only fades when its card isn't there any more, or over the banner, whose words it covers. */
+    /** How far something that a pick says in fewer words has turned into what it says here. */
+    val turned: Float get() = if (on) turning.value else 1f
+
+    /** How much is there of what has to wait here until a pick's words have gone by. */
+    val last: Float get() = if (on) lasting.value else 1f
+
+    /** Lines only rise on their way in. */
+    internal val comes: Boolean get() = on && !leaving
+
+    /** The picture itself, which only fades when its card isn't there any more, or over the banner, for what it covers there. */
     val alpha: Float
         get() = when {
             !on -> 1f
-            leaving() && to() == null -> words.value
+            leaving && to() == null -> own
             carried!!.banner -> over.value
             else -> 1f
         }
@@ -224,20 +284,33 @@ class Flight internal constructor(
         get() {
             if (!on) return 1f
             // The banner has gone on settling since.
-            val there = carries.spot(carried!!)?.takeIf { carried.banner && leaving() }?.zoom?.invoke() ?: carried.zoom
+            val there = carries.spot(carried!!)?.takeIf { carried.banner && leaving }?.zoom?.invoke() ?: carried.zoom
             return lerp(there, 1f, going.value)
         }
     val corner: Float get() = if (on && to() != null) lerp(carried!!.corner, rounded, going.value) else rounded
 
-    /** How much of its height it leaves off from below, so it doesn't go over the rows that start on the banner. */
-    internal val foot: Float get() = if (on) carried!!.foot * (1f - going.value) else 0f
+    /** How much of its height it leaves off from below for the rows that start on the banner: all they need for as long as they can be seen. */
+    internal val foot: Float get() = if (on) carried!!.foot * (2 * (1f - going.value)).coerceAtMost(1f) else 0f
 
     /** Where the card is now; on the way here, at least where it was. */
-    internal fun to(): Rect? = carried?.let { c -> carries.spot(c)?.rect() ?: c.start.takeIf { !leaving() } }
+    internal fun to(): Rect? = carried?.let { c -> carries.spot(c)?.rect() ?: c.start.takeIf { !leaving } }
+
+    internal fun comesAlong(what: String): Boolean = from(what) != null
+
+    /** Where the pick has [what] it says, if it goes along: it does when it's set the same way here. */
+    internal fun from(what: String): Said? {
+        if (!on || !carried!!.banner) return null
+        val there = (if (leaving) carries.spot(carried)?.says?.get(what)?.said() else carried.said[what]) ?: return null
+        // These two always do, so they can say so before they have a place.
+        if (what == Says.PLAY || what == Says.FACTS) return there
+        val here = carried.says[what]?.said() ?: return null
+        return there.takeIf { it.isSetLike(here, what) }
+    }
 }
 
-/** Going back to the banner, its page is all there after this long, and only then does the picture on its way uncover it. */
-internal const val BANNER_THERE_MS = 200
+/** On its way to a pick's page its picture is over Home's own after this long; and it's this long until the end when it uncovers that again. */
+internal const val OVER_BANNER_MS = MqMotion.gap
+private const val UNCOVERS_MS = MqMotion.fast
 
 /** Follows the picture that came along when this page was opened, there and back. [corner] is how round it is here. */
 @Composable
@@ -248,35 +321,52 @@ fun rememberFlight(corner: Dp = 0.dp): Flight {
     val carried = remember(screen) { screen?.let { carries.of(it.entry.id) } }
     if (screen == null) {
         val one = remember { mutableFloatStateOf(1f) }
-        return remember { Flight(carries, null, null, one, one, one, emptyList(), one, rounded) { false } }
+        return remember { Flight(carries, null, null, one, one, one, emptyList(), one, one, one, rounded) }
     }
     val t = screen.transition
-    val going = t.animateFloat({ MqMotion.moving() }, label = "artwork") { if (it == EnterExitState.Visible) 1f else 0f }
-    val cover = t.animateFloat({ MqMotion.fading(MqMotion.base) }, label = "card’s picture") { if (it == EnterExitState.Visible) 0f else 1f }
+    val pick = carried?.banner == true
+    val going = t.animateFloat({ carries.travels() }, label = "artwork") { if (it == EnterExitState.Visible) 1f else 0f }
+    // One changes into the other while they're small: soon on the way here, late on the way back.
+    val cover = t.animateFloat(
+        { if (targetState == EnterExitState.Visible) MqMotion.fading() else MqMotion.fading(MqMotion.base, delay = MqMotion.screen * 2 / 5) },
+        label = "card’s picture",
+    ) { if (it == EnterExitState.Visible) 0f else 1f }
     val words = t.animateFloat(
         { if (targetState == EnterExitState.Visible) MqMotion.arriving(delay = 100) else MqMotion.fading(MqMotion.press) },
         label = "words",
     ) { if (it == EnterExitState.Visible) 1f else 0f }
     val lines = List(LINES) { n ->
         t.animateFloat(
-            // The first waits until a poster's own title has nearly gone.
-            { if (targetState == EnterExitState.Visible) MqMotion.arriving(delay = MqMotion.fast + n * LINE_GAP_MS) else MqMotion.fading(MqMotion.press) },
+            // The first waits until a poster's own title has nearly gone. A pick has nothing in the way.
+            { if (targetState == EnterExitState.Visible) MqMotion.arriving(delay = (if (pick) MqMotion.press else MqMotion.fast) + n * LINE_GAP_MS) else MqMotion.fading(MqMotion.press) },
             label = "line $n",
         ) { if (it == EnterExitState.Visible) 1f else 0f }
     }
     val over = t.animateFloat(
-        { if (targetState == EnterExitState.Visible) MqMotion.fading(60) else MqMotion.fading(140, delay = BANNER_THERE_MS) },
+        { if (targetState == EnterExitState.Visible) MqMotion.fading(OVER_BANNER_MS) else MqMotion.fading(UNCOVERS_MS, delay = MqMotion.screen - UNCOVERS_MS) },
         label = "over the banner",
     ) { if (it == EnterExitState.Visible) 1f else 0f }
+    val turning = t.animateFloat({ MqMotion.fading(MqMotion.base) }, label = "longer words") { if (it == EnterExitState.Visible) 1f else 0f }
+    val lasting = t.animateFloat(
+        { if (targetState == EnterExitState.Visible) MqMotion.fading(MqMotion.base, delay = MqMotion.base) else MqMotion.fading(MqMotion.press) },
+        label = "last words",
+    ) { if (it == EnterExitState.Visible) 1f else 0f }
     if (carried != null) {
-        val moving = t.targetState != EnterExitState.Visible || t.currentState != EnterExitState.Visible
+        val moving = screen.moving
         SideEffect {
+            val here = screen.entry.id
             carried.progress = { going.value }
-            carries.inAir = if (moving && carries.page == screen.entry.id) carried else carries.inAir.takeIf { it !== carried }
+            carried.covers = { over.value }
+            carries.inAir = if (moving && (carries.page == here || carries.whole == here)) carried else carries.inAir.takeIf { it !== carried }
         }
-        DisposableEffect(carried) { onDispose { if (carries.inAir === carried) carries.inAir = null } }
+        DisposableEffect(carried) {
+            onDispose {
+                carried.says.clear()
+                if (carries.inAir === carried) carries.inAir = null
+            }
+        }
     }
-    return remember(screen, carried, rounded) { Flight(carries, screen.entry.id, carried, going, cover, words, lines, over, rounded) { t.targetState == EnterExitState.PostExit } }
+    return remember(screen, carried, rounded) { Flight(carries, screen, carried, going, cover, words, lines, over, turning, lasting, rounded) }
 }
 
 /** The lines that follow a picture: a head's five or so, and then all that's under it ([REST]). */
@@ -304,7 +394,7 @@ internal fun bend(x: Float, y: Float, p: Float, most: Float): Offset {
 }
 
 private const val BEND = 0.09f
-private val BEND_MOST = 44.dp
+internal val BEND_MOST = 44.dp
 
 /** Lays the title page's picture out between its card and its place here. Its parent gives it that place's size. */
 fun Modifier.flies(f: Flight): Modifier = if (f.carried == null) this else layout { measurable, constraints ->
@@ -324,13 +414,23 @@ fun Modifier.flies(f: Flight): Modifier = if (f.carried == null) this else layou
         }
     }
 }.graphicsLayer {
-    val foot = f.foot
     clip = true
-    shape = if (foot > 0f) Above(foot) else RoundedCornerShape(f.corner)
+    shape = RoundedCornerShape(f.corner)
     alpha = f.alpha
+    if (f.foot > 0f) compositingStrategy = CompositingStrategy.Offscreen
+}.drawWithContent {
+    drawContent()
+    val end = size.height * (1f - f.foot)
+    if (end < size.height) drawRect(Brush.verticalGradient(listOf(Color.Black, Color.Transparent), end - minOf(FOOT_FADES.toPx(), size.height - end), end), blendMode = BlendMode.DstIn)
 }
 
-/** All of it but the last [foot] of its height. */
-private class Above(private val foot: Float) : Shape {
-    override fun createOutline(size: Size, layoutDirection: LayoutDirection, density: Density) = Outline.Rectangle(Rect(0f, 0f, size.width, size.height * (1f - foot)))
+/** Over how much it ends there. */
+private val FOOT_FADES = 96.dp
+
+/** The card's own picture in the middle of the frame it grows out of, as high as that: blown up to fill it, it would only be a blur. */
+fun Modifier.stands(f: Flight): Modifier = layout { measurable, constraints ->
+    val h = constraints.maxHeight
+    val w = f.carried?.start?.let { (h * it.width / it.height).roundToInt() } ?: constraints.maxWidth
+    val it = measurable.measure(Constraints.fixed(w, h))
+    layout(constraints.maxWidth, h) { it.place((constraints.maxWidth - w) / 2, 0) }
 }

@@ -47,6 +47,7 @@ import coil3.request.ImageRequest
 import coil3.size.Size
 import coil3.toBitmap
 import io.github.godyeh.marquee.core.Art
+import io.github.godyeh.marquee.core.Pictures
 import io.github.godyeh.marquee.core.blurPixels
 import io.github.godyeh.marquee.graph
 import io.github.godyeh.marquee.ui.theme.MqColor
@@ -75,12 +76,17 @@ private fun Modifier.softly(art: Art?, wide: Boolean): Modifier {
     }
 }
 
+/** The pictures that have come: one that's here small already shows until it's here large. */
+private val pictures = Pictures()
+
 /**
  * Asks for a picture. It's kept in memory by address alone, so any screen (and the artwork that
  * travels between two of them) finds it again. [whole]: as large as the server sends it.
  */
 internal fun pictureRequest(context: PlatformContext, url: String, whole: Boolean): ImageRequest =
-    ImageRequest.Builder(context).data(url).memoryCacheKey(url).apply { if (whole) size(Size.ORIGINAL) }.build()
+    ImageRequest.Builder(context).data(url).memoryCacheKey(url).placeholderMemoryCacheKey(pictures.standIn(url))
+        .listener(onSuccess = { _, r -> pictures.arrived(url, r.image.width) })
+        .apply { if (whole) size(Size.ORIGINAL) }.build()
 
 /** Whether the picture at [url] couldn't be loaded. It's tried again once the server is back. */
 @Composable
@@ -150,17 +156,17 @@ fun Artwork(
     }
 }
 
-/**
- * A picture that was just on screen, straight from memory: it's drawn whole at once, whatever size
- * it's given. Nothing when it isn't there any more.
- */
+/** A picture that was just on screen, straight from memory; null when it isn't there any more. */
+@Composable
+internal fun rememberSeen(art: Art?): ImageBitmap? {
+    val context = LocalPlatformContext.current
+    return remember(art?.url) { art?.let { SingletonImageLoader.get(context).memoryCache?.get(MemoryCache.Key(it.url))?.image?.toBitmap()?.asImageBitmap() } }
+}
+
+/** A picture that was just on screen: it's drawn whole at once, whatever size it's given. Nothing when it's gone from memory. */
 @Composable
 fun SeenPicture(art: Art?, modifier: Modifier = Modifier, alignment: Alignment = Alignment.Center) {
-    if (art == null) return
-    val context = LocalPlatformContext.current
-    val picture = remember(art.url) {
-        SingletonImageLoader.get(context).memoryCache?.get(MemoryCache.Key(art.url))?.image?.toBitmap()?.asImageBitmap()
-    } ?: return
+    val picture = rememberSeen(art) ?: return
     Image(picture, contentDescription = null, modifier = modifier, alignment = alignment, contentScale = ContentScale.Crop)
 }
 
