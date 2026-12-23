@@ -331,8 +331,9 @@ function SignedIn({ session, onSignOut, onExpired }: { session: Session; onSignO
       if (mod && e.key.toLowerCase() === 'f') find();
       else if (mod && e.key === ',') place({ name: 'settings' });
       // Esc in a field with text clears the field first; only an empty field (or no field) goes back.
-      else if (e.key === 'Escape' && !(field && (el as HTMLInputElement).value)) back();
-      else if (e.key === 'Backspace' && !typing) back();
+      // Still held down: it has done its part, by closing the player or clearing the field for example.
+      else if (e.key === 'Escape' && !(field && (el as HTMLInputElement).value)) e.repeat || back();
+      else if (e.key === 'Backspace' && !typing) e.repeat || back();
       // In a browser these already go back by themselves; handling them too would go back twice.
       else if (!IS_WEB && (e.key === 'BrowserBack' || (e.altKey && e.key === 'ArrowLeft'))) back();
       else if (typing || !moveFocus(e)) return;

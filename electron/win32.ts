@@ -18,6 +18,7 @@ function bind() {
     GetWindowThreadProcessId: user32.func('uint32 __stdcall GetWindowThreadProcessId(intptr hwnd, _Out_ uint32 *pid)'),
     GetClientRect: user32.func('bool __stdcall GetClientRect(intptr hwnd, _Out_ MQ_RECT *rect)'),
     ClientToScreen: user32.func('bool __stdcall ClientToScreen(intptr hwnd, _Inout_ MQ_POINT *pt)'),
+    IsWindowVisible: user32.func('bool __stdcall IsWindowVisible(intptr hwnd)'),
     IsWindow: user32.func('bool __stdcall IsWindow(intptr hwnd)'),
     IsIconic: user32.func('bool __stdcall IsIconic(intptr hwnd)'),
     SetWindowLongPtrW: user32.func('intptr __stdcall SetWindowLongPtrW(intptr hwnd, int index, intptr value)'),
@@ -64,6 +65,7 @@ export function clientRect(hwnd: number): { x: number; y: number; width: number;
 }
 
 export const isWindow = (hwnd: number) => !!hwnd && !!w32().IsWindow(hwnd);
+export const isVisible = (hwnd: number) => !!w32().IsWindowVisible(hwnd);
 
 /** Makes `owner` own `hwnd`: it then always stays above the owner and hides when it's minimized. */
 export function setOwner(hwnd: number, owner: number) {

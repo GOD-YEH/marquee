@@ -279,7 +279,7 @@ export class Playback {
     mpv.on('event', (msg: any) => (this.mpv === mpv || (this.booting === mpv && msg.event === 'client-message')) && this.onEvent(msg));
     try {
       const started = mpv.start();
-      this.opts.windows.prepare();
+      this.opts.windows.prepare(this.opts.fullscreen());
       await started;
       if (this.booting !== mpv) throw new Superseded();
       await this.opts.windows.attach(mpv.pid!, () => mpv.alive && this.booting === mpv);

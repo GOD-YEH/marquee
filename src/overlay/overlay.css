@@ -574,7 +574,7 @@ html.overlay-mode body {
 .ov.glass-on.subs-on .sheet {
   background:
     linear-gradient(180deg, rgba(255, 255, 255, 0.1), rgba(255, 255, 255, 0.025) 55%, rgba(255, 255, 255, 0)),
-    linear-gradient(0deg, rgba(26, 26, 30, 0.8) 14vh, rgba(26, 26, 30, 0) 28vh), var(--tint);
+    linear-gradient(0deg, rgba(26, 26, 30, 0.94) 16vh, rgba(26, 26, 30, 0) 32vh), var(--tint);
 }
 /* Behind these the glass is drawn elsewhere (see the controls' own fade, above). */
 .ov:is(.glass-on, .native-glass) .sheet:not(.leaving) {

@@ -184,6 +184,12 @@ const checks = {
     ok('the app is in front again', await inFront(), front());
     ok('mpv has gone', await gone());
     ok('the server heard that it stopped', await until(() => told(/Stopped/).length === 1, 3000), told(/Stopped/).at(-1));
+    // How the next one comes up, picture by picture.
+    await ask('m-2');
+    await until(() => mpvWindows().length, 20_000, 10);
+    for (let i = 0; i < 6; i++) await screen('coming-up');
+    await plays('m-2');
+    await close();
     ok('every request signed in the new way', !told(/refused old/).length);
   },
 
