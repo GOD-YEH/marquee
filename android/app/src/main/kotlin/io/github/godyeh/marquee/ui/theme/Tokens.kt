@@ -205,7 +205,7 @@ object MqMotion {
 
     fun <T> arriving(ms: Int = slow, delay: Int = 0): FiniteAnimationSpec<T> = tween(ms, delay, easeOut)
     fun <T> leaving(ms: Int = fast): FiniteAnimationSpec<T> = tween(ms, 0, easeIn)
-    fun <T> moving(ms: Int = slow): FiniteAnimationSpec<T> = tween(ms, 0, easeMove)
+    fun <T> moving(ms: Int = slow, delay: Int = 0): FiniteAnimationSpec<T> = tween(ms, delay, easeMove)
 
     /** Colours and fades that aren't something arriving or leaving. */
     fun <T> fading(ms: Int = fast, delay: Int = 0): FiniteAnimationSpec<T> = tween(ms, delay, LinearEasing)

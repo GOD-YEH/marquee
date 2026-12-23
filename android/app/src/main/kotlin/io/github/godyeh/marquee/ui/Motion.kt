@@ -8,6 +8,7 @@ import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.foundation.interaction.InteractionSource
 import androidx.compose.foundation.interaction.PressInteraction
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.lazy.LazyItemScope
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.Stable
@@ -47,6 +48,19 @@ import kotlinx.coroutines.launch
  * How things come, go and move (docs/STANDARDS.md §2.6), the counterpart of src/motion.tsx. The lengths
  * and curves are MqMotion's. With "Remove animations" on, things only fade.
  */
+
+/**
+ * How something in a list makes room when others come, go or change places: what goes is gone first, then what
+ * stays slides to where it is now, and what's new shows once there's room, for words over words are a blur.
+ * [fades]: it shows itself that way too, rather than in a way of its own.
+ */
+fun Modifier.makesRoom(list: LazyItemScope, fades: Boolean = true): Modifier = with(list) {
+    this@makesRoom.animateItem(
+        fadeInSpec = if (fades) MqMotion.fading(MqMotion.base, MqMotion.base) else null,
+        placementSpec = MqMotion.moving(delay = MqMotion.gap),
+        fadeOutSpec = MqMotion.fading(MqMotion.press),
+    )
+}
 
 private class Holder<T>(var value: T)
 

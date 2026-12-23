@@ -70,9 +70,9 @@ import io.github.godyeh.marquee.ui.components.MqSheet
 import io.github.godyeh.marquee.ui.components.Pressable
 import io.github.godyeh.marquee.ui.components.SheetItem
 import io.github.godyeh.marquee.ui.components.SheetLine
+import io.github.godyeh.marquee.ui.makesRoom
 import io.github.godyeh.marquee.ui.theme.LocalMqLayout
 import io.github.godyeh.marquee.ui.theme.MqColor
-import io.github.godyeh.marquee.ui.theme.MqMotion
 import io.github.godyeh.marquee.ui.theme.MqShape
 import io.github.godyeh.marquee.ui.theme.MqSize
 import io.github.godyeh.marquee.ui.theme.MqSpace
@@ -111,13 +111,13 @@ fun DownloadsScreen() {
                 Text(
                     "Downloads wait for Wi-Fi. You can let them use mobile data in Settings.",
                     color = MqColor.text2, style = MaterialTheme.typography.bodyMedium,
-                    modifier = Modifier.padding(horizontal = LocalMqLayout.current.pad).padding(bottom = MqSpace.sp4).animateItem(),
+                    modifier = Modifier.padding(horizontal = LocalMqLayout.current.pad).padding(bottom = MqSpace.sp4).makesRoom(this),
                 )
             }
         }
         if (entries.isEmpty() && downloads.loaded) {
             item("empty") {
-                Box(Modifier.animateItem()) {
+                Box(Modifier.makesRoom(this)) {
                     EmptyState(
                         "No downloads yet", text = "Download movies and episodes from their pages to watch them without a connection.",
                         icon = R.drawable.ic_download, action = "Browse Libraries", onAction = { nav.tab(Tab.Libraries) },
@@ -128,7 +128,7 @@ fun DownloadsScreen() {
         // One that comes or goes makes the others move over. One that's done is another one to the list, so it fades in
         // at its place rather than travelling there across the others.
         items(entries, key = { if (it.done) it.itemId else "coming-${it.itemId}" }, contentType = { "download" }) { e ->
-            DownloadRow(e, Modifier.animateItem(MqMotion.fading(MqMotion.base), MqMotion.moving(), MqMotion.leaving()), onMore = { sheetFor = e.itemId })
+            DownloadRow(e, Modifier.makesRoom(this), onMore = { sheetFor = e.itemId })
         }
     }
     val shown = sheetFor?.let(downloads::entry)

@@ -8,7 +8,6 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.wrapContentHeight
 import androidx.compose.foundation.lazy.LazyColumn
-import androidx.compose.foundation.lazy.LazyItemScope
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.runtime.Composable
@@ -44,9 +43,9 @@ import io.github.godyeh.marquee.ui.components.SkeletonTiles
 import io.github.godyeh.marquee.ui.components.heroHeight
 import io.github.godyeh.marquee.ui.components.heroOverlap
 import io.github.godyeh.marquee.ui.components.rowGap
+import io.github.godyeh.marquee.ui.makesRoom
 import io.github.godyeh.marquee.ui.rememberLoad
 import io.github.godyeh.marquee.ui.theme.LocalMqLayout
-import io.github.godyeh.marquee.ui.theme.MqMotion
 import io.github.godyeh.marquee.ui.theme.MqSpace
 import kotlinx.coroutines.async
 import kotlinx.coroutines.coroutineScope
@@ -117,7 +116,7 @@ fun HomeScreen() {
         }
         if (failed != null) {
             item("failed", contentType = "note") {
-                Box(Modifier.moves(this, fades = true).padding(horizontal = layout.pad).padding(bottom = rowGap())) {
+                Box(Modifier.makesRoom(this).padding(horizontal = layout.pad).padding(bottom = rowGap())) {
                     if (saved > 0) OfflineNote(saved, app::reload)
                     else if (resume.data != null) ErrorBox("Couldn’t reach your server", if (away) AWAY else "What you see is from last time. $failed", app::reload)
                     else ErrorBox("Couldn’t load your library", failed, app::reload)
@@ -125,15 +124,15 @@ fun HomeScreen() {
             }
         }
         item("continue", contentType = "landscape-row") {
-            Arrives(resume.data != null || !resume.loading, Modifier.moves(this), waiting = { SkeletonRow("Continue Watching", landscape = true) }) {
+            Arrives(resume.data != null || !resume.loading, Modifier.makesRoom(this, fades = false), waiting = { SkeletonRow("Continue Watching", landscape = true) }) {
                 CardRow("Continue Watching", watching, landscape = true, playOnClick = true)
             }
         }
-        items(latest, key = { (v) -> "latest-" + v.id }, contentType = { "poster-row" }) { (v, load) -> Latest(v, load, quiet = failed != null, Modifier.moves(this)) }
+        items(latest, key = { (v) -> "latest-" + v.id }, contentType = { "poster-row" }) { (v, load) -> Latest(v, load, quiet = failed != null, Modifier.makesRoom(this, fades = false)) }
         if (libs == null && app.viewsError == null) item("waiting", contentType = "poster-row") { SkeletonRow() }
         if (!nothing && (libs != null || app.viewsError == null)) {
             item("tiles", contentType = "tiles") {
-                Column(Modifier.moves(this).padding(bottom = rowGap())) {
+                Column(Modifier.makesRoom(this, fades = false).padding(bottom = rowGap())) {
                     RowHead("Libraries", Modifier.padding(horizontal = layout.pad))
                     Spacer(Modifier.height(MqSpace.sp3))
                     Arrives(libs != null, waiting = { SkeletonTiles() }) { LibraryTiles(libs.orEmpty()) }
@@ -150,10 +149,6 @@ fun HomeScreen() {
         }
     }
 }
-
-/** Makes room, or closes up, when a row above it comes or goes. [fades]: it's what comes, over a page that's there already. */
-private fun Modifier.moves(scope: LazyItemScope, fades: Boolean = false): Modifier =
-    with(scope) { this@moves.animateItem(fadeInSpec = if (fades) MqMotion.fading() else null, placementSpec = MqMotion.moving(), fadeOutSpec = MqMotion.fading()) }
 
 /** What's new in one library. [quiet] leaves out its own error when Home already says the server can't be reached. */
 @Composable

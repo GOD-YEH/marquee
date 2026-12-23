@@ -45,13 +45,35 @@ export function useSwap(ref: RefObject<HTMLElement | null>, key: unknown) {
   }, [ref, key]);
 }
 
-type Places = Map<Element, { at: DOMRect; part?: string }>;
-const placesIn = (box: HTMLElement): Places => new Map([...box.children].map((el) => [el, { at: el.getBoundingClientRect(), part: (el as HTMLElement).dataset.part }]));
+type Places = Map<HTMLElement, { at: DOMRect; part?: string }>;
+/** What has gone from its list and is still fading there. */
+const going = new WeakSet<Element>();
+const placesIn = (box: HTMLElement): Places =>
+  new Map(([...box.children] as HTMLElement[]).filter((el) => !going.has(el)).map((el) => [el, { at: el.getBoundingClientRect(), part: el.dataset.part }]));
+
+/** Lets what has gone from a list fade where it was, out of the way of the rest. */
+function seeOff(el: HTMLElement, at: DOMRect, box: HTMLElement) {
+  const b = box.getBoundingClientRect();
+  going.add(el);
+  el.inert = true;
+  Object.assign(el.style, {
+    position: 'absolute',
+    margin: '0',
+    scrollSnapAlign: 'none',
+    left: `${at.left - b.left + box.scrollLeft}px`,
+    top: `${at.top - b.top + box.scrollTop}px`,
+    width: `${at.width}px`,
+    height: `${at.height}px`,
+  });
+  box.append(el);
+  el.animate([{}, { opacity: 0 }], { duration: motionToken('--t-press'), fill: 'forwards' }).onfinish = () => el.remove();
+}
 
 /**
- * What's in `ref` makes room when something in it comes, goes or changes places: what stays slides to where it
- * is now, and what's new fades in, unless it arrives in a way of its own. `what` says what's in it, in order.
- * One whose `data-part` changed (a download that's done) counts as new, so it doesn't travel across the others.
+ * What's in `ref` (which has a position in CSS) makes room when something in it comes, goes or changes places.
+ * What goes is gone first, then what stays slides to where it is now, and what's new shows once there's room:
+ * words over words are a blur. `what` says what's in it, in order. One whose `data-part` changed (a download
+ * that's done) goes and comes, so it doesn't travel across the others.
  */
 export function useRoom(ref: RefObject<HTMLElement | null>, what: string) {
   const was = useRef(what);
@@ -65,16 +87,28 @@ export function useRoom(ref: RefObject<HTMLElement | null>, what: string) {
     const box = ref.current;
     if (!from?.size || !box?.offsetWidth || !box.animate) return;
     const seen = (r: DOMRect) => r.right > 0 && r.left < window.innerWidth && r.bottom > 0 && r.top < window.innerHeight;
-    const slide = { duration: motionToken('--t-slow'), easing: motionToken('--ease-move') };
-    for (const [el, now] of placesIn(box)) {
-      const old = from.get(el);
-      if (!old || old.part !== now.part) {
-        if (seen(now.at) && !el.getAnimations().length) el.animate([{ opacity: 0 }, {}], motionToken('--t-base'));
-        continue;
-      }
-      const [x, y] = [old.at.left - now.at.left, old.at.top - now.at.top];
-      if ((x || y) && !reducedMotion() && (seen(old.at) || seen(now.at))) el.animate([{ transform: `translate(${x}px, ${y}px)` }, {}], slide);
+    const calm = reducedMotion();
+    const to = placesIn(box);
+    const stays = (el: HTMLElement) => {
+      const [was, is] = [from.get(el), to.get(el)];
+      return !!was && !!is && was.part === is.part;
+    };
+    let moved = false;
+    for (const [el, { at }] of to) {
+      const old = stays(el) && !calm ? from.get(el)!.at : at;
+      const [x, y] = [old.left - at.left, old.top - at.top];
+      if ((!x && !y) || (!seen(old) && !seen(at))) continue;
+      moved = true;
+      el.animate([{ transform: `translate(${x}px, ${y}px)` }, {}], { duration: motionToken('--t-slow'), delay: motionToken('--t-gap'), easing: motionToken('--ease-move'), fill: 'backwards' });
     }
+    const wait: OptionalEffectTiming = { delay: moved ? motionToken('--t-base') : 0, fill: 'backwards' };
+    for (const [el, { at }] of to) {
+      if (stays(el) || !seen(at)) continue;
+      const own = el.getAnimations(); // it arrives in a way of its own
+      if (own.length) own.forEach((a) => a.effect?.updateTiming(wait));
+      else el.animate([{ opacity: 0 }, {}], { duration: motionToken('--t-base'), ...wait });
+    }
+    if (!calm) for (const [el, { at }] of from) if (!stays(el) && seen(at)) seeOff(to.has(el) ? (el.cloneNode(true) as HTMLElement) : el, at, box);
   }, [ref, what]);
 }
 

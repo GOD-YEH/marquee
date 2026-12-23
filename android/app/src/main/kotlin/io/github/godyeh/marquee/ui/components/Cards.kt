@@ -67,6 +67,7 @@ import io.github.godyeh.marquee.ui.LocalPlace
 import io.github.godyeh.marquee.ui.artSpot
 import io.github.godyeh.marquee.ui.away
 import io.github.godyeh.marquee.ui.collectIsHeldAsState
+import io.github.godyeh.marquee.ui.makesRoom
 import io.github.godyeh.marquee.ui.rememberArtSpot
 import io.github.godyeh.marquee.ui.theme.LocalMqLayout
 import io.github.godyeh.marquee.ui.theme.LocalReducedMotion
@@ -267,7 +268,7 @@ fun CardRow(
                     ItemCard(
                         it,
                         // One that's added, or gone because it has been watched, makes the others move over.
-                        Modifier.animateItem(MqMotion.fading(MqMotion.base), MqMotion.moving(), MqMotion.fading()).width(if (landscape) layout.landW else layout.posterW),
+                        Modifier.makesRoom(this).width(if (landscape) layout.landW else layout.posterW),
                         landscape, playOnClick, here = it.id == here, lines,
                     )
                 }
