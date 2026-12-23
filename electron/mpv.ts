@@ -85,7 +85,7 @@ export class Mpv extends EventEmitter {
         await this.connect();
         return;
       } catch {
-        await sleep(30);
+        await sleep(5); // a key pressed in its window before we're there is lost
       }
     }
     this.kill();

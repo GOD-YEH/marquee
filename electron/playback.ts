@@ -278,9 +278,10 @@ export class Playback {
     // A key pressed in its window counts from the first moment.
     mpv.on('event', (msg: any) => (this.mpv === mpv || (this.booting === mpv && msg.event === 'client-message')) && this.onEvent(msg));
     try {
-      const started = mpv.start();
+      // Making the controls' window holds everything up for a moment. mpv's own window, which takes keys,
+      // comes soon after its pipe: we have to be free to listen by then, so mpv is started second.
       this.opts.windows.prepare(this.opts.fullscreen());
-      await started;
+      await mpv.start();
       if (this.booting !== mpv) throw new Superseded();
       await this.opts.windows.attach(mpv.pid!, () => mpv.alive && this.booting === mpv);
     } catch (e) {
