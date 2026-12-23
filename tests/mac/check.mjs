@@ -9,7 +9,7 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import { appGone, begin, errors, film, finish, key, main, mock, mouse, ok, page, PROFILE, ROOT, say, screen, SERVER, sleep, startLine, startMac, startServer, stopAll, until, wideScreen, windowButton } from './app.mjs';
-import { movement, pattern, inWords } from './picture.mjs';
+import { fills, movement, pattern, inWords } from './picture.mjs';
 
 if (!process.env.CI) {
   console.error('This takes over the screen, films it, and changes its size for as long as it runs. Set CI=1 if that’s what you want.');
@@ -24,7 +24,7 @@ let controls;
 const FULL = { x: 0, y: 0, width: 1920, height: 1080 };
 /** The window while a video plays, in the picture's shape, and before. */
 const WINDOW = { x: 200, y: 120, width: 1100, height: 700 };
-/** So few, on a slow machine without a graphics card, are still a movement and not a jump. A Mac with one makes thirty. */
+/** So few, on a slow virtual machine, are still a movement and not a jump. A Mac of one's own makes thirty. */
 const STEPS = 2;
 const SHAPED = { x: 200, y: 161, width: 1100, height: 619 };
 const place = () => main('(({ x, y, width, height }) => ({ x, y, width, height }))(win.getBounds())');
@@ -163,14 +163,31 @@ const checks = {
     ok('the video closes, and the window is as before', (await close()) && (await isAt(WINDOW)), await place());
 
     say('  without a video');
-    const way = await film('home', 6, async () => {
+    const thereAndBack = async () => {
       await main('(win.setFullScreen(true), true)');
       ok('it gets there', (await isFull(true)) && (await isAt(FULL)), await place());
       await sleep(700);
       await main('(win.setFullScreen(false), true)');
       ok('and back, to its place', (await isFull(false)) && (await isAt(WINDOW)), await place());
-    });
-    say(`     ${path.basename(way)}`);
+    };
+    say(`     ${path.basename(await film('home', 6, thereAndBack))}`);
+    // Twice more with the page all green, so that a strip without it would show: over Home, which takes GitHub's Macs too
+    // long to be laid out on the way, and with nothing else there, which doesn't.
+    for (const [name, rest] of [['filled', 'block'], ['plain', 'none']]) {
+      await app.eval(`(() => {
+        const cover = document.createElement('div');
+        cover.id = 'cover';
+        cover.style.cssText = 'position: fixed; inset: 0; z-index: 9999; background: #0f0';
+        document.body.append(cover);
+        document.getElementById('root').style.display = '${rest}';
+        window.sizes = [];
+        window.onresize = () => window.sizes.push(innerWidth);
+      })()`);
+      const filled = fills(await film(name, 6, thereAndBack), WINDOW, FULL);
+      const between = await app.eval(`(document.getElementById('cover').remove(), document.getElementById('root').style.display = '', window.onresize = null, window.sizes.filter((w) => w > ${WINDOW.width} && w < ${FULL.width}).length)`);
+      ok('the page fills its window on the whole way', !filled.faults.length && Math.min(...filled.steps) >= STEPS, `${between} sizes in between, ${inWords(filled)}`);
+      ok('and is as large as its window again', await app.eval(`innerWidth === ${WINDOW.width} && innerHeight === ${WINDOW.height}`));
+    }
   },
 
   async keys() {

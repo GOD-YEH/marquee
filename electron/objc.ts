@@ -42,6 +42,8 @@ function bind() {
   const with1: (obj: Ptr, sel: Ptr, a: Ptr) => Ptr = msg('void *', ['void *']);
   const send: (obj: Ptr, sel: Ptr) => void = msg('void', []);
   const setObj: (obj: Ptr, sel: Ptr, v: Ptr) => void = msg('void', ['void *']);
+  const long: (obj: Ptr, sel: Ptr) => number = msg('int64', []);
+  const nth: (obj: Ptr, sel: Ptr, n: number) => Ptr = msg('void *', ['int64']);
   const yes: (obj: Ptr, sel: Ptr) => boolean = msg('bool', []);
   const answers: (obj: Ptr, sel: Ptr, name: Ptr) => boolean = msg('bool', ['void *']);
   const argument: (obj: Ptr, sel: Ptr, value: Buffer, at: number) => void = msg('void', ['void *', 'int64']);
@@ -85,10 +87,20 @@ function bind() {
     initRect: msg('void *', [Rect]) as (obj: Ptr, sel: Ptr, r: NSRect) => Ptr,
     rect: msg(Rect, []) as (obj: Ptr, sel: Ptr) => NSRect,
     insets: msg(Insets, []) as (obj: Ptr, sel: Ptr) => NSInsets,
-    long: msg('int64', []) as (obj: Ptr, sel: Ptr) => number,
+    long,
     double: msg('double', []) as (obj: Ptr, sel: Ptr) => number,
     /** What a method that takes a number gives. */
-    nth: msg('void *', ['int64']) as (obj: Ptr, sel: Ptr, n: number) => Ptr,
+    nth,
+    /** The view right inside `view` that is of a class, if there is one. */
+    inside(view: Ptr, className: string): Ptr {
+      const views = id(view, sel('subviews'));
+      const of = cls(className);
+      for (let i = 0, n = Number(long(views, sel('count'))); of && i < n; i++) {
+        const v = nth(views, sel('objectAtIndex:'), i);
+        if (answers(v, sel('isKindOfClass:'), of)) return v;
+      }
+      return null;
+    },
     /** What it says to a question. */
     is: (obj: Ptr, name: string) => yes(obj, sel(name)),
     /** Whether it has a method of that name: for what's only there from some macOS on. */

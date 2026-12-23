@@ -5,9 +5,14 @@
 // is. Electron's delegate doesn't answer, so the answers are added to its class (objc.ts), before the first window is
 // made. The rest stays as on every Mac: a space of its own, the menu bar, the green button, Mission Control.
 //
-// A video is the same picture in both sizes, so it's scaled: the window gets the screen's size, macOS still shows it as
-// small as it was, and then lets that grow. On the way back it shrinks, and only then the window follows. The page is
-// drawn once, however busy the Mac is. Everything else is laid out anew as the window gets its size step by step.
+// The window gets the screen's size, macOS still shows it as small as it was, and then lets that grow. On the way back it
+// shrinks, and only then the window follows. So its edges move evenly, however busy the Mac is.
+//
+// A video is the same picture in both sizes: the page is drawn once, and scaled. Any other page is laid out anew on the
+// way, for one size after the other (follows). Chromium gives it the window's size, but goes by the page's own view, so
+// that gets another. A larger page is there before the edge that uncovers it, a smaller one after the edge that covers
+// it, so there's never an empty strip beside it. Where the page takes too long for that, it's laid out once, for the whole
+// screen, before anything moves.
 //
 // A window has its new size at once, and the page in it a moment later: until then it would show in a corner of the
 // larger window, as small as before, or cut off by the smaller one. So the screen stays as it is until the page has been
@@ -15,7 +20,7 @@
 import { screen, systemPreferences, type BrowserWindow, type Rectangle } from 'electron';
 import { along, between, halt, restingBounds } from './glide';
 import { boolBytes, doubleBytes, longBytes, nsWindow, objc, ptrBytes, rectBytes, same, type NSRect, type Ptr } from './objc';
-import { shownAs, type Shown } from './place';
+import { cornerOf, shownAs, type Shown } from './place';
 
 /** NSWindowStyleMaskFullScreen */
 const FULL_SCREEN = 1 << 14;
@@ -31,6 +36,12 @@ const ASKED_MS = 3000;
 const DRAWN_MS = 400;
 /** A frame, and a little: the screen may be in the middle of one as it's told to hold still. */
 const HELD_MS = 25;
+/** How long a page takes to be on the screen, once it has been laid out: frames. */
+const SHOWN = 2;
+/** And one to spare. A strip beside a page that's too small shows; what's cut off from one that's too large doesn't. */
+const SPARE = 1;
+/** A page that takes longer than this for a new size can't keep up with an edge that moves: milliseconds. */
+const SLOW_MS = 100;
 
 const all = new Set<MacFullScreen>();
 const of = (window: Ptr) => [...all].find((m) => same(m.window, window));
@@ -85,6 +96,8 @@ export class MacFullScreen {
   private moving = false;
   /** It has the screen's size already, and is still shown as it was. */
   private ready: Look | null = null;
+  /** How long this page may take, from being given a size to being on the screen in it: milliseconds. */
+  private takes = 0;
   /** The page was told where it goes, and not yet that it's there. */
   private told = false;
   private stop: () => void = () => undefined;
@@ -144,7 +157,7 @@ export class MacFullScreen {
     }
   }
 
-  /** Gives the window the screen's size, still shown as it is, if that's how it goes there. */
+  /** Gives the window the screen's size, still shown as it is. */
   private async grown(): Promise<boolean> {
     const r = objc()!;
     if (this.moving || calm() || r.long(this.window, r.sel('styleMask')) & FULL_SCREEN) return true;
@@ -153,15 +166,21 @@ export class MacFullScreen {
     this.starts();
     const frame = room(on);
     const to = flipped(frame);
-    const look = this.small(this.win.getBounds(), to);
-    if (!look) return true;
-    const drawn = this.unseen(to.width, ...this.moves(true), this.shows(look, look, ASKED_MS), this.larger(true), this.sized(frame));
+    const from = this.win.getBounds();
+    const look = this.small(from, to);
+    const page = look.page ?? to;
+    const drawn = this.unseen(page.width, ...this.moves(true, look), this.shows(look, look, ASKED_MS), this.larger(true), this.sized(frame), ...this.paged(page, to));
     this.goes(to, drawn);
     this.ready = look;
     // Should AppKit not want to after all, it's as it was.
     this.last = this.undoes(this.before!);
     this.timer = setTimeout(() => this.there(), ASKED_MS);
-    await drawn;
+    // It has had two sizes by then, the window's and its own again: that's as long as one takes when it comes at a bad moment.
+    this.takes = (await drawn) + (SHOWN * 1000) / hz(to);
+    if (look.page && this.takes > SLOW_MS && this.ready === look) {
+      look.page = undefined;
+      await this.unseen(to.width, ...this.paged(to, to));
+    }
     return this.ready === look;
   }
 
@@ -169,7 +188,7 @@ export class MacFullScreen {
    * Makes these calls in one go, and has the screen show nothing of it before the page has been drawn `width` wide. They
    * wait for the frame the screen is at: made during it they'd still get into that one, and it's the one that stays.
    */
-  private unseen(width: number, ...calls: Call[]): Promise<unknown> {
+  private unseen(width: number, ...calls: Call[]): Promise<number> {
     const r = objc()!;
     const drawn = this.drawn(width);
     r.hold();
@@ -185,15 +204,31 @@ export class MacFullScreen {
     return [this.window, 'setEnableLargerThanScreen:', boolBytes(yes)];
   }
 
-  /** Comes when the page has been drawn that wide, or after a while. */
-  private drawn(width: number) {
+  /** Comes when the page has been drawn that wide, or after a while, and says how long it took once the window had changed. */
+  private async drawn(width: number): Promise<number> {
+    await new Promise<void>((done) => {
+      const changed = () => {
+        clearTimeout(late);
+        this.win.off('resize', changed);
+        done();
+      };
+      const late = setTimeout(changed, HELD_MS * 2);
+      this.win.on('resize', changed);
+    });
+    if (this.win.isDestroyed()) return DRAWN_MS;
+    const from = Date.now();
     const page = this.win.webContents;
-    const seen = page.executeJavaScript(`new Promise((done) => {
-      const after = (frames) => (frames ? requestAnimationFrame(() => after(frames - 1)) : done());
-      const look = () => (Math.abs(innerWidth - ${width / page.getZoomFactor()}) < 2 ? after(3) : requestAnimationFrame(look));
-      look();
+    // It may have another size first, for a moment.
+    const seen: Promise<number> = page.executeJavaScript(`new Promise((done) => {
+      let since = 0, frames = 0;
+      const look = () => {
+        if (Math.abs(innerWidth - ${width / page.getZoomFactor()}) >= 2) frames = 0;
+        else if (!frames++) since = Date.now();
+        frames > 3 ? done(since) : requestAnimationFrame(look);
+      };
+      requestAnimationFrame(look);
     })`);
-    return Promise.race([seen.catch(() => undefined), new Promise((done) => setTimeout(done, DRAWN_MS))]);
+    return Promise.race([seen.then((since) => since - from).catch(() => DRAWN_MS), new Promise<number>((done) => setTimeout(done, DRAWN_MS, DRAWN_MS))]);
   }
 
   /** The windows that move by themselves: this one, or none when less movement was asked for. */
@@ -230,10 +265,14 @@ export class MacFullScreen {
     this.ready = null;
     clearTimeout(this.timer);
     this.goes(to);
-    if (!look) return this.step(to, ms);
-    this.last = () => r.together([...this.moves(false), this.sized(frame), this.larger(false)]);
-    r.later(...this.shows(look, wholly(to), ms));
+    this.last = () => r.together([...this.moves(false), ...this.paged(to, to), this.sized(frame), this.larger(false)]);
     setTimeout(() => this.arrived(), ms);
+    // AppKit took so long to start that it's as it was: it just gets its size.
+    if (!look) return this.finish();
+    // The edges set off once the page is ahead of them.
+    const wait = look.page ? Math.min(this.takes + (SPARE * 1000) / hz(to), ms / 2) : 0;
+    r.later(...this.shows(look, wholly(to), ms, wait));
+    if (look.page) this.follows(look.page, to, to, ms - wait);
   }
 
   leave(ms: number) {
@@ -244,13 +283,11 @@ export class MacFullScreen {
     this.goes(to);
     // Its corners and its shadow are back at once, not at the end.
     const windowed: Call = [this.window, 'setStyleMask:', longBytes(r.long(this.window, r.sel('styleMask')) & ~FULL_SCREEN)];
-    if (!look) {
-      r.later(...windowed);
-      return this.step(to, ms);
-    }
     // The window takes its place under the picture, in one go with the page's drawing for it.
     this.last = () => void this.unseen(to.width, ...this.moves(false), this.sized(flipped(to)), this.larger(false));
-    r.together([...this.moves(true), windowed, this.larger(true), this.shows(wholly(from), look, ms * MOVES)]);
+    r.together([...this.moves(true, look), windowed, this.larger(true), this.shows(wholly(from), look, ms * MOVES)]);
+    // The page comes after the edges, which macOS may be late with.
+    if (look.page) this.follows(from, look.page, from, ms * MOVES, (-SPARE * 1000) / hz(from));
     this.finishIn(ms * MOVES);
   }
 
@@ -291,33 +328,51 @@ export class MacFullScreen {
     return [this.window, 'setFrame:display:', rectBytes(frame), boolBytes(true)];
   }
 
-  /** The full-screen page shown as in a window at `frame`, if it has a video's picture to go by. */
-  private small(frame: Rectangle, full: Rectangle): Look | null {
+  /** The full-screen window shown as one at `frame`: by its video's picture, or as the corner that a page has to itself. */
+  private small(frame: Rectangle, full: Rectangle): Look {
     const ratio = this.tell.picture();
-    const shown = ratio ? shownAs(frame, full, ratio) : null;
-    return shown && { ...shown, corner: this.corner / shown.scale };
+    const scaled = ratio ? shownAs(frame, full, ratio) : null;
+    const shown = scaled ?? cornerOf(frame, full);
+    return { ...shown, corner: this.corner / shown.scale, page: scaled || this.takes > SLOW_MS ? undefined : frame };
+  }
+
+  /** The page's own size, in the upper left corner of a window as large as `full`. */
+  private paged({ width, height }: Rectangle, full: Rectangle): Call[] {
+    const r = objc()!;
+    const view = r.inside(r.id(this.window, r.sel('contentView')), 'WebContentsViewCocoa');
+    return view ? [[view, 'setFrame:', rectBytes({ x: 0, y: full.height - height, w: width, h: height })]] : [];
+  }
+
+  /** The page is laid out for each size that a window has between two places, in one that's as large as `full`: so long before, or after. */
+  private follows(from: Rectangle, to: Rectangle, full: Rectangle, ms: number, before = 0) {
+    const r = objc()!;
+    const curve = settles(ms);
+    this.stop();
+    this.stop = along(ms, hz(full), (k) => {
+      for (const call of this.paged(between(from, to, curve(Math.min(1, Math.max(0, k + before / ms)))), full)) r.later(...call);
+    });
   }
 
   /**
-   * While the picture moves there's nothing of the window but that: around it is what's behind the window, not its own
-   * black, and its buttons, which would be scaled too, are away. Afterwards it's a window like any other.
+   * While it moves there's nothing of the window but what's shown of it: around that is what's behind the window, not its
+   * own black, and its buttons are away if they'd be scaled too. Afterwards it's a window like any other.
    */
-  private moves(on: boolean): Call[] {
+  private moves(on: boolean, look?: Look): Call[] {
     const r = objc()!;
     const colour = on ? r.id(r.cls('NSColor'), r.sel('clearColor')) : r.rgba(r.cls('NSColor'), r.sel('colorWithSRGBRed:green:blue:alpha:'), 11 / 255, 12 / 255, 16 / 255, 1);
     const calls: Call[] = [[this.window, 'setBackgroundColor:', ptrBytes(colour)]];
     const close = r.nth(this.window, r.sel('standardWindowButton:'), 0);
     const bar = close && r.id(r.id(close, r.sel('superview')), r.sel('superview'));
-    if (bar) calls.push([bar, 'setAlphaValue:', doubleBytes(on ? 0 : 1)]);
+    if (bar) calls.push([bar, 'setAlphaValue:', doubleBytes(look && look.scale !== 1 ? 0 : 1)]);
     if (!on) calls.push([this.layer, 'removeAnimationForKey:', ptrBytes(r.string(KEY))]);
     return calls;
   }
 
-  /** Has macOS show the window as `from` and take it to `to`, where it stays. The window itself doesn't change. */
-  private shows(from: Look, to: Look, ms: number): Call {
+  /** Has macOS show the window as `from` and take it to `to`, where it stays. It sets off after `wait`. The window itself doesn't change. */
+  private shows(from: Look, to: Look, ms: number, wait = 0): Call {
     const r = objc()!;
-    const curve = settles(ms);
-    const ks = Array.from({ length: 61 }, (_, i) => curve(i / 60));
+    const curve = settles(ms - wait);
+    const ks = Array.from({ length: 61 }, (_, i) => curve(Math.max(0, (i / 60) * ms - wait) / (ms - wait)));
     const mix = (a: number, b: number, k: number) => a + (b - a) * k;
     const timed = (a: Ptr) => {
       r.setDouble(a, r.sel('setDuration:'), ms / 1000);
@@ -344,22 +399,14 @@ export class MacFullScreen {
     r.setBool(group, r.sel('setRemovedOnCompletion:'), false);
     return [this.layer, 'addAnimation:forKey:', ptrBytes(group), ptrBytes(r.string(KEY))];
   }
-
-  /** Gives the window its size in full screen, or out of it, step by step. */
-  private step(to: Rectangle, ms: number) {
-    const r = objc()!;
-    this.stop();
-    const from = this.win.getBounds();
-    const curve = settles(ms);
-    // A busy Mac may not have made all of its steps by then.
-    this.last = () => put(to);
-    const put = (at: Rectangle) => r.later(this.window, 'setFrame:display:', rectBytes(flipped(at)), boolBytes(true));
-    this.stop = along(ms, screen.getDisplayMatching(to).displayFrequency, (k) => (this.win.isDestroyed() ? this.stop() : put(between(from, to, curve(k)))));
-  }
 }
 
 type Call = [obj: Ptr, name: string, ...args: Buffer[]];
-type Look = Shown & { corner: number };
+/** `page`: it's laid out anew on the way, and there for a window at this place. Otherwise it's as large as the screen all the time. */
+type Look = Shown & { corner: number; page?: Rectangle };
+
+/** How many pictures a second the screen shows that `r` is on. */
+const hz = (r: Rectangle) => screen.getDisplayMatching(r).displayFrequency || 60;
 
 /** A window's place in full screen on an NSScreen: beside a MacBook's camera there's no room for one. */
 function room(on: Ptr): NSRect {

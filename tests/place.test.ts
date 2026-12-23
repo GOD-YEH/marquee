@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { inShape, shownAs, within } from '../electron/place';
+import { cornerOf, inShape, shownAs, within } from '../electron/place';
 
 /** A screen with the menu bar and the Dock. */
 const area = { x: 0, y: 31, width: 2048, height: 1033 };
@@ -48,4 +48,11 @@ test('a wide film’s window leaves out the black above and below it on the scre
 test('a window that shows more around its picture than the screen has can’t be shown by it', () => {
   assert.equal(shownAs({ x: 200, y: 120, width: 1100, height: 700 }, { x: 0, y: 0, width: 1920, height: 1080 }, 16 / 9), null);
   assert.equal(shownAs({ x: 200, y: 120, width: 1100, height: 400 }, { x: 0, y: 0, width: 1920, height: 1080 }, 16 / 9), null);
+});
+
+test('a page without a video keeps to the upper left corner, in its own size', () => {
+  const shown = cornerOf({ x: 200, y: 120, width: 1100, height: 700 }, { x: 0, y: 0, width: 1920, height: 1080 });
+  // AppKit counts up from the bottom: 380 of the page are below what shows, and the window's lower edge is 260 up.
+  assert.deepEqual(shown, { clip: { x: 0, y: 380, width: 1100, height: 700 }, scale: 1, at: { x: 200, y: 260 } });
+  assert.deepEqual(cornerOf({ x: 1512, y: 0, width: 1500, height: 1000 }, { x: 1512, y: 0, width: 1500, height: 1000 }), { clip: { x: 0, y: 0, width: 1500, height: 1000 }, scale: 1, at: { x: 0, y: 0 } });
 });

@@ -6,7 +6,9 @@ Releases are on [GitHub Releases](https://github.com/GOD-YEH/marquee/releases): 
 
 ## [Unreleased]
 
-Nothing yet.
+### Fixed
+
+- **Mac: pages go into full screen smoothly too,** not only videos. The window's edge moves evenly, the page is already there when it arrives, and no dark strip runs along the right and lower edges any more.
 
 ## [0.7.2] - 2026-12-24
 
