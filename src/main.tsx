@@ -10,7 +10,7 @@ if (isOverlay) document.documentElement.classList.add('overlay-mode');
 // its controls talk to the main process exactly as the Windows overlay's do.
 if (isOverlay && window.marqueeNative && !window.marquee) window.marquee = window.marqueeNative;
 // Window buttons sit top-left on macOS and top-right elsewhere; the header makes room on the matching side.
-document.documentElement.classList.add(/Mac OS X|Macintosh/.test(navigator.userAgent) ? 'platform-mac' : 'platform-other');
+document.documentElement.classList.toggle('platform-mac', /Mac OS X|Macintosh/.test(navigator.userAgent));
 
 const root = createRoot(document.getElementById('root')!);
 if (isOverlay) {

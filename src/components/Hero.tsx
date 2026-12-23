@@ -1,82 +1,161 @@
-import { useEffect, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { formatRuntime, type Item } from '../api/jellyfin';
 import { useApp } from '../ctx';
+import { reducedMotion } from '../motion';
 import { useOpen } from './Card';
 import { PlayIcon, StarIcon } from './Icons';
+import Img from './Img';
+import Logo from './Logo';
 
-/** Rotating full-bleed spotlight at the top of Home. */
+/** How long the fade from one pick to the next takes (styles.css, .hero.changing). */
+const FADE_MS = 900;
+/** How long a pick may take to load before it's shown without its picture. */
+const LOAD_MS = 2500;
+/** How far a finger goes sideways to turn to the next one. */
+const SWIPE = 48;
+
+/** Resolves once these pictures are ready to draw, or it's taken too long. */
+const loaded = (urls: (string | undefined)[]) =>
+  Promise.race([
+    Promise.all(
+      urls.map((src) => {
+        if (!src) return;
+        const img = new Image();
+        img.src = src;
+        return img.decode().catch(() => undefined);
+      }),
+    ),
+    new Promise((r) => setTimeout(r, LOAD_MS)),
+  ]);
+
+/**
+ * The picks at the top of Home, each for a while (styles.css, --hero-stay). The lit dot fills up as the
+ * time runs, and waits while the pointer or the keyboard is on the pick, or when it's out of sight.
+ */
 export default function Hero({ items }: { items: Item[] }) {
   const { jf, play } = useApp();
   const open = useOpen();
-  const [i, setI] = useState(0);
-  const [paused, setPaused] = useState(false);
-  // No auto-advance for people who ask their OS for less motion.
-  const still = typeof matchMedia === 'function' && matchMedia('(prefers-reduced-motion: reduce)').matches;
+  const ref = useRef<HTMLElement>(null);
+  const [at, setAt] = useState(0);
+  /** The pick on its way out while the next one fades in over it. */
+  const [old, setOld] = useState<Item>();
+  const [away, setAway] = useState(false);
+  const turn = useRef(0);
+  const swipe = useRef<{ x: number; y: number }>();
+  const n = items.length;
+  const now = items[at % n];
+
+  const to = async (i: number) => {
+    const next = (i + n) % n;
+    const mine = ++turn.current;
+    if (next === at % n) return;
+    await loaded([jf.backdrop(items[next])?.src, jf.logo(items[next])]);
+    if (mine !== turn.current) return;
+    setOld(now);
+    setAt(next);
+  };
 
   useEffect(() => {
-    if (items.length < 2 || paused || still) return;
-    const t = setInterval(() => setI((x) => (x + 1) % items.length), 9000);
-    return () => clearInterval(t);
-  }, [items.length, paused, still]);
+    if (!old) return;
+    const t = window.setTimeout(() => setOld(undefined), FADE_MS);
+    return () => window.clearTimeout(t);
+  }, [old]);
 
-  if (!items.length) return <div className="hero hero-empty" />;
-  const it = items[i % items.length];
-  const logo = jf.logo(it);
+  // Have the next one ready.
+  useEffect(() => {
+    if (n < 2) return;
+    const next = items[(at + 1) % n];
+    const t = window.setTimeout(() => void loaded([jf.backdrop(next)?.src, jf.logo(next)]), 2000);
+    return () => window.clearTimeout(t);
+  }, [jf, items, at, n]);
+
+  useEffect(() => {
+    const seen = new IntersectionObserver(([e]) => setAway(!e.isIntersecting), { threshold: 0.3 });
+    seen.observe(ref.current!);
+    return () => seen.disconnect();
+  }, []);
 
   return (
     <section
-      className="hero"
+      ref={ref}
+      className={`hero ${old ? 'changing' : ''} ${away ? 'away' : ''}`}
       aria-label="Featured"
-      onMouseEnter={() => setPaused(true)}
-      onMouseLeave={() => setPaused(false)}
-      onFocus={() => setPaused(true)}
-      onBlur={(e) => !e.currentTarget.contains(e.relatedTarget as Node) && setPaused(false)}
+      onPointerDown={(e) => {
+        swipe.current = e.pointerType === 'touch' ? { x: e.clientX, y: e.clientY } : undefined;
+      }}
+      onPointerUp={(e) => {
+        const s = swipe.current;
+        swipe.current = undefined;
+        if (!s || n < 2) return;
+        const [dx, dy] = [e.clientX - s.x, e.clientY - s.y];
+        if (Math.abs(dx) > SWIPE && Math.abs(dx) > 1.5 * Math.abs(dy)) void to(at + (dx < 0 ? 1 : -1));
+      }}
     >
-      {items.map((x, idx) => (
-        <div
-          key={x.Id}
-          className={`hero-bg ${idx === i % items.length ? 'on' : ''}`}
-          style={{ backgroundImage: `url("${jf.backdrop(x, 1920) || ''}")` }}
-        />
-      ))}
-      <div className="hero-shade" />
-      <div className="hero-body" key={it.Id}>
-        {logo ? <img className="hero-logo" src={logo} alt={it.Name} /> : <h1 className="hero-title">{it.Name}</h1>}
-        <div className="meta-line">
-          {it.CommunityRating ? (
-            <span className="rating">
-              <StarIcon /> {it.CommunityRating.toFixed(1)}
-            </span>
-          ) : null}
-          {it.ProductionYear && <span>{it.ProductionYear}</span>}
-          {it.OfficialRating && <span className="pill">{it.OfficialRating}</span>}
-          {it.Type === 'Movie' && it.RunTimeTicks ? <span>{formatRuntime(it.RunTimeTicks)}</span> : null}
-          {it.Type === 'Series' && it.ChildCount ? <span>{it.ChildCount} Season{it.ChildCount > 1 ? 's' : ''}</span> : null}
-          {it.Genres?.slice(0, 3).map((g) => <span key={g}>{g}</span>)}
-        </div>
-        {it.Overview && <p className="hero-overview">{it.Overview}</p>}
-        <div className="btns">
-          <button className="btn primary" onClick={() => play(it)}>
-            <PlayIcon size={18} /> Play
-          </button>
-          <button className="btn glass" onClick={() => open(it)}>
-            More Info
-          </button>
-        </div>
+      <div className="hero-pics">
+        {(old ? [old, now] : [now]).map((x) => (
+          <div key={x.Id} className={`hero-bg ${x === now ? 'on' : ''}`}>
+            <Img art={jf.backdrop(x)} alt="" fallback="" wide />
+          </div>
+        ))}
       </div>
-      {items.length > 1 && (
+      <div className="hero-shade" />
+      {(old ? [old, now] : [now]).map((it) => (
+        <div key={it.Id} className={`hero-body ${it === now ? 'on' : ''}`} aria-hidden={it !== now} {...(it !== now && { inert: '' })}>
+          <Logo src={jf.logo(it)} name={it.Name} className="hero-title" />
+          <div className="meta-line">
+            {it.CommunityRating ? (
+              <span className="rating">
+                <StarIcon /> {it.CommunityRating.toFixed(1)}
+              </span>
+            ) : null}
+            {it.ProductionYear && <span>{it.ProductionYear}</span>}
+            {it.OfficialRating && <span className="pill">{it.OfficialRating}</span>}
+            {it.Type === 'Movie' && it.RunTimeTicks ? <span>{formatRuntime(it.RunTimeTicks)}</span> : null}
+            {it.Type === 'Series' && it.ChildCount ? <span>{it.ChildCount === 1 ? '1 Season' : `${it.ChildCount} Seasons`}</span> : null}
+            {it.Genres?.slice(0, 3).map((g) => <span key={g}>{g}</span>)}
+          </div>
+          {it.Overview && <p className="hero-overview">{it.Overview}</p>}
+          <div className="btns">
+            <button className="btn primary" onClick={() => play(it)}>
+              <PlayIcon size={18} /> Play
+            </button>
+            <button className="btn glass" onClick={() => open(it, ref.current?.querySelector('.hero-pics'))}>
+              More Info
+            </button>
+          </div>
+        </div>
+      ))}
+      {n > 1 && (
         <div className="hero-dots">
-          {items.map((x, idx) => (
-            <button
-              key={x.Id}
-              className={idx === i % items.length ? 'on' : ''}
-              onClick={() => setI(idx)}
-              aria-label={`Show ${x.Name}`}
-              aria-current={idx === i % items.length ? 'true' : undefined}
-            />
-          ))}
+          {items.map((x, i) => {
+            const on = x === now;
+            return (
+              <button key={x.Id} className={on ? 'on' : ''} onClick={() => void to(i)} aria-label={`Show ${x.Name}`} aria-current={on ? 'true' : undefined}>
+                {/* The time it has is the animation of its dot filling up; people who asked for less motion turn it themselves. */}
+                <span>{on && !reducedMotion() && <i key={at} onAnimationEnd={() => void to(at + 1)} />}</span>
+              </button>
+            );
+          })}
         </div>
       )}
+    </section>
+  );
+}
+
+/** The space the picks will take, while they're on their way. */
+export function SkeletonHero() {
+  return (
+    <section className="hero" aria-hidden="true">
+      <div className="hero-body on">
+        <div className="skel skel-title" />
+        <div className="skel skel-line" style={{ width: 260 }} />
+        <div className="skel skel-line" style={{ width: '90%', marginTop: 'var(--sp-5)' }} />
+        <div className="skel skel-line" style={{ width: '70%' }} />
+        <div className="skel-actions">
+          <div className="skel skel-btn" />
+          <div className="skel skel-btn" />
+        </div>
+      </div>
     </section>
   );
 }

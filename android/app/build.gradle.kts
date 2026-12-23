@@ -25,13 +25,16 @@ android {
         targetSdk = 36
         // libass is native code: phones (64- and 32-bit ARM) and the x86_64 emulator. 32-bit x86 is left out.
         ndk { abiFilters += listOf("arm64-v8a", "armeabi-v7a", "x86_64") }
-        versionCode = 9
-        versionName = "0.6.2"
+        versionCode = 10
+        versionName = "0.7.0"
         // Where the updater looks for new versions. A test can point it at its own copy of GitHub's answer
         // with -PmarqueeUpdateFeed=<url> (HANDOVER, Testing tricks).
         val feed = providers.gradleProperty("marqueeUpdateFeed").getOrElse("https://api.github.com/repos/GOD-YEH/marquee/releases/latest")
         buildConfigField("String", "UPDATE_FEED", "\"$feed\"")
     }
+
+    // What's inside and under which licenses goes along with the app, as with the others.
+    sourceSets.getByName("main").assets.directories.add(rootDir.resolve("../notices").path)
 
     signingConfigs {
         if (signingValues.values.all { it != null }) {
@@ -107,6 +110,8 @@ dependencies {
     implementation(libs.media3.ui)
     // ASS/SSA subtitles drawn by libass, as the makers styled them (§11).
     implementation(libs.ass.media)
+    // Its libass wrapper, for the Size setting.
+    implementation(libs.ass.kt)
 
     // Installs the precompiled code profiles (Compose's own and baseline-prof.txt) on phones that
     // didn't get the app from Google Play, so scrolling is smooth from the first launch.

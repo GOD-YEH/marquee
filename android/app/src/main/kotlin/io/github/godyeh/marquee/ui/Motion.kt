@@ -1,0 +1,247 @@
+package io.github.godyeh.marquee.ui
+
+import androidx.compose.animation.core.LinearEasing
+import androidx.compose.animation.core.Easing
+import androidx.compose.animation.EnterTransition
+import androidx.compose.animation.ExitTransition
+import androidx.compose.animation.core.Animatable
+import androidx.compose.animation.core.VectorConverter
+import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.slideInVertically
+import androidx.compose.animation.slideOutVertically
+import androidx.compose.foundation.interaction.InteractionSource
+import androidx.compose.foundation.interaction.PressInteraction
+import androidx.compose.foundation.layout.Box
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.Stable
+import androidx.compose.runtime.State
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateMapOf
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
+import androidx.compose.runtime.withFrameMillis
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.MotionDurationScale
+import androidx.compose.ui.draw.drawBehind
+import androidx.compose.ui.geometry.CornerRadius
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Rect
+import androidx.compose.ui.geometry.Size
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.layout.boundsInParent
+import androidx.compose.ui.layout.onPlaced
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.unit.Dp
+import androidx.compose.ui.unit.dp
+import io.github.godyeh.marquee.ui.theme.LocalReducedMotion
+import io.github.godyeh.marquee.ui.theme.MqColor
+import io.github.godyeh.marquee.ui.theme.MqMotion
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.currentCoroutineContext
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.launch
+
+/*
+ * How things come, go and move (docs/STANDARDS.md §2.6), the counterpart of src/motion.tsx. The lengths
+ * and curves are MqMotion's. With "Remove animations" on, things only fade.
+ */
+
+private class Holder<T>(var value: T)
+
+/** What [value] last was: something on its way out still has to show what it said. */
+@Composable
+fun <T : Any> rememberLast(value: T?): T? {
+    val last = remember { Holder<T?>(null) }
+    if (value != null) last.value = value
+    return last.value
+}
+
+/** Something arriving over the page (a toast, a note, a prompt): fades in while it rises [from] below. */
+@Composable
+fun arrive(from: Dp = 12.dp): EnterTransition {
+    val px = with(LocalDensity.current) { from.roundToPx() }
+    val fade = fadeIn(MqMotion.arriving())
+    return if (LocalReducedMotion.current) fade else fade + slideInVertically(MqMotion.arriving()) { px }
+}
+
+/** The same thing leaving: sooner, sinking [to]. */
+@Composable
+fun leave(to: Dp = 8.dp): ExitTransition {
+    val px = with(LocalDensity.current) { to.roundToPx() }
+    val fade = fadeOut(MqMotion.leaving())
+    return if (LocalReducedMotion.current) fade else fade + slideOutVertically(MqMotion.leaving()) { px }
+}
+
+/**
+ * How far something that turned up after its screen has come in, 0 to 1. What was there from the
+ * start makes no entrance: [ready] is true the first time then.
+ */
+@Composable
+fun rememberArrival(ready: Boolean): State<Float> {
+    val a = remember { Animatable(if (ready) 1f else 0f) }
+    LaunchedEffect(ready) { if (ready) a.animateTo(1f, MqMotion.arriving()) else a.snapTo(0f) }
+    return a.asState()
+}
+
+/** Comes in with [progress]: fades in and rises [rise]. */
+@Composable
+fun Modifier.arriving(progress: State<Float>, rise: Dp = 12.dp): Modifier {
+    val up = if (LocalReducedMotion.current) 0.dp else rise
+    return graphicsLayer {
+        alpha = progress.value
+        translationY = (1f - progress.value) * up.toPx()
+    }
+}
+
+/** Shows [waiting] until it's [ready]; then [content] comes in, or is simply there if it was ready from the start. */
+@Composable
+fun Arrives(ready: Boolean, modifier: Modifier = Modifier, waiting: @Composable () -> Unit, content: @Composable () -> Unit) {
+    val come = rememberArrival(ready)
+    Box(if (ready) modifier.arriving(come) else modifier) { if (ready) content() else waiting() }
+}
+
+/** 0 to 1 each time [key] changes: one thing taking another's place comes in. What's there first is simply there. */
+@Composable
+fun rememberSwap(key: Any?): State<Float> {
+    val first = remember { Holder(true) }
+    val a = remember(key) { Animatable(if (first.value) 1f else 0f) }
+    LaunchedEffect(a) {
+        first.value = false
+        a.animateTo(1f, MqMotion.arriving())
+    }
+    return a.asState()
+}
+
+/** What's on screen while its replacement loads (another filter, another season) steps back. */
+@Composable
+fun Modifier.waits(stale: Boolean): Modifier {
+    val a by animateFloatAsState(if (stale) 0.4f else 1f, MqMotion.fading(MqMotion.base), label = "waits")
+    return graphicsLayer { alpha = a }
+}
+
+/** True once [on] has lasted [ms]: a spinner for something that's over in a moment only flickers. */
+@Composable
+fun rememberHeld(on: Boolean, ms: Long = 300): Boolean {
+    var held by remember { mutableStateOf(false) }
+    LaunchedEffect(on) {
+        if (on) delay(ms)
+        held = on
+    }
+    return on && held
+}
+
+/** Pressed, for at least as long as a press takes to show: a quick tap gives way too. */
+@Composable
+fun InteractionSource.collectIsHeldAsState(): State<Boolean> {
+    val held = remember { mutableStateOf(false) }
+    LaunchedEffect(this) {
+        val presses = ArrayList<PressInteraction.Press>()
+        var letGo: Job? = null
+        var since = 0L
+        interactions.collect { i ->
+            when (i) {
+                is PressInteraction.Press -> {
+                    presses += i
+                    letGo?.cancel()
+                    since = System.nanoTime()
+                    held.value = true
+                }
+                is PressInteraction.Release -> presses -= i.press
+                is PressInteraction.Cancel -> presses -= i.press
+                else -> return@collect
+            }
+            if (presses.isEmpty() && held.value) {
+                letGo = launch {
+                    delay(MqMotion.press - (System.nanoTime() - since) / 1_000_000)
+                    held.value = false
+                }
+            }
+        }
+    }
+    return held
+}
+
+/** Where the choices in a row are, for the highlight that glides from one to the next ([glides]). */
+@Stable
+class Choices {
+    internal val spots = mutableStateMapOf<Any, Rect>()
+}
+
+/** One choice of a row whose highlight [glides]. */
+fun Modifier.choice(choices: Choices, key: Any): Modifier = onPlaced { choices.spots[key] = it.boundsInParent() }
+
+/**
+ * Draws the highlight behind the [chosen] one of a row of [choices]: a capsule (or with corners of
+ * [radius]) that glides from the old choice to the new one on a spring. Goes on the row itself, inside
+ * anything that scrolls it. [inset] is how much lower than the choices it is, above and below.
+ */
+@Composable
+fun Modifier.glides(choices: Choices, chosen: Any?, color: Color = MqColor.fill2, radius: Dp? = null, inset: Dp = 0.dp): Modifier {
+    val reduced = LocalReducedMotion.current
+    val at = remember { Animatable(Rect.Zero, Rect.VectorConverter) }
+    val alpha = remember { Animatable(0f) }
+    val sits = remember { Holder<Any?>(null) }
+    val gliding = remember { Holder(false) }
+    val spot = chosen?.let { choices.spots[it] }
+    LaunchedEffect(chosen, spot) {
+        if (spot == null) {
+            alpha.animateTo(0f, MqMotion.fading())
+            sits.value = null
+            return@LaunchedEffect
+        }
+        // The first one is simply there, and a choice that changes size or place keeps its highlight.
+        val glide = !reduced && (gliding.value || (sits.value != null && sits.value != chosen))
+        sits.value = chosen
+        if (glide) {
+            gliding.value = true
+            launch { alpha.animateTo(1f, MqMotion.fading()) }
+            at.animateTo(spot, MqMotion.spring())
+            gliding.value = false
+        } else {
+            at.snapTo(spot)
+            alpha.snapTo(1f)
+        }
+    }
+    return drawBehind {
+        // The first time, it's drawn where the row has just been laid out, without waiting a frame.
+        val first = sits.value == null && chosen != null
+        val r = if (first) choices.spots[chosen] ?: return@drawBehind else at.value
+        val a = if (first) 1f else alpha.value
+        if (r.width > 0f && a > 0f) {
+            val off = inset.toPx()
+            val h = r.height - off * 2
+            drawRoundRect(color.copy(alpha = color.alpha * a), Offset(r.left, r.top + off), Size(r.width, h), CornerRadius(radius?.toPx() ?: (minOf(h, r.width) / 2)))
+        }
+    }
+}
+
+/**
+ * Moves something over many seconds, about twenty times a second. Each step is a fraction of a pixel, so it looks the
+ * same as drawing every frame does, for a third of the power: a screen that's only being looked at should cost little.
+ * Only time on screen counts: under the player, or with the phone asleep, it waits where it is.
+ */
+suspend fun drift(from: Float, to: Float, millis: Int, easing: Easing = LinearEasing, set: (Float) -> Unit) {
+    val slowed = currentCoroutineContext()[MotionDurationScale]?.scaleFactor ?: 1f
+    val length = millis * slowed
+    if (length <= 0f) return set(to)
+    var last = withFrameMillis { it }
+    var gone = 0f
+    while (gone < length) {
+        delay(DRIFT_STEP_MS)
+        withFrameMillis { now ->
+            gone = (gone + minOf(now - last, DRIFT_GAP_MS)).coerceAtMost(length)
+            last = now
+            set(from + (to - from) * easing.transform(gone / length))
+        }
+    }
+}
+
+private const val DRIFT_STEP_MS = 40L
+
+/** Frames stop while a screen is covered. A longer wait for one than this is that, not a slow phone. */
+private const val DRIFT_GAP_MS = 120L

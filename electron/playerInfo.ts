@@ -2,7 +2,35 @@
 // controls start from. Plain functions with no Electron or DOM imports, shared by the desktop
 // player (playback.ts, mpv) and the web one (src/web/player.ts).
 
-import { PLAYER_DEFAULTS, type OverlayState } from './types';
+import { PLAYER_DEFAULTS, type OverlayState, type PlayPreview } from './types';
+
+/** Thrown by a play() that was closed, or overtaken by another one, while it was still opening. Nothing went wrong. */
+export class Superseded extends Error {}
+
+/**
+ * Sends the players' reports to the server one after another, so "stopped" can't arrive after the
+ * next video's "playing". Nothing waits for them to play, and a slow server doesn't pile them up:
+ * the regular "still playing" ones are left out while others are on their way.
+ */
+export class ReportQueue {
+  private last: Promise<void> = Promise.resolve();
+  private waiting = 0;
+
+  /** Resolves once this one has been sent (or couldn't be). */
+  add(send: () => Promise<unknown>, regular = false): Promise<void> {
+    if (regular && this.waiting) return Promise.resolve();
+    this.waiting++;
+    const done = () => {
+      this.waiting--;
+    };
+    return (this.last = this.last.then(send).then(done, done));
+  }
+
+  /** Resolves once everything handed over so far has been sent. Null when nothing is on its way. */
+  get pending(): Promise<void> | null {
+    return this.waiting ? this.last : null;
+  }
+}
 
 /** Whether a Jellyfin media source is HDR (or Dolby Vision): picture modes leave it as it is. */
 export function isHdr(source: any): boolean {
@@ -14,10 +42,54 @@ export function isHdr(source: any): boolean {
 /** Jellyfin counts time in ticks of 100 ns. */
 export const TICKS = 10_000_000;
 
+/** A report without an answer after this long is given up: the ones behind it may have a connection that works. */
+export const REPORT_MS = 10_000;
+
+// When the connection drops, in both players (docs/STANDARDS.md §8, "When something goes wrong").
+/** The waits between tries, in ms: a little under two minutes in all. */
+export const RETRY_MS = [500, 1_000, 2_000, 4_000, 8_000, 15_000, 15_000, 30_000, 30_000];
+/** The video has waited this long for more of itself, with nothing arriving: is the server still there? */
+export const QUIET_MS = 5_000;
+/** And when it is, but still sends nothing for this long, the file is asked for again. */
+export const STALL_MS = 25_000;
+export const RECONNECTING = 'Reconnecting…';
+
+/** Whether `next`, the one after `episode` in the server's list, follows on from it: a show's specials come before its first season there. */
+export const followsOn = (episode: any, next: any): boolean =>
+  !!next && next.Id !== episode.Id && !(episode.ParentIndexNumber === 0 && next.ParentIndexNumber === 1 && next.IndexNumber === 1);
+
+/**
+ * Where a title carries on, in ticks: where it was left, or undefined (its start) when that's in its
+ * first half minute, or so near its end that there's nothing left to see.
+ */
+export function carryOn(item: any): number | undefined {
+  const at = item?.UserData?.PlaybackPositionTicks || 0;
+  const end = item?.RunTimeTicks || Infinity;
+  return at > 30 * TICKS && at < end - 10 * TICKS ? at : undefined;
+}
+
+/** Where Next (1) and Previous chapter (-1) go from `at` seconds; undefined in the last one. */
+export function chapterFrom(starts: number[], at: number, by: number): number | undefined {
+  // Previous goes to the start of this one, or of the one before when this one has only just begun.
+  return by > 0 ? starts.find((x) => x > at + 1) : (starts.filter((x) => x < at - 3).pop() ?? 0);
+}
+
+/** The name of the chapter that's on at `at` seconds; empty when it has none. */
+export function chapterAt(s: Pick<OverlayState, 'chapters' | 'chapterNames'>, at: number): string {
+  return (s.chapterNames?.[s.chapters.filter((x) => x <= at).length - 1] ?? '').trim();
+}
+
+/** The chapters as the server has them, for the timeline. */
+export function chaptersOf(item: any): Pick<OverlayState, 'chapters' | 'chapterNames'> {
+  const list: any[] = item.Chapters || [];
+  return { chapters: list.map((c) => (c.StartPositionTicks || 0) / TICKS), chapterNames: list.map((c) => String(c.Name || '')) };
+}
+
 /** The controls' state before a video has loaded. `extra` is what one player adds or changes. */
 export function blankState(extra: Partial<OverlayState> = {}): OverlayState {
   return {
     loading: true,
+    opening: true,
     title: '',
     position: 0,
     duration: 0,
@@ -37,9 +109,22 @@ export function blankState(extra: Partial<OverlayState> = {}): OverlayState {
 export function titles(item: any): { title: string; subtitle?: string } {
   if (item.Type === 'Episode') {
     const code = item.ParentIndexNumber != null && item.IndexNumber != null ? `S${item.ParentIndexNumber} · E${item.IndexNumber}` : '';
-    return { title: item.SeriesName || item.Name, subtitle: [code, item.Name].filter(Boolean).join('  ') };
+    return { title: item.SeriesName || item.Name, subtitle: [code, item.Name].filter(Boolean).join(' · ') };
   }
   return { title: item.Name, subtitle: item.ProductionYear ? String(item.ProductionYear) : undefined };
+}
+
+/** What a player can show before the server has answered: the titles, the artwork and the length, from an item a screen already has. */
+export function previewOf(server: string, item: any): PlayPreview {
+  const own = item.BackdropImageTags?.[0];
+  const parent = item.ParentBackdropItemId && item.ParentBackdropImageTags?.[0];
+  const [id, tag] = own ? [item.Id, own] : parent ? [item.ParentBackdropItemId, parent] : [];
+  return {
+    ...titles(item),
+    // The same address the title page uses (src/api/jellyfin.ts), so it's usually here already.
+    backdrop: tag ? `${server}/Items/${id}/Images/Backdrop?tag=${encodeURIComponent(tag)}&quality=90&maxWidth=1920` : undefined,
+    duration: (item.RunTimeTicks ?? 0) / TICKS,
+  };
 }
 
 /**

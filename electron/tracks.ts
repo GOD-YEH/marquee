@@ -4,6 +4,8 @@
 // imports, shared by the main process (next episode, playing from a list) and
 // the detail page (so its pickers show what will actually play).
 
+import type { TrackInfo } from './types';
+
 /** The fields of a Jellyfin MediaStream that matching looks at. */
 export interface StreamInfo {
   Index: number;
@@ -11,7 +13,18 @@ export interface StreamInfo {
   Language?: string;
   Title?: string;
   Codec?: string;
+  Channels?: number;
   IsForced?: boolean;
+}
+
+/**
+ * The track after the one that's on, for the keys that step through them. Subtitles go through "off"
+ * (-1) too. Undefined when there's nothing to change to.
+ */
+export function trackAfter(tracks: TrackInfo[], now: number | undefined): number | undefined {
+  if (!tracks.length) return undefined;
+  const ids = tracks[0].type === 'sub' ? [-1, ...tracks.map((t) => t.id)] : tracks.map((t) => t.id);
+  return ids.length < 2 ? undefined : ids[(ids.indexOf(now ?? -1) + 1) % ids.length];
 }
 
 export interface AudioChoice {
@@ -74,6 +87,34 @@ export function pickAudio(streams: StreamInfo[], want?: AudioChoice): number | u
   if (!want) return undefined;
   const same = streams.filter((s) => s.Type === 'Audio' && langKey(s.Language) === want.lang);
   return (same.find((s) => want.title && s.Title === want.title) ?? same[0])?.Index;
+}
+
+/** Tracks where someone talks over the film: its makers, or a voice that describes the picture. */
+const TALKED_OVER = /comment|descri|narrat/i;
+
+/**
+ * The audio track to hear when the one at `index` isn't one the player `plays`: the same sound in
+ * another form, so in the same language, and with the most channels. Undefined when there is none.
+ */
+export function standIn<T extends StreamInfo>(tracks: T[], index: number | undefined, plays: (t: T) => boolean): number | undefined {
+  const wanted = tracks.find((t) => t.Index === index);
+  if (!wanted) return undefined;
+  const same = tracks.filter((t) => t !== wanted && langKey(t.Language) === langKey(wanted.Language) && !TALKED_OVER.test(t.Title || '') && plays(t));
+  return same.sort((a, b) => (b.Channels || 0) - (a.Channels || 0))[0]?.Index;
+}
+
+/**
+ * Which of the tracks a player `found` in a file is the one at `index`, given the file's tracks it
+ * can play, in their order. -1 when that can't be told.
+ */
+export function placeInFile(found: { language?: string }[], tracks: StreamInfo[], index: number | undefined): number {
+  const n = tracks.findIndex((t) => t.Index === index);
+  if (n < 0 || found.length === tracks.length) return n;
+  // It took fewer or more of them than expected: the language tells, when only one is in it.
+  const lang = langKey(tracks[n].Language);
+  const same = found.map((t) => langKey(t.language) === lang);
+  const only = same.indexOf(true);
+  return lang && only === same.lastIndexOf(true) && tracks.filter((t) => langKey(t.Language) === lang).length === 1 ? only : -1;
 }
 
 /** Jellyfin index of the matching subtitle track, -1 for "off", or undefined to keep the server's default. */

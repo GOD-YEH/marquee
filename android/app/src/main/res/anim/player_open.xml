@@ -1,10 +1,10 @@
 <?xml version="1.0" encoding="utf-8"?>
-<!-- The player opening (STANDARDS §8): it fades in over the app while growing from 94 %. -->
+<!-- The player opening (STANDARDS §2.6 and §8): it comes in over the app while growing from 96 %. -->
 <set xmlns:android="http://schemas.android.com/apk/res/android"
-    android:interpolator="@interpolator/mq_ease"
+    android:interpolator="@interpolator/mq_ease_out"
     android:zAdjustment="top"
     android:shareInterpolator="true">
-    <alpha android:fromAlpha="0" android:toAlpha="1" android:duration="320" />
-    <scale android:fromXScale="0.94" android:toXScale="1" android:fromYScale="0.94" android:toYScale="1"
+    <alpha android:fromAlpha="0" android:toAlpha="1" android:duration="240" />
+    <scale android:fromXScale="0.96" android:toXScale="1" android:fromYScale="0.96" android:toYScale="1"
         android:pivotX="50%" android:pivotY="50%" android:duration="380" />
 </set>

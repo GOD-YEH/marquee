@@ -5,6 +5,9 @@
 import { useSyncExternalStore } from 'react';
 import type { Item } from './api/jellyfin';
 import type { DownloadEntry, DownloadsInfo } from '../electron/types';
+import { onReach } from './reach';
+import { learnDownload } from './titles';
+import { notify } from './toast';
 
 // The Mac app's screens load before src/macPlayer.ts finishes window.marquee, so the preload's own
 // API (window.marqueeNative) is asked too.
@@ -13,19 +16,37 @@ export const HAS_DOWNLOADS = typeof window !== 'undefined' && !!(window.marquee?
 /** "this computer" in messages: "Downloaded to this computer". */
 export const HERE = 'this computer';
 
-let info: DownloadsInfo = { entries: [], folder: '', freeBytes: 0 };
+let info: DownloadsInfo = { entries: [], perSecond: 0, folder: '', freeBytes: 0 };
 const listeners = new Set<() => void>();
 let started = false;
+
+function set(next: DownloadsInfo) {
+  info = next;
+  listeners.forEach((l) => l());
+}
+
+/**
+ * The whole list. Where titles were left shows on their cards and pages too: a place the server has
+ * heard of is old news next to anything it says (but newer than a list kept from last time, learned
+ * at 0); one it hasn't heard of is the newest there is.
+ */
+function setAll(next: DownloadsInfo) {
+  for (const e of next.entries) learnDownload(e, e.unsynced ? performance.now() : 1);
+  set(next);
+}
 
 function start() {
   if (started || !HAS_DOWNLOADS) return;
   started = true;
-  const set = (next: DownloadsInfo) => {
-    info = next;
-    listeners.forEach((l) => l());
-  };
-  window.marquee.downloads!.onChange(set);
-  void window.marquee.downloads!.info().then(set);
+  const dl = window.marquee.downloads!;
+  dl.onChange(setAll);
+  dl.onPatch(({ itemId, change, perSecond }) => {
+    const entries = info.entries.map((e) => (e.itemId === itemId ? { ...e, ...change } : e));
+    const e = entries.find((x) => x.itemId === itemId);
+    if (e && change.positionTicks != null) learnDownload(e, performance.now());
+    set({ ...info, entries, perSecond });
+  });
+  void dl.info().then(setAll);
 }
 
 function subscribe(l: () => void) {
@@ -34,20 +55,64 @@ function subscribe(l: () => void) {
   return () => listeners.delete(l);
 }
 
-/** Downloads of the person signed in, where new ones go and the space left there. */
-export function useDownloads(): DownloadsInfo {
-  return useSyncExternalStore(subscribe, () => info);
-}
-
-/** Re-reads the list (after signing in as someone else). */
-export function refreshDownloads() {
-  if (HAS_DOWNLOADS) void window.marquee.downloads!.info().then((next) => {
-    info = next;
-    listeners.forEach((l) => l());
-  });
+/**
+ * What `pick` takes from the downloads of the person signed in, where new ones go and the space left
+ * there. A screen is drawn again only when that changes, not each time some file is a little further.
+ */
+export function useDownloads<T>(pick: (d: DownloadsInfo) => T): T {
+  return useSyncExternalStore(subscribe, () => pick(info));
 }
 
 export const findDownload = (d: DownloadsInfo, itemId: string): DownloadEntry | undefined => d.entries.find((e) => e.itemId === itemId);
+
+/** One title's download, kept current. */
+export const useDownload = (itemId: string) => useDownloads((d) => findDownload(d, itemId));
+
+/**
+ * Someone signed in: reads their list, and keeps the places in it and the server's in step until the
+ * returned function is called. Now, after playing, when the network is back, and again later as long
+ * as there's something the server hasn't heard. `told` runs when it learned something.
+ */
+export function followDownloads(told: () => void): () => void {
+  if (!HAS_DOWNLOADS) return () => undefined;
+  const dl = window.marquee.downloads!;
+  let over = false;
+  let timer = 0;
+  let wait = 0;
+  const sync = async () => {
+    const learned = await dl.sync();
+    if (over) return;
+    if (learned) told();
+    window.clearTimeout(timer);
+    wait = info.entries.some((e) => e.unsynced) ? Math.min(Math.max(30_000, wait * 2), 300_000) : 0;
+    if (wait) timer = window.setTimeout(sync, wait);
+  };
+  const now = () => {
+    wait = 0;
+    void sync();
+  };
+  start();
+  void dl.info().then(setAll);
+  now();
+  const offBack = onReach((news) => news === 'back' && now());
+  const off = window.marquee.player.onEvent((e) => {
+    if (e.type === 'ended') now();
+  });
+  window.addEventListener('online', now);
+  return () => {
+    over = true;
+    window.clearTimeout(timer);
+    off();
+    offBack();
+    window.removeEventListener('online', now);
+  };
+}
+
+/** Shows a download, or the folder they're in, in the Finder or Explorer. */
+export async function showDownloads(itemId?: string) {
+  const why = await window.marquee.downloads!.show(itemId);
+  if (why) notify(why, 'error');
+}
 
 /** The address of a download's file (video, subtitle or artwork), served by the app. */
 export const mediaUrl = (e: DownloadEntry, file: string) => `marquee-media://dl/${encodeURIComponent(e.itemId)}/${encodeURIComponent(file)}`;
@@ -56,6 +121,6 @@ export const mediaUrl = (e: DownloadEntry, file: string) => `marquee-media://dl/
 export function savedItem(e: DownloadEntry): Item {
   return {
     ...e.item,
-    UserData: { ...(e.item?.UserData || {}), PlaybackPositionTicks: e.positionTicks, PlayedPercentage: undefined, Played: e.played },
+    UserData: { ...(e.item?.UserData || {}), PlaybackPositionTicks: e.positionTicks, Played: e.played },
   };
 }

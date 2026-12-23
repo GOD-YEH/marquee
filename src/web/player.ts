@@ -11,22 +11,35 @@
 // pause, seek, track changes, stop), offers Skip Intro and Up Next, remembers
 // audio and subtitle choices per show, and shows scrubbing thumbnails.
 //
+// When the connection drops it tries the same stream again where it stopped, for a couple of
+// minutes; only a file the browser can't decode is handed to the server to convert.
+//
 // Differences a browser forces:
-// - Switching audio, or turning on a picture-based subtitle (PGS, VobSub),
-//   restarts the stream at the same moment, because the server has to remux
-//   or burn the subtitle in. Text subtitles switch instantly.
+// - A browser plays the first sound track it can decode and offers no way to
+//   choose another, so for any other the server repackages the file. The Mac app
+//   and Safari do let the page choose, at once and without the server.
+// - What it can't decode it leaves out without an error (sound that's silent, a
+//   picture that's black), so that is looked for here.
+// - Turning on a picture-based subtitle (PGS, VobSub) restarts the stream at the
+//   same moment, because the server has to burn it in. Text subtitles switch
+//   instantly.
 // - Text subtitles are fetched as WebVTT and drawn by the page (see
 //   Subtitles in PlayerHost.tsx), so size, colour, outline, position and delay
 //   all work, and they lift above the controls like on desktop.
 // - Volume tops out at 100%, and a few mpv-only settings are hidden.
 import { authHeader } from '../api/jellyfin';
-import { fetchJson, REQUEST_TIMEOUT_MS } from '../../electron/http';
+import { answers, fetchJson, isUnreachable, unreachable } from '../../electron/http';
 import { PLAYER_DEFAULTS, REMEMBERED_PROPS } from '../../electron/types';
 import type { LocalMedia, OverlayCommand, OverlayState, PictureMode, PictureModeState, PlayRequest, PlayerEvent, PlayerProp, PlayerProps, Session, TrackInfo, UpscalingState } from '../../electron/types';
 // HDR video: a canvas can only show it in standard range, so it isn't upscaled or given a picture mode.
-import { blankState as sharedBlankState, isHdr, TICKS, titles, trickplayFor } from '../../electron/playerInfo';
-import { audioChoice, pickAudio, pickSub, subChoice, type AudioChoice, type SubChoice, type TrackMemory } from '../../electron/tracks';
+import { codecName, fileLine, pictureModeLine, soundLine, streamTrack, trackNotice } from '../../electron/names';
+import {
+  blankState as sharedBlankState, carryOn, chapterAt, chapterFrom, chaptersOf, followsOn, isHdr, previewOf, QUIET_MS, RECONNECTING, REPORT_MS, ReportQueue, RETRY_MS,
+  STALL_MS, Superseded, TICKS, titles, trickplayFor,
+} from '../../electron/playerInfo';
+import { audioChoice, pickAudio, pickSub, placeInFile, standIn, subChoice, trackAfter, type AudioChoice, type SubChoice, type TrackMemory } from '../../electron/tracks';
 import { parseAssText, parseVtt, type Cue } from './vtt';
+import { segmentAt, segmentKey, segmentsFrom, skipLabel, skippedLabel, type Segment, type SkipPrefs } from '../../electron/segments';
 import { Upscaler, type UpscaleStatus, type UpscaleView } from './upscaler';
 
 /** mpv settings a browser can't do; the settings sheet hides them. */
@@ -56,6 +69,17 @@ const isImageSub = (codec?: string) => IMAGE_SUBS.has((codec || '').toLowerCase(
 /** How long a downloaded title waits for the server's fresh details before playing with the saved ones. */
 const LOCAL_DETAILS_MS = 4_000;
 
+/** The server may have to read a whole film to take a subtitle out of it. The video plays meanwhile. */
+const SUBTITLE_TIMEOUT_MS = 120_000;
+/** The system's media keys and lock-screen controls the player answers. */
+const MEDIA_ACTIONS: MediaSessionAction[] = ['play', 'pause', 'seekbackward', 'seekforward', 'seekto', 'nexttrack', 'stop'];
+
+/** The `audioIndex` of a download that plays without sound: this player can't decode it, and there's no server to convert it. */
+const NO_SOUND = -1;
+
+/** A video element whose sound tracks the page can choose among: in the Mac app (electron/main.ts asks for it) and Safari. */
+type Video = HTMLVideoElement & { audioTracks?: ArrayLike<{ enabled: boolean; language: string }> };
+const PICKS_SOUND = 'audioTracks' in HTMLMediaElement.prototype;
 
 type Method = 'DirectPlay' | 'Transcode';
 
@@ -67,12 +91,27 @@ interface Current {
   method: Method;
   audioIndex?: number;
   subtitleIndex?: number;
-  intro?: { start: number; end: number };
-  outroStart?: number;
+  /** Intros, recaps, credits… from the server, and what Settings says to do in each (electron/segments.ts). */
+  segments: Segment[];
+  skip: SkipPrefs;
+  /** Segments already skipped by themselves, so going back into one shows its button instead. */
+  skipped: Set<string>;
   next?: any;
+  /** The user closed Up Next: this video ends without playing the next one. */
+  stay?: boolean;
   started: boolean;
+  /** Where the stream being opened starts, in seconds. Seeking while it opens moves it. */
+  at: number;
   /** Direct play failed once already; the server converts from now on. */
   forceTranscode: boolean;
+  /** The tracks that have played, and whether converted: gone back to when newly chosen ones can't be. */
+  plays?: { audio?: number; sub?: number; converted: boolean };
+  /** Tracks that were chosen and couldn't be had: the keys that step through them go on from there. */
+  tried?: { audio?: number; sub?: number };
+  /** The file has played here as it is: other tracks don't have to be converted because the last ones were. */
+  playsAsIs?: boolean;
+  /** The file's sound tracks can't be told apart here, so the server has to send a chosen one. */
+  mixedUp?: boolean;
   /** Whether the playing stream has a subtitle burned into the picture. */
   burnedIn: boolean;
   /** The downloaded copy on this computer (Mac app), played instead of the server's. */
@@ -103,6 +142,12 @@ export interface EngineOptions {
   /** Picture mode (Standard unless changed), and saving the choice. */
   pictureMode?: () => PictureMode;
   savePictureMode?: (mode: PictureMode) => void;
+  /** What to do in intros, credits and the rest (Settings > Skipping). */
+  skipPrefs?: () => SkipPrefs;
+  /** Whether the next episode plays by itself at the end of this one (default on). */
+  autoplayNext?: () => boolean;
+  /** Mac app: keeps the screen on while a video plays. In a browser the page asks for that itself. */
+  playing?: (on: boolean) => void;
   /** Mac app: the downloaded copy of an item, if there is one (electron/downloads.ts). */
   local?: (itemId: string) => Promise<LocalMedia | null>;
   /** Mac app: where a downloaded title was left, and whether the server heard. */
@@ -137,21 +182,38 @@ export class WebPlayer {
   private statsTimer?: number;
   private lastPositionPush = 0;
   private canvas?: HTMLCanvasElement;
+  /** Holds the last picture while its stream is replaced or the player closes (holdPicture). */
+  private stillCanvas?: HTMLCanvasElement;
   private upscaler?: Upscaler;
   private upscaleStatus: UpscaleStatus = null;
   /** Why the playing video can't be drawn on the canvas (upscaled or given a picture mode), if it can't. */
   private canvasBlocked?: UpscalingState['blocked'];
   /** Servers known to let the page read their video's frames (CORS), which upscaling needs. */
   private corsServers = new Set<string>();
+  /** Counts plays and stops: a play() that finds a newer number has been closed or overtaken. */
+  private playSeq = 0;
   /** Bumped on every load and stop, so an older load that finishes late is ignored. */
   private loadSeq = 0;
-  private recoveredOnce = false;
+  private reports = new ReportQueue();
+  /** After a dropped connection: the tries so far, the wait for the next one, and where it carries on. */
+  private retries = 0;
+  private retryTimer?: number;
+  private retryAt = 0;
+  private retryAfresh = false;
+  private stallTimer?: number;
+  /** When the browser last had to start decoding afresh (HLS), so it isn't tried over and over. */
+  private decodedAfresh = -Infinity;
+  private wake?: WakeLockSentinel;
+  private subtitleListeners = new Set<() => void>();
 
   constructor(private opts: EngineOptions) {
     // Closing the tab mid-video still saves where you were.
     window.addEventListener('pagehide', () => {
-      if (this.cur?.started) this.report('/Sessions/Playing/Stopped', this.progressBody(), true);
+      if (this.cur?.started) void this.send(this.cur, '/Sessions/Playing/Stopped', this.progressBody(), true);
     });
+    window.addEventListener('online', () => this.retryNow());
+    // A browser lets the screen sleep again when the tab is hidden, and doesn't undo that by itself.
+    document.addEventListener('visibilitychange', () => this.keepAwake());
   }
 
   // ---------- Subscriptions (bridge and host) ----------
@@ -170,6 +232,23 @@ export class WebPlayer {
   onActive(cb: (on: boolean) => void) {
     this.activeListeners.add(cb);
     return () => void this.activeListeners.delete(cb);
+  }
+  /** Called when the chosen subtitle, or how far subtitles are lifted, changes. */
+  onSubtitles(cb: () => void) {
+    this.subtitleListeners.add(cb);
+    return () => void this.subtitleListeners.delete(cb);
+  }
+  private setSubtitles(cues: Cue[], ass: AssTrack | null = null) {
+    if (!cues.length && !this.cues.length && ass === this.ass) return;
+    this.cues = cues;
+    this.ass = ass;
+    for (const cb of this.subtitleListeners) cb();
+  }
+  /** Nothing here can draw what a styled track says (Chinese without its font, in a browser): its words, in the page's own fonts. */
+  plainSubtitles(track: AssTrack) {
+    if (this.ass !== track) return;
+    this.setSubtitles(parseAssText(track.content));
+    this.notice(`Plain subtitles: this ${this.where()} has no font for the styled ones`);
   }
   private emit(e: PlayerEvent) {
     for (const cb of this.eventListeners) cb(e);
@@ -200,10 +279,11 @@ export class WebPlayer {
   }
 
   /** The host component hands over its <video> once the player is on screen. */
-  attach(host: HTMLElement, video: HTMLVideoElement, canvas?: HTMLCanvasElement) {
+  attach(host: HTMLElement, video: HTMLVideoElement, canvas?: HTMLCanvasElement, still?: HTMLCanvasElement) {
     this.host = host;
     this.video = video;
     this.canvas = canvas;
+    this.stillCanvas = still;
     this.wireVideo(video);
     this.applyPictureProps();
     for (const w of this.waiters.splice(0)) w(video);
@@ -212,9 +292,12 @@ export class WebPlayer {
   detach(video: HTMLVideoElement) {
     if (this.video === video) {
       this.disposeUpscaler();
+      // The canvas goes with the player: give its GPU memory back now rather than when it's collected.
+      this.canvas?.getContext('webgl2')?.getExtension('WEBGL_lose_context')?.loseContext();
       this.video = undefined;
       this.host = undefined;
       this.canvas = undefined;
+      this.stillCanvas = undefined;
     }
   }
 
@@ -225,24 +308,30 @@ export class WebPlayer {
   // ---------- Jellyfin HTTP ----------
 
   private async api(s: Session, path: string, init: RequestInit = {}): Promise<any> {
-    return fetchJson(
-      s.server + path,
-      { ...init, headers: { Authorization: authHeader(s.token), 'Content-Type': 'application/json', ...(init.headers || {}) } },
-      (status) => (status === 401 ? 'You were signed out by the server.' : `Server returned HTTP ${status}`),
+    return fetchJson(s.server + path, { ...init, headers: { Authorization: authHeader(s.token), 'Content-Type': 'application/json', ...(init.headers || {}) } });
+  }
+
+  /** Sends a report for the video open now, after the ones before it. Resolves once it's sent (or couldn't be). */
+  private report(path: string, body: Record<string, unknown>): Promise<void> {
+    const c = this.cur;
+    if (!c) return Promise.resolve();
+    this.keepPlace(c, body, false);
+    return this.reports.add(() => this.send(c, path, body), body.EventName === 'TimeUpdate');
+  }
+
+  private send(c: Current, path: string, body: Record<string, unknown>, keepalive = false): Promise<void> {
+    return this.api(c.req.session, path, { method: 'POST', body: JSON.stringify(body), keepalive, signal: AbortSignal.timeout(REPORT_MS) }).then(
+      () => this.keepPlace(c, body, true),
+      () => undefined,
     );
   }
 
-  private report(path: string, body: Record<string, unknown>, keepalive = false) {
-    const c = this.cur;
-    if (!c) return Promise.resolve();
-    // A downloaded title remembers where it was left, and whether the server heard (it's sent later if not).
-    const keep = (synced: boolean) => {
-      if (c.local && typeof body.PositionTicks === 'number') this.opts.savePosition?.(c.item.Id, body.PositionTicks, synced);
-    };
-    return this.api(c.req.session, path, { method: 'POST', body: JSON.stringify(body), keepalive }).then(
-      () => keep(true),
-      () => keep(false),
-    );
+  /**
+   * A downloaded title remembers where it was left at once, however long the server takes to answer,
+   * and then that it has heard (it's sent later if not).
+   */
+  private keepPlace(c: Current, body: Record<string, unknown>, synced: boolean) {
+    if (c.local && typeof body.PositionTicks === 'number') this.opts.savePosition?.(c.item.Id, body.PositionTicks, synced);
   }
 
   private progressBody(extra: Record<string, unknown> = {}) {
@@ -257,7 +346,7 @@ export class WebPlayer {
       VolumeLevel: Math.round(this.state.volume),
       CanSeek: true,
       PlayMethod: c.method,
-      AudioStreamIndex: c.audioIndex,
+      AudioStreamIndex: c.audioIndex === NO_SOUND ? undefined : c.audioIndex,
       SubtitleStreamIndex: c.subtitleIndex ?? -1,
       ...extra,
     };
@@ -265,14 +354,53 @@ export class WebPlayer {
 
   // ---------- Playing ----------
 
+  /** Throws Superseded once this play() has been closed or overtaken; asked after everything it waits for. */
+  private still(seq: number) {
+    if (seq !== this.playSeq) throw new Superseded();
+  }
+
+  /** The last video stops, and the player shows what the screen already knew about this one. */
+  private open(req: PlayRequest) {
+    // The server hears about the last one in the background; this one doesn't wait for its answer.
+    void this.reportStopped();
+    this.loadSeq++;
+    this.endRetries();
+    this.cur = undefined;
+    this.setSubtitles([]);
+    const p = req.preview;
+    if (this.video) this.teardownStream(this.video);
+    // The last picture stays under the new artwork as it fades in; with none, it goes.
+    if (!p?.backdrop) this.showPicture();
+    const vol = this.opts.volume();
+    // The speed someone picked stays for the episodes that follow, until they close the player.
+    const speed = this.active ? this.state.props.speed : PLAYER_DEFAULTS.speed;
+    this.state = {
+      ...blankState(),
+      volume: vol.volume,
+      muted: vol.muted,
+      props: { ...PLAYER_DEFAULTS, ...this.opts.prefs(), speed } as PlayerProps,
+      title: p?.title ?? '',
+      subtitle: p?.subtitle,
+      backdrop: p?.backdrop,
+      position: (req.startTicks ?? 0) / TICKS,
+      duration: p?.duration ?? 0,
+      fullscreen: this.state.fullscreen,
+    };
+    this.setActive(true);
+    this.pushState({});
+  }
+
   async play(req: PlayRequest): Promise<void> {
+    const seq = ++this.playSeq;
     // A browser only allows fullscreen straight after a click, so ask before any waiting.
     if (this.opts.fullscreen() && !document.fullscreenElement) this.enterFullscreenSoon();
-    if (this.cur?.started) await this.reportStopped();
+    this.open(req);
     const s = req.session;
     // A downloaded title plays from this computer, with or without the server.
     const local = (await this.opts.local?.(req.itemId).catch(() => null)) ?? undefined;
+    this.still(seq);
     const item = local ? await this.localDetails(s, local) : await this.getItem(s, req.itemId);
+    this.still(seq);
     const guess = local
       ? (item.MediaSources || []).find((m: any) => m.Id === local.entry.sourceId) || item.MediaSources?.[0]
       : (item.MediaSources || []).find((m: any) => m.Id === req.mediaSourceId) || item.MediaSources?.[0];
@@ -287,40 +415,33 @@ export class WebPlayer {
       audioIndex: req.audioIndex ?? pickAudio(streams, memory?.audio) ?? guess?.DefaultAudioStreamIndex,
       subtitleIndex: req.subtitleIndex ?? pickSub(streams, memory?.sub) ?? guess?.DefaultSubtitleStreamIndex ?? -1,
       started: false,
+      at: this.state.position,
+      segments: [],
+      skip: this.opts.skipPrefs?.() ?? {},
+      skipped: new Set(),
       forceTranscode: false,
       burnedIn: false,
       local,
     };
     this.cur = c;
-    this.cues = [];
-    this.ass = null;
 
     const { title, subtitle } = titles(item);
-    const vol = this.opts.volume();
-    this.state = {
-      ...blankState(),
-      volume: vol.volume,
-      muted: vol.muted,
-      props: { ...PLAYER_DEFAULTS, ...this.opts.prefs() } as PlayerProps,
-      loading: true,
+    this.pushState({
       title,
       subtitle,
-      position: (req.startTicks ?? 0) / TICKS,
+      backdrop: this.state.backdrop ?? previewOf(s.server, item).backdrop,
       duration: (item.RunTimeTicks ?? 0) / TICKS,
-      chapters: chaptersOf(item),
-      fullscreen: this.state.fullscreen,
-    };
-    this.setActive(true);
-    this.pushState({});
+      ...chaptersOf(item),
+    });
     this.loadExtras(c);
 
-    await this.load(c, (req.startTicks ?? 0) / TICKS);
-    if (this.cur !== c) return;
+    await this.load(c, c.at);
+    this.still(seq);
 
     c.started = true;
     // Tracks picked by hand on the detail page become the show's choice.
     if (req.remember) this.rememberTracks(c, req.remember);
-    await this.report('/Sessions/Playing', this.progressBody());
+    void this.report('/Sessions/Playing', this.progressBody());
     window.clearInterval(this.progressTimer);
     this.progressTimer = window.setInterval(() => {
       if (this.cur?.started) this.report('/Sessions/Playing/Progress', this.progressBody({ EventName: 'TimeUpdate' }));
@@ -342,7 +463,7 @@ export class WebPlayer {
   }
 
   /**
-   * Plays the downloaded file. A browser engine can't open every file (some codecs, some MKVs): then
+   * Plays the downloaded file. A browser engine can't show every file (some codecs, some MKVs): then
    * the server's stream plays instead when it answers, and otherwise it says so.
    */
   private async loadLocal(c: Current, at: number, seq: number): Promise<void> {
@@ -357,23 +478,14 @@ export class WebPlayer {
     const video = await this.videoReady();
     if (seq !== this.loadSeq) return;
     this.teardownStream(video);
-    this.recoveredOnce = false;
-    const ready = new Promise<void>((resolve, reject) => {
-      const ok = () => (cleanup(), resolve());
-      const bad = () => (cleanup(), reject(mediaError(video)));
-      const cleanup = () => {
-        video.removeEventListener('loadedmetadata', ok);
-        video.removeEventListener('error', bad);
-      };
-      video.addEventListener('loadedmetadata', ok);
-      video.addEventListener('error', bad);
-    });
+    const opening = opened(video, this.where());
     // The app serves its files to the page with CORS allowed, so upscaling can read the frames.
     if (this.wantsCanvas() && !this.canvasBlocked) video.crossOrigin = 'anonymous';
     else video.removeAttribute('crossorigin');
     video.src = local.url;
     try {
-      await withTimeout(ready, 20_000, "The downloaded file didn't open.");
+      await withTimeout(opening.done, 20_000, 'The downloaded file didn’t open.');
+      if (lacksPicture(c, video)) throw new Error('Its picture can’t be shown here.');
     } catch {
       if (seq !== this.loadSeq) return;
       c.playingLocal = false;
@@ -383,23 +495,48 @@ export class WebPlayer {
         return await this.load(c, at);
       } catch (e: any) {
         if (typeof e?.status === 'number') throw e;
-        throw new Error("Marquee's player can't open this downloaded file. It plays from the server when you're connected.");
+        throw new Error('Marquee’s player can’t open this downloaded file. It plays from the server when you’re connected.');
       }
     }
     if (seq !== this.loadSeq) return;
-    if (at > 0) video.currentTime = at;
+    return this.begin(c, video, at, seq);
+  }
+
+  /**
+   * The stream is open: sets it to where it starts, with the volume, speed, picture and subtitles
+   * in use, and plays it (unless it was paused, and is only being opened again).
+   */
+  private async begin(c: Current, video: HTMLVideoElement, at: number, seq: number): Promise<void> {
+    if (c.method === 'DirectPlay' && !this.takeSound(c, video)) {
+      c.mixedUp = true;
+      return this.load(c, c.at);
+    }
+    // hls.js starts at the right place by itself, unless the user has seeked since.
+    if (this.hls ? Math.abs(c.at - at) > 0.5 : c.at > 0) video.currentTime = c.at;
     this.applyPictureProps();
     video.volume = Math.min(1, this.state.volume / 100);
     video.muted = this.state.muted;
     video.playbackRate = this.state.props.speed || 1;
-    await this.loadSubtitles(c);
-    try {
-      await video.play();
-    } catch {
-      this.pushState({ paused: true });
+    void this.loadSubtitles(c);
+    if (!this.state.paused) {
+      try {
+        await video.play();
+      } catch {
+        // Autoplay was blocked (no recent click): show the controls paused; Play starts it.
+        if (seq === this.loadSeq) this.pushState({ paused: true });
+      }
+      if (seq !== this.loadSeq) return;
     }
-    this.pushState({ loading: false, tracks: tracksOf(c), duration: this.duration(video) });
+    c.plays = { audio: c.audioIndex, sub: c.subtitleIndex, converted: c.forceTranscode };
+    if (c.method === 'DirectPlay') c.playsAsIs = true;
+    this.pushState({ loading: false, buffering: false, status: undefined, tracks: tracksOf(c), duration: this.duration(video) });
+    this.keepAwake();
     this.syncUpscaler();
+    void firstPicture(video).then(() => {
+      if (seq !== this.loadSeq) return;
+      this.showPicture();
+      this.pushState({ opening: false });
+    });
   }
 
   private async getItem(s: Session, id: string) {
@@ -407,8 +544,9 @@ export class WebPlayer {
     try {
       return await this.api(s, `/Items/${id}?userId=${s.userId}&fields=${fields}`);
     } catch (e: any) {
-      if (e?.status === 401) throw e;
-      return await this.api(s, `/Users/${s.userId}/Items/${id}`);
+      // Servers before 10.9 only have the longer address. Any other failure (no answer, signed out) is the same there.
+      if (e?.status !== 400 && e?.status !== 404 && e?.status !== 405) throw e;
+      return await this.api(s, `/Users/${s.userId}/Items/${id}?fields=${fields}`);
     }
   }
 
@@ -419,27 +557,54 @@ export class WebPlayer {
   private async load(c: Current, at: number): Promise<void> {
     const seq = ++this.loadSeq;
     const s = c.req.session;
-    const defaultAudio = c.source?.DefaultAudioStreamIndex ?? (c.source?.MediaStreams || []).find((x: any) => x.Type === 'Audio')?.Index;
-    // A browser can't switch audio tracks inside a file, so another track means the server remuxes it.
-    const otherAudio = c.audioIndex != null && defaultAudio != null && c.audioIndex !== defaultAudio;
-    // A download plays from this computer, unless it needs the server (another audio track, a file
-    // the browser engine couldn't open, or a failure mid-video).
-    if (c.local?.url && !c.forceTranscode && !otherAudio) return this.loadLocal(c, at, seq);
+    c.at = at;
+    window.clearTimeout(this.stallTimer);
+    // The stream this one replaces: the server can stop converting it.
+    this.freeConverter(c);
+    // A download plays from this computer, unless it needs the server: for sound this player can't
+    // take from the file, for a file it couldn't open, or after a failure mid-video.
+    const local = !!c.local?.url && !c.forceTranscode;
+    // Sound it can't decode is often in the file in another form too. (Not in place of a track picked by hand.)
+    if (local && !c.plays && c.req.audioIndex == null && !hears(soundOf(c))) c.audioIndex = standIn(soundsIn(c.source), c.audioIndex, hears) ?? c.audioIndex;
+    const otherAudio = this.needsServer(c);
+    if (local && !otherAudio) return this.loadLocal(c, at, seq);
     let info: any;
     try {
       info = await this.askServer(c, s, otherAudio);
     } catch (e) {
-      // Without the server a download still plays, with the file's main audio track.
-      if (c.local?.url && otherAudio && !c.forceTranscode) {
-        c.audioIndex = defaultAudio;
-        this.emitError('Without a connection, downloads play their main audio track.');
-        return this.loadLocal(c, at, seq);
-      }
-      throw e;
+      // Tracks chosen while it played: those from before go on (reload).
+      if (!local || c.plays) throw e;
+      // It's only being opened, and there's no server: it plays with the sound this player can take from the file.
+      const sounds = soundsIn(c.source).filter(hears);
+      const chosen = hears(soundOf(c));
+      c.audioIndex = (chosen ? sounds[0]?.Index : standIn(soundsIn(c.source), c.audioIndex, hears)) ?? NO_SOUND;
+      if (seq !== this.loadSeq || this.cur !== c) return;
+      if (chosen) this.notice('Without a connection, only the main audio track plays');
+      else if (c.audioIndex === NO_SOUND) this.notice('Marquee can’t play this sound without the server');
+      return this.loadLocal(c, at, seq);
     }
     c.playingLocal = false;
     if (seq !== this.loadSeq || this.cur !== c) return;
     return this.loadStream(c, at, seq, info, otherAudio);
+  }
+
+  /** Whether the chosen sound can't be had from the file as it is, so the server has to repackage or convert it. */
+  private needsServer(c: Current): boolean {
+    if (c.audioIndex == null || c.audioIndex === NO_SOUND) return false;
+    // By itself a browser takes the first sound track it can decode, whichever the server or the file calls the default.
+    const place = soundsIn(c.source).filter(hears).findIndex((x) => x.Index === c.audioIndex);
+    return place < 0 || (place > 0 && (!PICKS_SOUND || !!c.mixedUp));
+  }
+
+  /** Has the file that's open play the chosen one of its sound tracks, where the page can choose. False when it can't tell which that is. */
+  private takeSound(c: Current, video: Video): boolean {
+    const found = Array.from(video.audioTracks ?? []);
+    if (!found.length || c.audioIndex == null) return true;
+    const sounds = soundsIn(c.source).filter(hears);
+    const place = placeInFile(found, sounds, c.audioIndex);
+    if (place < 0 && c.audioIndex !== NO_SOUND) return sounds[0]?.Index === c.audioIndex;
+    found.forEach((t, i) => t.enabled !== (i === place) && (t.enabled = i === place));
+    return true;
   }
 
   private askServer(c: Current, s: Session, otherAudio: boolean): Promise<any> {
@@ -493,7 +658,7 @@ export class WebPlayer {
         s.token,
       );
     } else {
-      throw new Error("Your server can't convert this video for the browser. Check its transcoding settings.");
+      throw new Error('Your server can’t convert this video for the browser. Check its transcoding settings.');
     }
 
     this.canvasBlocked = isHdr(source) ? 'hdr' : undefined;
@@ -512,18 +677,7 @@ export class WebPlayer {
     const video = await this.videoReady();
     if (seq !== this.loadSeq) return;
     this.teardownStream(video);
-    this.recoveredOnce = false;
-
-    const ready = new Promise<void>((resolve, reject) => {
-      const ok = () => (cleanup(), resolve());
-      const bad = () => (cleanup(), reject(mediaError(video)));
-      const cleanup = () => {
-        video.removeEventListener('loadedmetadata', ok);
-        video.removeEventListener('error', bad);
-      };
-      video.addEventListener('loadedmetadata', ok);
-      video.addEventListener('error', bad);
-    });
+    const opening = opened(video, this.where());
 
     // Upscaling and picture modes read the video's frames, which a browser allows for another site's
     // file only when that server permits it (CORS). Jellyfin does by default; the file is asked for
@@ -544,19 +698,40 @@ export class WebPlayer {
         const h = new Hls({
           startPosition: at,
           maxBufferLength: 30,
+          // The first piece can take a slow server a while to convert.
+          fragLoadPolicy: {
+            default: {
+              maxTimeToFirstByteMs: 30_000,
+              maxLoadTimeMs: 120_000,
+              timeoutRetry: { maxNumRetry: 2, retryDelayMs: 0, maxRetryDelayMs: 0 },
+              errorRetry: { maxNumRetry: 3, retryDelayMs: 1000, maxRetryDelayMs: 8000 },
+            },
+          },
           xhrSetup: (xhr) => xhr.setRequestHeader('Authorization', authHeader(s.token)),
         });
         h.on(Hls.Events.ERROR, (_e, data) => {
           if (!data.fatal || this.hls !== h) return;
-          if (data.type === Hls.ErrorTypes.MEDIA_ERROR && !this.recoveredOnce) {
-            this.recoveredOnce = true;
+          const network = data.type === Hls.ErrorTypes.NETWORK_ERROR;
+          const code = data.response?.code ?? 0;
+          const error = network
+            ? code
+              ? new Error(`The server couldn’t convert this video (error ${code}).`)
+              : unreachable('The connection to the server was lost.')
+            : new Error(`This ${this.where()} couldn’t play the converted video.`);
+          // Still opening: load() decides what to do.
+          if (this.state.loading) return opening.fail(error);
+          if (network) {
+            // Refused rather than lost: the same request gets the same answer.
+            if (code >= 400 && code < 500 && code !== 404 && code !== 408 && code !== 429) this.fail(error.message);
+            else this.reconnect(this.state.position, !!code);
+          } else if (data.type === Hls.ErrorTypes.MEDIA_ERROR && performance.now() - this.decodedAfresh > 15_000) {
+            this.decodedAfresh = performance.now();
             h.recoverMediaError();
-          } else if (data.type === Hls.ErrorTypes.NETWORK_ERROR && !this.recoveredOnce) {
-            this.recoveredOnce = true;
-            h.startLoad();
-          } else {
-            this.fail(`The stream stopped (${data.details}).`);
-          }
+          } else if (!c.forceTranscode) {
+            // The parts sent as they are can't be decoded here: have all of it converted.
+            c.forceTranscode = true;
+            void this.reload(this.state.position);
+          } else this.fail(error.message);
         });
         this.hls = h;
         h.loadSource(url);
@@ -565,38 +740,31 @@ export class WebPlayer {
         // Safari without Media Source Extensions (older iPhones) plays HLS itself; it needs the token in the address.
         video.src = this.signed(url, s.token);
       } else {
-        throw new Error("This browser can't play streamed video.");
+        throw new Error('This browser can’t play streamed video.');
       }
     } else {
       video.src = url;
     }
 
     try {
-      await withTimeout(ready, 60_000, 'The server took too long to start the video.');
+      await withTimeout(opening.done, 60_000, 'The server took too long to start the video.');
+      if (!hls && lacksPicture(c, video)) throw new Error(`This ${this.where()} can’t show this video’s format.`);
     } catch (e) {
       if (seq !== this.loadSeq) return;
-      // The browser couldn't open the file as is: have the server convert it (Jellyfin's own web app does the same).
-      if (c.method === 'DirectPlay' && !c.forceTranscode) {
+      // The browser couldn't open what was sent as it is: have the server convert it (Jellyfin's own web app does the same).
+      if (!c.forceTranscode && !isUnreachable(e)) {
         c.forceTranscode = true;
-        return this.load(c, at);
+        return this.load(c, c.at);
       }
       throw e;
     }
     if (seq !== this.loadSeq) return;
-    if (!this.hls && at > 0) video.currentTime = at;
-    this.applyPictureProps();
-    video.volume = Math.min(1, this.state.volume / 100);
-    video.muted = this.state.muted;
-    video.playbackRate = this.state.props.speed || 1;
-    await this.loadSubtitles(c);
-    try {
-      await video.play();
-    } catch {
-      // Autoplay was blocked (no recent click): show the controls paused; Play starts it.
-      this.pushState({ paused: true });
-    }
-    this.pushState({ loading: false, tracks: tracksOf(c), duration: this.duration(video) });
-    this.syncUpscaler();
+    return this.begin(c, video, at, seq);
+  }
+
+  /** What's playing the video, for messages. */
+  private where() {
+    return this.opts.signsRequests ? 'player' : 'browser';
   }
 
   /**
@@ -605,11 +773,20 @@ export class WebPlayer {
    * converts SRT and the rest), drawn with the player's subtitle settings.
    */
   private async loadSubtitles(c: Current) {
-    this.cues = [];
-    this.ass = null;
+    this.setSubtitles([]);
     const idx = c.subtitleIndex ?? -1;
     const sub = (c.source.MediaStreams || []).find((x: any) => x.Type === 'Subtitle' && x.Index === idx);
     if (!sub || isImageSub(sub.Codec)) return;
+    // Say why they aren't there yet when the server has to read them out of the video first.
+    const slow = window.setTimeout(() => this.cur === c && c.subtitleIndex === idx && this.notice('Loading subtitles…'), 1500);
+    try {
+      await this.fetchSubtitles(c, idx, sub);
+    } finally {
+      window.clearTimeout(slow);
+    }
+  }
+
+  private async fetchSubtitles(c: Current, idx: number, sub: any) {
     const s = c.req.session;
     // A download's subtitles are beside it: ASS as the file has it, the rest as SRT.
     const saved = c.local?.subtitles.find((x) => x.index === idx);
@@ -619,8 +796,8 @@ export class WebPlayer {
         if (this.cur !== c || c.subtitleIndex !== idx) return;
         if (saved.format === 'ass' && this.state.props['sub-ass-override'] !== 'force') {
           // The fonts attached to the video come from the server, so they're there only while it answers.
-          this.ass = { content: text, fonts: navigator.onLine ? this.fontUrls(c) : [] };
-        } else this.cues = saved.format === 'ass' ? parseAssText(text) : parseVtt(text);
+          this.setSubtitles([], { content: text, fonts: navigator.onLine ? this.fontUrls(c) : [] });
+        } else this.setSubtitles(saved.format === 'ass' ? parseAssText(text) : parseVtt(text));
         return;
       } catch {
         // Try the server's copy.
@@ -630,11 +807,11 @@ export class WebPlayer {
       try {
         const res = await fetch(`${s.server}/Videos/${c.item.Id}/${c.source.Id}/Subtitles/${idx}/0/Stream.ass`, {
           headers: { Authorization: authHeader(s.token) },
-          signal: AbortSignal.timeout(REQUEST_TIMEOUT_MS),
+          signal: AbortSignal.timeout(SUBTITLE_TIMEOUT_MS),
         });
         if (!res.ok) throw new Error(`HTTP ${res.status}`);
         const content = await res.text();
-        if (this.cur === c && c.subtitleIndex === idx) this.ass = { content, fonts: this.fontUrls(c) };
+        if (this.cur === c && c.subtitleIndex === idx) this.setSubtitles([], { content, fonts: this.fontUrls(c) });
         return;
       } catch {
         // Fall through to the plain-text version, which every server can make.
@@ -643,13 +820,13 @@ export class WebPlayer {
     try {
       const res = await fetch(`${s.server}/Videos/${c.item.Id}/${c.source.Id}/Subtitles/${idx}/0/Stream.vtt`, {
         headers: { Authorization: authHeader(s.token) },
-        signal: AbortSignal.timeout(REQUEST_TIMEOUT_MS),
+        signal: AbortSignal.timeout(SUBTITLE_TIMEOUT_MS),
       });
       if (!res.ok) throw new Error(`HTTP ${res.status}`);
       const cues = parseVtt(await res.text());
-      if (this.cur === c && c.subtitleIndex === idx) this.cues = cues;
+      if (this.cur === c && c.subtitleIndex === idx) this.setSubtitles(cues);
     } catch {
-      if (this.cur === c) this.emitError("Couldn't load those subtitles.");
+      if (this.cur === c && c.subtitleIndex === idx) this.notice('Couldn’t load those subtitles');
     }
   }
 
@@ -671,34 +848,28 @@ export class WebPlayer {
     return `${url}${url.includes('?') ? '&' : '?'}ApiKey=${encodeURIComponent(token)}`;
   }
 
+  /** The parts to skip and the next episode. Fetched beside the video, which doesn't wait for them. */
   private async loadExtras(c: Current) {
     const s = c.req.session;
+    this.api(s, `/MediaSegments/${c.item.Id}`).then(
+      (r) => void (c.segments = segmentsFrom(r?.Items)),
+      // Offline a download has its own. There are none from a server older than 10.10.
+      () => void (c.segments = segmentsFrom(c.local?.entry.segments)),
+    );
+    if (c.item.Type !== 'Episode' || !c.item.SeriesId) return;
+    let next: any;
     try {
-      const seg = await this.api(s, `/MediaSegments/${c.item.Id}`);
-      for (const x of seg?.Items || []) {
-        if (x.Type === 'Intro' && !c.intro) c.intro = { start: x.StartTicks / TICKS, end: x.EndTicks / TICKS };
-        if (x.Type === 'Outro' && c.outroStart == null) c.outroStart = x.StartTicks / TICKS;
-      }
+      const eps = await this.api(s, `/Shows/${c.item.SeriesId}/Episodes?userId=${s.userId}&startItemId=${c.item.Id}&limit=2&isMissing=false&fields=MediaSources`);
+      next = (eps?.Items || [])[1];
     } catch {
-      /* server older than 10.10, or no segments */
+      // Offline: the next episode that's downloaded, if there is one.
+      next = await this.opts.nextDownloaded?.(c.item).catch(() => null);
     }
-    if (c.item.Type === 'Episode' && c.item.SeriesId) {
-      try {
-        const eps = await this.api(s, `/Shows/${c.item.SeriesId}/Episodes?userId=${s.userId}&startItemId=${c.item.Id}&limit=2&fields=MediaSources`);
-        const next = (eps?.Items || [])[1];
-        if (next && next.Id !== c.item.Id) {
-          c.next = next;
-          if (this.cur === c) this.pushState({ hasNext: true });
-        }
-      } catch {
-        // Offline: the next episode that's downloaded, if there is one.
-        const next = await this.opts.nextDownloaded?.(c.item).catch(() => null);
-        if (next && this.cur === c) {
-          c.next = next;
-          this.pushState({ hasNext: true });
-        }
-      }
-    }
+    if (!followsOn(c.item, next)) return;
+    c.next = next;
+    if (this.cur !== c) return;
+    this.pushState({ hasNext: true });
+    if (c.started) this.setMediaSession(c);
   }
 
   // ---------- Video element ----------
@@ -715,6 +886,8 @@ export class WebPlayer {
     v.addEventListener('timeupdate', () => {
       if (!mine() || this.state.loading) return;
       this.state.position = v.currentTime;
+      // Playing past where the connection dropped: the next drop starts counting afresh.
+      if (this.retries && !this.retryTimer && v.currentTime > this.retryAt + 3) this.retries = 0;
       this.updatePrompt();
       this.pushState({ bufferedTo: bufferedEnd(v) }, false);
       const now = performance.now();
@@ -726,10 +899,21 @@ export class WebPlayer {
     v.addEventListener('durationchange', () => mine() && this.pushState({ duration: this.duration(v) }));
     v.addEventListener('play', () => mine() && this.onPause(false));
     v.addEventListener('pause', () => mine() && !v.ended && this.onPause(true));
-    v.addEventListener('waiting', () => mine() && this.pushState({ buffering: true }));
-    v.addEventListener('seeking', () => mine() && this.pushState({ buffering: true }));
+    for (const ev of ['waiting', 'seeking'])
+      v.addEventListener(ev, () => {
+        if (!mine()) return;
+        // The browser's own controls (picture in picture, an iPhone's full screen) can move it too.
+        if (ev === 'seeking' && !this.state.loading) this.state.position = v.currentTime;
+        this.pushState({ buffering: true, status: this.retries ? RECONNECTING : undefined });
+        this.watchStall();
+      });
+    v.addEventListener('progress', () => mine() && this.state.buffering && this.watchStall());
     for (const ev of ['playing', 'canplay', 'seeked'])
-      v.addEventListener(ev, () => mine() && this.state.buffering && this.pushState({ buffering: false }));
+      v.addEventListener(ev, () => {
+        if (!mine() || !this.state.buffering || this.state.loading) return;
+        window.clearTimeout(this.stallTimer);
+        this.pushState({ buffering: false, status: undefined });
+      });
     v.addEventListener('seeked', () => {
       if (!mine()) return;
       window.clearTimeout(this.seekTimer);
@@ -748,15 +932,111 @@ export class WebPlayer {
       // Errors while starting are handled by load(); this is for failures mid-video.
       if (!mine() || this.state.loading || this.hls) return;
       const c = this.cur!;
+      const at = this.state.position;
+      const error = mediaError(v, this.where());
       if (c.playingLocal && c.local) {
         // The downloaded file stopped playing: carry on from the server.
         c.local = { ...c.local, url: '' };
-        this.reload(this.state.position);
-      } else if (c.method === 'DirectPlay' && !c.forceTranscode) {
+        void this.reload(at);
+      } else if (isUnreachable(error) || !navigator.onLine) this.reconnect(at);
+      else if (!c.forceTranscode) {
         c.forceTranscode = true;
-        this.reload(this.state.position);
-      } else this.fail(mediaError(v).message);
+        void this.reload(at);
+      } else this.fail(error.message);
     });
+  }
+
+  // ---------- When the connection drops ----------
+
+  /** Tries again from `at` after a wait that grows (RETRY_MS), or as soon as the network is back. `afresh`: ask the server for a new stream. */
+  private reconnect(at: number, afresh = !this.hls) {
+    if (!this.cur || this.retryTimer) return;
+    const wait = RETRY_MS[this.retries];
+    if (wait === undefined) return this.fail('The connection to the server was lost.');
+    this.retries++;
+    this.retryAt = at;
+    this.retryAfresh = afresh;
+    // A converted stream plays on from what it has already; the spinner comes when that runs out.
+    if (afresh || this.state.buffering) this.pushState({ buffering: true, status: RECONNECTING });
+    this.retryTimer = window.setTimeout(() => this.retryNow(), wait);
+  }
+
+  private async retryNow() {
+    const c = this.cur;
+    const turn = this.retryTimer;
+    if (!c || !turn) return;
+    window.clearTimeout(turn);
+    // Still counted as waiting while the server is asked whether it's there: see opening().
+    const there = await answers(c.req.session.server);
+    if (this.cur !== c || this.retryTimer !== turn) return;
+    this.retryTimer = undefined;
+    if (!there) this.reconnect(this.retryAt, this.retryAfresh);
+    else if (this.hls && !this.retryAfresh) this.hls.startLoad();
+    else void this.reload(this.retryAt);
+  }
+
+  private endRetries() {
+    window.clearTimeout(this.retryTimer);
+    window.clearTimeout(this.stallTimer);
+    this.retryTimer = undefined;
+    this.retries = 0;
+  }
+
+  /**
+   * A file can stop arriving without an error (the network changed, the computer slept), and a
+   * browser takes half a minute to give up on a server that's gone. So once nothing has come for a
+   * few seconds the server is asked whether it's there. hls.js has time limits of its own.
+   */
+  private watchStall() {
+    window.clearTimeout(this.stallTimer);
+    const c = this.cur;
+    if (!c || this.hls || c.playingLocal) return;
+    const wait = (ms: number, then: () => void) => {
+      const id = (this.stallTimer = window.setTimeout(() => waiting(id) && then(), ms));
+    };
+    const waiting = (id?: number) => this.stallTimer === id && this.cur === c && this.state.buffering && !this.state.loading;
+    wait(QUIET_MS, async () => {
+      const id = this.stallTimer;
+      const there = await answers(c.req.session.server);
+      if (!waiting(id)) return;
+      if (there) wait(STALL_MS, () => this.reconnect(this.state.position));
+      else this.reconnect(this.state.position);
+    });
+  }
+
+  /** The stream is still being opened, or waiting to be tried again: Play, Pause and seeking set how it starts. */
+  private opening() {
+    return this.state.loading || (!!this.retryTimer && this.retryAfresh);
+  }
+
+  // ---------- While it plays ----------
+
+  /** A short note over the video, shown once. */
+  private notice(text: string) {
+    this.pushState({ notice: { text, id: Date.now() } });
+  }
+
+  /**
+   * Keeps the screen on while the video plays. A browser does that by itself for a <video> it can
+   * see, but not for the canvas upscaling draws on.
+   */
+  private keepAwake() {
+    const on = this.active && !!this.cur && !this.state.paused;
+    if (this.opts.playing) return this.opts.playing(on);
+    if (!on) {
+      void this.wake?.release().catch(() => undefined);
+      this.wake = undefined;
+      return;
+    }
+    if ((this.wake && !this.wake.released) || document.visibilityState !== 'visible') return;
+    navigator.wakeLock?.request('screen').then(
+      (w) => {
+        const wanted = this.active && !this.state.paused && (!this.wake || this.wake.released);
+        if (wanted) this.wake = w;
+        else void w.release();
+      },
+      () => undefined, // not allowed now (battery saver, say)
+    );
   }
 
   private duration(v: HTMLVideoElement) {
@@ -766,11 +1046,13 @@ export class WebPlayer {
   private onPause(paused: boolean) {
     if (paused === this.state.paused) return;
     this.pushState({ paused });
+    this.keepAwake();
     if ('mediaSession' in navigator) navigator.mediaSession.playbackState = paused ? 'paused' : 'playing';
     if (this.cur?.started) this.report('/Sessions/Playing/Progress', this.progressBody({ EventName: paused ? 'Pause' : 'Unpause' }));
   }
 
   private teardownStream(v: HTMLVideoElement) {
+    this.holdPicture(v);
     this.disposeUpscaler();
     this.hls?.destroy();
     this.hls = undefined;
@@ -778,121 +1060,202 @@ export class WebPlayer {
     v.load();
   }
 
-  /** Restart the stream at `at` (a track change that needs the server, or a fallback). Keeps paused/playing. */
-  private async reload(at: number) {
+  /**
+   * Keeps the last picture on screen when its stream goes: until the next one's first picture, and
+   * while the player fades away. Without it the video blinks to black.
+   */
+  private holdPicture(v: HTMLVideoElement) {
+    const still = this.stillCanvas;
+    if (!still || this.state.opening || v.readyState < 2 || !v.videoWidth) return;
+    const dpr = Math.min(2, window.devicePixelRatio || 1);
+    const w = Math.round(still.clientWidth * dpr);
+    const h = Math.round(still.clientHeight * dpr);
+    const to = w && h ? still.getContext('2d') : null;
+    if (!to) return;
+    still.width = w;
+    still.height = h;
+    try {
+      const drawn = this.upscaler?.frame();
+      if (drawn) to.drawImage(drawn, 0, 0, w, h);
+      else {
+        const { fit, zoom } = this.upscaleView();
+        const [x, y] = [w / v.videoWidth, h / v.videoHeight];
+        const s = (fit === 'cover' ? Math.max(x, y) : Math.min(x, y)) * zoom;
+        to.drawImage(v, (w - v.videoWidth * s) / 2, (h - v.videoHeight * s) / 2, v.videoWidth * s, v.videoHeight * s);
+      }
+    } catch {
+      return; // the browser won't hand the picture over
+    }
+    still.style.filter = v.style.filter;
+    still.classList.add('on');
+  }
+
+  /** The video has a picture of its own again: the held one fades. */
+  private showPicture() {
+    this.stillCanvas?.classList.remove('on');
+  }
+
+  /** Restart the stream at `at` (a track change that needs the server, a fallback, a new try). Keeps paused/playing. */
+  private async reload(at: number): Promise<void> {
     const c = this.cur;
     if (!c) return;
-    const wasPaused = this.state.paused;
     try {
       await this.load(c, at);
-      if (wasPaused) this.video?.pause();
     } catch (e: any) {
-      this.fail(e?.message || String(e));
+      if (this.cur !== c) return;
+      // A download goes on without the server; it's only the change that can't be made.
+      if (isUnreachable(e) && !c.playingLocal) return this.reconnect(c.at, true);
+      const why = e?.message || String(e);
+      if (!this.undoTracks(c)) return this.fail(why);
+      this.notice(`Couldn’t switch. ${why}`);
+      // Still playing: nothing was taken away yet.
+      if (c.playingLocal && !this.state.loading) return void (c.plays = { audio: c.audioIndex, sub: c.subtitleIndex, converted: c.forceTranscode });
+      return this.reload(c.at);
     }
   }
 
-  private async onEof() {
-    await this.reportStopped();
-    if (this.cur?.next) await this.playNext();
-    else this.stop();
+  /** Back to the tracks that played before the ones just chosen. False when it isn't about those. */
+  private undoTracks(c: Current): boolean {
+    const was = c.plays;
+    c.plays = undefined;
+    const [audio, sub] = [was?.audio !== c.audioIndex, (was?.sub ?? -1) !== (c.subtitleIndex ?? -1)];
+    if (!was || !(audio || sub)) return false;
+    c.tried = { audio: audio ? c.audioIndex : undefined, sub: sub ? c.subtitleIndex : undefined };
+    c.audioIndex = was.audio;
+    c.subtitleIndex = was.sub;
+    c.forceTranscode = was.converted;
+    this.pushState({ tracks: tracksOf(c) });
+    this.rememberTracks(c, { audio, sub });
+    return true;
   }
 
-  private fail(message: string) {
-    this.emitError(message);
+  private onEof() {
+    if (this.cur?.next && !this.cur.stay && this.autoplaysNext()) void this.playNext();
+    else void this.stop();
+  }
+
+  private autoplaysNext() {
+    return this.opts.autoplayNext?.() ?? true;
+  }
+
+  /** The video can't go on: the player closes, and the page says why and offers to try again from here. */
+  private fail(message: string, itemId = this.cur?.item.Id) {
+    this.emit({ type: 'error', message, at: itemId ? { itemId, positionTicks: Math.round(this.state.position * TICKS) } : undefined });
     this.stop();
   }
 
-  private emitError(message: string) {
-    this.emit({ type: 'error', message });
+  /** The video that's open is over: the server hears where it was left. Resolves once it has. */
+  private reportStopped(): Promise<void> {
+    const c = this.cur;
+    let sent = this.reports.pending ?? Promise.resolve();
+    if (!c) return sent;
+    window.clearInterval(this.progressTimer);
+    if (c.started) {
+      c.started = false;
+      sent = this.report('/Sessions/Playing/Stopped', this.progressBody());
+    }
+    this.freeConverter(c);
+    return sent;
   }
 
-  private async reportStopped() {
-    const c = this.cur;
-    if (!c?.started) return;
-    c.started = false;
-    window.clearInterval(this.progressTimer);
-    await this.report('/Sessions/Playing/Stopped', this.progressBody());
-    // Free the server's converter for this stream right away rather than when it times out.
-    if (c.method === 'Transcode' && c.playSessionId)
-      this.api(
-        c.req.session,
-        `/Videos/ActiveEncodings?deviceId=${encodeURIComponent(this.opts.deviceId())}&playSessionId=${encodeURIComponent(c.playSessionId)}`,
-        { method: 'DELETE' },
-      ).catch(() => undefined);
+  /** Has the server stop converting the stream that was playing, rather than find out for itself later. */
+  private freeConverter(c: Current) {
+    const id = c.method === 'Transcode' ? c.playSessionId : undefined;
+    if (!id) return;
+    c.playSessionId = undefined;
+    this.api(c.req.session, `/Videos/ActiveEncodings?deviceId=${encodeURIComponent(this.opts.deviceId())}&playSessionId=${encodeURIComponent(id)}`, {
+      method: 'DELETE',
+    }).catch(() => undefined);
   }
 
   /** Close the player and go back to the app. */
   async stop() {
+    const seq = ++this.playSeq;
     this.loadSeq++;
+    this.endRetries();
     const was = this.cur;
     // The player closes at once and the server hears in the background: waiting for its answer
     // kept the video playing for as long as a slow server took to reply.
     const reported = this.reportStopped();
     this.cur = undefined;
-    this.cues = [];
-    this.ass = null;
+    this.setSubtitles([]);
     window.clearInterval(this.statsTimer);
     this.statsTimer = undefined;
     if (this.video) this.teardownStream(this.video);
     if (document.fullscreenElement) document.exitFullscreen().catch(() => undefined);
-    if ('mediaSession' in navigator) {
-      navigator.mediaSession.metadata = null;
-      navigator.mediaSession.playbackState = 'none';
-    }
+    this.clearMediaSession();
     this.state = { ...blankState(), volume: this.state.volume, muted: this.state.muted };
     this.setActive(false);
+    this.keepAwake();
     if (was) this.opts.videoSize?.(null);
-    // Screens refresh on 'ended', so it waits until the server has the new resume point.
+    // Screens refresh on 'ended', so it waits until the server has the new resume point. If another
+    // video has opened since, they refresh when that one ends.
     await reported;
-    if (was) this.emit({ type: 'ended' });
+    if (was && seq === this.playSeq) this.emit({ type: 'ended' });
   }
 
   // ---------- Commands from the controls ----------
 
   command(c: OverlayCommand) {
-    if (c.type === 'stop') return void this.stop();
+    // The controls show from the click on Play, before the server has said what the video is. These
+    // work from then on; the rest need the video.
+    switch (c.type) {
+      case 'stop':
+        return void this.stop();
+      case 'toggle-pause':
+        return this.setPaused(!this.state.paused);
+      case 'fullscreen':
+        return this.toggleFullscreen();
+      case 'seek':
+        return this.seek(c.to);
+      case 'seek-rel':
+        return this.seek(this.now() + c.by);
+      case 'volume':
+        return this.setVolume(c.value, false);
+      case 'volume-rel':
+        return this.setVolume(Math.round(this.state.volume) + c.by, c.by > 0 ? false : this.state.muted);
+      case 'toggle-mute':
+        return this.setVolume(this.state.volume, !this.state.muted);
+      case 'sub-lift':
+        if (this.subLift === clamp(c.pct, 0, 60)) return;
+        this.subLift = clamp(c.pct, 0, 60);
+        for (const cb of this.subtitleListeners) cb();
+        return;
+      case 'sub-hide':
+        this.host?.toggleAttribute('data-scrubbing', c.on);
+        return;
+      case 'set':
+        if (!(c.prop in PLAYER_DEFAULTS) || UNSUPPORTED.includes(c.prop)) return;
+        this.pushState({ props: { ...this.state.props, [c.prop]: c.value } });
+        this.applyProp(c.prop);
+        if (REMEMBERED_PROPS.includes(c.prop) || c.prop === 'sub-pos') this.opts.savePref(c.prop, c.value);
+        return;
+      case 'reset': {
+        const props = { ...this.state.props } as Record<string, unknown>;
+        for (const p of c.props) if (p in PLAYER_DEFAULTS) props[p] = PLAYER_DEFAULTS[p];
+        this.pushState({ props: props as PlayerProps });
+        for (const p of c.props) {
+          this.applyProp(p);
+          if (REMEMBERED_PROPS.includes(p) || p === 'sub-pos') this.opts.savePref(p, undefined);
+        }
+        return;
+      }
+    }
     const v = this.video;
     const cur = this.cur;
     if (!v || !cur) return;
     switch (c.type) {
-      case 'toggle-pause':
-        if (v.paused) v.play().catch(() => undefined);
-        else v.pause();
-        break;
-      case 'fullscreen':
-        this.toggleFullscreen();
-        break;
       case 'chapter': {
-        const t = v.currentTime;
-        const ch = this.state.chapters;
-        if (c.by > 0) {
-          const next = ch.find((x) => x > t + 1);
-          if (next != null) v.currentTime = next;
-        } else {
-          const prev = [...ch].reverse().find((x) => x < t - 3);
-          v.currentTime = prev ?? 0;
+        const to = chapterFrom(this.state.chapters, this.now(), c.by);
+        if (to === undefined) {
+          this.notice('Last chapter');
+          break;
         }
+        this.seek(to);
+        const name = chapterAt(this.state, to);
+        if (name && this.state.chapters.length > 1) this.notice(name);
         break;
       }
-      case 'seek':
-        v.currentTime = Math.max(0, Math.min(c.to, this.duration(v) || c.to));
-        this.pushState({ position: c.to });
-        break;
-      case 'seek-rel':
-        v.currentTime = Math.max(0, Math.min(v.currentTime + c.by, this.duration(v) || Infinity));
-        this.pushState({ position: v.currentTime });
-        break;
-      case 'volume':
-        v.volume = clamp(c.value, 0, 100) / 100;
-        v.muted = false;
-        break;
-      case 'volume-rel':
-        v.volume = clamp(Math.round(v.volume * 100) + c.by, 0, 100) / 100;
-        if (c.by > 0) v.muted = false;
-        break;
-      case 'toggle-mute':
-        v.muted = !v.muted;
-        break;
       case 'aid':
         if (c.id !== 'no') this.setAudio(c.id);
         break;
@@ -901,22 +1264,31 @@ export class WebPlayer {
         break;
       case 'cycle': {
         const list = this.state.tracks.filter((t) => t.type === c.prop);
-        const ids: number[] = c.prop === 'sub' ? [-1, ...list.map((t) => t.id)] : list.map((t) => t.id);
-        if (ids.length < 2) break;
-        const now = c.prop === 'sub' ? (cur.subtitleIndex ?? -1) : cur.audioIndex;
-        const next = ids[(ids.indexOf(now as number) + 1) % ids.length];
+        const next = trackAfter(list, c.prop === 'sub' ? cur.tried?.sub ?? cur.subtitleIndex : cur.tried?.audio ?? cur.audioIndex);
+        if (next === undefined) {
+          if (cur.source) this.notice(c.prop === 'sub' ? 'No subtitles' : 'Only one audio track');
+          break;
+        }
         if (c.prop === 'sub') this.setSub(next);
         else this.setAudio(next);
+        this.notice(trackNotice(list, next));
         break;
       }
-      case 'skip-intro':
-        if (cur.intro && v.currentTime >= cur.intro.start && v.currentTime < cur.intro.end) {
-          v.currentTime = cur.intro.end;
+      case 'skip': {
+        // The Skip button (or its key): to the end of the segment playing now, or on to the next episode.
+        const act = this.segmentNow(cur);
+        if (act.kind === 'button') {
+          this.seek(act.seg.end);
           this.pushState({ prompt: undefined });
-        }
+        } else if (act.kind === 'next') void this.playNext();
         break;
+      }
       case 'next':
-        this.playNext();
+        void this.playNext();
+        break;
+      case 'stay':
+        cur.stay = true;
+        this.pushState({ prompt: undefined });
         break;
       case 'stats':
         this.toggleStats();
@@ -931,30 +1303,48 @@ export class WebPlayer {
           void this.reload(v.currentTime);
         } else this.syncUpscaler();
         break;
-      case 'sub-lift':
-        this.subLift = clamp(c.pct, 0, 60);
-        break;
-      case 'set':
-        if (!(c.prop in PLAYER_DEFAULTS) || UNSUPPORTED.includes(c.prop)) return;
-        this.pushState({ props: { ...this.state.props, [c.prop]: c.value } });
-        this.applyProp(c.prop);
-        if (REMEMBERED_PROPS.includes(c.prop) || c.prop === 'sub-pos') this.opts.savePref(c.prop, c.value);
-        break;
-      case 'reset': {
-        const props = { ...this.state.props } as Record<string, unknown>;
-        for (const p of c.props) if (p in PLAYER_DEFAULTS) props[p] = PLAYER_DEFAULTS[p];
-        this.pushState({ props: props as PlayerProps });
-        for (const p of c.props) {
-          this.applyProp(p);
-          if (REMEMBERED_PROPS.includes(p) || p === 'sub-pos') this.opts.savePref(p, undefined);
-        }
-        break;
-      }
+    }
+  }
+
+  /** The video, once there's one whose place and sound can be changed: null while it's being opened. */
+  private running() {
+    return this.video && this.cur && !this.opening() ? this.video : null;
+  }
+
+  /** Where the video is, or where it will start while its stream is being opened. */
+  private now() {
+    return this.running()?.currentTime ?? this.state.position;
+  }
+
+  private seek(to: number) {
+    const v = this.running();
+    const t = clamp(to, 0, (v ? this.duration(v) : this.state.duration) || Infinity);
+    if (v) v.currentTime = t;
+    else if (this.cur) this.cur.at = this.retryAt = t;
+    this.pushState({ position: t });
+  }
+
+  private setPaused(on: boolean) {
+    const v = this.running();
+    if (!v) this.pushState({ paused: on });
+    else if (on) v.pause();
+    else v.play().catch(() => undefined);
+  }
+
+  private setVolume(to: number, muted: boolean) {
+    const volume = clamp(to, 0, 100);
+    if (this.video && this.cur) {
+      // "volumechange" tells the controls, and keeps it for next time.
+      this.video.volume = volume / 100;
+      this.video.muted = muted;
+    } else {
+      this.pushState({ volume, muted });
+      this.opts.saveVolume({ volume, muted });
     }
   }
 
   private applyProp(p: PlayerProp) {
-    if (p === 'sub-ass-override' && this.cur) this.loadSubtitles(this.cur);
+    if (p === 'sub-ass-override' && this.cur) void this.loadSubtitles(this.cur);
     const v = this.video;
     if (!v) return;
     if (p === 'speed') v.playbackRate = Number(this.state.props.speed) || 1;
@@ -1015,7 +1405,7 @@ export class WebPlayer {
           },
         );
       } catch (e) {
-        console.warn("Upscaling and picture modes aren't available here:", e);
+        console.warn('Upscaling and picture modes aren’t available here:', e);
         this.canvasBlocked = 'unavailable';
       }
     }
@@ -1063,15 +1453,23 @@ export class WebPlayer {
 
   private setAudio(id: number) {
     const c = this.cur;
+    if (c) c.tried = undefined;
     if (!c || c.audioIndex === id) return;
     c.audioIndex = id;
+    if (c.playsAsIs) c.forceTranscode = false;
     this.pushState({ tracks: tracksOf(c) });
     this.trackChanged(c, 'audio');
-    this.reload(this.video?.currentTime ?? this.state.position);
+    // Another track of the file that's playing: at once, with nothing to open again.
+    if (c.method === 'DirectPlay' && !this.opening() && this.video && !this.needsServer(c) && this.takeSound(c, this.video)) {
+      c.plays = { audio: id, sub: c.subtitleIndex, converted: false };
+      return;
+    }
+    void this.reload(this.now());
   }
 
   private setSub(id: number) {
     const c = this.cur;
+    if (c) c.tried = undefined;
     if (!c || (c.subtitleIndex ?? -1) === id) return;
     const wasBurnedIn = c.burnedIn;
     c.subtitleIndex = id;
@@ -1080,11 +1478,10 @@ export class WebPlayer {
     this.trackChanged(c, 'sub');
     // Picture subtitles are burned in by the server, so turning one on or off restarts the stream.
     if (wasBurnedIn || (sub && isImageSub(sub.Codec))) {
-      this.cues = [];
-      this.ass = null;
-    this.ass = null;
-      this.reload(this.video?.currentTime ?? this.state.position);
-    } else this.loadSubtitles(c);
+      if (c.playsAsIs) c.forceTranscode = false;
+      this.setSubtitles([]);
+      void this.reload(this.now());
+    } else void this.loadSubtitles(c);
   }
 
   /** Report a track change, and keep it as the show's choice (a change during playback is the user's pick). */
@@ -1129,22 +1526,33 @@ export class WebPlayer {
     if (on !== this.state.fullscreen) this.pushState({ fullscreen: on });
   }
 
-  // ---------- Skip intro / next episode ----------
+  // ---------- Skipping (electron/segments.ts) and the next episode ----------
+
+  private segmentNow(c: Current) {
+    return segmentAt(this.state.position, this.state.duration, c.segments, c.skip, !!c.next, c.skipped);
+  }
 
   private updatePrompt() {
     const c = this.cur;
     let prompt: OverlayState['prompt'];
     if (c?.started) {
-      const t = this.state.position;
-      const d = this.state.duration;
-      if (c.intro && t >= c.intro.start && t < c.intro.end - 1) prompt = { kind: 'intro' };
-      else if (c.next && (c.outroStart != null ? t >= c.outroStart : d > 120 && t >= d - 30)) {
+      const act = this.segmentNow(c);
+      if (act.kind === 'auto') {
+        c.skipped.add(segmentKey(act.seg));
+        if (this.video) this.video.currentTime = act.seg.end;
+        this.notice(skippedLabel(act.seg.type));
+      } else if (act.kind === 'auto-next' && !c.stay) {
+        c.skipped.add(segmentKey(act.seg));
+        void this.playNext();
+      } else if (act.kind === 'button') prompt = { kind: 'skip', label: skipLabel(act.seg.type) };
+      else if (act.kind === 'next' && c.next && !c.stay) {
         const n = c.next;
         prompt = {
           kind: 'next',
           title: n.Name || '',
           code: n.ParentIndexNumber != null && n.IndexNumber != null ? `S${n.ParentIndexNumber} · E${n.IndexNumber}` : '',
           image: n.ImageTags?.Primary ? `${c.req.session.server}/Items/${n.Id}/Images/Primary?maxWidth=480&tag=${n.ImageTags.Primary}` : undefined,
+          auto: this.autoplaysNext(),
         };
       }
     }
@@ -1156,10 +1564,14 @@ export class WebPlayer {
     if (!c?.next) return;
     const next = c.next;
     try {
-      await this.reportStopped();
-      await this.play({ session: c.req.session, itemId: next.Id, startTicks: next.UserData?.PlaybackPositionTicks || undefined });
+      await this.play({
+        session: c.req.session,
+        itemId: next.Id,
+        startTicks: carryOn(next),
+        preview: previewOf(c.req.session.server, next),
+      });
     } catch (e: any) {
-      this.fail(e?.message || String(e));
+      if (!(e instanceof Superseded)) this.fail(e?.message || String(e), next.Id);
     }
   }
 
@@ -1187,23 +1599,24 @@ export class WebPlayer {
     const as = (src.MediaStreams || []).find((x: any) => x.Type === 'Audio' && x.Index === c.audioIndex);
     const ahead = Math.max(0, (bufferedEnd(v) ?? v.currentTime) - v.currentTime);
     return [
-      `Playback: ${c.method === 'DirectPlay' ? 'direct (the original file)' : 'converted by the server'}${c.burnedIn ? ', subtitles burned in' : ''}`,
-      `Picture: ${v.videoWidth}×${v.videoHeight}${vs?.Codec ? ` · source ${vs.Codec.toUpperCase()} ${vs.Width ?? ''}×${vs.Height ?? ''}` : ''}`,
-      `Audio: ${as ? [as.Codec?.toUpperCase(), as.Channels ? `${as.Channels} ch` : '', as.Language].filter(Boolean).join(' · ') : 'default'}`,
-      `File: ${[src.Container, src.Bitrate ? `${(src.Bitrate / 1e6).toFixed(1)} Mbps` : ''].filter(Boolean).join(' · ') || 'unknown'}`,
+      `Playback: ${this.howLine(c)}${c.burnedIn ? ', subtitles burned in' : ''}`,
+      `Picture: ${v.videoWidth}×${v.videoHeight}${vs?.Codec ? ` · source ${codecName(vs.Codec)} ${vs.Width ?? ''}×${vs.Height ?? ''}` : ''}`,
+      `Audio: ${as ? soundLine(as) : c.audioIndex === NO_SOUND ? 'none' : 'default'}`,
+      `File: ${fileLine(src)}`,
       `Buffered ahead: ${ahead.toFixed(1)} s`,
       q ? `Dropped frames: ${q.droppedVideoFrames} of ${q.totalVideoFrames}` : '',
       `Upscaling: ${this.upscalingLine()}`,
-      `Picture mode: ${this.pictureModeLine()}`,
+      `Picture mode: ${pictureModeLine(this.pictureModeState())}`,
     ].filter(Boolean);
   }
 
-  private pictureModeLine(): string {
-    const m = this.pictureModeState();
-    const name = { standard: 'Standard', vivid: 'Vivid', cinema: 'Cinema' }[m.mode];
-    if (m.blocked === 'hdr') return `${name}, not used for HDR video`;
-    if (m.blocked) return `${name}, not available for this video`;
-    return name;
+  private howLine(c: Current): string {
+    if (c.method === 'DirectPlay') return c.playingLocal ? 'the downloaded file' : 'direct (the original file)';
+    // The server says in the stream's address what this player couldn't take as it is.
+    const why = new URLSearchParams(String(c.source?.TranscodingUrl || '').split('?')[1]).get('TranscodeReasons') || '';
+    const reasons = why.split(',').filter(Boolean);
+    const soundOnly = !c.forceTranscode && !c.burnedIn && !!reasons.length && reasons.every((r) => /^(Audio|SecondaryAudio|Container)/.test(r));
+    return soundOnly ? 'sound converted by the server, picture as it is' : 'converted by the server';
   }
 
   private upscalingLine(): string {
@@ -1232,20 +1645,28 @@ export class WebPlayer {
     } catch {
       /* MediaMetadata missing */
     }
-    const on = (a: MediaSessionAction, h: MediaSessionActionHandler | null) => {
-      try {
-        ms.setActionHandler(a, h);
-      } catch {
-        /* action not supported here */
-      }
-    };
-    on('play', () => this.command({ type: 'toggle-pause' }));
-    on('pause', () => this.command({ type: 'toggle-pause' }));
-    on('seekbackward', (d) => this.command({ type: 'seek-rel', by: -(d.seekOffset || 10) }));
-    on('seekforward', (d) => this.command({ type: 'seek-rel', by: d.seekOffset || 10 }));
-    on('seekto', (d) => d.seekTime != null && this.command({ type: 'seek', to: d.seekTime }));
-    on('nexttrack', c.next ? () => this.command({ type: 'next' }) : null);
-    on('stop', () => this.command({ type: 'stop' }));
+    this.onMediaKey('play', () => this.setPaused(false));
+    this.onMediaKey('pause', () => this.setPaused(true));
+    this.onMediaKey('seekbackward', (d) => this.command({ type: 'seek-rel', by: -(d.seekOffset || 10) }));
+    this.onMediaKey('seekforward', (d) => this.command({ type: 'seek-rel', by: d.seekOffset || 10 }));
+    this.onMediaKey('seekto', (d) => d.seekTime != null && this.command({ type: 'seek', to: d.seekTime }));
+    this.onMediaKey('nexttrack', c.next ? () => this.command({ type: 'next' }) : null);
+    this.onMediaKey('stop', () => this.command({ type: 'stop' }));
+  }
+
+  private onMediaKey(action: MediaSessionAction, run: MediaSessionActionHandler | null) {
+    try {
+      navigator.mediaSession.setActionHandler(action, run);
+    } catch {
+      /* action not supported here */
+    }
+  }
+
+  private clearMediaSession() {
+    if (!('mediaSession' in navigator)) return;
+    navigator.mediaSession.metadata = null;
+    navigator.mediaSession.playbackState = 'none';
+    for (const a of MEDIA_ACTIONS) this.onMediaKey(a, null);
   }
 
   private setPositionState(v: HTMLVideoElement) {
@@ -1269,17 +1690,51 @@ function bufferedEnd(v: HTMLVideoElement) {
   return undefined;
 }
 
-function mediaError(v: HTMLVideoElement) {
+/** Why the <video> failed, in words. `where`: "browser" or "player". */
+/** The sound tracks inside the file, in its order. */
+const soundsIn = (source: any): any[] => (source?.MediaStreams || []).filter((x: any) => x.Type === 'Audio' && !x.IsExternal);
+/** The chosen one, when it's inside the file. */
+const soundOf = (c: Current) => soundsIn(c.source).find((x) => x.Index === c.audioIndex);
+/** Whether this player can decode a sound track of a file. */
+const hears = (x: any) => !x?.Codec || browserProfile().DirectPlayProfiles.some((p) => p.AudioCodec.split(',').includes(String(x.Codec).toLowerCase()));
+/** The file opened, but its picture isn't one this player can show: it would play as sound over black. */
+const lacksPicture = (c: Current, v: HTMLVideoElement) => !v.videoWidth && (c.source?.MediaStreams || []).some((x: any) => x.Type === 'Video');
+
+function mediaError(v: HTMLVideoElement, where: string) {
   const code = v.error?.code;
-  const text =
-    code === MediaError.MEDIA_ERR_SRC_NOT_SUPPORTED
-      ? "This browser can't play this video's format."
-      : code === MediaError.MEDIA_ERR_DECODE
-        ? "This browser couldn't decode the video."
-        : code === MediaError.MEDIA_ERR_NETWORK
-          ? 'The connection to the server dropped.'
-          : 'The video stopped playing.';
-  return new Error(text);
+  if (code === MediaError.MEDIA_ERR_NETWORK) return unreachable('The connection to the server was lost.');
+  if (code === MediaError.MEDIA_ERR_SRC_NOT_SUPPORTED) return new Error(`This ${where} can’t play this video’s format.`);
+  if (code === MediaError.MEDIA_ERR_DECODE) return new Error(`This ${where} couldn’t decode the video.`);
+  return new Error('The video stopped playing.');
+}
+
+/** `done` resolves once the video's length and size are known. `fail` ends the wait for hls.js, which reports its errors itself. */
+function opened(video: HTMLVideoElement, where = 'browser') {
+  let fail!: (e: Error) => void;
+  const done = new Promise<void>((resolve, reject) => {
+    const cleanup = () => {
+      video.removeEventListener('loadedmetadata', ok);
+      video.removeEventListener('error', bad);
+    };
+    const ok = () => (cleanup(), resolve());
+    fail = (e) => (cleanup(), reject(e));
+    const bad = () => fail(mediaError(video, where));
+    video.addEventListener('loadedmetadata', ok);
+    video.addEventListener('error', bad);
+  });
+  done.catch(() => undefined); // nobody may be waiting any more
+  return { done, fail };
+}
+
+/** Resolves when the video is showing a picture (or after a moment, where the browser can't say). */
+function firstPicture(v: HTMLVideoElement) {
+  return new Promise<void>((resolve) => {
+    const t = window.setTimeout(resolve, 700);
+    v.requestVideoFrameCallback?.(() => {
+      window.clearTimeout(t);
+      resolve();
+    });
+  });
 }
 
 function withTimeout<T>(p: Promise<T>, ms: number, message: string) {
@@ -1292,10 +1747,6 @@ function withTimeout<T>(p: Promise<T>, ms: number, message: string) {
   });
 }
 
-function chaptersOf(item: any): number[] {
-  return (item.Chapters || []).map((c: any) => (c.StartPositionTicks || 0) / TICKS).filter((t: number) => t >= 0);
-}
-
 /** Audio and subtitle tracks for the settings sheet, from Jellyfin's stream list. `id` is the Jellyfin stream index. */
 function tracksOf(c: Current): TrackInfo[] {
   const streams: any[] = c.source?.MediaStreams || [];
@@ -1306,12 +1757,7 @@ function tracksOf(c: Current): TrackInfo[] {
     out.push({
       id: x.Index,
       type: audio ? 'audio' : 'sub',
-      title: x.Title || undefined,
-      lang: x.Language || undefined,
-      codec: x.Codec || undefined,
-      channels: x.Channels || undefined,
-      external: !!x.IsExternal,
-      forced: !!x.IsForced,
+      ...streamTrack(x),
       selected: audio ? x.Index === c.audioIndex : x.Index === c.subtitleIndex,
     });
   }
@@ -1323,7 +1769,15 @@ function tracksOf(c: Current): TrackInfo[] {
   return out;
 }
 
-let profileCache: unknown;
+/** What the server is told this player can take (Jellyfin's DeviceProfile). */
+interface Profile {
+  DirectPlayProfiles: { Container: string; Type: 'Video'; VideoCodec: string; AudioCodec: string }[];
+  [part: string]: unknown;
+}
+let profileCache: Profile | undefined;
+
+/** Sound Chromium takes from MKV files (and PCM from MOV) though it has no name for canPlayType to say so. */
+const PCM = ['pcm_s16le', 'pcm_s24le', 'pcm_f32le'];
 
 /**
  * Which kinds of HDR the server may send as they are, per codec (Jellyfin's VideoRangeType), after
@@ -1354,12 +1808,13 @@ export function videoRanges(can: (type: string) => boolean, ua: string, chromium
  * What this browser can play, in Jellyfin's DeviceProfile shape, so the server
  * sends files as they are when it can and converts them (HLS, H.264 + AAC) when it can't.
  */
-export function browserProfile() {
+export function browserProfile(): Profile {
   if (profileCache) return profileCache;
   const v = document.createElement('video');
   const can = (type: string) => v.canPlayType(type) !== '';
   const ua = navigator.userAgent;
   const chromium = /Chrome\//.test(ua) && !/Edge\//.test(ua);
+  const mobile = /Android|iPhone|iPad|iPod|Mobile/i.test(ua);
 
   const mp4Video = [
     can('video/mp4; codecs="avc1.640029"') && 'h264',
@@ -1383,11 +1838,37 @@ export function browserProfile() {
   // Chromium browsers (and newer Firefox) open Matroska files with the codecs above.
   const mkv = can('video/x-matroska') || chromium;
 
-  const direct: Record<string, unknown>[] = [];
-  if (mp4Video.length) direct.push({ Container: 'mp4,m4v,mov', Type: 'Video', VideoCodec: mp4Video.join(','), AudioCodec: audio.join(',') });
+  const direct: Profile['DirectPlayProfiles'] = [];
+  if (mp4Video.length)
+    direct.push({ Container: 'mp4,m4v,mov', Type: 'Video', VideoCodec: mp4Video.join(','), AudioCodec: [...audio, ...(chromium ? PCM : [])].join(',') });
   if (webmVideo.length) direct.push({ Container: 'webm', Type: 'Video', VideoCodec: webmVideo.join(','), AudioCodec: webmAudio.join(',') });
   if (mkv && mp4Video.length)
-    direct.push({ Container: 'mkv', Type: 'Video', VideoCodec: mp4Video.join(','), AudioCodec: audio.filter((a) => a !== 'alac').join(',') });
+    direct.push({
+      Container: 'mkv',
+      Type: 'Video',
+      VideoCodec: mp4Video.join(','),
+      AudioCodec: [...audio.filter((a) => a !== 'alac'), ...(chromium ? ['vorbis', ...PCM] : [])].join(','),
+    });
+
+  // What the converted stream may carry as it is. MPEG-TS only takes H.264; fragmented MP4 also takes
+  // the newer codecs, so a 4K HEVC film whose sound this browser can't play keeps its picture and
+  // only the sound is converted. The server picks the profile that lets it copy the video.
+  const mse = (type: string) => (typeof MediaSource !== 'undefined' ? MediaSource.isTypeSupported(type) : can(type));
+  const hlsVideo = [
+    // First, because it's what the server converts to when it can't copy.
+    'h264',
+    mse('video/mp4; codecs="hvc1.1.6.L120.90"') && 'hevc',
+    mse('video/mp4; codecs="av01.0.08M.08"') && 'av1',
+    mse('video/mp4; codecs="vp09.00.10.08"') && 'vp9',
+  ].filter(Boolean) as string[];
+  const hlsAudio = [
+    'aac',
+    mse('audio/mp4; codecs="ac-3"') && 'ac3',
+    mse('audio/mp4; codecs="ec-3"') && 'eac3',
+    mse('audio/mp4; codecs="flac"') && 'flac',
+    mse('audio/mp4; codecs="opus"') && 'opus',
+  ].filter(Boolean) as string[];
+  const hls = { Type: 'Video', Context: 'Streaming', Protocol: 'hls', MaxAudioChannels: '6', MinSegments: '1', BreakOnNonKeyFrames: true };
 
   const textSubs = ['srt', 'subrip', 'ass', 'ssa', 'vtt', 'webvtt', 'smi', 'ttml', 'mov_text', 'sub'];
   const ranges = videoRanges(can, ua, chromium);
@@ -1398,25 +1879,19 @@ export function browserProfile() {
     MaxStaticBitrate: MAX_BITRATE,
     DirectPlayProfiles: direct,
     TranscodingProfiles: [
-      {
-        Container: 'ts',
-        Type: 'Video',
-        VideoCodec: 'h264',
-        AudioCodec: ['aac', 'mp3', audio.includes('ac3') && 'ac3'].filter(Boolean).join(','),
-        Context: 'Streaming',
-        Protocol: 'hls',
-        MaxAudioChannels: '6',
-        MinSegments: '1',
-        BreakOnNonKeyFrames: true,
-      },
+      { ...hls, Container: 'ts', VideoCodec: 'h264', AudioCodec: ['aac', 'mp3', audio.includes('ac3') && 'ac3'].filter(Boolean).join(',') },
+      ...(hlsVideo.length > 1 ? [{ ...hls, Container: 'mp4', VideoCodec: hlsVideo.join(','), AudioCodec: hlsAudio.join(',') }] : []),
     ],
     ContainerProfiles: [],
     CodecProfiles: [
-      // Browsers decode 8-bit H.264 only.
+      // 10-bit H.264 (many anime releases) only plays in Chromium on a computer: phones don't decode it, and Safari says it does.
       {
         Type: 'Video',
         Codec: 'h264',
-        Conditions: [{ Condition: 'LessThanEqual', Property: 'VideoBitDepth', Value: '8', IsRequired: false }, rangeIs(ranges.h264)],
+        Conditions: [
+          { Condition: 'LessThanEqual', Property: 'VideoBitDepth', Value: chromium && !mobile && can('video/mp4; codecs="avc1.6e0033"') ? '10' : '8', IsRequired: false },
+          rangeIs(ranges.h264),
+        ],
       },
       { Type: 'Video', Codec: 'hevc', Conditions: [rangeIs(ranges.hevc)] },
       { Type: 'Video', Codec: 'av1', Conditions: [rangeIs(ranges.av1)] },

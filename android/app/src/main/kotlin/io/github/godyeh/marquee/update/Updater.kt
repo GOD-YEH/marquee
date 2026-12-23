@@ -5,9 +5,9 @@ import android.content.BroadcastReceiver
 import android.content.Context
 import android.content.Intent
 import android.content.pm.PackageInstaller
-import android.net.ConnectivityManager
 import android.os.Build
 import android.os.SystemClock
+import android.util.Log
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
@@ -16,7 +16,13 @@ import io.github.godyeh.marquee.BuildConfig
 import io.github.godyeh.marquee.core.AppRelease
 import io.github.godyeh.marquee.core.isNewerVersion
 import io.github.godyeh.marquee.core.parseAppRelease
+import io.github.godyeh.marquee.data.awaitWifi
+import io.github.godyeh.marquee.data.onWifi
 import io.github.godyeh.marquee.graph
+import io.github.godyeh.marquee.ui.theme.thisDevice
+import java.io.File
+import java.security.MessageDigest
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
@@ -25,8 +31,6 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import okhttp3.OkHttpClient
 import okhttp3.Request
-import java.io.File
-import java.security.MessageDigest
 
 /** Where updating Marquee stands. The same steps as the desktop's (`electron/updater.ts`). */
 sealed interface UpdateState {
@@ -46,8 +50,9 @@ sealed interface UpdateState {
 /**
  * Keeps Marquee up to date from its GitHub releases, for copies installed from the APK.
  *
- * Checks shortly after the app opens and then at most every 6 hours, downloads a newer APK in the
- * background (on Wi-Fi; on mobile data it asks first), and installs it when you choose Update.
+ * Checks shortly after the app opens and then at most every 6 hours (sooner after a check that
+ * failed), downloads a newer APK in the background (on Wi-Fi; on mobile data it asks first), and
+ * installs it when you choose Update.
  * Android shows its own confirmation the first time, and asks once to allow installs from Marquee.
  * From Android 12, once Marquee has installed itself, later updates need no confirmation. Android
  * installs an update only if it's signed with the same key as the installed app, so a download
@@ -58,8 +63,12 @@ class Updater(private val context: Context, private val ok: OkHttpClient, privat
         private set
 
     private var release: AppRelease? = null
-    private var lastCheck = 0L
+    /** When the next check is due, on the phone's running clock; 0 before the first. */
+    private var due = 0L
+    private var askedAt = 0L
     private var job: Job? = null
+    /** Until the phone is on Wi-Fi, for an update that's out. */
+    private var waiting: Job? = null
     private val dir = File(context.cacheDir, "updates")
 
     private fun initialState(): UpdateState = when {
@@ -68,15 +77,22 @@ class Updater(private val context: Context, private val ok: OkHttpClient, privat
         else -> UpdateState.Idle
     }
 
-    /** When the app comes to the front: checks if it hasn't in the last 6 hours. */
+    /** When the app comes to the front: checks if it's time. */
     fun checkIfDue() {
-        if (state is UpdateState.Off || job?.isActive == true) return
-        if (state is UpdateState.Ready || state is UpdateState.Available) return
-        val first = lastCheck == 0L
-        if (!first && SystemClock.elapsedRealtime() - lastCheck < CHECK_EVERY_MS) return
-        job = scope.launch {
-            if (first) delay(FIRST_CHECK_MS) // so the first screen isn't slowed down
-            check()
+        if (job?.isActive == true) return
+        val now = SystemClock.elapsedRealtime()
+        when (val s = state) {
+            is UpdateState.Off, is UpdateState.Ready -> return
+            // Android's question went away without an answer.
+            is UpdateState.Installing -> if (now - askedAt > ANSWER_MS) state = UpdateState.Ready(s.version)
+            else -> {
+                if (now < due) return
+                val first = due == 0L
+                job = scope.launch {
+                    if (first) delay(FIRST_CHECK_MS) // so the first screen isn't slowed down
+                    check()
+                }
+            }
         }
     }
 
@@ -87,14 +103,20 @@ class Updater(private val context: Context, private val ok: OkHttpClient, privat
     }
 
     private suspend fun check() {
-        state = UpdateState.Checking
-        lastCheck = SystemClock.elapsedRealtime()
+        // The note about a version that's out stays while it's checked again.
+        val out = state as? UpdateState.Available
+        if (out == null) state = UpdateState.Checking
+        due = SystemClock.elapsedRealtime() + AGAIN_MS
         val r = try {
             withContext(Dispatchers.IO) { latest() }
+        } catch (e: CancellationException) {
+            throw e
         } catch (e: Exception) {
-            state = UpdateState.Error("Couldn't check for updates: ${e.message ?: e.javaClass.simpleName}")
+            if (out == null) state = UpdateState.Error(if (e is Refused) "Couldn’t check for updates. ${e.message}" else "Couldn’t reach GitHub to check for updates. Check your connection.")
             return
         }
+        waiting?.cancel()
+        due = SystemClock.elapsedRealtime() + CHECK_EVERY_MS
         if (r == null || !isNewerVersion(r.version, BuildConfig.VERSION_NAME)) {
             release = null
             withContext(Dispatchers.IO) { dir.listFiles()?.forEach { it.delete() } }
@@ -103,13 +125,21 @@ class Updater(private val context: Context, private val ok: OkHttpClient, privat
         }
         release = r
         if (file(r).length() == r.apkSize) state = UpdateState.Ready(r.version)
-        else if (onMobileData()) state = UpdateState.Available(r.version, r.apkSize)
-        else download(r)
+        else if (onWifi(context)) download(r)
+        else {
+            state = UpdateState.Available(r.version, r.apkSize)
+            waiting = scope.launch {
+                awaitWifi(context)
+                job?.join() // a check on its way
+                downloadNow()
+            }
+        }
     }
 
     /** Download in Settings or the note, when the phone was on mobile data. */
     fun downloadNow() {
         val r = release ?: return
+        waiting?.cancel()
         if (job?.isActive == true) return
         job = scope.launch { download(r) }
     }
@@ -120,26 +150,35 @@ class Updater(private val context: Context, private val ok: OkHttpClient, privat
             withContext(Dispatchers.IO) {
                 dir.mkdirs()
                 dir.listFiles()?.forEach { if (it.name != file(r).name) it.delete() }
-                fetch(r) { percent -> scope.launch { if ((state as? UpdateState.Downloading)?.percent != percent) state = UpdateState.Downloading(r.version, percent) } }
+                fetch(r) { percent -> scope.launch { if (state is UpdateState.Downloading) state = UpdateState.Downloading(r.version, percent) } }
             }
             state = UpdateState.Ready(r.version)
+        } catch (e: CancellationException) {
+            throw e
         } catch (e: Exception) {
-            state = UpdateState.Error("Couldn't download ${r.version}: ${e.message ?: e.javaClass.simpleName}")
+            due = SystemClock.elapsedRealtime() + AGAIN_MS
+            state = UpdateState.Error("Couldn’t download ${r.version}. ${if (e is Refused) e.message else if (full(r)) NO_SPACE else "The connection was lost."}")
         }
     }
 
     /** Update in Settings or the note: hands the downloaded APK to Android to install. */
     fun install() {
         val r = release ?: return
+        if (state !is UpdateState.Ready || job?.isActive == true) return
         val apk = file(r)
-        if (state !is UpdateState.Ready || apk.length() != r.apkSize) return
+        // Android clears the cache when space gets short.
+        if (apk.length() != r.apkSize) return downloadNow()
         state = UpdateState.Installing(r.version)
+        askedAt = SystemClock.elapsedRealtime()
         scope.launch {
             try {
                 withContext(Dispatchers.IO) { commit(apk) }
                 // Android now replaces the app, which closes it, or asks the person first (InstallResult).
+            } catch (e: CancellationException) {
+                throw e
             } catch (e: Exception) {
-                state = UpdateState.Error("Couldn't install ${r.version}: ${e.message ?: e.javaClass.simpleName}")
+                Log.w("Updater", "Couldn't hand over the update", e)
+                state = UpdateState.Error("Couldn’t install ${r.version}. ${if (full(r)) NO_SPACE else "Android didn’t take the file."}")
             }
         }
     }
@@ -147,20 +186,34 @@ class Updater(private val context: Context, private val ok: OkHttpClient, privat
     /** Android's answer to an install that didn't go through. */
     internal fun finished(status: Int, message: String?) {
         val r = release ?: return
-        state = when (status) {
-            // Cancelled in Android's dialog: still ready for another try.
-            PackageInstaller.STATUS_FAILURE_ABORTED -> UpdateState.Ready(r.version)
-            PackageInstaller.STATUS_FAILURE_CONFLICT, PackageInstaller.STATUS_FAILURE_INCOMPATIBLE ->
-                UpdateState.Error("Couldn't install ${r.version}: it isn't signed like the Marquee on this phone. Uninstall Marquee and install ${r.version} from the releases page.")
-            else -> UpdateState.Error("Couldn't install ${r.version}${message?.let { ": $it" } ?: "."}")
+        Log.w("Updater", "Android didn't install the update: $status $message")
+        // Cancelled in Android's dialog: still ready for another try.
+        if (status == PackageInstaller.STATUS_FAILURE_ABORTED) {
+            state = UpdateState.Ready(r.version)
+            return
         }
+        val here = thisDevice(context.resources.configuration)
+        val why = when (status) {
+            PackageInstaller.STATUS_FAILURE_CONFLICT -> "It isn’t signed like the Marquee on $here. Uninstall Marquee, then install ${r.version} from the releases page."
+            PackageInstaller.STATUS_FAILURE_INCOMPATIBLE -> "It doesn’t run on $here."
+            PackageInstaller.STATUS_FAILURE_STORAGE -> NO_SPACE
+            PackageInstaller.STATUS_FAILURE_BLOCKED -> "Installing it was blocked on $here."
+            PackageInstaller.STATUS_FAILURE_INVALID -> "The file is damaged.".also { file(r).delete() }
+            else -> "Android didn’t say why."
+        }
+        state = UpdateState.Error("Couldn’t install ${r.version}. $why")
     }
+
+    /** What GitHub or the file itself had to say, in words for people. */
+    private class Refused(message: String) : Exception(message)
+
+    private fun full(r: AppRelease) = context.cacheDir.usableSpace < r.apkSize * 2
 
     private fun latest(): AppRelease? {
         val req = Request.Builder().url(BuildConfig.UPDATE_FEED).header("Accept", "application/vnd.github+json").build()
         ok.newCall(req).execute().use { res ->
             if (res.code == 404) return null // no release yet
-            if (!res.isSuccessful) throw IllegalStateException("the server answered ${res.code}")
+            if (!res.isSuccessful) throw Refused("GitHub answered with an error (${res.code}).")
             return parseAppRelease(res.body?.string() ?: return null)
         }
     }
@@ -170,8 +223,8 @@ class Updater(private val context: Context, private val ok: OkHttpClient, privat
         val part = File(dir, file(r).name + ".part")
         val sha = MessageDigest.getInstance("SHA-256")
         ok.newCall(Request.Builder().url(r.apkUrl).build()).execute().use { res ->
-            if (!res.isSuccessful) throw IllegalStateException("the server answered ${res.code}")
-            (res.body ?: throw IllegalStateException("the server sent nothing")).byteStream().use { input ->
+            if (!res.isSuccessful) throw Refused("GitHub answered with an error (${res.code}).")
+            (res.body ?: throw Refused("GitHub sent nothing.")).byteStream().use { input ->
                 part.outputStream().use { out ->
                     val buf = ByteArray(64 * 1024)
                     var done = 0L
@@ -191,9 +244,9 @@ class Updater(private val context: Context, private val ok: OkHttpClient, privat
         val hex = sha.digest().joinToString("") { "%02x".format(it) }
         if (part.length() != r.apkSize || (r.sha256 != null && hex != r.sha256)) {
             part.delete()
-            throw IllegalStateException("the download was damaged")
+            throw Refused("The file arrived damaged.")
         }
-        if (!part.renameTo(file(r))) throw IllegalStateException("couldn't save it")
+        if (!part.renameTo(file(r))) throw Refused("It couldn’t be saved.")
     }
 
     private fun commit(apk: File) {
@@ -218,8 +271,6 @@ class Updater(private val context: Context, private val ok: OkHttpClient, privat
 
     private fun file(r: AppRelease) = File(dir, "Marquee-${r.version}.apk")
 
-    private fun onMobileData(): Boolean = context.getSystemService(ConnectivityManager::class.java)?.isActiveNetworkMetered ?: false
-
     private fun installedByPlay(): Boolean {
         val pm = context.packageManager
         val from = if (Build.VERSION.SDK_INT >= 30) {
@@ -234,6 +285,11 @@ class Updater(private val context: Context, private val ok: OkHttpClient, privat
     private companion object {
         const val FIRST_CHECK_MS = 5_000L
         const val CHECK_EVERY_MS = 6 * 60 * 60_000L
+        /** After a check or a download that failed. */
+        const val AGAIN_MS = 15 * 60_000L
+        /** How long Android has to answer an install before Update is offered again. */
+        const val ANSWER_MS = 60_000L
+        const val NO_SPACE = "There isn’t enough space."
     }
 }
 

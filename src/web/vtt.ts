@@ -13,6 +13,8 @@ export interface Span {
 export interface Cue {
   start: number;
   end: number;
+  /** Shown at the top or in the middle of the picture rather than at the bottom (signs, or a speaker over burned-in text). */
+  at?: 'top' | 'middle';
   /** Lines of styled spans. */
   lines: Span[][];
 }
@@ -50,6 +52,24 @@ function spans(line: string): Span[] {
   return out;
 }
 
+/**
+ * Where a cue goes: SRT files say it with ASS's alignment tag at the start of the text ({\an8} is
+ * the top), WebVTT with `line:`. Jellyfin puts `line:90%` on everything it converts, so only a line
+ * in the upper part of the picture counts.
+ */
+function placeOf(text: string, settings: string): Cue['at'] {
+  const an = /\{[^}]*\\an([1-9])/.exec(text);
+  if (an) return an[1] >= '7' ? 'top' : an[1] >= '4' ? 'middle' : undefined;
+  const line = /(?:^|\s)line:(-?\d+(?:\.\d+)?)(%?)/.exec(settings);
+  if (!line) return undefined;
+  const n = Number(line[1]);
+  // Without a percent sign it counts lines of text, from the top when positive.
+  return n >= 0 && n < (line[2] ? 40 : 5) ? 'top' : undefined;
+}
+
+/** The text without the ASS tags some SRT files carry ({\an8}, {\i1}, \h). */
+const plain = (line: string) => line.replace(/\{\\[^}]*\}/g, '').replace(/\\h/g, ' ');
+
 export function parseVtt(text: string): Cue[] {
   const cues: Cue[] = [];
   const blocks = text.replace(/^﻿/, '').replace(/\r\n?/g, '\n').split(/\n{2,}/);
@@ -59,10 +79,12 @@ export function parseVtt(text: string): Cue[] {
     if (at < 0) continue; // header, NOTE, STYLE, REGION
     const [a, rest] = lines[at].split('-->');
     const start = time(a);
-    const end = time((rest || '').trim().split(/\s+/)[0] || '');
+    const [until, ...settings] = (rest || '').trim().split(/\s+/);
+    const end = time(until || '');
     if (!(end > start)) continue;
-    const body = lines.slice(at + 1).filter((l) => l.trim() !== '').map(spans).filter((l) => l.length);
-    if (body.length) cues.push({ start, end, lines: body });
+    const said = lines.slice(at + 1);
+    const body = said.map(plain).filter((l) => l.trim() !== '').map(spans).filter((l) => l.length);
+    if (body.length) cues.push({ start, end, at: placeOf(said.join('\n'), settings.join(' ')), lines: body });
   }
   return cues.sort((x, y) => x.start - y.start);
 }
@@ -77,41 +99,69 @@ export function cuesAt(cues: Cue[], t: number): Cue[] {
   return out;
 }
 
+/** Where a style's or a tag's alignment number puts a line. SSA's older numbers go bottom, top, middle. */
+const aligned = (n: number, old = false): Cue['at'] => {
+  const row = Math.floor((n - 1) / (old ? 4 : 3));
+  return row === (old ? 1 : 2) ? 'top' : row === (old ? 2 : 1) ? 'middle' : undefined;
+};
+
 /**
- * The text of an ASS/SSA file as plain cues, for "Use my style" on a downloaded subtitle when the
- * server can't convert it: each Dialogue line's start, end and text, with override tags dropped.
+ * The words of an ASS/SSA file as plain cues, for when its styling can't be kept ("Use my style" on a
+ * downloaded subtitle, or no font here that can draw it): each line once, without its effects, at the
+ * top, in the middle or at the bottom as the file has it.
  */
 export function parseAssText(text: string): Cue[] {
   const cues: Cue[] = [];
+  const styles = new Map<string, Cue['at']>();
+  const seen = new Set<string>();
+  let section = '';
   let format: string[] = [];
-  let inEvents = false;
+  let height = 288;
   for (const raw of text.replace(/^\uFEFF/, '').split(/\r\n?|\n/)) {
     const line = raw.trim();
     if (line.startsWith('[')) {
-      inEvents = line.toLowerCase() === '[events]';
+      section = line.toLowerCase();
+      format = [];
       continue;
     }
-    if (!inEvents) continue;
-    if (/^format:/i.test(line)) {
-      format = line.slice(7).split(',').map((f) => f.trim().toLowerCase());
+    const m = /^(\w+):\s*(.*)$/.exec(line);
+    if (!m) continue;
+    const kind = m[1].toLowerCase();
+    if (kind === 'playresy') height = Number(m[2]) || height;
+    else if (kind === 'format') format = m[2].split(',').map((f) => f.trim().toLowerCase());
+    if (!format.length || (kind !== 'style' && kind !== 'dialogue')) continue;
+    // The last field is the text, which may hold commas.
+    const parts = m[2].split(',');
+    const get = (name: string) => {
+      const at = format.indexOf(name);
+      return at < 0 ? '' : (at === format.length - 1 ? parts.slice(at).join(',') : (parts[at] ?? '')).trim();
+    };
+    if (kind === 'style') {
+      styles.set(get('name'), aligned(Number(get('alignment')), section === '[v4 styles]'));
       continue;
     }
-    if (!/^dialogue:/i.test(line) || !format.length) continue;
-    const parts = line.slice(9).split(',');
-    // Text is last and may hold commas.
-    const fields = [...parts.slice(0, format.length - 1), parts.slice(format.length - 1).join(',')];
-    const get = (name: string) => fields[format.indexOf(name)]?.trim() ?? '';
     const start = assTime(get('start'));
     const end = assTime(get('end'));
-    if (!(end > start)) continue;
-    const body = get('text')
+    const said = get('text');
+    // Lines a karaoke script made, one for every letter.
+    if (!(end > start) || get('effect').toLowerCase() === 'fx') continue;
+    const body = said
+      .replace(/\{[^}]*\\p[1-9][^}]*\}.*?(?=\{[^}]*\\p0|$)/g, '') // drawings
       .replace(/\{[^}]*\}/g, '')
       .replace(/\\h/g, ' ')
       .split(/\\[Nn]/)
       .map((l) => l.trim())
       .filter(Boolean)
       .map((l) => [{ text: l }]);
-    if (body.length) cues.push({ start, end, lines: body });
+    if (!body.length) continue;
+    // A line drawn several times over (its glow, its shadow) is still one line.
+    const same = `${start} ${end} ${body.map((l) => l[0].text).join('\n')}`;
+    if (seen.has(same)) continue;
+    seen.add(same);
+    const y = Number(/\{[^}]*\\pos\([^,)]*,\s*(-?[\d.]+)/.exec(said)?.[1] ?? NaN) / height;
+    const an = /\{[^}]*\\a(n?)(\d{1,2})/.exec(said);
+    const at = y >= 0 ? (y < 1 / 3 ? 'top' : y < 2 / 3 ? 'middle' : undefined) : an ? aligned(Number(an[2]), !an[1]) : styles.get(get('style').replace(/^\*/, ''));
+    cues.push({ start, end, at, lines: body });
   }
   return cues.sort((x, y) => x.start - y.start);
 }

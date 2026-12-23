@@ -1,9 +1,21 @@
+/* ==========================================================================
+   The app on the desktop and the web (docs/STANDARDS.md). How things move is in
+   motion.css, the player's controls in overlay/overlay.css.
+   ========================================================================== */
 :root {
   --bg: #0b0c10;
+  --bg-rgb: 11, 12, 16; /* the same, for shades: rgba(var(--bg-rgb), 0.6) */
   --bg-2: #13151b;
   --panel: rgba(255, 255, 255, 0.055);
   --panel-2: rgba(255, 255, 255, 0.09);
   --line: rgba(255, 255, 255, 0.09);
+  /* Fills for things you press: at rest, and one step up under the pointer. */
+  --fill: rgba(255, 255, 255, 0.07); /* fields, chips */
+  --fill-2: rgba(255, 255, 255, 0.12); /* glass buttons, the chosen tab */
+  --fill-3: rgba(255, 255, 255, 0.2); /* glass buttons under the pointer */
+  /* What floats over the page: menus, toasts, notes. */
+  --float: rgba(30, 32, 40, 0.94);
+  --shadow-float: 0 12px 40px rgba(0, 0, 0, 0.5);
   --text: #f3f3f5;
   --text-2: #d6d8de; /* body copy on dark: overviews, meta lines */
   --text-3: #c0c2c9; /* dense secondary copy: episode summaries */
@@ -11,6 +23,8 @@
   --dim: #80848f; /* lowest-emphasis text; still 4.5:1 on the darkest panels */
   --accent: #f6b84b;
   --accent-2: #ff8a3d;
+  --accent-soft: rgba(246, 184, 75, 0.14);
+  --accent-line: rgba(246, 184, 75, 0.55);
   --on-accent: #0b0c10; /* text and icons on accent or white fills */
   --surface-solid: #1b1d24; /* opaque menus, e.g. select options */
   --danger: #ff8b8b; /* errors */
@@ -38,25 +52,28 @@
   --sp-10: 40px;
   --sp-12: 48px;
   --sp-16: 64px;
-  /* One corner scale for the whole window. */
   /* Anything you press or type in is a capsule (or a circle when it's square);
      anything that holds content is a rounded rectangle, larger as it gets bigger. */
   --r-xs: 6px; /* badges, key caps */
   --r-sm: 10px; /* artwork, notices */
-  --r-md: 16px; /* panels, list rows */
-  --r-lg: 20px; /* dialogs */
-  --tabbar-h: 64px;
-  /* The bar plus the gaps around it and the phone's home indicator: room left at the bottom of a page. */
-  --tabbar-space: calc(var(--tabbar-h) + 2 * var(--sp-2) + env(safe-area-inset-bottom));
+  --r-md: 16px; /* panels, menus, list rows */
+  --r-lg: 20px; /* dialogs, sheets */
   --r-full: 999px; /* every button, chip, field, tab and icon button; progress bars */
   --radius: var(--r-sm);
+  --nav-h: 64px;
+  --tabbar-h: 64px;
+  --page-end: 0px; /* what covers the bottom of the window: the phone's tab bar */
+  /* The bar plus the gaps around it and the phone's home indicator: room left at the bottom of a page. */
+  --tabbar-space: calc(var(--tabbar-h) + 2 * var(--sp-2) + env(safe-area-inset-bottom));
   /* One control height, so buttons and inputs line up side by side. */
   --ctl-h: 44px;
   --ctl-h-sm: 36px;
   --pad: clamp(24px, 4vw, 64px);
+  --hero-h: max(min(460px, 100vh), min(82vh, 56vw)); /* Home's picks */
   --poster-w: clamp(140px, 11.5vw, 200px);
   --land-w: clamp(240px, 19vw, 340px);
-  --ease: cubic-bezier(0.2, 0.7, 0.2, 1);
+  --card-meta-h: 48px; /* the name and the line under a card's picture (components/Grid.tsx counts on it) */
+  --blur: blur(24px) saturate(1.4);
   color-scheme: dark;
 }
 
@@ -72,7 +89,15 @@ body {
   font-size: var(--fs-md);
   line-height: 1.4;
   -webkit-font-smoothing: antialiased;
+}
+html {
   overflow-x: hidden;
+  /* What the keyboard moves to stops clear of the header, the tab bar and the window's edge. */
+  scroll-padding: calc(var(--nav-h) + var(--sp-6)) 0 calc(var(--page-end) + var(--sp-6));
+  /* The scrollbar's room is always there, so nothing shifts when a page grows long enough to need one. */
+  scrollbar-gutter: stable;
+  -webkit-tap-highlight-color: transparent;
+  -webkit-text-size-adjust: 100%;
 }
 button,
 input,
@@ -89,12 +114,15 @@ button {
   background: none;
   border: 0;
   padding: 0;
+  touch-action: manipulation;
 }
 :focus-visible {
   outline: 2px solid var(--focus);
   outline-offset: 2px;
 }
-:focus:not(:focus-visible) {
+/* A new screen has the keyboard, so the first Tab goes to its first button; there's nothing to show for it. */
+:focus:not(:focus-visible),
+main:focus {
   outline: none;
 }
 h1,
@@ -103,6 +131,7 @@ h3 {
   margin: 0;
   font-family: 'Segoe UI Variable Display', 'Segoe UI', -apple-system, BlinkMacSystemFont, system-ui, sans-serif;
   letter-spacing: -0.01em;
+  text-wrap: balance;
 }
 .muted {
   color: var(--muted);
@@ -110,23 +139,277 @@ h3 {
 .small {
   font-size: var(--fs-xs);
 }
-::-webkit-scrollbar {
+.sr-only {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  margin: -1px;
+  padding: 0;
+  border: 0;
+  overflow: hidden;
+  clip-path: inset(50%);
+  white-space: nowrap;
+}
+/* Scroll bars that float over the page are the system's own; ones that take room are slim (scrollbars.ts). */
+.slim-bars::-webkit-scrollbar,
+.slim-bars ::-webkit-scrollbar {
   width: 10px;
   height: 0;
 }
-::-webkit-scrollbar-thumb {
-  background: rgba(255, 255, 255, 0.14);
+.slim-bars::-webkit-scrollbar-thumb,
+.slim-bars ::-webkit-scrollbar-thumb {
+  min-height: 48px; /* a long list's stays big enough to take hold of */
+  background: var(--fill-3);
   border-radius: var(--r-full);
   border: 3px solid var(--bg);
 }
+.slim-bars::-webkit-scrollbar-thumb:hover,
+.slim-bars ::-webkit-scrollbar-thumb:hover,
+.slim-bars::-webkit-scrollbar-thumb:active,
+.slim-bars ::-webkit-scrollbar-thumb:active {
+  background: var(--muted);
+}
+@supports not selector(::-webkit-scrollbar) {
+  .slim-bars,
+  .slim-bars * {
+    scrollbar-width: thin;
+    scrollbar-color: rgba(255, 255, 255, 0.2) transparent;
+  }
+}
 
-/* ---------- Boot / spinner / toast ---------- */
+/* ---------- Between screens (src/transition.ts; STANDARDS §2.6) ---------- */
+/* The browser plays from a picture of the old screen to the new one. The header, the tab bar and any
+   note stay where they are; only the screen under them moves. */
+:root[data-nav] .nav {
+  view-transition-name: nav;
+}
+:root[data-nav] .tabbar {
+  view-transition-name: tabbar;
+}
+:root[data-nav] .toast {
+  view-transition-name: toast;
+}
+:root[data-nav] .update-banner {
+  view-transition-name: update;
+}
+::view-transition {
+  background: var(--bg);
+  pointer-events: none;
+}
+::view-transition-group(*) {
+  animation-duration: var(--t-slow);
+  animation-timing-function: var(--ease-move);
+}
+/* The new one is drawn over the old one, rather than their light added up, which flashes. */
+::view-transition-old(*) {
+  animation: fade-out var(--t-press) linear both;
+  mix-blend-mode: normal;
+}
+::view-transition-new(*) {
+  animation: fade-in var(--t-base) var(--ease-out) var(--t-gap) both;
+  mix-blend-mode: normal;
+}
+::view-transition-group(nav),
+::view-transition-group(tabbar),
+::view-transition-group(toast),
+::view-transition-group(update) {
+  z-index: 10;
+}
+::view-transition-old(nav),
+::view-transition-old(tabbar),
+::view-transition-old(toast),
+::view-transition-old(update) {
+  display: none;
+}
+::view-transition-new(nav),
+::view-transition-new(tabbar),
+::view-transition-new(toast),
+::view-transition-new(update) {
+  animation: none;
+}
+/* Signing in and out: there's a header on one side only. */
+::view-transition-old(nav):only-child,
+::view-transition-old(tabbar):only-child {
+  display: block;
+}
+::view-transition-new(nav):only-child,
+::view-transition-new(tabbar):only-child {
+  animation: fade-in var(--t-base) var(--ease-out) both;
+}
+/* Their glass has nothing behind it in a picture, so what holds the picture blurs instead. */
+:root.nav-solid::view-transition-group(nav) {
+  backdrop-filter: var(--blur);
+}
+::view-transition-group(tabbar) {
+  border-radius: var(--r-full);
+  backdrop-filter: var(--blur);
+}
+
+/* Opening something: both slide left, the new one from the right just as the old one has gone. Going back
+   is the other way round. Another tab only fades, since tabs sit side by side rather than one deeper than
+   the other. */
+:root[data-nav='in']::view-transition-old(root) {
+  animation:
+    fade-out var(--t-press) linear both,
+    to-left var(--t-slow) var(--ease-out) both;
+}
+:root[data-nav='in']::view-transition-new(root) {
+  animation:
+    fade-in var(--t-base) var(--ease-out) var(--t-gap) both,
+    from-right var(--t-slow) var(--ease-out) var(--t-gap) both;
+}
+:root[data-nav='back']::view-transition-old(root) {
+  animation:
+    fade-out var(--t-press) linear both,
+    to-right var(--t-slow) var(--ease-out) both;
+}
+:root[data-nav='back']::view-transition-new(root) {
+  animation:
+    fade-in var(--t-base) var(--ease-out) var(--t-gap) both,
+    from-left var(--t-slow) var(--ease-out) var(--t-gap) both;
+}
+@keyframes from-right {
+  from {
+    transform: translateX(28px);
+  }
+}
+@keyframes from-left {
+  from {
+    transform: translateX(-28px);
+  }
+}
+@keyframes to-left {
+  to {
+    transform: translateX(-28px);
+  }
+}
+@keyframes to-right {
+  to {
+    transform: translateX(28px);
+  }
+}
+
+/* With artwork to carry along: it grows into the new screen's picture (or shrinks back into the card)
+   while the screens change behind it, and the title page's text comes in over it. */
+:root[data-art]::view-transition-group(art) {
+  z-index: 1;
+}
+:root[data-art]::view-transition-image-pair(art) {
+  overflow: clip;
+}
+:root[data-art]::view-transition-old(art),
+:root[data-art]::view-transition-new(art) {
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+}
+/* The old picture stays until the new one covers it, so the page behind never shows through the change. */
+:root[data-art]::view-transition-old(art) {
+  animation: fade-out var(--t-press) linear var(--t-base) both;
+}
+:root[data-art]::view-transition-new(art) {
+  animation: fade-in var(--t-base) linear both;
+}
+/* The old screen is nearly gone before the new one shows, so their words don't mix. */
+:root[data-art]::view-transition-old(root) {
+  animation: fade-out var(--t-fast) linear both;
+}
+:root[data-art]::view-transition-new(root) {
+  animation: fade-in var(--t-base) linear 0.1s both;
+}
+:root[data-nav='in'][data-art='to'] .detail-body,
+:root[data-nav='back'][data-art='from'] .detail-body {
+  view-transition-name: body;
+}
+::view-transition-group(body),
+::view-transition-group(words),
+::view-transition-group(dots) {
+  z-index: 2;
+}
+::view-transition-new(body) {
+  animation: rise var(--t-slow) var(--ease-out) 0.1s both;
+}
+/* What was written on the old one is gone before the new one's words are there. */
+:root[data-art]::view-transition-old(body),
+::view-transition-old(words),
+::view-transition-old(dots) {
+  animation: fade-out var(--t-press) linear both;
+}
+::view-transition-new(words),
+::view-transition-new(dots) {
+  animation: fade-in var(--t-base) linear 0.1s both;
+}
+/* What sits on a card's picture (the tick, how far along it is, Play) doesn't grow with it. */
+[style*='view-transition-name'] > :not(.img, .hero-bg, .detail-bg-shade) {
+  opacity: 0 !important;
+  transition: none !important;
+}
+
+/* A browser that can't do any of that fades the new screen in. */
+:root:not([data-vt]) .screen {
+  animation: fade-in var(--t-slow) var(--ease-out) backwards;
+}
+/* Something that turns up after its screen did. */
+.fresh .arrive {
+  animation: rise var(--t-slow) var(--ease-out) backwards;
+}
+@keyframes rise {
+  from {
+    opacity: 0;
+    transform: translateY(12px);
+  }
+}
+/* What's showing until its replacement is here (another filter, another season). */
+.waits {
+  transition: opacity var(--t-base) linear;
+}
+.waits.stale {
+  opacity: 0.4;
+}
+
+/* ---------- Starting up, spinners, placeholders ---------- */
 .boot {
   height: 100vh;
   display: grid;
   place-items: center;
+  padding: var(--pad);
 }
-/* Loading placeholders: a soft shimmer in the shape of what's coming. */
+.boot-wait {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: var(--sp-5);
+  max-width: 320px;
+  text-align: center;
+  animation: fade-in var(--t-slow) linear;
+}
+.boot-wait p {
+  margin: 0;
+  animation: rise var(--t-slow) var(--ease-out);
+}
+.spinner {
+  width: 34px;
+  height: 34px;
+  border-radius: 50%;
+  border: 3px solid rgba(255, 255, 255, 0.12);
+  border-top-color: var(--accent);
+  animation: spin 0.8s linear infinite;
+}
+.spinner.small {
+  width: 18px;
+  height: 18px;
+  border-width: 2px;
+}
+.spinner.dark {
+  border-color: rgba(0, 0, 0, 0.15);
+  border-top-color: var(--on-accent);
+}
+@keyframes spin {
+  to {
+    transform: rotate(360deg);
+  }
+}
+/* Grey shapes where something will be, with a soft light passing over them. */
 .skel {
   background: linear-gradient(90deg, rgba(255, 255, 255, 0.04) 25%, rgba(255, 255, 255, 0.09) 40%, rgba(255, 255, 255, 0.04) 55%);
   background-size: 300% 100%;
@@ -147,9 +430,11 @@ h3 {
 }
 .skel-heading {
   height: 20px;
+  margin: 4px 0;
   width: 220px;
 }
 .skel-title {
+  display: block;
   height: 44px;
   width: min(420px, 70%);
   margin-bottom: var(--sp-3);
@@ -164,6 +449,18 @@ h3 {
   width: 140px;
   border-radius: var(--r-full);
 }
+.skel-btn.round {
+  width: var(--ctl-h);
+}
+.skel-field {
+  height: var(--ctl-h);
+  border-radius: var(--r-full);
+}
+.skel-tab {
+  height: var(--ctl-h-sm);
+  width: 104px;
+  border-radius: var(--r-full);
+}
 .episode-art.skel {
   border-radius: var(--episode-art-r);
 }
@@ -175,20 +472,50 @@ h3 {
     background-position: 0 0;
   }
 }
-/* Actions menu (right-click on a card). */
+
+/* ---------- Menus, toasts, notes ---------- */
+/* An actions menu (right-click, long press) grows from where it was asked for. */
+.menu-behind {
+  position: fixed;
+  inset: 0;
+  z-index: 120;
+}
+.menu-behind.leaving {
+  pointer-events: none;
+}
 .menu {
   position: fixed;
-  z-index: 120;
+  z-index: 121;
   min-width: 220px;
-  --menu-r: calc(var(--r-sm) + 4px);
+  max-width: calc(100vw - 16px);
+  --menu-r: var(--r-md);
   --menu-gap: calc(1px + var(--sp-1)); /* border + padding */
   padding: var(--sp-1);
   border-radius: var(--menu-r);
-  background: rgba(30, 32, 40, 0.96);
+  background: var(--float);
   backdrop-filter: blur(20px);
   border: 1px solid var(--line);
-  box-shadow: 0 16px 48px rgba(0, 0, 0, 0.55);
-  animation: menu-in 0.14s var(--ease);
+  box-shadow: var(--shadow-float);
+  animation: menu-in var(--t-base) var(--ease-out);
+}
+.menu.leaving {
+  pointer-events: none;
+  animation: menu-out var(--t-fast) var(--ease-in) forwards;
+}
+@keyframes menu-in {
+  from {
+    opacity: 0;
+    transform: scale(0.9);
+  }
+}
+@keyframes menu-out {
+  to {
+    opacity: 0;
+    transform: scale(0.96);
+  }
+}
+.menu-title {
+  display: none; /* phones only: there the menu isn't beside what it's for */
 }
 .menu button {
   display: flex;
@@ -201,10 +528,12 @@ h3 {
   font-size: var(--fs-sm);
   text-align: left;
   color: var(--text);
+  outline: none;
+  transition: background var(--t-press) linear;
 }
 /* Nested corners (STANDARDS §3): the first and last items sit in the menu's corners, 5 px in.
-   d = 5 ≤ R / 2 = 7, so their corner there is R − d; their other corners keep r-sm. */
-.menu > button:first-child {
+   d = 5 ≤ R / 2 = 8, so their corner there is R − d; their other corners keep r-sm. */
+.menu-title + button {
   border-top-left-radius: calc(var(--menu-r) - var(--menu-gap));
   border-top-right-radius: calc(var(--menu-r) - var(--menu-gap));
 }
@@ -212,13 +541,16 @@ h3 {
   border-bottom-left-radius: calc(var(--menu-r) - var(--menu-gap));
   border-bottom-right-radius: calc(var(--menu-r) - var(--menu-gap));
 }
-.menu button:hover,
-.menu button:focus-visible {
-  background: rgba(255, 255, 255, 0.1);
-  outline: none;
+.menu button:focus-visible,
+.menu button:active {
+  background: var(--fill-2);
 }
-.menu button svg,
-.menu-icon {
+@media (hover: hover) {
+  .menu button:hover {
+    background: var(--fill-2);
+  }
+}
+.menu button svg {
   flex: 0 0 16px;
   width: 16px;
   color: var(--muted);
@@ -232,91 +564,104 @@ h3 {
   margin: var(--sp-1) var(--sp-2);
   background: var(--line);
 }
-@keyframes menu-in {
-  from {
-    opacity: 0;
-    transform: scale(0.97);
-  }
-}
-.spinner {
-  width: 34px;
-  height: 34px;
-  border-radius: 50%;
-  border: 3px solid rgba(255, 255, 255, 0.12);
-  border-top-color: var(--accent);
-  animation: spin 0.8s linear infinite;
-}
-.spinner.small {
-  width: 18px;
-  height: 18px;
-  border-width: 2px;
-}
-.spinner.center {
-  margin: 48px auto;
-}
-@keyframes spin {
-  to {
-    transform: rotate(360deg);
-  }
-}
+
 .toast {
   position: fixed;
   left: 50%;
-  bottom: 32px;
+  bottom: var(--sp-8);
   transform: translateX(-50%);
-  padding: 12px 20px;
-  border-radius: var(--r-full);
-  background: rgba(30, 32, 40, 0.92);
+  z-index: 130;
+  max-width: min(560px, calc(100vw - 2 * var(--sp-4)));
+  width: max-content;
+  padding: 11px var(--sp-5);
+  border-radius: calc(var(--ctl-h) / 2); /* a capsule on one line; still round on several */
+  background: var(--float);
   backdrop-filter: blur(20px);
   border: 1px solid var(--line);
-  box-shadow: 0 10px 40px rgba(0, 0, 0, 0.5);
-  z-index: 100;
-  animation: rise 0.3s var(--ease);
-  max-width: 80vw;
+  box-shadow: var(--shadow-float);
+  cursor: pointer;
+  text-wrap: pretty;
+  animation: toast-in var(--t-slow) var(--ease-out);
 }
 .toast.error {
   border-color: rgba(255, 99, 99, 0.45);
 }
+/* One that waits for an answer: its ends are concentric with the button and the cross inside. */
+.toast.asks {
+  display: flex;
+  align-items: center;
+  gap: var(--sp-1);
+  padding: 5px 5px 5px var(--sp-5);
+  border-radius: calc(var(--ctl-h-sm) / 2 + 6px);
+  cursor: default;
+}
+.toast.asks > span {
+  flex: 1 1 auto;
+  min-width: 0;
+  margin-right: var(--sp-3);
+}
+.toast.asks > .btn {
+  backdrop-filter: none;
+}
+.toast.leaving {
+  animation: toast-out var(--t-fast) var(--ease-in) forwards;
+}
+@keyframes toast-in {
+  from {
+    opacity: 0;
+    transform: translate(-50%, 16px) scale(0.96);
+  }
+}
+@keyframes toast-out {
+  to {
+    opacity: 0;
+    transform: translate(-50%, 8px);
+  }
+}
 .update-banner {
   position: fixed;
-  right: 24px;
-  bottom: 24px;
+  right: var(--sp-6);
+  bottom: var(--sp-6);
   z-index: 90;
   display: flex;
   align-items: center;
-  gap: 16px;
-  padding: 12px 12px 12px 20px;
-  border-radius: calc(var(--ctl-h-sm) / 2 + 12px); /* concentric with the button inside */
-  background: rgba(30, 32, 40, 0.92);
+  gap: var(--sp-4);
+  padding: var(--sp-3) var(--sp-5) var(--sp-3) var(--sp-5);
+  border-radius: calc(var(--ctl-h-sm) / 2 + var(--sp-3)); /* concentric with the button inside */
+  background: var(--float);
   backdrop-filter: blur(20px);
   border: 1px solid var(--line);
-  box-shadow: 0 10px 40px rgba(0, 0, 0, 0.5);
+  box-shadow: var(--shadow-float);
   font-size: var(--fs-sm);
-  animation: rise-in 0.3s var(--ease);
+  animation: rise var(--t-slow) var(--ease-out);
 }
-@keyframes rise-in {
-  from {
+.update-banner.leaving {
+  pointer-events: none;
+  animation: sink var(--t-fast) var(--ease-in) forwards;
+}
+@keyframes sink {
+  to {
     opacity: 0;
-    transform: translateY(10px);
+    transform: translateY(8px);
   }
 }
-@keyframes rise {
-  from {
-    opacity: 0;
-    transform: translate(-50%, 10px);
-  }
-}
+
 .error-box {
   display: flex;
   align-items: center;
   justify-content: space-between;
   flex-wrap: wrap;
   gap: var(--sp-3) var(--sp-4);
-  margin: 16px 0;
-  padding: 16px 20px;
-  border-radius: var(--r-sm);
+  margin: var(--sp-4) 0;
+  padding: var(--sp-4) var(--sp-5);
+  border-radius: var(--r-md);
   background: rgba(255, 80, 80, 0.1);
   border: 1px solid rgba(255, 80, 80, 0.3);
+}
+.error-text {
+  flex: 1 1 260px;
+  min-width: 0;
+  overflow-wrap: anywhere;
 }
 /* Empty state (STANDARDS §6): an icon in a soft round badge, a title, one sentence, the fixing action. */
 .empty {
@@ -324,10 +669,10 @@ h3 {
   flex-direction: column;
   align-items: center;
   text-align: center;
-  padding: 64px var(--sp-4);
+  padding: var(--sp-16) var(--sp-4);
 }
 .empty.inline {
-  padding: 40px var(--sp-4);
+  padding: var(--sp-10) var(--sp-4);
 }
 .empty-icon {
   display: grid;
@@ -337,72 +682,128 @@ h3 {
   margin-bottom: var(--sp-5);
   border-radius: 50%;
   color: var(--muted);
-  background: rgba(255, 255, 255, 0.06);
+  background: var(--fill);
   box-shadow: inset 0 0 0 0.5px rgba(255, 255, 255, 0.16);
 }
 .empty-title {
   margin: 0;
   font-size: var(--fs-lg);
   font-weight: 600;
-  color: var(--text);
 }
 .empty-text {
   max-width: 320px;
   margin: var(--sp-2) 0 0;
-  font-size: var(--fs-md);
   line-height: 1.5;
   color: var(--muted);
+  text-wrap: pretty;
+}
+.empty .btn {
+  margin-top: var(--sp-5);
 }
 
-/* ---------- Nav ---------- */
+/* ---------- Header ---------- */
 .nav {
   position: fixed;
   inset: 0 0 auto 0;
-  height: 64px;
+  height: var(--nav-h);
   display: flex;
   align-items: center;
-  gap: 24px;
-  /* Windows/Linux draw the window buttons over the right edge (about 138px), so leave room there. */
-  --nav-pad-l: calc(var(--pad) - 12px);
+  gap: var(--sp-6);
+  /* Back sits in the page's margin, so the logo lines up with what's under it. */
+  --nav-pad-l: max(var(--sp-1), calc(var(--pad) - var(--ctl-h-sm) - var(--sp-2)));
+  /* Windows and Linux draw the window buttons over the right edge (about 138px), so leave room there. */
   --nav-pad-r: 150px;
   padding: 0 var(--nav-pad-r) 0 var(--nav-pad-l);
   z-index: 50;
-  background: linear-gradient(to bottom, rgba(0, 0, 0, 0.6), transparent);
-  transition: background 0.3s, backdrop-filter 0.3s;
   -webkit-app-region: drag;
 }
 /* macOS puts the traffic lights top-left (see trafficLightPosition), so the room goes there instead. */
 .platform-mac .nav {
-  --nav-pad-l: max(calc(var(--pad) - 12px), 92px);
-  --nav-pad-r: calc(var(--pad) - 12px);
+  --nav-pad-l: max(calc(var(--pad) - var(--sp-3)), 92px);
+  --nav-pad-r: calc(var(--pad) - var(--sp-3));
 }
-.nav.solid {
-  background: rgba(11, 12, 16, 0.78);
-  backdrop-filter: blur(24px) saturate(1.4);
-  border-bottom: 1px solid var(--line);
+/* A browser tab has no window buttons to make room for, and nothing to drag. */
+:root.platform-web .nav {
+  --nav-pad-l: max(var(--sp-1), calc(var(--pad) - var(--ctl-h-sm) - var(--sp-2)));
+  --nav-pad-r: calc(var(--pad) - var(--sp-2));
 }
-.nav button,
-.nav select {
+:root.platform-web .nav,
+:root.platform-web .login {
+  -webkit-app-region: no-drag;
+}
+/* Two backgrounds that fade: a shade while artwork is behind it, and glass once the page has scrolled under it. */
+.nav::before,
+.nav::after {
+  content: '';
+  position: absolute;
+  z-index: -1;
+  inset: 0;
+  opacity: 0;
+  pointer-events: none;
+  transition: opacity var(--t-base) linear;
+}
+.nav::before {
+  bottom: -40px;
+  background: linear-gradient(to bottom, rgba(0, 0, 0, 0.55), transparent);
+}
+.nav.over-art::before {
+  opacity: 1;
+}
+.nav::after {
+  background: rgba(var(--bg-rgb), 0.78);
+  backdrop-filter: var(--blur);
+  box-shadow: inset 0 -1px 0 var(--line);
+}
+.nav.solid::after {
+  opacity: 1;
+}
+.nav button {
   -webkit-app-region: no-drag;
 }
 .nav-left {
   display: flex;
   align-items: center;
-  gap: 4px;
+  gap: var(--sp-1);
+  min-width: 0;
+}
+.nav-back {
+  transition:
+    background var(--t-fast) linear,
+    color var(--t-fast) linear,
+    opacity var(--t-base) linear,
+    transform var(--t-base) var(--ease-out),
+    visibility var(--t-base);
+}
+/* With nowhere to go back to it isn't there; the logo keeps its place. */
+.nav-back.none {
+  visibility: hidden;
+  opacity: 0;
+  transform: translateX(8px);
+}
+/* The Mac app has it between the window's buttons and the logo, where a gap would look like something's
+   missing: greyed there, as in the Finder. */
+.keeps-back .nav-back.none {
+  visibility: visible;
+  opacity: 0.35;
+  transform: none;
+  cursor: default;
 }
 .brand {
   display: flex;
   align-items: center;
-  gap: 8px;
+  gap: var(--sp-2);
+  height: var(--ctl-h-sm);
+  padding: 0 var(--sp-2) 0 var(--sp-1);
+  border-radius: var(--r-full);
   font-weight: 700;
   font-size: var(--fs-xl);
   letter-spacing: -0.02em;
-  padding: 8px 8px;
 }
 .brand.big {
+  height: auto;
   font-size: var(--fs-2xl);
   justify-content: center;
-  margin-bottom: 28px;
+  margin-bottom: var(--sp-6);
 }
 .brand-dot {
   width: 12px;
@@ -411,127 +812,131 @@ h3 {
   background: radial-gradient(circle at 35% 35%, #fff3d1, var(--accent) 45%, var(--accent-2));
   box-shadow: 0 0 14px rgba(246, 184, 75, 0.7);
 }
-.nav-tabs {
-  display: flex;
-  gap: 4px;
-  overflow-x: auto;
+.nav-title {
+  display: none; /* phones only */
 }
-.nav-tabs button {
+.nav-tabs {
+  position: relative;
+  display: flex;
+  gap: var(--sp-1);
+  overflow-x: auto;
+  scrollbar-width: none;
+  border-radius: var(--r-full);
+}
+.nav-tabs button,
+.season-tabs button {
+  position: relative; /* above the highlight that glides under them */
+  flex: 0 0 auto;
   display: inline-flex;
   align-items: center;
+  gap: var(--sp-2);
   height: var(--ctl-h-sm);
-  padding: 0 16px;
+  padding: 0 var(--sp-4);
   border-radius: var(--r-full);
+  outline-offset: -2px;
   color: var(--muted);
   font-weight: 600;
   white-space: nowrap;
-  transition: color 0.2s, background 0.2s;
+  transition: color var(--t-fast) linear;
 }
-.nav-tabs button:hover {
+.nav-tabs button.on,
+.season-tabs button.on {
   color: var(--text);
 }
-.nav-tabs button.active {
-  color: var(--text);
-  background: rgba(255, 255, 255, 0.12);
+@media (hover: hover) {
+  .nav-tabs button:hover,
+  .season-tabs button:hover {
+    color: var(--text);
+  }
+}
+.nav-glide,
+.tab-glide {
+  border-radius: var(--r-full);
+  background: var(--fill-2);
 }
 .nav-right {
   margin-left: auto;
   display: flex;
-  gap: 4px;
+  gap: var(--sp-1);
 }
 .icon-btn {
   width: var(--ctl-h-sm);
   height: var(--ctl-h-sm);
+  flex: 0 0 auto;
   display: grid;
   place-items: center;
   border-radius: var(--r-full);
   color: var(--muted);
-  transition: background 0.2s, color 0.2s, opacity 0.2s, visibility 0.2s;
+  transition:
+    background var(--t-fast) linear,
+    color var(--t-fast) linear;
 }
-.icon-btn:hover,
+.icon-btn svg {
+  transition: transform var(--t-spring) var(--spring);
+}
+.icon-btn:active svg {
+  transform: scale(0.86);
+  transition-duration: var(--t-press);
+}
 .icon-btn.active {
   color: var(--text);
-  background: rgba(255, 255, 255, 0.1);
+  background: var(--fill-2);
 }
-/* The back button keeps its slot when there's nowhere to go back to, so the
-   brand and tabs never jump sideways as you move between screens. */
-.icon-btn.hidden {
-  visibility: hidden;
-  opacity: 0;
+@media (hover: hover) {
+  .icon-btn:hover:not(:disabled) {
+    color: var(--text);
+    background: var(--fill-2);
+  }
 }
 
-/* Moving between screens: a new screen slides in a little from the right as it fades in; going
-   back, the one you return to comes from the left. Changing tab only fades, since tabs sit side
-   by side rather than one deeper than the other. A screen replays this each time it's shown,
-   because hidden screens are display: none. It moves with "left", not transform: a transform would
-   make the screen the frame for its fixed-position parts (the title page's backdrop, menus), so
-   they'd jump when it ends; with "left" they stay put while the content slides. */
-.screen {
-  position: relative;
-  left: 0;
-  animation: screen-in 0.38s var(--ease) backwards;
-}
-.screen.nav-back {
-  animation-name: screen-back;
-}
-.screen.nav-tab {
-  animation: fade 0.32s var(--ease) backwards;
-}
-@keyframes screen-in {
-  from {
-    opacity: 0;
-    left: 28px;
-  }
-}
-@keyframes screen-back {
-  from {
-    opacity: 0;
-    left: -28px;
-  }
-}
-@keyframes fade {
-  from {
-    opacity: 0;
-  }
-}
+/* ---------- Pages, buttons, fields ---------- */
 .page {
-  padding: 96px var(--pad) 64px;
+  padding: calc(var(--nav-h) + var(--sp-8)) var(--pad) var(--sp-16);
 }
 .page h1 {
   font-size: var(--fs-3xl);
   font-weight: 700;
+  line-height: 1.2;
   overflow-wrap: anywhere;
-}
-.empty .btn {
-  margin-top: var(--sp-5);
 }
 .page-head {
   display: flex;
   align-items: flex-end;
   justify-content: space-between;
-  gap: 16px;
+  gap: var(--sp-4);
   margin-bottom: 28px;
   flex-wrap: wrap;
 }
-
-/* ---------- Buttons / inputs ---------- */
+/* The count comes after the page does; its line is there from the start. */
+.page-count {
+  min-height: 21px;
+  font-variant-numeric: tabular-nums;
+}
 .btn {
+  position: relative;
   display: inline-flex;
   align-items: center;
-  gap: 8px;
+  gap: var(--sp-2);
   justify-content: center;
   text-decoration: none;
   height: var(--ctl-h);
-  padding: 0 24px;
+  padding: 0 var(--sp-6);
   border-radius: var(--r-full);
   font-weight: 650;
   font-size: var(--fs-md);
   line-height: 1;
-  transition: transform 0.15s var(--ease), background 0.2s, opacity 0.2s;
   white-space: nowrap;
+  touch-action: manipulation;
+  transition:
+    transform var(--t-spring) var(--spring),
+    background var(--t-fast) linear,
+    color var(--t-fast) linear,
+    opacity var(--t-fast) linear;
 }
+/* Quick to give way, and back with a little spring. */
 .btn:active {
   transform: scale(0.97);
+  transition-duration: var(--t-press), var(--t-fast), var(--t-fast), var(--t-fast);
 }
 .btn:disabled {
   opacity: 0.5;
@@ -542,8 +947,15 @@ h3 {
   background: #f4f4f6;
   color: var(--on-accent);
 }
-.btn.primary:hover {
-  background: #fff;
+/* Working on it: a spinner where its label was, at the same width. */
+.btn.busy {
+  opacity: 1;
+}
+.btn.busy > span {
+  visibility: hidden;
+}
+.btn.busy > .spinner {
+  position: absolute;
 }
 .btn-sub {
   font-weight: 500;
@@ -551,36 +963,38 @@ h3 {
   opacity: 0.6;
 }
 .btn.glass {
-  background: rgba(255, 255, 255, 0.13);
+  background: var(--fill-2);
   backdrop-filter: blur(16px);
-}
-.btn.glass:hover {
-  background: rgba(255, 255, 255, 0.2);
 }
 .btn.sm {
   height: var(--ctl-h-sm);
-  padding: 0 16px;
+  padding: 0 var(--sp-4);
   font-size: var(--fs-sm);
 }
 .btn.round {
   width: var(--ctl-h);
   padding: 0;
-  border-radius: var(--r-full);
 }
-.btn.round.on {
+.btn.on {
   color: var(--accent);
 }
-.btn.round.on.fav {
+.btn.on.fav {
   color: var(--fav);
+}
+/* Just switched on: the icon pops. */
+.btn.pop svg {
+  animation: pop var(--t-spring) var(--spring);
+}
+@keyframes pop {
+  from {
+    transform: scale(0.4);
+  }
 }
 .btn.link {
   height: auto;
-  padding: 8px 0;
+  padding: var(--sp-2) 0;
   color: var(--muted);
   font-weight: 600;
-}
-.btn.link:hover {
-  color: var(--text);
 }
 .btn.link.small {
   font-size: var(--fs-xs);
@@ -588,31 +1002,47 @@ h3 {
 .btn.wide {
   width: 100%;
 }
+@media (hover: hover) {
+  .btn.primary:hover {
+    background: #fff;
+  }
+  .btn.glass:hover {
+    background: var(--fill-3);
+  }
+  .btn.link:hover {
+    color: var(--text);
+  }
+}
 .btns {
   display: flex;
-  gap: 12px;
+  gap: var(--sp-3);
   align-items: center;
   flex-wrap: wrap;
 }
 input,
 select {
-  background: rgba(255, 255, 255, 0.07);
+  background-color: var(--fill);
   border: 1px solid var(--line);
   border-radius: var(--r-full);
   height: var(--ctl-h);
-  padding: 0 20px;
+  padding: 0 var(--sp-5);
   outline: none;
-  transition: border 0.2s, background 0.2s, box-shadow 0.2s;
+  transition:
+    border-color var(--t-fast) linear,
+    background-color var(--t-fast) linear,
+    box-shadow var(--t-fast) linear;
 }
-input:hover,
-select:hover {
-  border-color: rgba(255, 255, 255, 0.18);
+@media (hover: hover) {
+  input:hover,
+  select:hover {
+    border-color: rgba(255, 255, 255, 0.18);
+  }
 }
 input:focus,
-select:focus {
-  border-color: rgba(246, 184, 75, 0.6);
-  background: rgba(255, 255, 255, 0.1);
-  box-shadow: 0 0 0 3px rgba(246, 184, 75, 0.18);
+select:focus-visible {
+  border-color: var(--accent-line);
+  background-color: rgba(255, 255, 255, 0.1);
+  box-shadow: 0 0 0 3px var(--accent-soft);
   outline: none;
 }
 input:disabled,
@@ -624,316 +1054,135 @@ input::placeholder {
   color: var(--dim);
 }
 select {
-  padding-right: 40px;
+  padding-right: var(--sp-10);
   appearance: none;
   background-image: linear-gradient(45deg, transparent 50%, #aaa 50%), linear-gradient(135deg, #aaa 50%, transparent 50%);
-  background-position: calc(100% - 23px) 52%, calc(100% - 18px) 52%;
+  background-position:
+    calc(100% - 23px) 52%,
+    calc(100% - 18px) 52%;
   background-size: 5px 5px;
   background-repeat: no-repeat;
+  text-overflow: ellipsis;
   cursor: pointer;
 }
 select option {
   background: var(--surface-solid);
 }
+/* A field with a button at its end (Show Password). */
+.field-with-button {
+  position: relative;
+}
+.field-with-button input {
+  width: 100%;
+  padding-right: calc(var(--ctl-h) + var(--sp-1));
+}
+.field-with-button .icon-btn {
+  position: absolute;
+  top: calc((var(--ctl-h) - var(--ctl-h-sm)) / 2);
+  right: calc((var(--ctl-h) - var(--ctl-h-sm)) / 2);
+}
 .chip {
   display: inline-flex;
   align-items: center;
+  gap: var(--sp-2);
   height: var(--ctl-h);
-  padding: 0 16px;
+  max-width: 100%;
+  padding: 0 var(--sp-4);
   border-radius: var(--r-full);
   border: 1px solid var(--line);
-  background: rgba(255, 255, 255, 0.05);
+  background: var(--fill);
   font-weight: 600;
   color: var(--muted);
+  transition:
+    background var(--t-fast) linear,
+    border-color var(--t-fast) linear,
+    color var(--t-fast) linear,
+    transform var(--t-spring) var(--spring);
 }
-.chip:hover {
-  color: var(--text);
-  background: rgba(255, 255, 255, 0.1);
+.chip:active {
+  transform: scale(0.97);
+}
+@media (hover: hover) {
+  .chip:hover {
+    color: var(--text);
+    background: var(--fill-2);
+  }
 }
 .chip.on {
   color: var(--on-accent);
   background: var(--accent);
   border-color: var(--accent);
 }
+.chips {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--sp-2);
+}
 .filters {
   display: flex;
   flex-wrap: wrap;
-  gap: 12px;
+  gap: var(--sp-3);
   align-items: center;
 }
 .pill {
-  padding: 1px 8px;
+  padding: 1px var(--sp-2);
   border: 1px solid rgba(255, 255, 255, 0.35);
   border-radius: var(--r-xs);
   font-size: var(--fs-2xs);
   font-weight: 600;
 }
-
-/* ---------- Login ---------- */
-.login {
-  min-height: 100vh;
-  display: grid;
-  place-items: center;
-  position: relative;
-  overflow: hidden;
-  -webkit-app-region: drag;
+.clamp p {
+  margin: 0;
 }
-.login-glow {
-  position: absolute;
-  inset: -20%;
-  background: radial-gradient(40% 40% at 30% 30%, rgba(246, 184, 75, 0.18), transparent 70%),
-    radial-gradient(45% 45% at 75% 70%, rgba(120, 90, 255, 0.16), transparent 70%);
-  filter: blur(30px);
-  animation: drift 18s ease-in-out infinite alternate;
-}
-@keyframes drift {
-  to {
-    transform: translate(4%, -3%) scale(1.06);
-  }
-}
-.login-card {
-  position: relative;
-  width: min(420px, 90vw);
-  padding: 40px;
-  border-radius: var(--r-lg);
-  background: rgba(20, 22, 28, 0.7);
-  border: 1px solid var(--line);
-  backdrop-filter: blur(30px);
-  box-shadow: 0 30px 80px rgba(0, 0, 0, 0.5);
-  -webkit-app-region: no-drag;
-}
-.login-card form,
-.login-step {
-  display: flex;
-  flex-direction: column;
-  gap: 12px;
-}
-.qc-code {
-  padding: 20px 0;
-  border-radius: var(--r-md);
-  background: rgba(255, 255, 255, 0.06);
-  border: 1px solid var(--line);
-  font-size: var(--fs-4xl);
-  font-weight: 800;
-  letter-spacing: 0.12em;
-  text-align: center;
-  font-variant-numeric: tabular-nums;
-  user-select: text;
-}
-.qc-wait {
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  gap: 12px;
-  color: var(--muted);
-  font-size: var(--fs-xs);
-}
-.login-card h1 {
-  font-size: var(--fs-2xl);
-}
-.login-card p {
-  margin: 0 0 8px;
-}
-.form-error {
-  color: var(--danger);
-  font-size: var(--fs-xs);
-}
-.notice {
-  padding: 12px 16px;
-  border-radius: var(--r-sm);
-  background: rgba(246, 184, 75, 0.12);
-  border: 1px solid rgba(246, 184, 75, 0.35);
-  font-size: var(--fs-xs);
-  line-height: 1.45;
-}
-
-/* ---------- Hero ---------- */
-.hero {
-  position: relative;
-  height: min(82vh, 56vw);
-  min-height: 460px;
-  overflow: hidden;
-}
-.hero-empty {
-  height: 120px;
-  min-height: 0;
-}
-/* With no picture to overlap (no server, nothing to feature), the rows start below the header. */
-.hero-empty + .rows {
-  margin-top: 0;
-}
-.hero-bg {
-  position: absolute;
-  inset: 0;
-  background-size: cover;
-  background-position: center 20%;
-  opacity: 0;
-  transform: scale(1.06);
-  transition: opacity 1.2s ease, transform 9s linear;
-}
-.hero-bg.on {
-  opacity: 1;
-  transform: scale(1);
-}
-.hero-shade {
-  position: absolute;
-  inset: 0;
-  background: linear-gradient(to top, var(--bg) 0%, rgba(11, 12, 16, 0.6) 30%, transparent 60%),
-    linear-gradient(to right, rgba(11, 12, 16, 0.85) 0%, rgba(11, 12, 16, 0.35) 45%, transparent 70%);
-}
-.hero-body {
-  position: absolute;
-  left: var(--pad);
-  bottom: 14%;
-  width: min(600px, 50vw);
-  animation: heroIn 0.8s var(--ease);
-}
-@keyframes heroIn {
-  from {
-    opacity: 0;
-    transform: translateY(14px);
-  }
-}
-.hero-logo {
-  max-width: min(460px, 40vw);
-  max-height: 160px;
-  object-fit: contain;
-  object-position: left bottom;
-  filter: drop-shadow(0 4px 24px rgba(0, 0, 0, 0.5));
-  margin-bottom: 20px;
-}
-.hero-title {
-  font-size: clamp(36px, 4.6vw, 64px);
-  font-weight: 800;
-  line-height: 1.05;
-  margin-bottom: 16px;
-  text-shadow: 0 2px 30px rgba(0, 0, 0, 0.5);
-}
-.hero-overview {
-  color: var(--text-2);
-  line-height: 1.55;
+.clamp p.cut {
   display: -webkit-box;
-  -webkit-line-clamp: 3;
   -webkit-box-orient: vertical;
   overflow: hidden;
-  margin: 12px 0 24px;
-  text-shadow: 0 1px 12px rgba(0, 0, 0, 0.6);
 }
-.hero-dots {
-  position: absolute;
-  right: var(--pad);
-  bottom: 16%;
-  display: flex;
-  gap: 8px;
-}
-.hero-dots button {
-  width: 8px;
-  height: 8px;
-  border-radius: var(--r-full);
-  background: rgba(255, 255, 255, 0.35);
-  transition: width 0.3s var(--ease), background 0.3s;
-}
-.hero-dots button:hover {
-  background: rgba(255, 255, 255, 0.6);
-}
-.hero-dots button.on {
-  width: 26px;
-  background: #fff;
-}
-.meta-line {
-  display: flex;
-  align-items: center;
-  flex-wrap: wrap;
-  gap: 8px 16px;
-  color: var(--text-2);
-  font-size: var(--fs-sm);
-  font-weight: 500;
-}
-.rating {
-  display: inline-flex;
-  align-items: center;
-  gap: 4px;
-  color: var(--accent);
-  font-weight: 700;
+.clamp .btn {
+  padding: var(--sp-1) 0;
 }
 
-/* ---------- Rows & cards ---------- */
-.rows {
-  position: relative;
-  margin-top: -8vh;
-  padding-bottom: 64px;
-  z-index: 2;
+/* ---------- Pictures and cards ---------- */
+/* Until a picture is here its soft version fills the frame (components/Img.tsx). */
+.img {
+  width: 100%;
+  height: 100%;
+  background-size: cover;
+  background-position: center;
 }
-/* Home's rows carry their own side padding, so messages there need it too. */
-.rows > .error-box,
-.rows > .empty {
-  margin: var(--sp-4) var(--pad);
+.img > img {
+  display: block;
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+  transition: opacity var(--t-slow) linear;
 }
-.row {
-  margin: 0 0 36px;
+.img > img.waiting {
+  opacity: 0;
 }
-.row-head {
-  display: flex;
-  align-items: baseline;
-  justify-content: space-between;
-  padding: 0 var(--pad);
-  margin-bottom: 12px;
+.img > img.still {
+  transition: none;
 }
-.page .row-head,
-.detail-body .row-head {
-  padding: 0;
-}
-.row-head h2 {
-  font-size: var(--fs-xl);
-  font-weight: 700;
-}
-.row-wrap {
-  position: relative;
-}
-.row-scroll {
-  display: flex;
-  gap: 16px;
-  overflow-x: auto;
-  scroll-snap-type: x proximity;
-  /* A scroller clips on both axes, so the top padding must hold a hovered card: it rises
-     about 9 px and its ring adds 2 (.card:hover). The negative margin keeps the cards where
-     they were. */
-  padding: 16px var(--pad) 12px;
-  margin-top: -8px;
-  scroll-padding: 0 var(--pad);
-}
-.page .row-scroll,
-.detail-body .row-scroll {
-  margin: -8px calc(-1 * var(--pad)) 0;
-}
-.row-arrow {
-  position: absolute;
-  top: 16px;
-  bottom: 56px;
-  width: calc(var(--pad) - 6px);
-  z-index: 3;
+.img.placeholder {
   display: grid;
   place-items: center;
-  opacity: 0;
-  transition: opacity 0.2s;
-  background: linear-gradient(to right, rgba(11, 12, 16, 0.85), transparent);
-}
-.row-arrow.right {
-  right: 0;
-  background: linear-gradient(to left, rgba(11, 12, 16, 0.85), transparent);
-}
-.row-arrow.left {
-  left: 0;
-}
-.row-wrap:hover .row-arrow,
-.row-arrow:focus-visible {
-  opacity: 1;
+  padding: var(--sp-3);
+  text-align: center;
+  color: var(--dim);
+  font-weight: 600;
+  background: linear-gradient(135deg, #1a1d25, #111318);
+  overflow-wrap: anywhere;
 }
 .card {
   flex: 0 0 auto;
   width: var(--poster-w);
   scroll-snap-align: start;
   cursor: pointer;
+  user-select: none;
+  -webkit-user-select: none;
+  -webkit-touch-callout: none;
+  touch-action: manipulation;
 }
 .card.landscape {
   width: var(--land-w);
@@ -948,35 +1197,24 @@ select option {
   overflow: hidden;
   background: var(--bg-2);
   box-shadow: 0 6px 20px rgba(0, 0, 0, 0.35);
-  transition: transform 0.3s var(--ease), box-shadow 0.3s var(--ease);
+  transition:
+    transform var(--t-slow) var(--ease-out),
+    box-shadow var(--t-slow) var(--ease-out);
 }
 .card.landscape .card-art {
   aspect-ratio: 16 / 9;
 }
-.card:hover .card-art {
-  transform: translateY(-4px) scale(1.035);
-  box-shadow: 0 16px 40px rgba(0, 0, 0, 0.6), 0 0 0 2px rgba(255, 255, 255, 0.85);
+.card:active .card-art {
+  transform: scale(0.97);
+  transition-duration: var(--t-press);
 }
-.img {
-  width: 100%;
-  height: 100%;
-  object-fit: cover;
-  display: block;
-  opacity: 0;
-  transition: opacity 0.4s;
-}
-.img.loaded {
-  opacity: 1;
-}
-.img.placeholder {
-  opacity: 1;
-  display: grid;
-  place-items: center;
-  padding: 12px;
-  text-align: center;
-  color: var(--dim);
-  font-weight: 600;
-  background: linear-gradient(135deg, #1a1d25, #111318);
+@media (hover: hover) {
+  .card:hover:not(:active) .card-art {
+    transform: translateY(-4px) scale(1.035);
+    box-shadow:
+      0 16px 40px rgba(0, 0, 0, 0.6),
+      0 0 0 2px rgba(255, 255, 255, 0.85);
+  }
 }
 .card-hover {
   position: absolute;
@@ -985,13 +1223,7 @@ select option {
   place-items: center;
   background: rgba(0, 0, 0, 0.25);
   opacity: 0;
-  transition: opacity 0.25s;
-}
-.card:hover .card-hover,
-.episode:hover .card-hover,
-.card:focus-within .card-hover,
-.episode:focus-within .card-hover {
-  opacity: 1;
+  transition: opacity var(--t-fast) linear;
 }
 .card:focus-visible {
   outline: none;
@@ -1009,36 +1241,62 @@ select option {
   /* No nudge: PlayIcon is already drawn so its triangle's centre of mass is the icon's centre. */
   background: rgba(255, 255, 255, 0.92);
   color: var(--on-accent);
-  transform: scale(0.85);
-  transition: transform 0.25s var(--ease);
+  transform: scale(0.8);
+  transition:
+    transform var(--t-spring) var(--spring),
+    background var(--t-fast) linear;
 }
-.card:hover .card-play,
-.episode:hover .card-play,
-.card:focus-within .card-play,
-.episode:focus-within .card-play {
-  transform: scale(1);
+.card-play:active {
+  transform: scale(0.92) !important;
+  transition-duration: var(--t-press);
 }
-.card-play:hover {
-  background: #fff;
+.card:focus-visible .card-hover,
+.episode:focus-visible .card-hover {
+  opacity: 1;
+}
+.card:focus-visible .card-play,
+.episode:focus-visible .card-play {
+  transform: none;
+}
+@media (hover: hover) {
+  .card:hover .card-hover,
+  .episode:hover .card-hover {
+    opacity: 1;
+  }
+  .card:hover .card-play,
+  .episode:hover .card-play {
+    transform: none;
+  }
+  .card-play:hover {
+    background: #fff;
+  }
+}
+/* Nothing hovers on a touch screen: Play is on the title's page and in its menu. */
+@media (hover: none) {
+  .card-hover {
+    display: none;
+  }
 }
 .badge-check,
 .badge-count {
   position: absolute;
-  top: 8px;
-  right: 8px;
+  top: var(--sp-2);
+  right: var(--sp-2);
   min-width: 24px;
   height: 24px;
   border-radius: var(--r-full);
   display: grid;
   place-items: center;
   background: var(--accent);
-  color: #111;
+  color: var(--on-accent);
   font-size: var(--fs-2xs);
   font-weight: 800;
+  font-variant-numeric: tabular-nums;
   box-shadow: 0 2px 8px rgba(0, 0, 0, 0.4);
+  transition: opacity var(--t-fast) linear;
 }
 .badge-count {
-  padding: 0 8px;
+  padding: 0 var(--sp-2);
   /* Nearly opaque, so no blur behind it: one blur per poster made scrolling a long list stutter. */
   background: rgba(15, 16, 20, 0.88);
   color: #fff;
@@ -1052,77 +1310,516 @@ select option {
   border-radius: var(--r-full);
   background: rgba(255, 255, 255, 0.25);
   overflow: hidden;
+  transition: opacity var(--t-fast) linear;
 }
 .progress > div {
   height: 100%;
   background: var(--accent);
   border-radius: var(--r-full);
+  transition: width var(--t-slow) var(--ease-out);
 }
 .progress.wide {
   position: static;
   width: min(420px, 100%);
-  margin-top: 16px;
+  margin-top: var(--sp-4);
 }
 .card-meta {
-  padding: 8px 2px 0;
+  height: var(--card-meta-h);
+  padding: var(--sp-2) 2px 0;
+}
+.card-title,
+.card-sub {
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
 }
 .card-title {
   font-weight: 600;
   font-size: var(--fs-sm);
-  white-space: nowrap;
-  overflow: hidden;
-  text-overflow: ellipsis;
+  line-height: 20px;
 }
 .card-sub {
   color: var(--muted);
   font-size: var(--fs-xs);
-  margin-top: 2px;
-  white-space: nowrap;
-  overflow: hidden;
-  text-overflow: ellipsis;
+  line-height: 20px;
 }
 .grid {
   display: grid;
   grid-template-columns: repeat(auto-fill, minmax(var(--poster-w), 1fr));
-  gap: 28px 20px;
+  gap: 28px var(--sp-5);
+}
+/* As tall as the whole list; only the rows near the window are in it (components/Grid.tsx). */
+.grid.fixed {
+  align-content: start;
+  overflow-anchor: none;
+}
+
+/* ---------- Rows ---------- */
+.row {
+  margin: 0 0 36px;
+}
+.row-head {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: var(--sp-4);
+  padding: 0 var(--pad);
+  margin-bottom: var(--sp-3);
+}
+.page .row-head,
+.detail-body .row-head {
+  padding: 0;
+}
+.row-head h2 {
+  font-size: var(--fs-xl);
+  font-weight: 700;
+}
+.row-head .btn.link {
+  padding: 0;
+}
+.row-wrap {
+  position: relative;
+}
+.row-scroll {
+  display: flex;
+  gap: var(--sp-4);
+  overflow-x: auto;
+  overscroll-behavior-x: contain;
+  scrollbar-width: none;
+  scroll-snap-type: x proximity;
+  /* A scroller clips on both axes, so the top padding must hold a hovered card: it rises
+     about 9 px and its ring adds 2 (.card:hover). The negative margin keeps the cards where
+     they were. */
+  padding: var(--sp-4) var(--pad) var(--sp-3);
+  margin-top: -8px;
+  scroll-padding: 0 var(--pad);
+}
+.page .row-scroll,
+.detail-body .row-scroll {
+  margin: -8px calc(-1 * var(--pad)) 0;
+}
+/* With a mouse: an arrow at a side that has more, level with the middle of the pictures. In the
+   page's margin, never past the window's edge: that would make the page wider than the screen. */
+.row-arrow {
+  position: absolute;
+  z-index: 3;
+  top: var(--sp-4);
+  bottom: calc(var(--card-meta-h) + var(--sp-3));
+  width: var(--ctl-h);
+  height: var(--ctl-h);
+  margin: auto 0;
+  display: grid;
+  place-items: center;
+  border-radius: 50%;
+  background: var(--float);
+  box-shadow:
+    inset 0 0 0 0.5px rgba(255, 255, 255, 0.2),
+    0 4px 16px rgba(0, 0, 0, 0.45);
+  opacity: 0;
+  visibility: hidden;
+  transition:
+    opacity var(--t-fast) linear,
+    visibility var(--t-fast),
+    transform var(--t-spring) var(--spring);
+}
+.row-arrow.left {
+  left: max(var(--sp-1), calc((var(--pad) - var(--ctl-h)) / 2));
+}
+.row-arrow.right {
+  right: max(var(--sp-1), calc((var(--pad) - var(--ctl-h)) / 2));
+}
+.page .row-arrow.left,
+.detail-body .row-arrow.left {
+  left: max(-1 * (var(--pad) - var(--sp-1)), calc(-1 * (var(--pad) + var(--ctl-h)) / 2));
+}
+.page .row-arrow.right,
+.detail-body .row-arrow.right {
+  right: max(-1 * (var(--pad) - var(--sp-1)), calc(-1 * (var(--pad) + var(--ctl-h)) / 2));
+}
+.row-arrow:active {
+  transform: scale(0.92);
+  transition-duration: var(--t-press);
+}
+@media (hover: hover) {
+  .row-wrap:hover .row-arrow.on {
+    opacity: 1;
+    visibility: visible;
+  }
+}
+
+/* ---------- Home ---------- */
+.hero {
+  --hero-stay: 9s; /* how long each pick stays */
+  /* The shade behind the words: from the side, and from below into the page (also as a mask, below). */
+  --hero-side: linear-gradient(to right, rgba(var(--bg-rgb), 0.85) 0%, rgba(var(--bg-rgb), 0.35) 45%, transparent 70%);
+  --hero-under: linear-gradient(to top, var(--bg) 0%, rgba(var(--bg-rgb), 0.6) 30%, transparent 60%);
+  --hero-mask: linear-gradient(to top, transparent 0%, rgba(0, 0, 0, 0.4) 30%, #000 60%);
+  position: relative;
+  height: var(--hero-h);
+  overflow: hidden;
+  touch-action: pan-y;
+}
+/* Nothing to feature, or no server: the rows start below the header. */
+.hero-none {
+  height: calc(var(--nav-h) + var(--sp-8));
+}
+.hero-none + .rows {
+  margin-top: 0;
+}
+.hero-pics,
+.hero-bg {
+  position: absolute;
+  inset: 0;
+}
+.hero-bg .img,
+.hero-bg .img > img {
+  background-position: center 20%;
+  object-position: center 20%;
+}
+/* The next pick fades in over the last one while the picture settles slowly the whole time it's up. */
+.hero.changing .hero-bg.on {
+  animation: fade-in 0.9s linear;
+}
+.hero-bg .img {
+  animation: hero-settle calc(var(--hero-stay) + 2s) linear both;
+}
+@keyframes hero-settle {
+  from {
+    transform: scale(1.06);
+  }
+}
+/* It scrolls away slower than what's on it. */
+@supports (animation-timeline: scroll()) {
+  .hero-pics {
+    animation: hero-scroll linear both;
+    animation-timeline: scroll(root);
+    animation-range: 0 90vh;
+  }
+}
+@keyframes hero-scroll {
+  to {
+    transform: translateY(24%);
+    opacity: 0.35;
+  }
+}
+.hero-shade {
+  position: absolute;
+  inset: 0;
+  background: var(--hero-under), var(--hero-side);
+  pointer-events: none;
+}
+/* On the way to its title page (and back) the picture takes the shade along, and what's written on it
+   fades above it ("Between screens"). It ends in nothing at the bottom, since the first row is there. */
+.hero-pics[style*='view-transition-name'] {
+  mask-image: var(--hero-mask);
+}
+.hero-pics[style*='view-transition-name']::after {
+  content: '';
+  position: absolute;
+  inset: 0;
+  background: var(--hero-side);
+}
+.hero-pics[style*='view-transition-name'] ~ .hero-shade {
+  visibility: hidden;
+}
+.hero-pics[style*='view-transition-name'] ~ .hero-body.on {
+  view-transition-name: words;
+}
+.hero-pics[style*='view-transition-name'] ~ .hero-dots {
+  view-transition-name: dots;
+}
+.hero-body {
+  position: absolute;
+  left: var(--pad);
+  bottom: 14%;
+  width: min(600px, 50vw);
+}
+.fresh .hero-body.on {
+  animation: fade-in var(--t-slow) var(--ease-out);
+}
+/* The last pick's words go first; the next one's follow, a line at a time. */
+.hero-body:not(.on) {
+  animation: fade-out var(--t-fast) var(--ease-in) both;
+  pointer-events: none;
+}
+.hero.changing .hero-body.on {
+  animation: none;
+}
+.hero.changing .hero-body.on > * {
+  animation: rise 0.6s var(--ease-out) 0.16s both;
+}
+.hero.changing .hero-body.on > :nth-child(2) {
+  animation-delay: 0.21s;
+}
+.hero.changing .hero-body.on > :nth-child(3) {
+  animation-delay: 0.26s;
+}
+.hero.changing .hero-body.on > :nth-child(4) {
+  animation-delay: 0.31s;
+}
+.hero-title {
+  font-size: clamp(36px, 4.6vw, 64px);
+  font-weight: 800;
+  line-height: 1.05;
+  margin-bottom: var(--sp-4);
+  text-shadow: 0 2px 30px rgba(0, 0, 0, 0.5);
+  overflow-wrap: anywhere;
+}
+/* A title's own logo, in place of its name in letters (components/Logo.tsx). */
+.hero-title.art img,
+.detail-title.art img {
+  display: block;
+  object-fit: contain;
+  object-position: left bottom;
+  filter: drop-shadow(0 4px 24px rgba(0, 0, 0, 0.55));
+  transition: opacity var(--t-slow) linear;
+}
+.hero-title.art img.waiting,
+.detail-title.art img.waiting {
+  opacity: 0;
+}
+.hero-title.art img {
+  max-width: min(460px, 40vw);
+  max-height: min(160px, 20vh);
+}
+.hero-overview {
+  color: var(--text-2);
+  line-height: 1.55;
+  display: -webkit-box;
+  -webkit-line-clamp: 3;
+  -webkit-box-orient: vertical;
+  overflow: hidden;
+  margin: var(--sp-3) 0 var(--sp-6);
+  text-shadow: 0 1px 12px rgba(0, 0, 0, 0.6);
+}
+.hero-dots {
+  position: absolute;
+  right: calc(var(--pad) - var(--sp-1));
+  bottom: 15%;
+  display: flex;
+}
+.hero-dots button {
+  display: grid;
+  place-items: center;
+  height: var(--sp-8);
+  padding: 0 var(--sp-1);
+  border-radius: var(--r-full);
+}
+.hero-dots span {
+  display: block;
+  width: 8px;
+  height: 8px;
+  border-radius: var(--r-full);
+  background: rgba(255, 255, 255, 0.35);
+  overflow: hidden;
+  transition:
+    width var(--t-spring) var(--spring),
+    background var(--t-fast) linear;
+}
+.hero-dots .on span {
+  width: 32px;
+}
+.hero-dots .on span:empty {
+  background: #fff;
+}
+.hero-dots i {
+  display: block;
+  height: 100%;
+  border-radius: var(--r-full);
+  background: #fff;
+  animation: hero-time var(--hero-stay) linear both;
+}
+@keyframes hero-time {
+  from {
+    transform: translateX(-100%);
+  }
+}
+/* It waits while you read or choose, when it's out of sight, and under the player. */
+.hero.away :is(i, .img),
+:root.player-open .hero :is(i, .img),
+.hero:has(:focus-visible) i {
+  animation-play-state: paused;
+}
+@media (hover: hover) {
+  .hero:has(.hero-body:hover, .hero-dots:hover) i {
+    animation-play-state: paused;
+  }
+  .hero-dots button:hover span {
+    background: rgba(255, 255, 255, 0.6);
+  }
+}
+.meta-line {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: var(--sp-2) var(--sp-4);
+  color: var(--text-2);
+  font-size: var(--fs-sm);
+  font-weight: 500;
+}
+.rating {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--sp-1);
+  color: var(--accent);
+  font-weight: 700;
+}
+.critic {
+  color: var(--muted);
+}
+/* They start a little way up into the picks, where the shade has turned into the page. */
+.rows {
+  position: relative;
+  margin-top: calc(var(--hero-h) * -0.097);
+  padding-bottom: var(--sp-16);
+  z-index: 2;
+}
+/* Home's rows carry their own side padding, so messages there need it too. */
+.rows > .error-box,
+.rows > .empty {
+  margin: var(--sp-4) var(--pad) 36px;
+}
+/* Home without the server: downloads still play. */
+.offline-note {
+  max-width: 640px;
+  margin: 0 var(--pad) var(--sp-10);
+}
+.offline-note h2 {
+  font-size: var(--fs-xl);
+  margin-bottom: var(--sp-2);
+}
+.offline-note p {
+  color: var(--text-2);
+  line-height: 1.5;
+  margin: 0 0 var(--sp-5);
 }
 
 /* Library tiles */
 .tiles {
   display: grid;
   grid-template-columns: repeat(auto-fill, minmax(240px, 1fr));
-  gap: 16px;
+  gap: var(--sp-4);
   padding: 0 var(--pad);
+}
+.page .tiles {
+  padding: 0;
 }
 .tile {
   position: relative;
   aspect-ratio: 16 / 9;
   border-radius: var(--radius);
-  background-size: cover;
-  background-position: center;
   background-color: var(--bg-2);
   overflow: hidden;
-  transition: transform 0.3s var(--ease);
+  transition: transform var(--t-slow) var(--ease-out);
 }
-.tile::after {
+.tile > .img {
+  position: absolute;
+  inset: 0;
+}
+.tile:not(.skel)::after {
   content: '';
   position: absolute;
   inset: 0;
   background: linear-gradient(to top, rgba(0, 0, 0, 0.75), transparent 60%);
 }
-.tile span {
+.tile-name {
   position: absolute;
-  left: 16px;
-  bottom: 12px;
   z-index: 1;
+  left: var(--sp-4);
+  right: var(--sp-4);
+  bottom: var(--sp-3);
   font-weight: 700;
   font-size: var(--fs-lg);
+  text-align: left;
+  overflow: hidden;
+  text-overflow: ellipsis;
 }
-.tile:hover {
-  transform: scale(1.03);
+.tile:active {
+  transform: scale(0.98);
+  transition-duration: var(--t-press);
+}
+@media (hover: hover) {
+  .tile:hover:not(:active, .skel) {
+    transform: scale(1.03);
+  }
 }
 
-/* ---------- Detail ---------- */
+/* ---------- Library ---------- */
+/* The alphabet down the side of a list sorted by title (components/Letters.tsx), in the page's margin. */
+.letters {
+  position: fixed;
+  z-index: 40;
+  right: max(0px, calc((var(--pad) - var(--sp-6)) / 2));
+  top: calc(50% + var(--nav-h) / 2);
+  transform: translateY(-50%);
+  height: min(560px, 100vh - 2 * var(--nav-h));
+  width: var(--sp-6);
+  display: flex;
+  flex-direction: column;
+  border-radius: var(--r-full);
+  color: var(--dim);
+  font-size: var(--fs-2xs);
+  font-weight: 650;
+  line-height: 1;
+  cursor: pointer;
+  user-select: none;
+  -webkit-user-select: none;
+  touch-action: none;
+  transition:
+    background var(--t-fast) linear,
+    color var(--t-fast) linear;
+}
+.letters span {
+  flex: 1;
+  min-height: 0;
+  display: grid;
+  place-items: center;
+}
+.letters span.on {
+  color: var(--accent);
+}
+.letters.held {
+  background: var(--fill);
+  color: var(--muted);
+}
+@media (hover: hover) {
+  .letters:hover {
+    background: var(--fill);
+    color: var(--muted);
+  }
+}
+/* The letter under the finger, where the finger doesn't cover it. */
+.letters-now {
+  position: absolute;
+  right: calc(100% + var(--sp-4));
+  width: var(--sp-16);
+  height: var(--sp-16);
+  margin-top: calc(var(--sp-16) / -2);
+  display: grid;
+  place-items: center;
+  border-radius: 50%;
+  background: var(--float);
+  box-shadow:
+    inset 0 0 0 0.5px rgba(255, 255, 255, 0.2),
+    var(--shadow-float);
+  color: var(--text);
+  font-size: var(--fs-3xl);
+  font-weight: 700;
+  pointer-events: none;
+  animation: menu-in var(--t-fast) var(--ease-out);
+}
+/* A part of the list that couldn't be loaded says so at the bottom of the window. */
+.grid-error {
+  position: sticky;
+  bottom: var(--sp-4);
+  z-index: 5;
+}
+.grid-error .error-box {
+  background: color-mix(in srgb, var(--danger) 12%, var(--bg));
+  box-shadow: var(--shadow-float);
+}
+
+/* ---------- Title page ---------- */
 .detail {
   position: relative;
   min-height: 100vh;
@@ -1133,176 +1830,218 @@ select option {
   z-index: 0;
   pointer-events: none;
 }
-.detail-bg-img {
+.detail-bg .img {
   position: absolute;
   inset: 0;
-  background-size: cover;
   background-position: center top;
-  animation: bgIn 1s ease;
 }
-@keyframes bgIn {
-  from {
-    opacity: 0;
-    transform: scale(1.04);
-  }
+.detail-bg .img > img {
+  object-position: center top;
+}
+/* A title without a backdrop: its own picture, out of focus. */
+.detail-bg .img.soft {
+  inset: -80px;
+  width: auto;
+  height: auto;
+  filter: blur(48px) saturate(1.2);
+  opacity: 0.55;
 }
 .detail-bg-shade {
   position: absolute;
   inset: 0;
-  background: linear-gradient(to right, rgba(11, 12, 16, 0.94) 0%, rgba(11, 12, 16, 0.7) 40%, rgba(11, 12, 16, 0.2) 75%),
-    linear-gradient(to top, var(--bg) 4%, rgba(11, 12, 16, 0.5) 45%, transparent 75%);
+  background:
+    linear-gradient(to right, rgba(var(--bg-rgb), 0.94) 0%, rgba(var(--bg-rgb), 0.7) 40%, rgba(var(--bg-rgb), 0.2) 75%),
+    linear-gradient(to top, var(--bg) 4%, rgba(var(--bg-rgb), 0.5) 45%, transparent 75%);
+}
+/* The picture dims as the episodes and the cast scroll up over it. (On a page too short to scroll the
+   animation doesn't run at all, so what's set here has to be the start of it.) */
+@supports (animation-timeline: scroll()) {
+  .detail-bg-shade::after {
+    content: '';
+    position: absolute;
+    inset: 0;
+    background: var(--bg);
+    opacity: 0;
+    animation: detail-dim linear both;
+    animation-timeline: scroll(root);
+    animation-range: 0 70vh;
+  }
+}
+@keyframes detail-dim {
+  from {
+    opacity: 0;
+  }
+  to {
+    opacity: 0.82;
+  }
 }
 .detail-body {
   position: relative;
   z-index: 1;
-  padding: 0 var(--pad) 64px;
+  padding: 0 var(--pad) var(--sp-16);
 }
 .detail-head {
   min-height: 78vh;
   display: flex;
   flex-direction: column;
   justify-content: flex-end;
-  padding: 120px 0 40px;
+  padding: 120px 0 var(--sp-10);
   max-width: 760px;
 }
 .crumb {
   color: var(--muted);
   font-weight: 600;
-  margin-bottom: 8px;
+  margin-bottom: var(--sp-2);
   align-self: flex-start;
+  text-align: left;
+  border-radius: var(--r-xs);
+  transition: color var(--t-fast) linear;
 }
-.crumb:hover {
-  color: var(--text);
-}
-.detail-logo {
-  max-width: min(520px, 60vw);
-  max-height: 180px;
-  object-fit: contain;
-  object-position: left bottom;
-  margin-bottom: 20px;
-  filter: drop-shadow(0 4px 24px rgba(0, 0, 0, 0.6));
+@media (hover: hover) {
+  .crumb:hover {
+    color: var(--text);
+  }
 }
 .detail-title {
   font-size: clamp(34px, 4.2vw, 58px);
   font-weight: 800;
   line-height: 1.08;
-  margin-bottom: 16px;
+  margin-bottom: var(--sp-4);
+  overflow-wrap: anywhere;
+}
+.detail-title.art img {
+  max-width: min(520px, 60vw);
+  max-height: min(180px, 24vh);
 }
 .badges {
   display: flex;
   flex-wrap: wrap;
-  gap: 8px;
-  margin-top: 16px;
+  gap: var(--sp-2);
+  margin-top: var(--sp-4);
 }
 .qbadge {
+  height: 23px;
   font-size: var(--fs-2xs);
   font-weight: 700;
   letter-spacing: 0.03em;
-  padding: 3px 8px;
+  padding: 3px var(--sp-2);
   border-radius: var(--r-xs);
-  background: rgba(255, 255, 255, 0.12);
+  background-color: var(--fill-2);
   color: var(--text-2);
 }
 .tagline {
-  margin: 20px 0 0;
+  margin: var(--sp-5) 0 0;
   font-style: italic;
   color: var(--text-2);
 }
 .overview {
   color: var(--text-2);
   line-height: 1.6;
-  margin: 16px 0 24px;
+  margin: var(--sp-4) 0 var(--sp-6);
   max-width: 680px;
+  text-wrap: pretty;
 }
-.overview.clamp {
-  display: -webkit-box;
-  -webkit-line-clamp: 6;
-  -webkit-box-orient: vertical;
-  overflow: hidden;
+.detail-head > .btns {
+  margin-top: var(--sp-2);
+}
+/* A phone held sideways: the words move up under the header, so Play is in sight. */
+@media (min-width: 720px) and (max-height: 480px) {
+  .detail-head {
+    padding-top: calc(var(--nav-h) + var(--sp-2));
+  }
+  .tagline {
+    display: none;
+  }
 }
 .pickers {
   display: flex;
   flex-wrap: wrap;
-  gap: 16px;
+  gap: var(--sp-4);
   align-items: flex-end;
-  margin-top: 24px;
+  margin-top: var(--sp-6);
 }
 .pickers label {
   display: flex;
   flex-direction: column;
-  gap: 8px;
+  gap: var(--sp-2);
+  width: 240px;
   font-size: var(--fs-2xs);
   color: var(--muted);
   font-weight: 600;
-  text-transform: uppercase;
-  letter-spacing: 0.05em;
+}
+.pickers label > span {
+  padding-left: var(--sp-1);
 }
 .pickers select {
-  min-width: 200px;
-  max-width: 300px;
-  text-transform: none;
-  letter-spacing: 0;
+  width: 100%;
   font-size: var(--fs-sm);
+  font-weight: 400;
   color: var(--text);
   background-color: rgba(20, 22, 28, 0.6);
   backdrop-filter: blur(12px);
 }
+/* As wide as what's chosen, where the browser can: "English · TrueHD Atmos 7.1" isn't cut. */
+@supports (field-sizing: content) {
+  .pickers label {
+    width: auto;
+    min-width: 160px;
+    max-width: 340px;
+  }
+  .pickers select {
+    field-sizing: content;
+  }
+}
 .file-info {
   font-size: var(--fs-xs);
-  padding-bottom: 12px;
+  padding-bottom: var(--sp-3);
 }
 
-/* Seasons & episodes */
+/* Seasons and episodes */
 .seasons {
   margin-bottom: 44px;
 }
 .season-tabs {
+  position: relative;
   display: flex;
-  gap: 8px;
+  gap: var(--sp-1);
   overflow: auto hidden;
-  margin-bottom: 20px;
-  /* The base line is drawn inside the box, under the tabs, so the active tab's line covers it
-     without poking out: a tab hanging 1 px past a scroller gives it a vertical scrollbar. */
-  box-shadow: inset 0 -1px 0 var(--line);
+  scrollbar-width: none;
+  margin: 0 calc(-1 * var(--sp-4)) var(--sp-5);
 }
-.season-tabs button {
-  display: inline-flex;
-  align-items: center;
-  gap: 8px;
-  padding: 12px 16px;
-  color: var(--muted);
-  font-weight: 650;
-  white-space: nowrap;
-  border-bottom: 2px solid transparent;
-}
-.season-tabs button:hover {
-  color: var(--text);
-}
-.season-tabs button.active {
-  color: var(--text);
-  border-bottom-color: var(--accent);
+.season-tabs svg {
+  color: var(--accent);
 }
 .episodes {
   display: flex;
   flex-direction: column;
-  gap: 8px;
+  gap: var(--sp-2);
 }
 .episode {
   display: flex;
-  gap: 24px;
-  padding: 12px;
-  margin: 0 -12px;
+  gap: var(--sp-6);
+  padding: var(--sp-3);
+  margin: 0 calc(-1 * var(--sp-3));
   /* Artwork corners (STANDARDS §3): the artwork sits 12 px inside the row's left corners.
      R = 22, d = 12 is between R / 2 and 1.25R, so those two corners are R / 2; the right
      corners aren't nested and keep the artwork's own radius. */
-  --episode-r: calc(var(--radius) + 12px);
+  --episode-r: calc(var(--radius) + var(--sp-3));
   --episode-art-r: calc(var(--episode-r) / 2) var(--radius) var(--radius) calc(var(--episode-r) / 2);
   border-radius: var(--episode-r);
   cursor: pointer;
-  transition: background 0.2s;
+  user-select: none;
+  -webkit-user-select: none;
+  -webkit-touch-callout: none;
+  transition: background var(--t-fast) linear;
 }
-.episode:hover {
-  background: rgba(255, 255, 255, 0.05);
+.episode:active,
+.dl-row:active {
+  background: var(--panel-2);
+}
+@media (hover: hover) {
+  .episode:hover:not(:active),
+  .dl-row:hover:not(:active) {
+    background: var(--panel);
+  }
 }
 .episode-art {
   position: relative;
@@ -1315,21 +2054,21 @@ select option {
 }
 .episode-info {
   min-width: 0;
-  padding-top: 4px;
+  padding-top: var(--sp-1);
 }
 .episode-title {
   font-weight: 650;
   font-size: var(--fs-lg);
-  margin-bottom: 4px;
+  margin-bottom: var(--sp-1);
 }
 .ep-num {
   color: var(--muted);
-  margin-right: 12px;
+  margin-right: var(--sp-3);
 }
 .episode-overview {
   color: var(--text-3);
   line-height: 1.5;
-  margin: 8px 0 0;
+  margin: var(--sp-2) 0 0;
   font-size: var(--fs-sm);
   display: -webkit-box;
   -webkit-line-clamp: 3;
@@ -1338,32 +2077,46 @@ select option {
   max-width: 820px;
 }
 
-/* People */
+/* ---------- People ---------- */
 .row-scroll.people {
-  gap: 20px;
+  gap: var(--sp-5);
 }
 .person {
   flex: 0 0 auto;
   width: 120px;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
   text-align: center;
+  scroll-snap-align: start;
+  border-radius: var(--r-md);
 }
-.person .img {
+.person-art {
+  display: block;
   width: 104px;
   height: 104px;
-  margin: 0 auto 12px;
+  margin-bottom: var(--sp-3);
   border-radius: 50%;
-  object-fit: cover;
+  overflow: hidden;
+  background: var(--bg-2);
   font-size: var(--fs-2xl);
-  transition: transform 0.25s var(--ease);
+  transition: transform var(--t-slow) var(--ease-out);
 }
-.person:hover .img {
-  transform: scale(1.06);
+.person:active .person-art {
+  transform: scale(0.97);
+  transition-duration: var(--t-press);
+}
+@media (hover: hover) {
+  .person:hover:not(:active) .person-art {
+    transform: scale(1.06);
+  }
 }
 .person-name {
   font-weight: 600;
   font-size: var(--fs-xs);
 }
 .person-role {
+  max-width: 100%;
   color: var(--muted);
   font-size: var(--fs-2xs);
   margin-top: 2px;
@@ -1371,23 +2124,44 @@ select option {
   overflow: hidden;
   text-overflow: ellipsis;
 }
+.person .skel-line {
+  width: 72px;
+}
 .person-head {
-  display: flex;
-  gap: 32px;
-  align-items: flex-start;
+  display: grid;
+  grid-template: 'photo name' auto 'photo facts' auto 'photo bio' 1fr / 180px minmax(0, 1fr);
+  column-gap: var(--sp-8);
   margin-bottom: 36px;
 }
 .person-photo {
-  width: 180px;
-  flex: 0 0 auto;
+  grid-area: photo;
+  align-self: start;
   aspect-ratio: 2 / 3;
   border-radius: var(--radius);
   overflow: hidden;
   background: var(--bg-2);
 }
+.person-head h1 {
+  grid-area: name;
+}
+.person-facts {
+  grid-area: facts;
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: var(--sp-3);
+  margin-top: var(--sp-1);
+}
+.person-bio {
+  grid-area: bio;
+  margin: var(--sp-4) 0 0;
+}
+.person-bio .skel-line {
+  margin-top: var(--sp-3);
+}
 .section-title {
   font-size: var(--fs-xl);
-  margin-bottom: 16px;
+  margin-bottom: var(--sp-4);
 }
 
 /* ---------- Search ---------- */
@@ -1399,19 +2173,25 @@ select option {
   height: var(--ctl-h);
   max-width: 640px;
   border-radius: var(--r-full);
-  padding: 0 var(--sp-5) 0 var(--sp-4);
-  background: rgba(255, 255, 255, 0.07);
+  padding: 0 var(--sp-1) 0 var(--sp-4);
+  background: var(--fill);
   border: 1px solid var(--line);
   margin-bottom: var(--sp-8);
   color: var(--muted);
+  transition:
+    border-color var(--t-fast) linear,
+    background var(--t-fast) linear,
+    box-shadow var(--t-fast) linear;
+}
+.search-box > svg {
+  flex: 0 0 auto;
 }
 .search-box input {
   flex: 1;
   min-width: 0;
   border: 0;
   background: transparent;
-  font-size: var(--fs-md);
-  height: auto;
+  height: 100%;
   padding: 0;
   color: var(--text);
   box-shadow: none; /* the box draws the focus ring, not the field inside it */
@@ -1419,38 +2199,71 @@ select option {
 .search-box input::-webkit-search-cancel-button {
   display: none; /* our own Clear button replaces Chromium's */
 }
-.search-box .icon-btn {
-  margin-right: -12px;
-}
 .search-box:focus-within {
-  border-color: rgba(246, 184, 75, 0.6);
-  box-shadow: 0 0 0 3px rgba(246, 184, 75, 0.18);
+  border-color: var(--accent-line);
+  background: rgba(255, 255, 255, 0.1);
+  box-shadow: 0 0 0 3px var(--accent-soft);
+}
+.search-box .spinner {
+  flex: 0 0 auto;
+  transition: opacity var(--t-fast) linear 0.15s;
+}
+.search-box .spinner:last-child {
+  margin-right: 9px;
+}
+.search-box .spinner.none {
+  opacity: 0;
+  transition-delay: 0s;
+}
+.recent .row-head {
+  max-width: 640px;
 }
 
 /* ---------- Settings ---------- */
-/* Every row is the same two columns: a muted label, then the value or control. */
 .settings h1 {
-  margin-bottom: 24px;
+  margin-bottom: var(--sp-6);
+}
+.settings-columns {
+  display: grid;
+  gap: 0 var(--sp-5);
+  max-width: 760px;
+}
+@media (min-width: 1200px) {
+  .settings-columns {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    align-items: start;
+    max-width: 1560px;
+  }
 }
 .panel {
-  max-width: 760px;
-  padding: 0 24px 8px;
-  margin-bottom: 20px;
+  container-type: inline-size;
+  padding: 0 var(--sp-6) var(--sp-2);
+  margin-bottom: var(--sp-5);
   border-radius: var(--r-md);
   background: var(--panel);
   border: 1px solid var(--line);
 }
 .panel h2 {
   font-size: var(--fs-lg);
-  padding: 20px 0 12px;
+  padding: var(--sp-5) 0 var(--sp-3);
 }
+.panel-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--sp-3);
+}
+.panel-intro {
+  margin: 0 0 var(--sp-4);
+}
+/* Every row is the same two columns: a muted label, then the value or control. */
 .set-row {
   display: grid;
   grid-template-columns: 180px minmax(0, 1fr);
   align-items: center;
-  gap: 16px;
+  gap: var(--sp-4);
   min-height: 60px;
-  padding: 8px 0;
+  padding: var(--sp-2) 0;
   border-top: 1px solid var(--line);
 }
 .set-label {
@@ -1461,30 +2274,33 @@ select option {
   display: flex;
   align-items: center;
   flex-wrap: wrap;
-  gap: 12px;
+  gap: var(--sp-3);
   overflow-wrap: anywhere;
 }
-.set-value .warn,
 .set-value.warn {
   color: var(--warn);
 }
 .set-value label {
+  flex: 1;
   cursor: pointer;
+}
+.set-value select {
+  width: min(260px, 100%);
 }
 .set-hint {
   color: var(--muted);
   font-size: var(--fs-xs);
+  line-height: 1.5;
 }
 .field-row {
   display: flex;
-  gap: 12px;
+  gap: var(--sp-3);
   width: 100%;
 }
 .field-row input {
   flex: 1;
   min-width: 0;
 }
-
 /* On/off switch (a styled checkbox), rounded like every other control. */
 input.switch,
 input.switch:focus {
@@ -1496,10 +2312,9 @@ input.switch:focus {
   margin: 0;
   padding: 0;
   border: 0;
-  border-radius: var(--r-full);
-  background: rgba(255, 255, 255, 0.18);
+  background-color: rgba(255, 255, 255, 0.18);
+  box-shadow: none;
   cursor: pointer;
-  transition: background 0.2s;
 }
 input.switch::after {
   content: '';
@@ -1508,34 +2323,47 @@ input.switch::after {
   left: 3px;
   width: 18px;
   height: 18px;
-  border-radius: 50%;
+  border-radius: var(--r-full);
   background: #fff;
   box-shadow: 0 1px 3px rgba(0, 0, 0, 0.35);
-  transition: transform 0.2s var(--ease);
+  transition:
+    transform var(--t-spring) var(--spring),
+    width var(--t-fast) var(--ease-out);
 }
-input.switch:checked {
-  background: var(--accent);
+input.switch:checked,
+input.switch:checked:focus {
+  background-color: var(--accent);
 }
 input.switch:checked::after {
   transform: translateX(18px);
 }
+/* The knob leans the way it's about to go. */
+input.switch:active::after {
+  width: 21px;
+}
+input.switch:checked:active::after {
+  transform: translateX(15px);
+}
 input.switch:focus-visible {
-  outline: 2px solid rgba(246, 184, 75, 0.6);
+  outline: 2px solid var(--focus);
   outline-offset: 2px;
 }
-
-/* Player keys: key cap and description share one baseline, two columns. */
+/* Keys: key cap and description share one baseline; two columns where the panel has room. */
 .keys {
   display: grid;
-  grid-template-columns: repeat(2, minmax(0, 1fr));
-  gap: 12px 24px;
-  padding: 12px 0 16px;
+  gap: var(--sp-3) var(--sp-6);
+  padding: var(--sp-3) 0 var(--sp-4);
   border-top: 1px solid var(--line);
+}
+@container (min-width: 640px) {
+  .keys {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
 }
 .key-row {
   display: flex;
   align-items: center;
-  gap: 16px;
+  gap: var(--sp-4);
   min-width: 0;
 }
 kbd {
@@ -1544,24 +2372,13 @@ kbd {
   font-size: var(--fs-2xs);
   font-weight: 700;
   line-height: 1.5;
-  padding: 3px 8px;
+  padding: 3px var(--sp-2);
   border-radius: var(--r-xs);
-  background: rgba(255, 255, 255, 0.1);
+  background: var(--fill-2);
   border: 1px solid var(--line);
-  color: var(--text);
   text-align: center;
 }
-
 /* Settings > Player Keys: each key is a capsule button; click it, then press the new key. */
-.panel-head {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: var(--sp-3);
-}
-.keys-intro {
-  margin: 0 0 var(--sp-3);
-}
 .keys.editable .key-row {
   align-items: flex-start;
 }
@@ -1575,38 +2392,43 @@ kbd {
 .key-cap,
 .key-add,
 .key-remove {
+  display: inline-grid;
+  place-items: center;
   height: 28px;
   min-width: 28px;
   padding: 0 var(--sp-3);
   border-radius: var(--r-full);
   border: 1px solid var(--line);
-  background: rgba(255, 255, 255, 0.1);
-  color: var(--text);
-  font-family: inherit;
+  background: var(--fill-2);
   font-size: var(--fs-2xs);
   font-weight: 700;
   line-height: 1;
-  cursor: pointer;
   white-space: nowrap;
+  transition:
+    background var(--t-fast) linear,
+    border-color var(--t-fast) linear,
+    color var(--t-fast) linear,
+    opacity var(--t-fast) linear;
 }
-.key-cap:hover,
-.key-add:hover,
-.key-remove:hover {
-  background: rgba(255, 255, 255, 0.18);
+@media (hover: hover) {
+  .key-cap:hover,
+  .key-add:hover,
+  .key-remove:hover {
+    background: var(--fill-3);
+  }
 }
 .key-cap.recording {
   border-color: var(--accent);
   color: var(--accent);
-  background: rgba(246, 184, 75, 0.12);
+  background: var(--accent-soft);
 }
 .key-add,
 .key-remove {
   padding: 0;
   color: var(--muted);
-  font-size: var(--fs-sm);
 }
-/* "+" shows on the row under the pointer or keyboard focus, so twenty of them don't crowd the list. */
-.keys.editable .key-row:not(:hover):not(:focus-within) .key-add {
+/* The plus shows on the row under the pointer or keyboard focus, so twenty of them don't crowd the list. */
+.keys.editable .key-row:not(:hover, :focus-within) .key-add {
   opacity: 0;
 }
 .key-edit {
@@ -1624,32 +2446,8 @@ kbd {
   font-size: var(--fs-2xs);
 }
 
-.critic {
-  color: var(--muted);
-}
-
-/* People who ask their OS for less motion get instant changes and no drifting backgrounds. */
-@media (prefers-reduced-motion: reduce) {
-  *,
-  *::before,
-  *::after {
-    animation-duration: 0.01ms !important;
-    animation-iteration-count: 1 !important;
-    transition-duration: 0.01ms !important;
-    scroll-behavior: auto !important;
-  }
-}
-
-/* The Libraries page already has the side padding the tiles bring on Home. */
-.page.libraries .tiles {
-  padding: 0;
-}
-
 /* ---------- Downloads (desktop app; STANDARDS §11) ---------- */
 /* The Download button on a title page: a ring fills around it while it downloads. */
-.dl-btn {
-  position: relative;
-}
 .dl-ring {
   position: absolute;
   inset: 0;
@@ -1661,7 +2459,7 @@ kbd {
   stroke-width: 2.5;
   stroke-linecap: round;
   pointer-events: none;
-  transition: stroke-dasharray 0.5s linear;
+  transition: stroke-dasharray 0.5s linear; /* between two updates of how far it is */
 }
 .dl-status {
   margin-top: var(--sp-3);
@@ -1673,7 +2471,7 @@ kbd {
   color: var(--warn);
 }
 .season-download {
-  margin-bottom: var(--sp-3);
+  margin-bottom: var(--sp-1);
 }
 .dl-list {
   display: flex;
@@ -1682,18 +2480,17 @@ kbd {
 }
 /* A row like an episode's: the artwork 12 px inside the row, so its left corners nest (§3). */
 .dl-row {
-  --dl-r: calc(var(--radius) + 12px);
+  --dl-r: calc(var(--radius) + var(--sp-3));
   display: flex;
   align-items: center;
   gap: var(--sp-5);
-  padding: 12px;
-  margin: 0 -12px;
+  padding: var(--sp-3);
+  margin: 0 calc(-1 * var(--sp-3));
   border-radius: var(--dl-r);
   cursor: pointer;
-  transition: background 0.2s;
-}
-.dl-row:hover {
-  background: rgba(255, 255, 255, 0.05);
+  user-select: none;
+  -webkit-user-select: none;
+  transition: background var(--t-fast) linear;
 }
 .dl-art {
   position: relative;
@@ -1706,16 +2503,14 @@ kbd {
 }
 .dl-art-icon {
   position: absolute;
-  left: 50%;
-  top: 50%;
-  width: 36px;
-  height: 36px;
-  margin: -18px 0 0 -18px;
+  inset: 0;
+  width: var(--ctl-h-sm);
+  height: var(--ctl-h-sm);
+  margin: auto;
   display: grid;
   place-items: center;
   border-radius: var(--r-full);
   background: rgba(0, 0, 0, 0.45);
-  color: var(--text);
 }
 .dl-info {
   flex: 1 1 auto;
@@ -1742,6 +2537,7 @@ kbd {
 .dl-line {
   color: var(--muted);
   font-size: var(--fs-sm);
+  font-variant-numeric: tabular-nums;
 }
 .dl-bar {
   width: min(420px, 100%);
@@ -1757,50 +2553,262 @@ kbd {
   background: var(--accent);
   transition: width 0.5s linear;
 }
-.set-path {
-  color: var(--text);
+
+/* ---------- Sign-in ---------- */
+.login {
+  min-height: 100vh;
+  display: grid;
+  place-items: center;
+  padding: var(--sp-6) 0;
+  position: relative;
+  overflow: hidden;
+  -webkit-app-region: drag;
 }
-/* Home without the server: downloads still play. */
-.offline-note {
-  max-width: 640px;
-  margin: 0 var(--pad) var(--sp-10);
+.login-glow {
+  position: absolute;
+  inset: -20%;
+  background:
+    radial-gradient(40% 40% at 30% 30%, rgba(246, 184, 75, 0.18), transparent 70%),
+    radial-gradient(45% 45% at 75% 70%, rgba(120, 90, 255, 0.16), transparent 70%);
+  filter: blur(30px);
+  animation: drift 18s ease-in-out infinite alternate;
 }
-.offline-note h2 {
-  font-size: var(--fs-xl);
-  margin-bottom: var(--sp-2);
-}
-.offline-note p {
-  color: var(--text-2);
-  line-height: 1.5;
-  margin: 0 0 var(--sp-5);
-}
-@media (prefers-reduced-motion: reduce) {
-  .dl-ring,
-  .dl-bar > div {
-    transition: none;
+@keyframes drift {
+  to {
+    transform: translate(4%, -3%) scale(1.06);
   }
+}
+.login-card {
+  position: relative;
+  width: min(420px, calc(100vw - 2 * var(--sp-4)));
+  padding: var(--sp-10);
+  -webkit-app-region: no-drag;
+}
+/* The card itself, apart from what's on it, so it can change size from step to step. */
+.login-frame {
+  position: absolute;
+  inset: 0;
+  border-radius: var(--r-lg);
+  background: rgba(20, 22, 28, 0.72);
+  border: 1px solid var(--line);
+  backdrop-filter: blur(30px);
+  box-shadow: 0 30px 80px rgba(0, 0, 0, 0.5);
+}
+.login-card > :not(.login-frame) {
+  position: relative;
+}
+.login-card > form,
+.login-step {
+  display: flex;
+  flex-direction: column;
+  gap: var(--sp-3);
+}
+.login-card h1 {
+  font-size: var(--fs-2xl);
+  text-align: center;
+}
+.login-card p {
+  margin: 0 0 var(--sp-2);
+  text-align: center;
+  text-wrap: pretty;
+}
+.login-card .login-where {
+  margin-top: calc(-1 * var(--sp-2));
+  overflow-wrap: anywhere;
+}
+.login-card > form .btn.primary {
+  margin-top: var(--sp-1);
+}
+.login-back {
+  position: absolute !important;
+  top: -59px; /* level with the logo above it */
+  left: -8px;
+}
+/* What didn't work shakes its head. */
+.login-card.shake {
+  animation: shake 0.42s var(--ease-move);
+}
+@keyframes shake {
+  20%,
+  60% {
+    transform: translateX(-7px);
+  }
+  40%,
+  80% {
+    transform: translateX(7px);
+  }
+}
+.login-people {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: center;
+  gap: var(--sp-4) var(--sp-2);
+  max-height: 340px;
+  margin: 0 calc(-1 * var(--sp-4)) var(--sp-3);
+  padding: var(--sp-2) 0;
+  overflow-y: auto;
+}
+.login-person {
+  width: 108px;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: var(--sp-2);
+  border-radius: var(--r-md);
+  color: var(--text-2);
+  font-size: var(--fs-sm);
+  font-weight: 600;
+  transition:
+    color var(--t-fast) linear,
+    opacity var(--t-fast) linear;
+}
+.login-person > span:last-child {
+  max-width: 100%;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.login-person:disabled {
+  cursor: default;
+}
+.avatar {
+  position: relative;
+  display: grid;
+  place-items: center;
+  align-self: center;
+  width: 84px;
+  height: 84px;
+  border-radius: 50%;
+  overflow: hidden;
+  background: var(--fill-2);
+  color: var(--muted);
+  font-size: var(--fs-3xl);
+  transition: transform var(--t-slow) var(--ease-out);
+}
+.avatar .img.placeholder {
+  color: var(--on-accent);
+  background: linear-gradient(135deg, var(--accent), var(--accent-2));
+}
+.avatar .spinner {
+  position: absolute;
+}
+.avatar:has(.spinner) .img {
+  opacity: 0.35;
+}
+.login-person:active:not(:disabled) .avatar {
+  transform: scale(0.96);
+  transition-duration: var(--t-press);
+}
+@media (hover: hover) {
+  .login-person:hover:not(:disabled) {
+    color: var(--text);
+  }
+  .login-person:hover:not(:active, :disabled) .avatar {
+    transform: scale(1.06);
+  }
+}
+.qc-code {
+  padding: var(--sp-5) 0;
+  border-radius: var(--r-md);
+  background: var(--fill);
+  border: 1px solid var(--line);
+  font-size: var(--fs-4xl);
+  font-weight: 800;
+  letter-spacing: 0.12em;
+  text-align: center;
+  font-variant-numeric: tabular-nums;
+  user-select: text;
+}
+.qc-wait {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: var(--sp-3);
+  color: var(--muted);
+  font-size: var(--fs-xs);
+}
+.form-error {
+  color: var(--danger);
+  font-size: var(--fs-xs);
+  line-height: 1.45;
+  text-align: center;
+  overflow-wrap: anywhere;
+}
+.notice {
+  padding: var(--sp-3) var(--sp-4);
+  border-radius: var(--r-sm);
+  background: var(--accent-soft);
+  border: 1px solid rgba(246, 184, 75, 0.35);
+  font-size: var(--fs-xs);
+  line-height: 1.45;
+}
+/* From one step to the next: the card changes size around them, one goes out and the other comes in. */
+:root[data-nav^='card'] .login-frame {
+  view-transition-name: login-frame;
+}
+:root[data-nav^='card'] .login-card .brand {
+  view-transition-name: login-brand;
+}
+:root[data-nav^='card'] .login-card > :is(form, .login-step) {
+  view-transition-name: login-step;
+}
+:root[data-nav^='card']::view-transition-old(root),
+::view-transition-old(login-frame),
+::view-transition-old(login-brand) {
+  display: none;
+}
+:root[data-nav^='card']::view-transition-new(root),
+::view-transition-new(login-frame),
+::view-transition-new(login-brand) {
+  animation: none;
+}
+::view-transition-new(login-frame) {
+  height: 100%;
+  object-fit: fill;
+}
+:root[data-nav='card']::view-transition-old(login-step) {
+  animation:
+    fade-out var(--t-press) linear both,
+    to-left var(--t-slow) var(--ease-out) both;
+}
+:root[data-nav='card']::view-transition-new(login-step) {
+  animation:
+    fade-in var(--t-base) var(--ease-out) var(--t-gap) both,
+    from-right var(--t-slow) var(--ease-out) var(--t-gap) both;
+}
+:root[data-nav='card-back']::view-transition-old(login-step) {
+  animation:
+    fade-out var(--t-press) linear both,
+    to-right var(--t-slow) var(--ease-out) both;
+}
+:root[data-nav='card-back']::view-transition-new(login-step) {
+  animation:
+    fade-in var(--t-base) var(--ease-out) var(--t-gap) both,
+    from-left var(--t-slow) var(--ease-out) var(--t-gap) both;
 }
 
 /* ---------- Tab bar (phone-sized windows; STANDARDS §7) ---------- */
 /* The places you switch between, at the bottom in reach of a thumb: a floating glass pill, the
    player dock's glass, with a lighter pill behind the one you're in. That pill sits 4px inside the
-   bar, so the two are concentric, and glides to the tab you pick. Shown under 720px only (see the
-   media query below). */
+   bar, so the two are concentric, and glides to the tab you pick. Shown under 720px only. */
 .tabbar {
   display: none;
   position: fixed;
   z-index: 60;
-  left: 50%;
+  left: 0;
+  right: 0;
+  margin: 0 auto;
   bottom: calc(var(--sp-2) + env(safe-area-inset-bottom));
-  transform: translateX(-50%);
   width: min(520px, calc(100% - 2 * var(--sp-4)));
   height: var(--tabbar-h);
-  padding: 4px;
-  gap: 4px;
+  padding: var(--sp-1);
+  gap: var(--sp-1);
   border-radius: var(--r-full);
-  background: linear-gradient(180deg, rgba(255, 255, 255, 0.1), rgba(255, 255, 255, 0.025) 55%, rgba(255, 255, 255, 0)), rgba(28, 28, 32, 0.72);
-  backdrop-filter: blur(24px) saturate(1.4);
-  -webkit-backdrop-filter: blur(24px) saturate(1.4);
+  background:
+    linear-gradient(180deg, rgba(255, 255, 255, 0.1), rgba(255, 255, 255, 0.025) 55%, rgba(255, 255, 255, 0)),
+    rgba(28, 28, 32, 0.72);
+  backdrop-filter: var(--blur);
+  -webkit-backdrop-filter: var(--blur);
   box-shadow:
     inset 0 0 0 0.5px rgba(255, 255, 255, 0.16),
     inset 0 1px 0 rgba(255, 255, 255, 0.1),
@@ -1809,14 +2817,12 @@ kbd {
 /* --n tabs, --i the one you're in (TabBar.tsx). As wide as one button; moved a button and a gap at a time. */
 .tabbar-pill {
   position: absolute;
-  top: 4px;
-  bottom: 4px;
-  left: 4px;
-  width: calc((100% - 8px - (var(--n) - 1) * 4px) / var(--n));
+  inset: var(--sp-1) auto var(--sp-1) var(--sp-1);
+  width: calc((100% - 2 * var(--sp-1) - (var(--n) - 1) * var(--sp-1)) / var(--n));
   border-radius: var(--r-full);
-  background: rgba(255, 255, 255, 0.12);
-  transform: translateX(calc(var(--i) * (100% + 4px)));
-  transition: transform 0.32s var(--ease);
+  background: var(--fill-2);
+  transform: translateX(calc(var(--i) * (100% + var(--sp-1))));
+  transition: transform var(--t-spring) var(--spring);
   pointer-events: none;
 }
 .tabbar button {
@@ -1830,9 +2836,10 @@ kbd {
   gap: 2px;
   border-radius: var(--r-full);
   color: var(--muted);
-  font-size: 11px;
+  font-size: var(--fs-2xs);
   font-weight: 500;
-  transition: background 0.2s, color 0.2s, transform 0.15s var(--ease);
+  line-height: 1.3;
+  transition: color var(--t-fast) linear;
 }
 .tabbar button span {
   max-width: 100%;
@@ -1840,10 +2847,14 @@ kbd {
   text-overflow: ellipsis;
   white-space: nowrap;
 }
-.tabbar button:active {
-  transform: scale(0.96);
+.tabbar button svg {
+  transition: transform var(--t-spring) var(--spring);
 }
-.tabbar button.active {
+.tabbar button:active svg {
+  transform: scale(0.88);
+  transition-duration: var(--t-press);
+}
+.tabbar button.on {
   color: var(--text);
   font-weight: 600;
 }
@@ -1852,32 +2863,66 @@ kbd {
   display: none !important;
 }
 
-/* ---------- Web app ---------- */
-/* A browser tab has no window buttons to make room for, and nothing to drag. */
-:root.platform-web .nav {
-  --nav-pad-l: calc(var(--pad) - 12px);
-  --nav-pad-r: calc(var(--pad) - 12px);
-}
-:root.platform-web .nav,
-:root.platform-web .login {
-  -webkit-app-region: no-drag;
-}
-
+/* ---------- Phones ---------- */
 /* Under 720 px wide: the places move to the tab bar, artwork and headings size from the viewport (STANDARDS §5). */
 @media (max-width: 719px) {
   :root {
-    --poster-w: clamp(104px, 28vw, 150px);
+    --pad: 20px;
+    --hero-h: max(420px, min(72vh, 150vw));
+    --poster-w: clamp(100px, 27vw, 150px);
     --land-w: clamp(220px, 72vw, 300px);
+    --nav-h: calc(56px + env(safe-area-inset-top));
+    --page-end: var(--tabbar-space);
   }
   .nav {
+    padding-top: env(safe-area-inset-top);
     gap: var(--sp-2);
+    --nav-pad-l: calc(var(--pad) - var(--sp-1)) !important;
+    --nav-pad-r: var(--sp-3) !important;
   }
   .nav-tabs,
-  .nav .wide-only {
+  .nav .wide-only,
+  .nav-back,
+  .nav.past-tab .brand {
     display: none;
   }
-  .brand {
+  .nav.past-tab {
+    --nav-pad-l: var(--sp-2) !important;
+  }
+  .nav.past-tab .nav-back {
+    display: grid;
+    width: var(--ctl-h);
+    height: var(--ctl-h);
+    color: var(--text);
+  }
+  .nav .icon-btn {
+    width: var(--ctl-h);
+    height: var(--ctl-h);
+  }
+  .nav-left {
+    flex: 1;
+  }
+  :root[data-nav] .nav-title {
+    transition: none !important; /* a new page's name isn't there yet, rather than leaving */
+  }
+  /* The page's name, once its own heading has gone under the header. */
+  .nav.past-tab .nav-title {
+    display: block;
+    min-width: 0;
+    font-weight: 650;
     font-size: var(--fs-lg);
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    opacity: 0;
+    transform: translateY(6px);
+    transition:
+      opacity var(--t-base) linear,
+      transform var(--t-base) var(--ease-out);
+  }
+  .nav.past-tab.named .nav-title {
+    opacity: 1;
+    transform: none;
   }
   .tabbar {
     display: flex;
@@ -1886,42 +2931,219 @@ kbd {
   .screen {
     padding-bottom: var(--tabbar-space);
   }
-  .toast {
-    bottom: calc(32px + var(--tabbar-space));
-  }
-  .update-banner {
-    bottom: calc(var(--sp-4) + var(--tabbar-space));
+  .page {
+    padding-top: calc(var(--nav-h) + var(--sp-4));
+    padding-bottom: var(--sp-8);
   }
   .page h1 {
-    font-size: var(--fs-2xl);
+    font-size: 28px;
   }
-  .grid {
-    gap: var(--sp-5) var(--sp-3);
+  .page-head {
+    margin-bottom: var(--sp-5);
   }
+  .toast {
+    bottom: calc(var(--sp-3) + var(--tabbar-space));
+  }
+  .update-banner {
+    left: var(--sp-4);
+    right: var(--sp-4);
+    bottom: calc(var(--sp-2) + var(--tabbar-space));
+    flex-wrap: wrap;
+    gap: var(--sp-2) var(--sp-4);
+  }
+  .update-banner > span {
+    flex: 1 1 100%;
+  }
+  :root:has(.update-banner) .toast {
+    bottom: calc(112px + var(--tabbar-space));
+  }
+
+  /* An actions menu is a sheet at the bottom, over a dimmed page, with the title it's for. */
+  .menu-behind {
+    background: rgba(0, 0, 0, 0.55);
+    animation: fade-in var(--t-base) linear;
+  }
+  .menu-behind.leaving {
+    animation: fade-out var(--t-fast) linear forwards;
+  }
+  .menu {
+    inset: auto var(--sp-2) calc(var(--sp-2) + env(safe-area-inset-bottom)) !important;
+    max-width: none;
+    max-height: calc(100vh - 120px);
+    overflow-y: auto;
+    --menu-r: var(--r-lg);
+    transform-origin: 50% 100% !important;
+    animation: sheet-in var(--t-slow) var(--ease-out);
+  }
+  .menu.leaving {
+    animation: sheet-out var(--t-fast) var(--ease-in) forwards;
+  }
+  .menu-title {
+    display: block;
+    padding: var(--sp-3) var(--sp-4) var(--sp-2);
+    color: var(--muted);
+    font-size: var(--fs-sm);
+    font-weight: 600;
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+  }
+  .menu-title + button {
+    border-radius: var(--r-sm);
+  }
+  .menu button {
+    height: 50px;
+    gap: var(--sp-4);
+    padding: 0 var(--sp-4);
+    font-size: var(--fs-md);
+  }
+  .menu button svg {
+    flex-basis: 20px;
+    width: 20px;
+    height: 20px;
+  }
+
   .hero {
-    height: 72vh;
-    min-height: 420px;
+    --hero-side: none;
+    --hero-under: linear-gradient(to top, var(--bg) 2%, rgba(var(--bg-rgb), 0.72) 34%, rgba(var(--bg-rgb), 0.1) 68%, transparent);
+    --hero-mask: linear-gradient(to top, transparent 2%, rgba(0, 0, 0, 0.28) 34%, rgba(0, 0, 0, 0.9) 68%, #000);
   }
   /* The text spans the width here, so the dots move under the buttons instead of beside them. */
   .hero-body {
     width: auto;
     right: var(--pad);
-    bottom: calc(14% + 28px);
+    bottom: calc(10% + var(--sp-10));
   }
   .hero-dots {
-    left: var(--pad);
+    left: calc(var(--pad) - var(--sp-1));
     right: auto;
-    bottom: 14%;
+    bottom: 10%;
   }
-  .hero-logo {
+  .hero-title.art img {
     max-width: 70vw;
+    max-height: 120px;
   }
   .hero-title {
     font-size: var(--fs-3xl);
   }
+  .hero-overview {
+    margin-bottom: var(--sp-5);
+  }
+  .rows {
+    margin-top: calc(var(--hero-h) * -0.055);
+    padding-bottom: var(--sp-8);
+  }
+  .row {
+    margin-bottom: var(--sp-6);
+  }
+  .row-scroll {
+    gap: var(--sp-3);
+  }
+  .tiles {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: var(--sp-3);
+  }
+  .tile-name {
+    left: var(--sp-3);
+    right: var(--sp-3);
+    bottom: 10px;
+    font-size: var(--fs-md);
+  }
+  .grid {
+    gap: var(--sp-4) var(--sp-3);
+  }
+  .filters {
+    width: 100%;
+    gap: var(--sp-2);
+  }
+  .filters select {
+    flex: 1 1 128px;
+    min-width: 0;
+  }
+  .letters {
+    right: 0;
+    width: var(--pad);
+    top: calc(50% - var(--tabbar-space) / 2 + var(--nav-h) / 2);
+    height: min(480px, 100vh - var(--nav-h) - var(--tabbar-space) - var(--sp-8));
+  }
+  .grid-error {
+    bottom: var(--tabbar-space);
+  }
+
+  /* A title's page: its picture across the top, going into the page, and the rest under it. */
+  .detail-bg {
+    position: absolute;
+    inset: 0 0 auto;
+    height: clamp(260px, 72vw, 52vh);
+  }
+  .detail-bg-shade {
+    background: linear-gradient(to top, var(--bg) 1%, rgba(var(--bg-rgb), 0.62) 28%, rgba(var(--bg-rgb), 0.08) 70%);
+  }
+  .detail-bg-shade::after {
+    display: none;
+  }
+  .detail-bg .img.soft {
+    inset: 0;
+    filter: blur(24px);
+  }
+  .detail-bg:has(.soft) {
+    overflow: hidden;
+  }
   .detail-head {
-    min-height: 64vh;
-    padding-top: 96px;
+    min-height: 0;
+    padding: clamp(180px, 46vw, 34vh) 0 var(--sp-8);
+  }
+  .detail-title {
+    font-size: 30px;
+    margin-bottom: var(--sp-3);
+  }
+  .detail-title.art img {
+    max-width: 76vw;
+    max-height: 110px;
+  }
+  .meta-line {
+    gap: var(--sp-1) var(--sp-3);
+  }
+  .detail-head > .btns {
+    gap: var(--sp-3);
+  }
+  .detail-head > .btns .btn.primary {
+    flex: 1 0 100%;
+    height: 48px;
+  }
+  /* One to a line, with its name inside, so there's room for the whole choice. */
+  .pickers {
+    flex-direction: column;
+    align-items: stretch;
+    gap: var(--sp-2);
+  }
+  .pickers label {
+    position: relative;
+    width: auto;
+    max-width: none;
+  }
+  .pickers label > span {
+    position: absolute;
+    inset: 0 auto 0 var(--sp-5);
+    z-index: 1;
+    display: flex;
+    align-items: center;
+    padding: 0;
+    font-size: var(--fs-sm);
+    pointer-events: none;
+  }
+  .pickers select {
+    padding-left: 108px;
+  }
+  .file-info {
+    padding: var(--sp-2) var(--sp-5) 0;
+  }
+  .seasons {
+    margin-bottom: var(--sp-8);
+  }
+  .season-tabs {
+    margin: 0 calc(-1 * var(--pad)) var(--sp-3);
+    padding: 0 var(--sp-1);
   }
   /* A smaller picture with the title beside it, and the overview across the full width under
      both, instead of a narrow column of text next to a wide picture. */
@@ -1952,6 +3174,46 @@ kbd {
     grid-row: 5;
     margin-top: var(--sp-3);
   }
+  .person {
+    width: 96px;
+  }
+  .person-art {
+    width: 84px;
+    height: 84px;
+    margin-bottom: var(--sp-2);
+  }
+  .row-scroll.people {
+    gap: var(--sp-3);
+  }
+  .person-head {
+    grid-template: 'photo name' auto 'photo facts' 1fr 'bio bio' auto / 112px minmax(0, 1fr);
+    column-gap: var(--sp-4);
+    margin-bottom: var(--sp-6);
+  }
+  .search-box {
+    margin-bottom: var(--sp-6);
+  }
+
+  .panel {
+    padding: 0 var(--sp-4) var(--sp-2);
+    margin-bottom: var(--sp-4);
+  }
+  /* Settings rows stack, label over value, so neither gets squeezed into a thin column. */
+  .set-row {
+    grid-template-columns: minmax(0, 1fr);
+    align-items: start;
+    gap: var(--sp-2);
+    padding: var(--sp-3) 0;
+  }
+  .set-label:empty {
+    display: none;
+  }
+  .set-value select {
+    width: 100%;
+  }
+  kbd {
+    flex-basis: 112px;
+  }
   /* Downloads: a smaller picture, the text beside it. */
   .dl-row {
     gap: var(--sp-3);
@@ -1962,29 +3224,81 @@ kbd {
   .dl-title {
     font-size: var(--fs-md);
   }
-  /* Settings rows stack, label over value, so neither gets squeezed into a thin column. */
-  .panel {
-    padding: 0 var(--sp-4) var(--sp-2);
+  .login-card {
+    padding: var(--sp-8) var(--sp-6);
   }
-  .set-row {
-    grid-template-columns: minmax(0, 1fr);
-    align-items: start;
-    gap: var(--sp-2);
-    padding: var(--sp-3) 0;
+  .login-people {
+    margin: 0 calc(-1 * var(--sp-3)) var(--sp-3);
   }
-  .set-label:empty {
-    display: none;
+}
+@keyframes sheet-in {
+  from {
+    transform: translateY(calc(100% + 24px));
   }
-  .keys {
-    grid-template-columns: minmax(0, 1fr);
+}
+@keyframes sheet-out {
+  to {
+    transform: translateY(calc(100% + 24px));
   }
-  kbd {
-    flex-basis: 112px;
+}
+
+/* ---------- Less motion ---------- */
+/* People who ask their system for less motion get fades: nothing slides, grows, drifts or turns by itself. */
+@media (prefers-reduced-motion: reduce) {
+  .menu,
+  .toast,
+  .update-banner,
+  .boot-wait p,
+  .fresh .arrive,
+  .letters-now,
+  .hero.changing .hero-body.on > * {
+    animation-name: fade-in;
   }
-  .detail-logo {
-    max-width: 80vw;
+  .menu.leaving,
+  .toast.leaving,
+  .update-banner.leaving {
+    animation-name: fade-out;
   }
-  .detail-title {
-    font-size: var(--fs-3xl);
+  .skel,
+  .hero-bg .img,
+  .hero-pics,
+  .detail-bg-shade::after,
+  .login-glow,
+  .login-card.shake,
+  .btn.pop svg {
+    animation: none;
+  }
+  .detail-bg-shade::after {
+    opacity: 0;
+  }
+  .btn,
+  .chip,
+  .icon-btn svg,
+  .card-art,
+  .card-play,
+  .tile,
+  .person-art,
+  .avatar,
+  .row-arrow,
+  .tabbar button svg {
+    transform: none !important;
+  }
+  .tabbar-pill,
+  .hero-dots span,
+  .nav-back,
+  input.switch::after {
+    transition-property: opacity, background, color;
+  }
+  /* Between screens: one fades into the other. */
+  ::view-transition-group(*) {
+    animation: none;
+  }
+  :root[data-nav]::view-transition-old(root),
+  :root[data-nav^='card']::view-transition-old(login-step) {
+    animation: fade-out var(--t-press) linear both;
+  }
+  :root[data-nav]::view-transition-new(root),
+  :root[data-nav^='card']::view-transition-new(login-step) {
+    animation: fade-in var(--t-base) linear var(--t-gap) both;
   }
 }

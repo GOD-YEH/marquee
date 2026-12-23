@@ -1,0 +1,7 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Microsoft Fluent System Icons (MIT), same set as the desktop player overlay. -->
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="16dp" android:height="16dp"
+    android:viewportWidth="16" android:viewportHeight="16">
+    <path android:fillColor="#FFFFFFFF" android:pathData="M8 2c0.28 0 0.5 0.22 0.5 0.5v5h5a0.5 0.5 0 0 1 0 1h-5v5a0.5 0.5 0 0 1 -1 0v-5h-5a0.5 0.5 0 0 1 0 -1h5v-5c0 -0.28 0.22 -0.5 0.5 -0.5"/>
+</vector>

@@ -17,12 +17,14 @@
 // the page with CSS glass.
 import { app, BrowserWindow, type WebContents } from 'electron';
 import { MacGlass, makeMainWindow } from './macGlass';
-import type { GlassLayout, OverlayCommand, OverlayState } from './types';
+import type { GlassLayout, GlassRect, OverlayCommand, OverlayState } from './types';
 
 export class MacControls {
   private child: BrowserWindow | null = null;
   private glass: MacGlass;
   private state: OverlayState | null = null;
+  /** Where the controls last said their glass is; they only say so when it changes. */
+  private rects: GlassRect[] = [];
   private shown = false;
   private passing = false;
   /** The main window is closing or the app quitting, so the controls window may close too. */
@@ -92,8 +94,13 @@ export class MacControls {
     // It takes clicks and keys, but the video window stays the main one, so its close, minimise and
     // zoom buttons keep their colour (Electron's focus event means "became the main window").
     child.on('focus', () => makeMainWindow(this.win));
+    // The controls stopped (a crash): open them again, or the video would have none.
+    child.webContents.on('render-process-gone', (_e, details) => {
+      if (details.reason !== 'clean-exit' && !child.isDestroyed() && !this.closing) child.webContents.reload();
+    });
     child.loadURL(this.url);
     this.child = child;
+    return child;
   }
 
   private fit() {
@@ -106,11 +113,12 @@ export class MacControls {
     if (on === this.shown || this.win.isDestroyed()) return;
     this.shown = on;
     if (on) {
-      if (!this.child) this.create();
+      const child = this.live() ?? this.create();
       this.fit();
       this.passThrough(false);
-      this.child!.show();
-      this.child!.webContents.focus();
+      child.show();
+      child.webContents.focus();
+      this.glass.set(this.rects);
     } else {
       this.passThrough(false);
       this.live()?.hide();
@@ -148,6 +156,7 @@ export class MacControls {
 
   setGlass(layout: GlassLayout) {
     // The controls report CSS pixels from their window's top-left, which is the main window content's.
-    if (!this.win.isDestroyed()) this.glass.set(this.shown ? layout.rects : []);
+    this.rects = layout.rects;
+    if (!this.win.isDestroyed()) this.glass.set(this.shown ? this.rects : []);
   }
 }

@@ -1,9 +1,10 @@
 // Settings > Player Keys: every player shortcut, each one changeable. Click a key and press the new
-// one; "+" adds another key for the same action. A key another action had moves over (and says
+// one; the plus adds another key for the same action. A key another action had moves over (and says
 // so). Esc and the media play/pause key stay as they are. Saved as the changes from the defaults
 // (Settings.playerKeys); the player reads them when it opens.
 import { useEffect, useRef, useState } from 'react';
 import { comboLabel, comboOf, FIXED_KEYS, PLAYER_ACTIONS, playerKeys, type KeyMap, type PlayerAction } from '../../electron/keys';
+import { CloseIcon, PlusIcon } from '../components/Icons';
 
 const MAC = typeof document !== 'undefined' && document.documentElement.classList.contains('platform-mac');
 const MAX_KEYS = 3;
@@ -88,7 +89,7 @@ export default function PlayerKeys({ custom, onSave }: { custom?: KeyMap; onSave
           </button>
         )}
       </div>
-      <p className="set-hint keys-intro">Click a key to change it, then press the new one. Esc always steps back out of the player.</p>
+      <p className="set-hint panel-intro">Click a key to change it, then press the new one. Esc always steps back out of the player.</p>
       <div className="keys editable">
         {PLAYER_ACTIONS.map((a) => {
           const list = keys[a.id];
@@ -102,8 +103,8 @@ export default function PlayerKeys({ custom, onSave }: { custom?: KeyMap; onSave
                       <button className="key-cap recording" onClick={() => setRec(null)} aria-label={`Press the new key for ${a.label}, or Esc to cancel`}>
                         Press a key…
                       </button>
-                      <button className="key-remove" onClick={() => remove(a.id, i)} aria-label={`Remove ${comboLabel(k, MAC)} from ${a.label}`} title="Remove this key">
-                        ×
+                      <button className="key-remove" onClick={() => remove(a.id, i)} aria-label={`Remove ${comboLabel(k, MAC)} from ${a.label}`} title="Remove This Key">
+                        <CloseIcon size={14} />
                       </button>
                     </span>
                   ) : (
@@ -118,8 +119,8 @@ export default function PlayerKeys({ custom, onSave }: { custom?: KeyMap; onSave
                   </button>
                 ) : (
                   list.length < MAX_KEYS && (
-                    <button className="key-add" onClick={() => setRec({ action: a.id, index: -1 })} aria-label={`Add a key for ${a.label}`} title="Add a key">
-                      +
+                    <button className="key-add" onClick={() => setRec({ action: a.id, index: -1 })} aria-label={`Add a key for ${a.label}`} title="Add a Key">
+                      <PlusIcon size={14} />
                     </button>
                   )
                 )}

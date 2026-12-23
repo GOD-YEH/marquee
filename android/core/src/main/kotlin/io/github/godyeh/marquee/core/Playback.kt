@@ -22,8 +22,26 @@ data class DeviceCaps(
     val maxSize: Map<String, Size> = emptyMap(),
     /** Codecs whose decoders take 10-bit video. */
     val tenBit: Set<String> = emptySet(),
+    /** Profiles no decoder here takes, per codec, by the name the server gives them ("Advanced Simple Profile"). */
+    val refuses: Map<String, Set<String>> = emptyMap(),
 ) {
     data class Size(val width: Int, val height: Int)
+
+    /**
+     * Whether this phone plays a track of a file as it is: what [deviceProfile] tells the server,
+     * for a download, which plays without asking it. What isn't known about a track counts as fine.
+     */
+    fun plays(s: MediaStream): Boolean {
+        val codec = s.codec ?: return true
+        if (s.type == "Audio") return codec in audioCodecs
+        val most = maxSize[codec]
+        val ranges = videoRanges(this)[codec]
+        return codec in videoCodecs &&
+            s.profile !in refuses[codec].orEmpty() &&
+            (most == null || (s.width ?: 0) <= most.width && (s.height ?: 0) <= most.height) &&
+            (codec in tenBit || (s.bitDepth ?: 8) <= 8) &&
+            (ranges == null || (s.videoRangeType ?: "Unknown") in ranges + "Unknown")
+    }
 }
 
 /**
@@ -75,15 +93,16 @@ fun deviceProfile(caps: DeviceCaps): JsonObject = buildJsonObject {
     }
     putJsonArray("ContainerProfiles") {}
     putJsonArray("CodecProfiles") {
-        for ((codec, ranges) in videoRanges(caps)) {
-            if (codec != "h264" && codec !in caps.videoCodecs) continue
+        val ranges = videoRanges(caps)
+        for (codec in caps.videoCodecs + "h264") {
             addJsonObject {
                 put("Type", "Video"); put("Codec", codec)
                 putJsonArray("Conditions") {
                     fun cond(c: String, prop: String, value: String) = addJsonObject {
                         put("Condition", c); put("Property", prop); put("Value", value); put("IsRequired", false)
                     }
-                    cond("EqualsAny", "VideoRangeType", ranges.joinToString("|"))
+                    ranges[codec]?.let { cond("EqualsAny", "VideoRangeType", it.joinToString("|")) }
+                    for (profile in caps.refuses[codec].orEmpty()) cond("NotEquals", "VideoProfile", profile)
                     caps.maxSize[codec]?.let {
                         cond("LessThanEqual", "Width", it.width.toString())
                         cond("LessThanEqual", "Height", it.height.toString())
@@ -102,6 +121,19 @@ fun deviceProfile(caps: DeviceCaps): JsonObject = buildJsonObject {
     }
 }
 
+/** How much of a video the server is asked to convert. */
+enum class Convert {
+    /** Only what this phone can't play. */
+    Needed,
+
+    /** The file as it is won't do (a sound track this phone can't play, a broken container), but its picture and sound may stay as they are. */
+    Container,
+
+    /** All of it: this phone couldn't decode it. */
+    All,
+}
+
+/** [subtitleIndex] is -1 for none: left out, the server would pick its own, and burn it in when it converts the picture. */
 fun playbackInfoRequest(
     userId: String,
     caps: DeviceCaps,
@@ -109,6 +141,7 @@ fun playbackInfoRequest(
     startTicks: Long,
     audioIndex: Int?,
     subtitleIndex: Int?,
+    convert: Convert = Convert.Needed,
 ): JsonObject = buildJsonObject {
     put("UserId", userId)
     mediaSourceId?.let { put("MediaSourceId", it) }
@@ -117,32 +150,89 @@ fun playbackInfoRequest(
     subtitleIndex?.let { put("SubtitleStreamIndex", it) }
     put("IsPlayback", true)
     put("AutoOpenLiveStream", true)
-    put("EnableDirectPlay", true)
-    put("EnableDirectStream", true)
+    put("EnableDirectPlay", convert == Convert.Needed)
+    put("EnableDirectStream", convert != Convert.All)
     put("EnableTranscoding", true)
-    put("AllowVideoStreamCopy", true)
-    put("AllowAudioStreamCopy", true)
+    put("AllowVideoStreamCopy", convert != Convert.All)
+    put("AllowAudioStreamCopy", convert != Convert.All)
     put("MaxStreamingBitrate", caps.maxBitrate)
     putJsonObject("DeviceProfile") { deviceProfile(caps).forEach { (k, v) -> put(k, v) } }
 }
 
-/** Per-show audio and subtitle choices, reused for the show's other episodes (STANDARDS §8). */
+/**
+ * Per-show audio and subtitle choices, reused for the show's other episodes (STANDARDS §8): the
+ * language first, then what tells its tracks apart. The same rules as electron/tracks.ts.
+ */
 @Serializable
-data class TrackMemory(val audioLanguage: String? = null, val subtitleLanguage: String? = null, val subtitlesOff: Boolean = false)
+data class TrackMemory(
+    val audioLanguage: String? = null,
+    val subtitleLanguage: String? = null,
+    val subtitlesOff: Boolean = false,
+    val audioTitle: String? = null,
+    val subtitleTitle: String? = null,
+    val subtitleCodec: String? = null,
+    val subtitleForced: Boolean = false,
+) {
+    /** With the audio track at [index] as the show's choice. */
+    fun withAudio(streams: List<MediaStream>, index: Int?): TrackMemory {
+        val s = streams.firstOrNull { it.type == "Audio" && it.index == index } ?: return this
+        return copy(audioLanguage = langKey(s.language), audioTitle = s.title)
+    }
+
+    /** With the subtitle track at [index] as the show's choice; -1 is off. */
+    fun withSubtitle(streams: List<MediaStream>, index: Int): TrackMemory {
+        if (index < 0) return copy(subtitlesOff = true)
+        val s = streams.firstOrNull { it.type == "Subtitle" && it.index == index } ?: return this
+        return copy(subtitlesOff = false, subtitleLanguage = langKey(s.language), subtitleTitle = s.title, subtitleCodec = s.codec, subtitleForced = s.isForced == true)
+    }
+}
 
 fun pickAudio(streams: List<MediaStream>, memory: TrackMemory?): Int? {
-    val lang = memory?.audioLanguage ?: return null
-    return streams.firstOrNull { it.type == "Audio" && it.language.equals(lang, ignoreCase = true) }?.index
+    val lang = langKey(memory?.audioLanguage ?: return null)
+    val same = streams.filter { it.type == "Audio" && langKey(it.language) == lang }
+    return (same.firstOrNull { memory.audioTitle != null && it.title == memory.audioTitle } ?: same.firstOrNull())?.index
+}
+
+/** Tracks where someone talks over the film: its makers, or a voice that describes the picture. */
+private val TALKED_OVER = Regex("comment|descri|narrat", RegexOption.IGNORE_CASE)
+
+/**
+ * The track to hear when the one at [index] isn't one this phone [plays]: the same sound in another
+ * form, so in the same language, and with the most channels. Null when the file has none.
+ */
+fun standIn(tracks: List<MediaStream>, index: Int?, plays: (MediaStream) -> Boolean): Int? {
+    val wanted = tracks.firstOrNull { it.index == index } ?: return null
+    return tracks
+        .filter { it !== wanted && langKey(it.language) == langKey(wanted.language) && !TALKED_OVER.containsMatchIn(it.title.orEmpty()) && plays(it) }
+        .maxByOrNull { it.channels ?: 0 }?.index
 }
 
 /** -1 = subtitles off. null = no remembered choice. */
 fun pickSubtitle(streams: List<MediaStream>, memory: TrackMemory?): Int? {
     if (memory == null) return null
     if (memory.subtitlesOff) return -1
-    val lang = memory.subtitleLanguage ?: return null
-    val subs = streams.filter { it.type == "Subtitle" && it.language.equals(lang, ignoreCase = true) }
-    return (subs.firstOrNull { it.isForced != true } ?: subs.firstOrNull())?.index
+    val lang = langKey(memory.subtitleLanguage ?: return null)
+    val same = streams.filter { it.type == "Subtitle" && langKey(it.language) == lang && (it.isForced == true) == memory.subtitleForced }
+    return (
+        same.firstOrNull { memory.subtitleTitle != null && it.title == memory.subtitleTitle }
+            ?: same.firstOrNull { memory.subtitleCodec != null && it.codec == memory.subtitleCodec }
+            ?: same.firstOrNull()
+        )?.index
 }
+
+/** A comparable language code: files carry two- and three-letter ones, and two spellings of the longer kind. Empty when unknown. */
+fun langKey(code: String?): String {
+    val c = code.orEmpty().trim().lowercase().split('-', '_')[0]
+    return if (c == "und") "" else SAME_LANGUAGE[c] ?: c
+}
+
+private val SAME_LANGUAGE = mapOf(
+    "en" to "eng", "ja" to "jpn", "zh" to "chi", "zho" to "chi", "fr" to "fre", "fra" to "fre", "de" to "ger", "deu" to "ger", "es" to "spa", "it" to "ita",
+    "ko" to "kor", "pt" to "por", "ru" to "rus", "nl" to "dut", "nld" to "dut", "cs" to "cze", "ces" to "cze", "el" to "gre", "ell" to "gre", "ms" to "may",
+    "msa" to "may", "ar" to "ara", "hi" to "hin", "sv" to "swe", "no" to "nor", "nb" to "nor", "nob" to "nor", "da" to "dan", "fi" to "fin", "pl" to "pol",
+    "tr" to "tur", "th" to "tha", "vi" to "vie", "id" to "ind", "he" to "heb", "hu" to "hun", "uk" to "ukr", "ro" to "rum", "ron" to "rum", "fa" to "per",
+    "fas" to "per", "sk" to "slo", "slk" to "slo", "is" to "ice", "isl" to "ice", "tl" to "tgl", "fil" to "tgl",
+)
 
 enum class PlayMethod(val wire: String) { DirectPlay("DirectPlay"), Transcode("Transcode") }
 
@@ -162,32 +252,7 @@ fun streamPlan(jf: Jellyfin, itemId: String, source: MediaSource, playSessionId:
     }
 }
 
-/** Intro to skip and where the credits start, in seconds. */
-data class Segments(val introStart: Double? = null, val introEnd: Double? = null, val outroStart: Double? = null)
-
-fun segmentsFrom(list: List<MediaSegment>): Segments {
-    val intro = list.firstOrNull { it.type == "Intro" }
-    val outro = list.firstOrNull { it.type == "Outro" }
-    return Segments(
-        intro?.let { it.startTicks.toDouble() / TICKS_PER_SECOND },
-        intro?.let { it.endTicks.toDouble() / TICKS_PER_SECOND },
-        outro?.let { it.startTicks.toDouble() / TICKS_PER_SECOND },
-    )
-}
-
-/** Which prompt the player shows at [position] seconds. */
-enum class Prompt { None, SkipIntro, UpNext }
-
-fun promptAt(position: Double, duration: Double, seg: Segments, hasNext: Boolean): Prompt {
-    if (seg.introStart != null && seg.introEnd != null && position >= seg.introStart && position < seg.introEnd - 1) return Prompt.SkipIntro
-    if (hasNext && duration > 0) {
-        val creditsAt = seg.outroStart ?: (duration - 30)
-        if (position >= creditsAt && position < duration) return Prompt.UpNext
-    }
-    return Prompt.None
-}
-
-/** The trickplay resolution closest to 320 px wide for this source. */
+/** Scrubbing thumbnails, in the resolution closest to 320 px wide. [sourceId] is the version they were made from. */
 data class Thumbs(val sourceId: String, val info: TrickplayInfo) {
     val perSheet: Int get() = (info.tileWidth * info.tileHeight).coerceAtLeast(1)
 
@@ -200,9 +265,10 @@ data class Thumbs(val sourceId: String, val info: TrickplayInfo) {
 }
 
 fun thumbsFor(item: Item, sourceId: String): Thumbs? {
-    val byWidth = item.trickplay[sourceId] ?: item.trickplay.values.firstOrNull() ?: return null
-    val best = byWidth.values.filter { it.thumbnailCount > 0 && it.tileWidth > 0 }.minByOrNull { kotlin.math.abs(it.width - 320) } ?: return null
-    return Thumbs(sourceId, best)
+    // Another version's pictures show the same moments, but they have to be asked for under its id.
+    val (source, byWidth) = item.trickplay.entries.firstOrNull { it.key == sourceId } ?: item.trickplay.entries.firstOrNull() ?: return null
+    val best = byWidth.values.filter { it.thumbnailCount > 0 && it.tileWidth > 0 && it.tileHeight > 0 }.minByOrNull { kotlin.math.abs(it.width - 320) } ?: return null
+    return Thumbs(source, best)
 }
 
 /** Title and the line under it in the player, e.g. "Show name" / "S1 · E2 · Pilot". */

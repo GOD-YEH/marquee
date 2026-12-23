@@ -1,24 +1,50 @@
 // Player settings sheet: subtitles, audio and video adjustments. Built from the
 // same few parts as the control bar (Slider, segmented control, switch, icon
 // buttons) so everything shares one look.
-import { useEffect, useMemo, useState, type ReactNode } from 'react';
+import { useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import type { OverlayState, PictureModeState, PlayerProp, TrackInfo, UpscalingState } from '../../electron/types';
-import { cmd, Slider, trackLabel } from './bits';
-import { installedSubFonts, SUB_FONTS, type SubFont } from './fonts';
+import { trackLabel } from '../../electron/names';
+import { cmd, Slider } from './bits';
+import { installedSubFonts, subFont, type SubFont } from './fonts';
 import { I, Ico } from './icons';
+import { Glide } from '../motion';
 
 export type Tab = 'subtitles' | 'audio' | 'video';
 
 const set = (prop: PlayerProp, value: number | string | boolean) => cmd({ type: 'set', prop, value });
 const reset = (...props: PlayerProp[]) => cmd({ type: 'reset', props });
 
-export default function SettingsPanel({ s, tab, setTab, onClose }: { s: OverlayState; tab: Tab; setTab: (t: Tab) => void; onClose: () => void }) {
+const TABS: [Tab, string][] = [
+  ['subtitles', 'Subtitles'],
+  ['audio', 'Audio'],
+  ['video', 'Video'],
+];
+
+export default function SettingsPanel({
+  s,
+  tab,
+  setTab,
+  onClose,
+  leaving,
+}: {
+  s: OverlayState;
+  tab: Tab;
+  setTab: (t: Tab) => void;
+  onClose: () => void;
+  /** Closing: it fades away before it's gone. */
+  leaving?: boolean;
+}) {
   // Drill-in page inside the sheet (like a settings app): currently only the font list.
   const [page, setPage] = useState<'main' | 'font'>('main');
   useEffect(() => setPage('main'), [tab]);
 
+  // What comes in slides from the side it's on: tabs lie side by side, and the font list is further in.
+  const place = TABS.findIndex(([t]) => t === tab) + (page === 'font' ? 10 : 0);
+  const was = useRef({ place, from: '' });
+  if (was.current.place !== place) was.current = { place, from: place > was.current.place ? 'from-right' : 'from-left' };
+
   return (
-    <div className="g sheet" data-glass="panel" onClick={(e) => e.stopPropagation()}>
+    <div className={`g sheet ${leaving ? 'leaving' : ''}`} data-glass="panel" onClick={(e) => e.stopPropagation()}>
       <div className="sheet-head">
         {page === 'font' ? (
           <>
@@ -28,22 +54,13 @@ export default function SettingsPanel({ s, tab, setTab, onClose }: { s: OverlayS
             <div className="sheet-title">Font</div>
           </>
         ) : (
-          <Seg
-            value={tab}
-            options={[
-              ['subtitles', 'Subtitles'],
-              ['audio', 'Audio'],
-              ['video', 'Video'],
-            ]}
-            onChange={(t) => setTab(t as Tab)}
-            stretch
-          />
+          <Seg value={tab} options={TABS} onChange={(t) => setTab(t as Tab)} stretch />
         )}
         <button className="ib sm" onClick={onClose} title="Close">
           <Ico svg={I.dismiss} size={16} />
         </button>
       </div>
-      <div className="sheet-body">
+      <div key={place} className={`sheet-body ${was.current.from}`}>
         {page === 'font' && <FontPicker current={String(s.props['sub-font'])} onPick={(f) => set('sub-font', f.family)} />}
         {page === 'main' && tab === 'subtitles' && <Subtitles s={s} onFont={() => setPage('font')} />}
         {page === 'main' && tab === 'audio' && <Audio s={s} />}
@@ -55,10 +72,17 @@ export default function SettingsPanel({ s, tab, setTab, onClose }: { s: OverlayS
 
 // ---------------- Tabs ----------------
 
+const SUB_COLORS = [
+  ['FFFFFF', 'White'],
+  ['FFE14D', 'Yellow'],
+  ['A8E6FF', 'Light blue'],
+  ['BDBDBD', 'Gray'],
+];
+
 function Subtitles({ s, onFont }: { s: OverlayState; onFont: () => void }) {
   const p = s.props;
   const color = String(p['sub-color']).replace('#', '').slice(-6).toUpperCase();
-  const font = SUB_FONTS.find((x) => x.family === p['sub-font']);
+  const font = subFont(String(p['sub-font']));
   return (
     <>
       <Section title="Track">
@@ -70,7 +94,7 @@ function Subtitles({ s, onFont }: { s: OverlayState; onFont: () => void }) {
             <span>Font</span>
           </div>
           <span className="row-value" style={font?.css}>
-            {String(p['sub-font']) || 'Default'}
+            {font?.label ?? (String(p['sub-font']) || 'Default')}
           </span>
           <Ico svg={I.chevronRight} size={16} />
         </button>
@@ -85,8 +109,8 @@ function Subtitles({ s, onFont }: { s: OverlayState; onFont: () => void }) {
       <Section title="Style" onReset={() => reset('sub-color', 'sub-border-style', 'sub-border-size', 'sub-shadow-offset', 'sub-pos')}>
         <Row label="Color">
           <div className="swatches">
-            {['FFFFFF', 'FFE14D', 'A8E6FF', 'BDBDBD'].map((c) => (
-              <button key={c} className={`swatch ${color === c ? 'on' : ''}`} style={{ background: `#${c}` }} onClick={() => set('sub-color', `#${c}`)} aria-label={`#${c}`} aria-pressed={color === c} />
+            {SUB_COLORS.map(([c, name]) => (
+              <button key={c} className={`swatch ${color === c ? 'on' : ''}`} style={{ background: `#${c}` }} onClick={() => set('sub-color', `#${c}`)} title={name} aria-label={name} aria-pressed={color === c} />
             ))}
           </div>
         </Row>
@@ -133,7 +157,7 @@ function FontPicker({ current, onPick }: { current: string; onPick: (f: SubFont)
                 <button key={sf.family} className={`opt ${current === sf.family ? 'on' : ''}`} onClick={() => onPick(sf)} aria-pressed={current === sf.family}>
                   <span className="opt-check">{current === sf.family && <Ico svg={I.checkmark} size={16} />}</span>
                   <span className="opt-main font-name" style={sf.css}>
-                    {sf.family}
+                    {sf.label ?? sf.family}
                   </span>
                   <span className="opt-sample" style={sf.css}>
                     {sf.sample}
@@ -194,7 +218,7 @@ function upscalingHint(u: UpscalingState): string {
 function pictureModeHint(m: PictureModeState): string {
   if (m.blocked === 'hdr') return 'HDR video is shown as it is';
   if (m.blocked) return 'Not available for this video';
-  if (m.mode === 'vivid') return 'Richer colour, like Infuse on a wide-colour screen';
+  if (m.mode === 'vivid') return 'Richer color';
   if (m.mode === 'cinema') return 'Deeper shadows and midtones, like a TV’s movie mode';
   return 'The video as it was made';
 }
@@ -244,7 +268,7 @@ function Video({ s }: { s: OverlayState }) {
       </Section>
       <Section title="Processing">
         {!hidden(s, 'deband') && (
-          <Row label="Deband" hint="Smooths colour banding">
+          <Row label="Deband" hint="Smooths bands in skies and shadows">
             <Switch label="Deband" on={!!p.deband} onChange={(v) => set('deband', v)} />
           </Row>
         )}
@@ -259,9 +283,7 @@ function Video({ s }: { s: OverlayState }) {
           </Row>
         )}
         <Row label="Statistics">
-          <button className="chip" onClick={() => cmd({ type: 'stats' })}>
-            Show
-          </button>
+          <Switch label="Statistics" on={!!s.stats} onChange={() => cmd({ type: 'stats' })} />
         </Row>
       </Section>
     </>
@@ -329,12 +351,12 @@ function Stepper({ label, value, step, text, onChange }: { label: string; value:
   return (
     <Row label={label}>
       <div className="stepper">
-        <button className="ib sm" onClick={() => go(-step)} aria-label="Less">
-          −
+        <button className="ib sm" onClick={() => go(-step)} aria-label={`Less ${label.toLowerCase()}`}>
+          <Ico svg={I.subtract} size={16} />
         </button>
         <span>{text(v)}</span>
-        <button className="ib sm" onClick={() => go(step)} aria-label="More">
-          +
+        <button className="ib sm" onClick={() => go(step)} aria-label={`More ${label.toLowerCase()}`}>
+          <Ico svg={I.add} size={16} />
         </button>
       </div>
     </Row>
@@ -344,6 +366,7 @@ function Stepper({ label, value, step, text, onChange }: { label: string; value:
 function Seg({ value, options, onChange, stretch }: { value: string; options: [string, string][]; onChange: (v: string) => void; stretch?: boolean }) {
   return (
     <div className={`seg ${stretch ? 'stretch' : ''}`}>
+      <Glide on={value} />
       {options.map(([v, l]) => (
         <button key={v} className={value === v ? 'on' : ''} onClick={() => onChange(v)} aria-pressed={value === v}>
           {l}
@@ -368,8 +391,8 @@ function TrackList({ tracks, onPick, offOption }: { tracks: TrackInfo[]; onPick:
           <span className="opt-main">Off</span>
         </button>
       )}
-      {tracks.map((t) => {
-        const l = trackLabel(t);
+      {tracks.map((t, i) => {
+        const l = trackLabel(t, i + 1);
         return (
           <button key={t.id} className={`opt ${t.selected ? 'on' : ''}`} onClick={() => onPick(t.id)} aria-pressed={!!t.selected}>
             <span className="opt-check">{t.selected && <Ico svg={I.checkmark} size={16} />}</span>

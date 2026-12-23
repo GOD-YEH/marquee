@@ -27,7 +27,6 @@ data class Session(
 @Serializable
 data class UserData(
     @SerialName("PlaybackPositionTicks") val playbackPositionTicks: Long? = null,
-    @SerialName("PlayedPercentage") val playedPercentage: Double? = null,
     @SerialName("Played") val played: Boolean? = null,
     @SerialName("IsFavorite") val isFavorite: Boolean? = null,
     @SerialName("UnplayedItemCount") val unplayedItemCount: Int? = null,
@@ -45,19 +44,19 @@ data class MediaStream(
     @SerialName("IsExternal") val isExternal: Boolean? = null,
     @SerialName("IsDefault") val isDefault: Boolean? = null,
     @SerialName("IsForced") val isForced: Boolean? = null,
+    @SerialName("IsHearingImpaired") val isHearingImpaired: Boolean? = null,
     @SerialName("IsTextSubtitleStream") val isTextSubtitleStream: Boolean? = null,
     @SerialName("DeliveryMethod") val deliveryMethod: String? = null,
     @SerialName("DeliveryUrl") val deliveryUrl: String? = null,
     @SerialName("Width") val width: Int? = null,
     @SerialName("Height") val height: Int? = null,
+    @SerialName("BitDepth") val bitDepth: Int? = null,
     @SerialName("VideoRange") val videoRange: String? = null,
     @SerialName("VideoRangeType") val videoRangeType: String? = null,
     @SerialName("Channels") val channels: Int? = null,
     @SerialName("ChannelLayout") val channelLayout: String? = null,
     @SerialName("Profile") val profile: String? = null,
-) {
-    val label: String get() = displayTitle ?: title ?: language ?: codec?.uppercase() ?: "Track ${index + 1}"
-}
+)
 
 @Serializable
 data class MediaSource(
@@ -79,6 +78,8 @@ data class MediaSource(
     @SerialName("TranscodingSubProtocol") val transcodingSubProtocol: String? = null,
 ) {
     val audioStreams: List<MediaStream> get() = mediaStreams.filter { it.type == "Audio" }
+    /** The sound tracks inside the file, in its order. */
+    val fileAudio: List<MediaStream> get() = audioStreams.filter { it.isExternal != true }
     val subtitleStreams: List<MediaStream> get() = mediaStreams.filter { it.type == "Subtitle" }
     val videoStream: MediaStream? get() = mediaStreams.firstOrNull { it.type == "Video" }
 }
@@ -116,6 +117,8 @@ data class TrickplayInfo(
 data class Item(
     @SerialName("Id") val id: String = "",
     @SerialName("Name") val name: String = "",
+    /** The name it's sorted by, without "The" and the like. */
+    @SerialName("SortName") val sortName: String? = null,
     @SerialName("Type") val type: String = "",
     @SerialName("CollectionType") val collectionType: String? = null,
     @SerialName("Overview") val overview: String? = null,
@@ -132,6 +135,8 @@ data class Item(
     @SerialName("People") val people: List<Person> = emptyList(),
     @SerialName("ImageTags") val imageTags: Map<String, String> = emptyMap(),
     @SerialName("BackdropImageTags") val backdropImageTags: List<String> = emptyList(),
+    /** By kind of picture and its tag: a few letters that draw a soft version of it (BlurHash.kt). */
+    @SerialName("ImageBlurHashes") val imageBlurHashes: Map<String, Map<String, String>> = emptyMap(),
     @SerialName("ParentBackdropItemId") val parentBackdropItemId: String? = null,
     @SerialName("ParentBackdropImageTags") val parentBackdropImageTags: List<String> = emptyList(),
     @SerialName("ParentThumbItemId") val parentThumbItemId: String? = null,
@@ -151,6 +156,8 @@ data class Item(
     @SerialName("MediaSources") val mediaSources: List<MediaSource> = emptyList(),
     @SerialName("PrimaryImageAspectRatio") val primaryImageAspectRatio: Double? = null,
     @SerialName("Status") val status: String? = null,
+    /** A person's birthplace. */
+    @SerialName("ProductionLocations") val productionLocations: List<String> = emptyList(),
     @SerialName("Chapters") val chapters: List<Chapter> = emptyList(),
     @SerialName("Trickplay") val trickplay: Map<String, Map<String, TrickplayInfo>> = emptyMap(),
     /** Whether the server lets this account download the file (Jellyfin's download permission). */
@@ -180,6 +187,15 @@ data class PublicInfo(
     @SerialName("ServerName") val serverName: String = "",
     @SerialName("Version") val version: String = "",
     @SerialName("Id") val id: String = "",
+)
+
+/** Someone the server shows on its sign-in page (each person can be left off it). */
+@Serializable
+data class PublicUser(
+    @SerialName("Id") val id: String = "",
+    @SerialName("Name") val name: String = "",
+    @SerialName("HasPassword") val hasPassword: Boolean = true,
+    @SerialName("PrimaryImageTag") val primaryImageTag: String? = null,
 )
 
 @Serializable

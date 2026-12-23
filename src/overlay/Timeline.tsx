@@ -6,7 +6,8 @@
 //
 // When the server has made trickplay thumbnails, pointing at the bar or
 // dragging the knob shows a picture of that moment above the time.
-import { useEffect, useRef, useState } from 'react';
+import { useEffect, useImperativeHandle, useRef, useState, type Ref } from 'react';
+import { chapterAt } from '../../electron/playerInfo';
 import type { OverlayState, TrickplayView } from '../../electron/types';
 import { cmd, fmt } from './bits';
 
@@ -46,7 +47,16 @@ function useSheet(url: string | undefined, sheet: number | undefined) {
   return src && sizes[src] ? { src, ...sizes[src] } : undefined;
 }
 
-export default function Timeline({ s, onScrub }: { s: OverlayState; onScrub: (v: boolean) => void }) {
+/** Moving through the video from outside the bar: a finger dragged over the picture (touch.ts). Times are in seconds. */
+export interface Scrub {
+  now(): number;
+  to(t: number): void;
+  /** `go`: to where it was moved, rather than back to where the video is. */
+  end(go: boolean): void;
+}
+
+/** `visible`: whether the controls are showing; while they aren't, the bar doesn't follow the video. */
+export default function Timeline({ s, visible, onScrub, scrub }: { s: OverlayState; visible: boolean; onScrub: (v: boolean) => void; scrub: Ref<Scrub> }) {
   const trackRef = useRef<HTMLDivElement>(null);
   const fillRef = useRef<HTMLDivElement>(null);
   const knobRef = useRef<HTMLDivElement>(null);
@@ -93,27 +103,32 @@ export default function Timeline({ s, onScrub }: { s: OverlayState; onScrub: (v:
     L.running = running;
   }, [s.position, s.paused, s.buffering, s.loading, s.duration, s.props.speed]);
 
-  // Animation loop.
+  const draw = () => {
+    const L = live.current;
+    const d = L.duration || 1;
+    const pos = L.drag != null ? L.drag * d : estimate(performance.now());
+    const frac = Math.min(1, pos / d);
+    if (fillRef.current) fillRef.current.style.transform = `scaleX(${frac})`;
+    if (knobRef.current) knobRef.current.style.left = `${frac * 100}%`;
+    const whole = Math.floor(pos);
+    if (whole !== L.lastShown) {
+      L.lastShown = whole;
+      if (curRef.current) curRef.current.textContent = fmt(pos);
+      if (remRef.current) remRef.current.textContent = `-${fmt(Math.max(0, d - pos))}`;
+    }
+  };
+
+  // Every frame while the video runs and the bar is showing; otherwise once per change.
+  const running = !s.paused && !s.buffering && !s.loading;
   useEffect(() => {
-    let raf = 0;
-    const tick = () => {
-      const L = live.current;
-      const d = L.duration || 1;
-      const pos = L.drag != null ? L.drag * d : estimate(performance.now());
-      const frac = Math.min(1, pos / d);
-      if (fillRef.current) fillRef.current.style.transform = `scaleX(${frac})`;
-      if (knobRef.current) knobRef.current.style.left = `${frac * 100}%`;
-      const whole = Math.floor(pos);
-      if (whole !== L.lastShown) {
-        L.lastShown = whole;
-        if (curRef.current) curRef.current.textContent = fmt(pos);
-        if (remRef.current) remRef.current.textContent = `-${fmt(Math.max(0, d - pos))}`;
-      }
+    if (!visible || !running) return;
+    let raf = requestAnimationFrame(function tick() {
+      draw();
       raf = requestAnimationFrame(tick);
-    };
-    raf = requestAnimationFrame(tick);
+    });
     return () => cancelAnimationFrame(raf);
-  }, []);
+  }, [visible, running]);
+  useEffect(draw);
 
   const frac = (x: number) => {
     const r = trackRef.current!.getBoundingClientRect();
@@ -129,6 +144,27 @@ export default function Timeline({ s, onScrub }: { s: OverlayState; onScrub: (v:
     L.lastShown = -1;
   };
 
+  const dragTo = (f: number) => {
+    live.current.drag = f;
+    setDrag(f);
+  };
+  const endDrag = (go: boolean) => {
+    const L = live.current;
+    if (go && L.drag != null) seekTo(L.drag);
+    L.drag = null;
+    L.lastShown = -1;
+    setDrag(null);
+    onScrub(false);
+  };
+  useImperativeHandle(scrub, () => ({
+    now: () => estimate(performance.now()),
+    to: (t) => {
+      dragTo(Math.min(1, Math.max(0, t / (live.current.duration || 1))));
+      onScrub(true);
+    },
+    end: endDrag,
+  }));
+
   const d = s.duration || 1;
   const buffered = s.bufferedTo ? Math.min(1, s.bufferedTo / d) : 0;
   const tip = drag ?? hover;
@@ -138,6 +174,8 @@ export default function Timeline({ s, onScrub }: { s: OverlayState; onScrub: (v:
   const thumb = tp && tip != null && s.duration > 0 ? thumbAt(tp, tip * d) : undefined;
   const sheet = useSheet(tp?.url, thumb?.sheet);
   const preview = tp && thumb && sheet ? { tp, thumb, sheet, scale: PREVIEW_W / tp.width } : undefined;
+  // The chapter under the pointer, when the video names them.
+  const chapter = tip != null ? chapterAt(s, tip * d) : undefined;
   // Keep a preview inside the bar at both ends.
   let tipLeft = `${(tip ?? 0) * 100}%`;
   if (preview && tip != null && trackRef.current) {
@@ -173,24 +211,23 @@ export default function Timeline({ s, onScrub }: { s: OverlayState; onScrub: (v:
         onPointerMove={(e) => {
           const f = frac(e.clientX);
           setHover(f);
-          if (live.current.drag != null) {
-            live.current.drag = f;
-            setDrag(f);
-          }
+          if (live.current.drag != null) dragTo(f);
         }}
         onPointerLeave={() => setHover(null)}
         onPointerDown={(e) => {
+          if (e.button !== 0) return;
           (e.target as HTMLElement).setPointerCapture(e.pointerId);
-          const f = frac(e.clientX);
-          live.current.drag = f;
-          setDrag(f);
+          dragTo(frac(e.clientX));
           onScrub(true);
         }}
         onPointerUp={(e) => {
-          if (live.current.drag != null) seekTo(frac(e.clientX));
-          live.current.drag = null;
-          setDrag(null);
-          onScrub(false);
+          if (live.current.drag != null) live.current.drag = frac(e.clientX);
+          endDrag(true);
+        }}
+        // The system took the finger over (a notification, a gesture): the video stays where it was.
+        onPointerCancel={() => {
+          setHover(null);
+          endDrag(false);
         }}
       >
         <div className="tl-track">
@@ -202,7 +239,7 @@ export default function Timeline({ s, onScrub }: { s: OverlayState; onScrub: (v:
         </div>
         <div className="tl-knob" ref={knobRef} />
         {tip != null && (
-          <div className={`g solid tl-tip ${preview ? 'has-thumb' : ''}`} style={{ left: tipLeft }}>
+          <div className={`g solid tl-tip ${preview || chapter ? 'has-more' : ''}`} style={{ left: tipLeft }}>
             {preview && (
               <div
                 className="tl-thumb"
@@ -215,6 +252,7 @@ export default function Timeline({ s, onScrub }: { s: OverlayState; onScrub: (v:
                 }}
               />
             )}
+            {chapter && <div className="tl-chapter">{chapter}</div>}
             {fmt(tip * d)}
           </div>
         )}

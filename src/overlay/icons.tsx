@@ -22,6 +22,8 @@ import dismiss from '@fluentui/svg-icons/icons/dismiss_24_regular.svg?raw';
 import checkmark from '@fluentui/svg-icons/icons/checkmark_20_regular.svg?raw';
 import chevronLeft from '@fluentui/svg-icons/icons/chevron_left_20_regular.svg?raw';
 import chevronRight from '@fluentui/svg-icons/icons/chevron_right_16_regular.svg?raw';
+import add from '@fluentui/svg-icons/icons/add_16_regular.svg?raw';
+import subtract from '@fluentui/svg-icons/icons/subtract_16_regular.svg?raw';
 // The Mac app fills these, as Mac players do (speaker, gear and captions glyphs are solid there).
 import speaker0Mac from '@fluentui/svg-icons/icons/speaker_0_24_filled.svg?raw';
 import speaker1Mac from '@fluentui/svg-icons/icons/speaker_1_24_filled.svg?raw';
@@ -52,7 +54,19 @@ export const I = {
   checkmark,
   chevronLeft,
   chevronRight,
+  add,
+  subtract,
 };
+
+/** Two icons in one place, one turning into the other: `b` while `on`, else `a`. */
+export function Swap({ on, a, b, size = 20 }: { on: boolean; a: string; b: string; size?: number }) {
+  return (
+    <span className={`swap ${on ? 'on' : ''}`}>
+      <Ico svg={a} size={size} />
+      <Ico svg={b} size={size} />
+    </span>
+  );
+}
 
 export function Ico({ svg, size = 20 }: { svg: string; size?: number }) {
   return <span className="ico" style={{ width: size, height: size }} aria-hidden dangerouslySetInnerHTML={{ __html: svg }} />;

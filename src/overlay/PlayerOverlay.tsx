@@ -1,30 +1,65 @@
-import { useCallback, useEffect, useRef, useState } from 'react';
+import { useCallback, useEffect, useRef, useState, type CSSProperties } from 'react';
 import type { OverlayState } from '../../electron/types';
 import SettingsPanel, { type Tab } from './SettingsPanel';
-import Timeline from './Timeline';
-import { cmd, Slider, useGlassSync } from './bits';
-import { I, Ico } from './icons';
-import { IS_MAC_APP } from '../platform';
-import { actionFor, comboOf, playerKeys, type PlayerAction } from '../../electron/keys';
+import Timeline, { type Scrub } from './Timeline';
+import Artwork from './Artwork';
+import { cmd, fmt, Slider, useGlassSync } from './bits';
+import { usePictureTouch } from './touch';
+import { I, Ico, Swap } from './icons';
+import { useBackCloses } from '../back';
+import { useExit, useHeld } from '../motion';
+import { IN_PAGE_PLAYER, IS_MAC_APP, IS_WEB } from '../platform';
+import { actionFor, comboLabel, comboOf, FIXED_KEYS, HELD, playerKeys, type PlayerAction } from '../../electron/keys';
+import '../motion.css';
 import './overlay.css';
 
 /** Mac app on macOS 26+: these controls are in their own view over real Liquid Glass (electron/macControls.ts). */
 const NATIVE_GLASS = IS_MAC_APP && typeof document !== 'undefined' && document.documentElement.classList.contains('overlay-mode');
+const MAC = typeof document !== 'undefined' && document.documentElement.classList.contains('platform-mac');
 
+/** How long the controls stay after the pointer last moved. */
 const HIDE_AFTER = 2800;
+/** How long a short note over the video stays; a longer one stays as long as it takes to read. */
+const NOTE_MS = 1100;
+/** Seeks this close together count as one, and the note adds them up ("Forward 30 s"). */
+const ADD_UP_MS = 900;
+/** The spinner comes up only after a wait this long, so a quick seek doesn't flash it. */
+const WAIT_MS = 300;
+/** How long the parts that leave take to (overlay.css). */
+const LEAVE_MS = 160;
+/** How far into the bar's fade the subtitles come back down. */
+const LOWER_AFTER_MS = 240;
+
+/** A short note over the video. `side`: beside the finger that double-tapped there, else at the top. */
+interface Note {
+  text: string;
+  id: number;
+  side?: 'left' | 'right';
+}
+
+/** "30 s", "1 min", "1 min 10 s". */
+function span(sec: number) {
+  const m = Math.floor(sec / 60);
+  return [m && `${m} min`, (sec % 60 || !m) && `${sec % 60} s`].filter(Boolean).join(' ');
+}
 
 export default function PlayerOverlay() {
   const [s, setS] = useState<OverlayState | null>(null);
   const [active, setActive] = useState(true);
   const [panel, setPanel] = useState<Tab | null>(null);
   const [lastTab, setLastTab] = useState<Tab>('audio');
-  const [osd, setOsd] = useState<{ text: string; key: number } | null>(null);
+  const [note, setNote] = useState<Note | null>(null);
   const [scrubbing, setScrubbing] = useState(false);
   const rootRef = useRef<HTMLDivElement>(null);
   const hideTimer = useRef<number>();
   const clickTimer = useRef<number>();
-  /** Touch: whether the last press was a finger, the controls' visibility when it went down, and the last tap. */
-  const touch = useRef<{ on: boolean; wasVisible: boolean; last?: { t: number; x: number } }>({ on: false, wasVisible: false });
+  /** The last click on the picture has paused the video, or played it on. */
+  const clickToggled = useRef(false);
+  /** Whether the last press was a finger's (touch.ts has what that does). */
+  const finger = useRef(false);
+  const scrub = useRef<Scrub>(null);
+  /** Whether a mouse has moved over the player. A finger leaves things "hovered" where it last tapped, Play on the page before too. */
+  const mouse = useRef(false);
   const stateRef = useRef(s);
   stateRef.current = s;
   const panelRef = useRef(panel);
@@ -35,22 +70,51 @@ export default function PlayerOverlay() {
     return window.marquee.overlay.onState(setS);
   }, []);
 
-  useGlassSync(rootRef, !!s?.glass || NATIVE_GLASS);
+  useGlassSync(rootRef, !!s && (!!s.glass || NATIVE_GLASS));
 
   const poke = useCallback(() => {
     setActive(true);
     window.clearTimeout(hideTimer.current);
-    hideTimer.current = window.setTimeout(() => setActive(false), HIDE_AFTER);
+    const hide = () => {
+      // Not from under a pointer resting on them, or while the keyboard is on them.
+      const inUse = `${mouse.current ? '.bar:hover, .sheet:hover, .ov-close:hover, .ov-prompt:hover, ' : ''}.ov-dock :focus-visible`;
+      if (rootRef.current?.querySelector(inUse)) hideTimer.current = window.setTimeout(hide, HIDE_AFTER);
+      else setActive(false);
+    };
+    hideTimer.current = window.setTimeout(hide, HIDE_AFTER);
   }, []);
-  useEffect(() => poke(), [poke]);
+  useEffect(() => {
+    poke();
+    return () => window.clearTimeout(hideTimer.current);
+  }, [poke]);
 
   const wheelAcc = useRef(0);
-  const flash = useCallback((text: string) => setOsd({ text, key: Date.now() }), []);
+  const pinchAcc = useRef({ by: 0, at: 0 });
+  const flash = useCallback((text: string, side?: Note['side']) => setNote({ text, side, id: Date.now() }), []);
   useEffect(() => {
-    if (!osd) return;
-    const t = window.setTimeout(() => setOsd(null), 1200);
+    if (!note) return;
+    const t = window.setTimeout(() => setNote(null), NOTE_MS + Math.max(0, note.text.length - 20) * 60);
     return () => window.clearTimeout(t);
-  }, [osd]);
+  }, [note]);
+  // Something the player says by itself ("Skipped Intro"): shown once.
+  const notice = s?.notice;
+  useEffect(() => {
+    if (notice) flash(notice.text);
+  }, [notice?.id]); // eslint-disable-line react-hooks/exhaustive-deps
+
+  const seeks = useRef({ total: 0, at: 0 });
+  /** Seeks, and says how far in all while the presses keep coming. */
+  const seekBy = useCallback(
+    (by: number, side?: Note['side']) => {
+      cmd({ type: 'seek-rel', by });
+      const k = seeks.current;
+      const now = Date.now();
+      k.total = now - k.at < ADD_UP_MS && Math.sign(k.total) === Math.sign(by) ? k.total + by : by;
+      k.at = now;
+      flash(`${by < 0 ? 'Back' : 'Forward'} ${span(Math.abs(k.total))}`, side);
+    },
+    [flash],
+  );
 
   const openPanel = (tab: Tab | null) => {
     setPanel(tab);
@@ -58,10 +122,14 @@ export default function PlayerOverlay() {
   };
 
   // The player keys, with the user's changes from Settings > Player Keys (electron/keys.ts).
-  const keysRef = useRef(playerKeys());
+  const [keys, setKeys] = useState(() => playerKeys());
+  const keysRef = useRef(keys);
+  keysRef.current = keys;
   useEffect(() => {
-    window.marquee.settings.get().then((st) => (keysRef.current = playerKeys(st.playerKeys)));
+    window.marquee.settings.get().then((st) => setKeys(playerKeys(st.playerKeys)));
   }, []);
+  /** A tooltip with the key that does the same: "Mute (M)". */
+  const tip = (text: string, action: PlayerAction) => (keys[action][0] ? `${text} (${comboLabel(keys[action][0], MAC)})` : text);
 
   /** Runs a player action. Keys pressed in the controls and keys forwarded from mpv's window both end up here. */
   const run = useCallback(
@@ -71,17 +139,13 @@ export default function PlayerOverlay() {
         case 'play-pause':
           return cmd({ type: 'toggle-pause' });
         case 'back':
-        case 'back-long': {
-          const long = action === 'back-long';
-          cmd({ type: 'seek-rel', by: long ? -60 : -10 });
-          return flash(long ? 'Back 1 min' : 'Back 10 s');
-        }
+          return seekBy(-10);
+        case 'back-long':
+          return seekBy(-60);
         case 'forward':
-        case 'forward-long': {
-          const long = action === 'forward-long';
-          cmd({ type: 'seek-rel', by: long ? 60 : 10 });
-          return flash(long ? 'Forward 1 min' : 'Forward 10 s');
-        }
+          return seekBy(10);
+        case 'forward-long':
+          return seekBy(60);
         case 'volume-up':
           cmd({ type: 'volume-rel', by: 5 });
           return flash(`Volume ${Math.min(st?.maxVolume ?? 130, Math.round((st?.volume ?? 100) + 5))}%`);
@@ -106,8 +170,7 @@ export default function PlayerOverlay() {
         case 'stats':
           return cmd({ type: 'stats' });
         case 'confirm':
-          if (st?.prompt?.kind === 'intro') cmd({ type: 'skip-intro' });
-          else if (st?.prompt?.kind === 'next') cmd({ type: 'next' });
+          if (st?.prompt) cmd({ type: 'skip' });
           return;
         case 'next':
           return cmd({ type: 'next' });
@@ -115,21 +178,22 @@ export default function PlayerOverlay() {
           return cmd({ type: 'stop' });
       }
     },
-    [flash],
+    [flash, seekBy],
   );
 
-  /** Handles a key combo (electron/keys.ts). Returns whether it did something. */
+  /** Handles a key combo (electron/keys.ts). Returns whether it's one of the player's. `held`: it comes from a key that's still down. */
   const handleKey = useCallback(
-    (combo: string): boolean => {
+    (combo: string, held = false): boolean => {
       poke();
-      if (combo === 'MediaPlayPause') return (cmd({ type: 'toggle-pause' }), true);
+      const action = actionFor(combo, keysRef.current);
+      if (held && !(action && HELD.has(action))) return !!action || FIXED_KEYS.includes(combo);
+      if (combo === 'MediaPlayPause') return (cmd({ type: 'toggle-pause', mediaKey: true }), true);
       if (combo === 'Escape') {
         if (panelRef.current) setPanel(null);
         else if (stateRef.current?.fullscreen) cmd({ type: 'fullscreen' });
         else cmd({ type: 'stop' });
         return true;
       }
-      const action = actionFor(combo, keysRef.current);
       if (!action) return false;
       run(action);
       return true;
@@ -143,7 +207,7 @@ export default function PlayerOverlay() {
       const el = e.target as HTMLElement | null;
       if (el?.tagName === 'INPUT' && (el as HTMLInputElement).type !== 'range' && (el as HTMLInputElement).type !== 'checkbox') return;
       const combo = comboOf(e);
-      if (combo && handleKey(combo)) e.preventDefault();
+      if (combo && handleKey(combo, e.repeat)) e.preventDefault();
     };
     window.addEventListener('keydown', onKey);
     const off = window.marquee.overlay.onKey((k) => handleKey(k));
@@ -181,28 +245,102 @@ export default function PlayerOverlay() {
     };
   }, []);
 
+  // What leaves with an animation stays a moment after it's over.
+  const sheet = useExit(panel, LEAVE_MS);
+  useBackCloses(!!panel, () => setPanel(null));
+  const prompt = useExit(panel ? undefined : s?.prompt, LEAVE_MS);
+  // On its way out Up Next says what it did: by then the next episode has begun.
+  const left = useRef(0);
+  if (s?.prompt) left.current = s.duration - s.position;
+  const waiting = useHeld(!!s && (s.loading || s.buffering), WAIT_MS);
+  const wait = useExit(waiting ? { status: s?.status } : undefined, LEAVE_MS);
+  const osd = useExit(note, LEAVE_MS);
+
+  // The preview above the timeline is right where the lines are, and shows another moment: they step
+  // aside while it's dragged. A click there is over sooner than that.
+  useEffect(() => {
+    if (!scrubbing) return;
+    const wait = window.setTimeout(() => cmd({ type: 'sub-hide', on: true }), 150);
+    return () => {
+      clearTimeout(wait);
+      cmd({ type: 'sub-hide', on: false });
+    };
+  }, [scrubbing]);
+
   // Lift subtitles above the control bar while it's showing (like Infuse), back down when it hides.
+  const asking = panel ? undefined : s?.prompt?.kind;
   useEffect(() => {
     const apply = () => {
-      const bar = rootRef.current?.querySelector('.bar');
-      const pct = visible && bar ? ((window.innerHeight - bar.getBoundingClientRect().top + 12) / window.innerHeight) * 100 : 0;
+      const bar = rootRef.current?.querySelector<HTMLElement>('.bar');
+      const dock = bar?.parentElement;
+      // Where the bar rests, whatever its entrance is doing to it now.
+      let top = bar && dock ? dock.offsetTop + bar.offsetTop : 0;
+      // The skip button and the Up Next card sit right above the bar. Where one reaches in to where
+      // the lines are (a phone, a small window), they go above it.
+      const ask = asking && rootRef.current?.querySelector<HTMLElement>('.ov-prompt:not(.leaving)');
+      if (ask && ask.offsetLeft < window.innerWidth * 0.78) top = Math.min(top, ask.offsetTop);
+      const pct = visible && bar ? ((window.innerHeight - top + 12) / window.innerHeight) * 100 : 0;
       cmd({ type: 'sub-lift', pct: Math.round(pct * 10) / 10 });
     };
-    apply();
+    // Down again only once the bar has almost faded, or they'd fall through it.
+    const wait = visible ? undefined : window.setTimeout(apply, LOWER_AFTER_MS);
+    if (visible) apply();
     window.addEventListener('resize', apply);
-    return () => window.removeEventListener('resize', apply);
-  }, [visible]);
+    return () => {
+      clearTimeout(wait);
+      window.removeEventListener('resize', apply);
+    };
+  }, [visible, asking]);
+
+  const fill = !!s && s.props.panscan > 0;
+  const setFill = (on: boolean) => {
+    if (on === fill) return;
+    cmd({ type: 'set', prop: 'panscan', value: on ? 1 : 0 });
+    flash(on ? 'Fill screen' : 'Fit to screen');
+  };
+  const touch = usePictureTouch({
+    visible,
+    duration: s?.duration ?? 0,
+    sheet: !!panel,
+    scrub,
+    show: poke,
+    hide: () => {
+      window.clearTimeout(hideTimer.current);
+      setActive(false);
+    },
+    closeSheet: () => setPanel(null),
+    seek: (side) => seekBy(side === 'left' ? -10 : 10, side),
+    fullscreen: () => cmd({ type: 'fullscreen' }),
+    fill: setFill,
+  });
 
   if (!s) return null;
   const hasChapters = s.chapters.length > 1;
   const vol = s.muted ? 0 : Math.min(100, s.volume);
   const volIcon = vol === 0 ? I.speakerMute : vol < 34 ? I.speaker0 : vol < 67 ? I.speaker1 : I.speaker2;
-  const fill = s.props.panscan > 0;
 
   return (
     <div
       ref={rootRef}
-      className={`ov ${visible ? 'show' : 'idle'} ${s.glass ? 'glass-on' : ''} ${IS_MAC_APP ? 'mac' : ''} ${NATIVE_GLASS ? 'native-glass' : ''} ${IS_MAC_APP && !s.fullscreen ? 'mac-buttons' : ''}`}
+      className={[
+        'ov',
+        visible ? 'show' : 'idle',
+        s.opening && 'opening',
+        s.glass && 'glass-on',
+        s.glass && s.tracks.some((t) => t.type === 'sub' && t.selected) && 'subs-on',
+        IS_MAC_APP && 'mac',
+        NATIVE_GLASS && 'native-glass',
+        IS_MAC_APP && !s.fullscreen && 'mac-buttons',
+      ]
+        .filter(Boolean)
+        .join(' ')}
+      onPointerDownCapture={(e) => {
+        finger.current = e.pointerType === 'touch';
+        if (finger.current) mouse.current = false;
+      }}
+      onPointerMoveCapture={(e) => {
+        if (e.pointerType === 'mouse') mouse.current = true;
+      }}
       onMouseMove={poke}
       onMouseDown={poke}
       // A clicked button keeps focus, and its focus ring, until the next click; keyboard users
@@ -211,50 +349,41 @@ export default function PlayerOverlay() {
         const el = document.activeElement as HTMLElement | null;
         if (el?.tagName === 'BUTTON') el.blur();
       }}>
+      {!IN_PAGE_PLAYER && <Artwork s={s} />}
       <div
         className="ov-surface"
-        onPointerDown={(e) => {
-          touch.current.on = e.pointerType === 'touch';
-          touch.current.wasVisible = visible;
-        }}
-        onPointerUp={(e) => {
-          // Touch (STANDARDS §8): tap shows or hides the controls; double-tap the left or right
-          // third seeks 10 s, the middle toggles fullscreen.
-          if (e.pointerType !== 'touch') return;
-          const now = Date.now();
-          const rect = e.currentTarget.getBoundingClientRect();
-          const third = (e.clientX - rect.left) / rect.width;
-          const last = touch.current.last;
+        {...touch}
+        onClick={(e) => {
+          if (finger.current) return; // touch.ts
+          if (e.detail && e.detail % 2 === 0) return; // the second of two: onDoubleClick
           window.clearTimeout(clickTimer.current);
-          if (last && now - last.t < 300 && Math.abs(e.clientX - last.x) < 60) {
-            touch.current.last = undefined;
-            if (third < 1 / 3) (cmd({ type: 'seek-rel', by: -10 }), flash('Back 10 s'));
-            else if (third > 2 / 3) (cmd({ type: 'seek-rel', by: 10 }), flash('Forward 10 s'));
-            else cmd({ type: 'fullscreen' });
-            return;
-          }
-          touch.current.last = { t: now, x: e.clientX };
-          const wasVisible = touch.current.wasVisible;
-          clickTimer.current = window.setTimeout(() => {
-            if (panelRef.current) return setPanel(null);
-            if (wasVisible) {
-              window.clearTimeout(hideTimer.current);
-              setActive(false);
-            } else poke();
-          }, 300);
-        }}
-        onClick={() => {
-          if (touch.current.on) return; // handled on pointer up
+          clickToggled.current = false;
           if (panel) return setPanel(null);
-          window.clearTimeout(clickTimer.current);
-          clickTimer.current = window.setTimeout(() => cmd({ type: 'toggle-pause' }), 220);
+          clickTimer.current = window.setTimeout(() => {
+            clickToggled.current = true;
+            cmd({ type: 'toggle-pause' });
+          }, 220);
         }}
         onDoubleClick={() => {
-          if (touch.current.on) return;
+          if (finger.current) return;
           window.clearTimeout(clickTimer.current);
+          // A slow double click: its first half had already counted as a click of its own.
+          if (clickToggled.current) cmd({ type: 'toggle-pause' });
+          clickToggled.current = false;
           cmd({ type: 'fullscreen' });
         }}
         onWheel={(e) => {
+          // Two fingers spread or closed on a trackpad. In a browser that zooms the page.
+          if (e.ctrlKey) {
+            const k = pinchAcc.current;
+            const at = Date.now();
+            k.by = at - k.at < 300 ? k.by + e.deltaY : e.deltaY;
+            k.at = at;
+            if (IS_WEB || Math.abs(k.by) < 12) return;
+            setFill(k.by < 0);
+            k.by = 0;
+            return;
+          }
           poke();
           // A mouse wheel notch is about 100 units; a trackpad sends many tiny ones. Step once per
           // notch's worth so a trackpad swipe doesn't slam the volume to 0 or 130.
@@ -275,40 +404,38 @@ export default function PlayerOverlay() {
         <span>Close</span>
       </button>
 
-      {!s.loading && (
+      {s.title && (
         <div className="ov-info">
           <div className="ov-title">{s.title}</div>
           {s.subtitle && <div className="ov-sub">{s.subtitle}</div>}
         </div>
       )}
 
-      {(s.loading || s.buffering) && <div className="ov-spinner" />}
+      {wait.shown && (
+        <div className={`ov-wait ${wait.leaving ? 'leaving' : ''}`} role="status" aria-label={wait.shown.status || 'Loading'}>
+          <div className="ov-spinner" />
+          {wait.shown.status && <div className="ov-status">{wait.shown.status}</div>}
+        </div>
+      )}
 
-      {s.prompt && (
-        <div className="ov-prompt">
-          {s.prompt.kind === 'intro' ? (
-            <button className="g prompt" data-glass onClick={() => cmd({ type: 'skip-intro' })}>
-              Skip Intro
+      {prompt.shown && (
+        <div className={`ov-prompt ${prompt.leaving ? 'leaving' : ''}`}>
+          {prompt.shown.kind === 'skip' ? (
+            <button className="g prompt" data-glass onClick={() => cmd({ type: 'skip' })}>
+              {prompt.shown.label}
             </button>
           ) : (
-            <button className="g upnext" data-glass onClick={() => cmd({ type: 'next' })}>
-              {s.prompt.image && <img src={s.prompt.image} alt="" />}
-              <div className="upnext-text">
-                <div className="upnext-label">Up Next</div>
-                <div className="upnext-title">{s.prompt.title}</div>
-                <div className="upnext-code">{s.prompt.code}</div>
-              </div>
-            </button>
+            <UpNext next={prompt.shown} left={left.current} />
           )}
         </div>
       )}
 
       <div className="ov-dock">
-        {panel && <SettingsPanel s={s} tab={panel} setTab={openPanel} onClose={() => setPanel(null)} />}
+        {sheet.shown && <SettingsPanel s={s} tab={sheet.shown} setTab={openPanel} onClose={() => setPanel(null)} leaving={sheet.leaving} />}
         <div className="g bar" data-glass>
           <div className="bar-row">
             <div className="bar-side left">
-              <button className="ib" onClick={() => cmd({ type: 'toggle-mute' })} title="Mute (M)" aria-pressed={s.muted}>
+              <button className="ib" onClick={() => cmd({ type: 'toggle-mute' })} title={tip('Mute', 'mute')} aria-pressed={s.muted}>
                 <Ico svg={volIcon} />
               </button>
               <Slider className="vol" label="Volume" valueText={(v) => `${Math.round(v)}%`} value={vol} min={0} max={100} onChange={(v) => cmd({ type: 'volume', value: v })} />
@@ -317,20 +444,20 @@ export default function PlayerOverlay() {
               <button className="ib" onClick={() => cmd({ type: 'chapter', by: -1 })} title={hasChapters ? 'Previous chapter' : 'Restart'}>
                 <Ico svg={I.previous} />
               </button>
-              <button className="ib" onClick={() => (cmd({ type: 'seek-rel', by: -10 }), flash('Back 10 s'))} title="Back 10 s (←)">
+              <button className="ib" onClick={() => seekBy(-10)} title={tip('Back 10 s', 'back')}>
                 <Ico svg={I.back10} size={22} />
               </button>
-              <button className="ib lg" onClick={() => cmd({ type: 'toggle-pause' })} title="Play/Pause (Space)">
-                <Ico svg={s.paused ? I.play : I.pause} size={28} />
+              <button className="ib lg" onClick={() => cmd({ type: 'toggle-pause' })} title={tip(s.paused ? 'Play' : 'Pause', 'play-pause')}>
+                <Swap on={s.paused} a={I.pause} b={I.play} size={28} />
               </button>
-              <button className="ib" onClick={() => (cmd({ type: 'seek-rel', by: 10 }), flash('Forward 10 s'))} title="Forward 10 s (→)">
+              <button className="ib" onClick={() => seekBy(10)} title={tip('Forward 10 s', 'forward')}>
                 <Ico svg={I.forward10} size={22} />
               </button>
               <button
                 className="ib"
                 disabled={!s.hasNext && !hasChapters}
                 onClick={() => (s.hasNext ? cmd({ type: 'next' }) : cmd({ type: 'chapter', by: 1 }))}
-                title={s.hasNext ? 'Next episode (N)' : 'Next chapter'}
+                title={s.hasNext ? tip('Next episode', 'next') : 'Next chapter'}
               >
                 <Ico svg={I.next} />
               </button>
@@ -344,21 +471,18 @@ export default function PlayerOverlay() {
               </button>
               <button
                 className={`ib ${fill ? 'on' : ''}`}
-                onClick={() => {
-                  cmd({ type: 'set', prop: 'panscan', value: fill ? 0 : 1 });
-                  flash(fill ? 'Fit to screen' : 'Fill screen');
-                }}
+                onClick={() => setFill(!fill)}
                 title="Fill screen"
                 aria-pressed={fill}
               >
-                <Ico svg={fill ? I.scaleFill : I.scaleFit} />
+                <Swap on={fill} a={I.scaleFit} b={I.scaleFill} />
               </button>
-              <button className="ib" onClick={() => cmd({ type: 'fullscreen' })} title="Fullscreen (F)" aria-pressed={s.fullscreen}>
-                <Ico svg={s.fullscreen ? I.exitFullscreen : I.fullscreen} />
+              <button className="ib" onClick={() => cmd({ type: 'fullscreen' })} title={tip('Fullscreen', 'fullscreen')} aria-pressed={s.fullscreen}>
+                <Swap on={s.fullscreen} a={I.fullscreen} b={I.exitFullscreen} />
               </button>
             </div>
           </div>
-          <Timeline s={s} onScrub={setScrubbing} />
+          <Timeline s={s} visible={visible} onScrub={setScrubbing} scrub={scrub} />
         </div>
       </div>
 
@@ -370,11 +494,39 @@ export default function PlayerOverlay() {
         </div>
       )}
 
-      {osd && (
-        <div key={osd.key} className="g solid ov-osd">
-          {osd.text}
+      {osd.shown && (
+        <div key={osd.shown.side ?? 'top'} className={`g solid ov-osd ${osd.shown.side ?? ''} ${osd.leaving ? 'leaving' : ''}`} role="status">
+          {osd.shown.side && <Ico svg={osd.shown.side === 'left' ? I.back10 : I.forward10} size={26} />}
+          <span key={osd.shown.id}>{osd.shown.text}</span>
         </div>
       )}
+    </div>
+  );
+}
+
+/** The next episode: play it now, or stay with this one. Counts down when it's going to play by itself. */
+function UpNext({ next, left }: { next: Extract<OverlayState['prompt'], { kind: 'next' }>; left: number }) {
+  // How long was left when the card appeared: the line under it runs from there to the end.
+  const from = useRef(left);
+  if (left > from.current) from.current = left;
+  const f = from.current > 0 ? Math.min(1, Math.max(0, 1 - left / from.current)) : 1;
+  return (
+    <div className="g upnext" data-glass>
+      <button className="upnext-play" onClick={() => cmd({ type: 'next' })} title="Play the next episode">
+        {next.image && <img src={next.image} alt="" />}
+        <span className="upnext-text">
+          <span className="upnext-label">
+            Up Next
+            {next.auto && left > 0 && <span className="upnext-in">{fmt(Math.ceil(left))}</span>}
+          </span>
+          <span className="upnext-title">{next.title}</span>
+          <span className="upnext-code">{next.code}</span>
+        </span>
+      </button>
+      <button className="ib sm" onClick={() => cmd({ type: 'stay' })} title="Cancel Up Next">
+        <Ico svg={I.dismiss} size={14} />
+      </button>
+      {next.auto && <span className="upnext-line" style={{ '--f': f } as CSSProperties} />}
     </div>
   );
 }

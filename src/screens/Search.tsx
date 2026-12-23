@@ -1,10 +1,12 @@
 import { useEffect, useRef, useState } from 'react';
 import type { Item } from '../api/jellyfin';
-import { useApp } from '../ctx';
+import { useApp, useRefreshWhenShown, useTitle } from '../ctx';
 import ErrorBox from '../components/ErrorBox';
 import Row from '../components/Row';
-import { CloseIcon, SearchIcon } from '../components/Icons';
+import { SkeletonRow } from '../components/Skeleton';
+import { ClockIcon, CloseIcon, SearchIcon } from '../components/Icons';
 import { IS_WEB } from '../platform';
+import { clearSearches, recentSearches, rememberSearch } from '../recent';
 import { searchTermFromUrl, setSearchTermInUrl } from '../web/routes';
 import Empty from '../components/Empty';
 
@@ -16,53 +18,73 @@ const GROUPS: { type: string; title: string; variant: 'poster' | 'landscape' }[]
   { type: 'Person', title: 'People', variant: 'poster' },
 ];
 
-let lastTerm = '';
+/** How long typing rests before it's searched for. */
+const REST_MS = 250;
+
+/** One letter finds half the library; one Chinese or Japanese character is a word. */
+const enough = (q: string) => q.length >= 2 || /[^\u0000-\u024f]/.test(q);
+
+/** The last search of this session, to pick up from. */
+let last = { user: '', term: '' };
+
+/** Puts the keyboard in the search field once it's on screen, with what's in it selected. */
+export function focusSearch(until = performance.now() + 700) {
+  const el = document.querySelector<HTMLInputElement>('main:not([hidden]) .search-box input');
+  if (el) {
+    el.focus();
+    el.select();
+  } else if (performance.now() < until) requestAnimationFrame(() => focusSearch(until));
+}
 
 export default function Search() {
-  const { jf, refreshKey } = useApp();
+  const { jf } = useApp();
   // Web: /search?q=… opens with that search; otherwise pick up where the last search left off.
-  const [term, setTerm] = useState(() => (IS_WEB && searchTermFromUrl()) || lastTerm);
-  const [results, setResults] = useState<Item[] | null>(null);
-  const [loading, setLoading] = useState(false);
+  const [term, setTerm] = useState(() => (IS_WEB && searchTermFromUrl()) || (last.user === jf.s.userId ? last.term : ''));
+  /** What was found, and for which words: it stays, dimmed, while the next search is on its way. */
+  const [found, setFound] = useState<{ q: string; items: Item[] }>();
   const [failed, setFailed] = useState('');
   const [attempt, setAttempt] = useState(0);
-  const seq = useRef(0);
+  const [recent, setRecent] = useState(() => recentSearches(jf.s.userId));
   const input = useRef<HTMLInputElement>(null);
+  const q = term.trim();
+  const searching = enough(q) && !failed && found?.q !== q;
+  useTitle('Search');
 
   useEffect(() => {
-    lastTerm = term;
+    last = { user: jf.s.userId, term };
     if (IS_WEB) setSearchTermInUrl(term);
-    const q = term.trim();
-    if (q.length < 2) {
-      // Also retire a search still on its way, so its results can't show up under a shorter term.
-      seq.current++;
-      setResults(null);
-      setFailed('');
-      setLoading(false);
-      return;
-    }
-    const n = ++seq.current;
-    setLoading(true);
-    const t = setTimeout(async () => {
+  }, [jf, term]);
+
+  useEffect(() => {
+    setFailed('');
+    if (!enough(q)) return setFound(undefined);
+    let alive = true;
+    const t = window.setTimeout(async () => {
       try {
         const [items, people] = await Promise.all([jf.search(q, 60), jf.searchPeople(q).catch(() => ({ Items: [] as Item[] }))]);
-        if (n === seq.current) {
-          setResults([...items.Items, ...people.Items.map((p) => ({ ...p, Type: 'Person' }))]);
-          setFailed('');
-        }
+        if (alive) setFound({ q, items: [...items.Items, ...people.Items.map((p) => ({ ...p, Type: 'Person' }))] });
       } catch (e: any) {
-        // Don't call a failed search "no results": say it failed and offer to try again.
-        if (n === seq.current) {
-          setResults(null);
-          setFailed(e?.message || String(e));
-        }
-      } finally {
-        if (n === seq.current) setLoading(false);
+        // A failed search isn't "no results": say it failed and offer to try again.
+        if (!alive) return;
+        setFailed(e?.message || String(e));
+        setFound(undefined);
       }
-    }, 300);
-    return () => clearTimeout(t);
-    // refreshKey: re-run after watched/favourite changes so badges stay true.
-  }, [term, jf, refreshKey, attempt]);
+    }, REST_MS);
+    return () => {
+      alive = false;
+      window.clearTimeout(t);
+    };
+  }, [q, jf, attempt]);
+
+  // The server is back: a search that failed is tried again by itself.
+  const refresh = useRefreshWhenShown();
+  const waiting = !!failed || searching;
+  const seen = useRef(refresh);
+  useEffect(() => {
+    if (seen.current === refresh) return;
+    seen.current = refresh;
+    if (waiting) setAttempt((n) => n + 1);
+  }, [refresh, waiting]);
 
   return (
     <div className="page search">
@@ -75,12 +97,27 @@ export default function Search() {
           ref={input}
           autoFocus
           type="search"
+          enterKeyHint="search"
+          autoComplete="off"
+          autoCorrect="off"
+          spellCheck={false}
           aria-label="Search your library"
           placeholder="Movies, shows, episodes, people…"
           value={term}
           onChange={(e) => setTerm(e.target.value)}
+          onKeyDown={(e) => {
+            // Done typing on a phone: put the keyboard away to see what was found.
+            if (e.key === 'Enter' && matchMedia('(pointer: coarse)').matches) e.currentTarget.blur();
+            else if (e.key === 'ArrowDown') {
+              const first = document.querySelector<HTMLElement>('main:not([hidden]) .card');
+              if (first) {
+                e.preventDefault();
+                first.focus();
+              }
+            }
+          }}
         />
-        {loading && <div className="spinner small" role="status" aria-label="Searching" />}
+        <div className={`spinner small ${searching ? '' : 'none'}`} role="status" aria-label={searching ? 'Searching' : ''} />
         {term && (
           <button
             className="icon-btn"
@@ -95,17 +132,49 @@ export default function Search() {
           </button>
         )}
       </div>
-      {failed && term.trim().length >= 2 && (
-        <ErrorBox title="Search didn't work." detail={failed} onRetry={() => setAttempt((a) => a + 1)} />
-      )}
-      {!results && term.trim().length < 2 && <Empty icon={<SearchIcon size={28} />} title="Search your library" text="Find movies, shows, episodes and people." />}
-      {results && results.length === 0 && !loading && (
-        <Empty icon={<SearchIcon size={28} />} title="No results" text={`Nothing matches “${term.trim()}”. Check the spelling, or try fewer words.`} />
-      )}
-      {results &&
-        GROUPS.map((g) => (
-          <Row key={g.type} title={g.title} items={results.filter((r) => r.Type === g.type)} variant={g.variant} />
+      {failed && <ErrorBox title="Search didn’t work." detail={failed} onRetry={() => setAttempt((a) => a + 1)} />}
+      {!enough(q) &&
+        (recent.length ? (
+          <section className="recent">
+            <div className="row-head">
+              <h2>Recent Searches</h2>
+              <button
+                className="btn link small"
+                onClick={() => {
+                  clearSearches();
+                  setRecent([]);
+                }}
+              >
+                Clear
+              </button>
+            </div>
+            <div className="chips">
+              {recent.map((r) => (
+                <button key={r} className="chip" onClick={() => setTerm(r)}>
+                  <ClockIcon size={16} /> {r}
+                </button>
+              ))}
+            </div>
+          </section>
+        ) : (
+          <Empty icon={<SearchIcon size={28} />} title="Search your library" text="Find movies, shows, episodes and people." />
         ))}
+      {searching && !found && <SkeletonRow />}
+      {found && found.items.length === 0 && (
+        <Empty icon={<SearchIcon size={28} />} title="No results" text={`Nothing matches “${found.q}”. Check the spelling, or try fewer words.`} />
+      )}
+      {found && (
+        // Opening something is what makes a search worth remembering.
+        <div
+          className={`waits ${searching ? 'stale' : ''}`}
+          onClickCapture={() => rememberSearch(jf.s.userId, found.q)}
+          onKeyDownCapture={(e) => e.key === 'Enter' && rememberSearch(jf.s.userId, found.q)}
+        >
+          {GROUPS.map((g) => (
+            <Row key={g.type} title={g.title} items={found.items.filter((r) => r.Type === g.type)} variant={g.variant} />
+          ))}
+        </div>
+      )}
     </div>
   );
 }

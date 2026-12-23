@@ -1,209 +1,206 @@
 package io.github.godyeh.marquee.player
 
-import androidx.compose.runtime.LaunchedEffect
-import androidx.compose.ui.graphics.Color
-import androidx.compose.foundation.background
-import io.github.godyeh.marquee.ui.theme.MqMotion
-import androidx.compose.ui.graphics.graphicsLayer
-import androidx.compose.ui.Modifier
-import androidx.compose.runtime.getValue
-import androidx.compose.foundation.layout.fillMaxSize
-import androidx.compose.foundation.layout.Box
-import androidx.compose.animation.core.tween
-import androidx.compose.animation.core.animateFloatAsState
-import android.content.pm.ActivityInfo
-import io.github.godyeh.marquee.R
+import android.annotation.SuppressLint
+import android.app.PendingIntent
 import android.app.PictureInPictureParams
+import android.app.PictureInPictureUiState
+import android.app.RemoteAction
+import android.content.BroadcastReceiver
 import android.content.ComponentName
 import android.content.Context
 import android.content.Intent
+import android.content.IntentFilter
+import android.content.pm.ActivityInfo
+import android.content.pm.PackageManager
 import android.content.res.Configuration
-import android.media.AudioManager
+import android.graphics.Rect
+import android.graphics.drawable.Icon
 import android.os.Build
 import android.os.Bundle
 import android.util.Rational
+import android.view.InputDevice
 import android.view.KeyEvent
 import android.view.WindowManager
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
 import androidx.activity.viewModels
+import androidx.annotation.RequiresApi
+import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.foundation.background
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.snapshotFlow
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.graphicsLayer
+import androidx.core.content.ContextCompat
 import androidx.core.view.WindowCompat
 import androidx.core.view.WindowInsetsCompat
 import androidx.core.view.WindowInsetsControllerCompat
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.lifecycleScope
 import androidx.media3.session.MediaController
 import androidx.media3.session.SessionToken
 import com.google.common.util.concurrent.ListenableFuture
+import io.github.godyeh.marquee.R
 import io.github.godyeh.marquee.graph
 import io.github.godyeh.marquee.ui.theme.MarqueeTheme
+import io.github.godyeh.marquee.ui.theme.MqMotion
+import kotlin.math.roundToInt
+import kotlinx.coroutines.launch
 
-/** Full-screen player (§8). Landscape, immersive, picture-in-picture when you leave while playing. */
+/**
+ * The window round the player (§8). It opens over the app and closes back to it, turns a phone
+ * sideways for the video, carries on in a small window when you leave, and knows the keys.
+ */
 class PlayerActivity : ComponentActivity() {
     private val model: PlayerModel by viewModels()
+    private val levels by lazy { PhoneLevels(this) }
     private var controller: ListenableFuture<MediaController>? = null
+
     private val inPip = mutableStateOf(false)
-    private val audio by lazy { getSystemService(Context.AUDIO_SERVICE) as AudioManager }
+
+    /** The phone has turned, or isn't going to: the controls can come. */
+    private val settled = mutableStateOf(false)
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
-        // Opening grows in over the app, closing shrinks away from it (§8), on every Android version.
+        // Opening grows in over the app, closing shrinks away from it, on every Android version.
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.UPSIDE_DOWN_CAKE) {
             overrideActivityTransition(OVERRIDE_TRANSITION_OPEN, R.anim.player_open, R.anim.stay)
             overrideActivityTransition(OVERRIDE_TRANSITION_CLOSE, R.anim.stay, R.anim.player_close)
         }
+        val request = PlayRequest.from(intent)
+        if (request == null || savedInstanceState != null && !model.opened) return leave()
+        if (!model.opened) model.start(request)
+
         WindowCompat.setDecorFitsSystemWindows(window, false)
-        WindowCompat.getInsetsController(window, window.decorView).apply {
-            hide(WindowInsetsCompat.Type.systemBars())
-            systemBarsBehavior = WindowInsetsControllerCompat.BEHAVIOR_SHOW_TRANSIENT_BARS_BY_SWIPE
-        }
+        hideBars()
         window.attributes = window.attributes.apply {
             if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) layoutInDisplayCutoutMode = WindowManager.LayoutParams.LAYOUT_IN_DISPLAY_CUTOUT_MODE_SHORT_EDGES
             // Turning to landscape cross-fades instead of spinning a snapshot of the screen.
             rotationAnimation = WindowManager.LayoutParams.ROTATION_ANIMATION_CROSSFADE
         }
-        // Opened from the media notification or the system's media controls after the player had
-        // closed: there's nothing to play, so go to the app instead of a spinner that never ends.
-        if (PlayRequest.from(intent) == null) {
-            startActivity(Intent(this, io.github.godyeh.marquee.MainActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
-            finish()
-            return
-        }
-        handle(intent)
-        // Landscape comes after the opening animation (onEnterAnimationComplete), so the player
-        // never shows sideways while it grows in; this is the fallback if that never arrives.
-        if (savedInstanceState != null) turnToLandscape() else window.decorView.postDelayed(::turnToLandscape, 800)
+        // It turns once it has opened (onEnterAnimationComplete), so it never shows sideways while it
+        // grows in; this is for when that never comes.
+        if (savedInstanceState != null) turn() else window.decorView.postDelayed(::turn, 800)
         // Binding a controller starts the media-session service, which shows the media notification.
         controller = MediaController.Builder(this, SessionToken(this, ComponentName(this, PlaybackService::class.java))).buildAsync()
+        ContextCompat.registerReceiver(this, pipKeys, IntentFilter(PIP_KEY), ContextCompat.RECEIVER_NOT_EXPORTED)
+
+        // Also while nothing of it is on screen: stopped from the notification, say.
+        lifecycleScope.launch { snapshotFlow { model.finished }.collect { if (it) finish() } }
+        // Android opens the small window by itself (12 and later), so it has to know beforehand.
+        lifecycleScope.launch { snapshotFlow { listOf(model.paused, model.pictured, model.error, model.videoSize, model.title) }.collect { updatePip() } }
 
         setContent {
             MarqueeTheme {
-                // Going Home while playing opens picture-in-picture by itself (API 31+), so that is
-                // kept up to date as playback starts and stops, not only on resume and pause.
-                val playing = model.playing
-                LaunchedEffect(playing) {
-                    if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) runCatching { setPictureInPictureParams(pipParams()) }
-                }
-                // Closing dips the picture and controls to black first (see finish()). A black cover
-                // over everything, because the video's own surface ignores a layer's alpha.
-                val dark by animateFloatAsState(if (leaving.value) 1f else 0f, tween(LEAVE_FADE_MS, easing = MqMotion.ease), label = "leaving")
+                val dark by animateFloatAsState(if (behindBlack.value) 1f else 0f, MqMotion.arriving(LEAVE_MS), label = "leaving")
                 Box(Modifier.fillMaxSize()) {
-                PlayerScreen(
-                    model = model,
-                    inPip = inPip.value,
-                    onClose = { model.stop() },
-                    onFinished = { finish() },
-                    onPip = ::enterPip,
-                    volume = ::volumeFraction,
-                    setVolume = ::setVolume,
-                    brightness = ::brightness,
-                    setBrightness = ::setBrightness,
-                    hideVideo = dark >= 1f,
-                )
-                if (dark > 0f) Box(Modifier.fillMaxSize().graphicsLayer { alpha = dark }.background(Color.Black))
+                    LimitedText {
+                        PlayerScreen(
+                            model, levels, inPip = inPip.value, settled = settled.value, closing = closing.value,
+                            // The video's own surface would show through the window as that fades.
+                            hidePicture = dark == 1f, onPip = if (hasPip) ::enterPip else null,
+                        )
+                    }
+                    // Black over everything, because the video ignores a layer's alpha.
+                    if (dark > 0f) Box(Modifier.fillMaxSize().graphicsLayer { alpha = dark }.background(Color.Black))
                 }
             }
         }
     }
 
-    private var turned = false
-
-    /** The player is landscape (either way up, by the sensor, even with rotation locked). */
-    private fun turnToLandscape() {
-        if (turned || isFinishing) return
-        turned = true
-        requestedOrientation = ActivityInfo.SCREEN_ORIENTATION_SENSOR_LANDSCAPE
-    }
-
-    override fun onEnterAnimationComplete() {
-        super.onEnterAnimationComplete()
-        turnToLandscape()
+    /**
+     * There's nothing to play: it was opened from the system's media controls after the player had
+     * closed, or the system brought it back long after ending the app. A video doesn't start by
+     * itself then: the app shows.
+     */
+    private fun leave() {
+        if (isTaskRoot) packageManager.getLaunchIntentForPackage(packageName)?.let { startActivity(it.setPackage(null)) }
+        super.finish()
     }
 
     override fun onNewIntent(intent: Intent) {
         super.onNewIntent(intent)
-        handle(intent)
+        PlayRequest.from(intent)?.let(model::start)
     }
 
-    private fun handle(intent: Intent) {
-        PlayRequest.from(intent)?.let { model.start(it) }
-    }
-
-    // ---- Picture-in-picture
-
-    private fun pipParams(): PictureInPictureParams {
-        val v = model.player.videoSize
-        val ratio = if (v.width > 0 && v.height > 0) Rational(v.width, v.height) else Rational(16, 9)
-        val clamped = when {
-            ratio.toFloat() > 2.39f -> Rational(239, 100)
-            ratio.toFloat() < 1 / 2.39f -> Rational(100, 239)
-            else -> ratio
-        }
-        val b = PictureInPictureParams.Builder().setAspectRatio(clamped)
-        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) b.setAutoEnterEnabled(model.player.isPlaying).setSeamlessResizeEnabled(true)
-        return b.build()
-    }
-
-    private fun enterPip() {
-        if (packageManager.hasSystemFeature("android.software.picture_in_picture")) runCatching { enterPictureInPictureMode(pipParams()) }
-    }
-
-    override fun onUserLeaveHint() {
-        super.onUserLeaveHint()
-        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.S && model.player.isPlaying) enterPip()
-    }
-
-    override fun onResume() {
-        super.onResume()
-        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) runCatching { setPictureInPictureParams(pipParams()) }
-    }
-
-    override fun onPause() {
-        super.onPause()
-        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) runCatching { setPictureInPictureParams(pipParams()) }
-    }
-
-    override fun onPictureInPictureModeChanged(isInPictureInPictureMode: Boolean, newConfig: Configuration) {
-        super.onPictureInPictureModeChanged(isInPictureInPictureMode, newConfig)
-        inPip.value = isInPictureInPictureMode
-    }
-
-    override fun onStart() {
-        super.onStart()
-        model.onScreen = true
-    }
-
-    override fun onStop() {
-        super.onStop()
-        model.onScreen = false
-        // Background audio is off unless turned on in Settings (§11, Android). Closing the
-        // picture-in-picture window also lands here.
-        if (!graph.prefs.backgroundAudio || isFinishing) model.player.pause()
-        if (inPip.value && !isChangingConfigurations) {
-            model.stop()
-            finish()
+    private fun hideBars() {
+        WindowCompat.getInsetsController(window, window.decorView).apply {
+            hide(WindowInsetsCompat.Type.systemBars())
+            systemBarsBehavior = WindowInsetsControllerCompat.BEHAVIOR_SHOW_TRANSIENT_BARS_BY_SWIPE
         }
     }
 
-    private var closing = false
-    private val leaving = mutableStateOf(false)
+    override fun onWindowFocusChanged(hasFocus: Boolean) {
+        super.onWindowFocusChanged(hasFocus)
+        // Another window, a small one or a split screen can have brought them back.
+        if (hasFocus) hideBars()
+    }
+
+    // ---- Turning
+
+    private var turned = false
+
+    /** Turned for the video, so it's turned back when it closes. */
+    private var sideways = false
+
+    /** A phone plays sideways, either way up, even with rotation locked. Anything larger stays as it's held. */
+    private fun turn() {
+        if (turned || isFinishing) return
+        turned = true
+        val here = resources.configuration
+        if (here.smallestScreenWidthDp < LARGE_DP) {
+            sideways = true
+            requestedOrientation = ActivityInfo.SCREEN_ORIENTATION_SENSOR_LANDSCAPE
+        }
+        if (!sideways || here.orientation == Configuration.ORIENTATION_LANDSCAPE || isInMultiWindowMode) settled.value = true
+        // Android may have its own reasons not to turn: then the controls fit the window as it is.
+        else window.decorView.postDelayed({ settled.value = true }, TURN_WAIT_MS * 2)
+    }
+
+    override fun onEnterAnimationComplete() {
+        super.onEnterAnimationComplete()
+        turn()
+    }
+
+    override fun onConfigurationChanged(newConfig: Configuration) {
+        super.onConfigurationChanged(newConfig)
+        val landscape = newConfig.orientation == Configuration.ORIENTATION_LANDSCAPE
+        if (closing.value) {
+            // Turned back: it goes once the turn has been drawn.
+            if (!landscape) {
+                window.decorView.removeCallbacks(closeNow)
+                window.decorView.postDelayed(closeNow, TURNED_MS)
+            }
+        } else if (turned && landscape) {
+            settled.value = true
+        }
+        updatePip()
+    }
+
+    // ---- Closing
+
+    private val closing = mutableStateOf(false)
+    private val behindBlack = mutableStateOf(false)
     private val closeNow = Runnable { close() }
 
     /**
-     * Closing turns the player back the way the app is held first, then it fades away (§8), so
-     * the app never shows sideways under it. If the screen doesn't turn (the phone is held
-     * sideways with auto-rotate on), it closes straight away.
+     * A phone that was turned for the video turns back first, behind black, so the app never shows
+     * sideways under it; then the window fades away over the app (§8). When the phone is really held
+     * sideways nothing turns, and it doesn't wait for long.
      */
     override fun finish() {
-        if (closing) return
-        val landscape = resources.configuration.orientation == Configuration.ORIENTATION_LANDSCAPE
-        if (turned && landscape && !inPip.value && !isFinishing) {
-            closing = true
-            leaving.value = true
-            requestedOrientation = ActivityInfo.SCREEN_ORIENTATION_UNSPECIFIED
-            window.decorView.postDelayed(closeNow, TURN_WAIT_MS)
-            return
-        }
-        close()
+        if (closing.value || isFinishing) return
+        closing.value = true
+        val seen = lifecycle.currentState.isAtLeast(Lifecycle.State.STARTED) && !inPip.value
+        if (!seen || !sideways || resources.configuration.orientation != Configuration.ORIENTATION_LANDSCAPE) return close()
+        behindBlack.value = true
+        requestedOrientation = ActivityInfo.SCREEN_ORIENTATION_UNSPECIFIED
+        window.decorView.postDelayed(closeNow, TURN_WAIT_MS)
     }
 
     private fun close() {
@@ -215,76 +212,194 @@ class PlayerActivity : ComponentActivity() {
         }
     }
 
-    override fun onConfigurationChanged(newConfig: Configuration) {
-        super.onConfigurationChanged(newConfig)
-        // Turned back for closing: close once the turn has been drawn.
-        if (closing && newConfig.orientation != Configuration.ORIENTATION_LANDSCAPE) {
-            window.decorView.removeCallbacks(closeNow)
-            window.decorView.postDelayed(closeNow, TURNED_MS)
-        }
+    override fun onStart() {
+        super.onStart()
+        if (model.opened) model.onScreen = true
+    }
+
+    override fun onStop() {
+        super.onStop()
+        if (!model.opened) return
+        model.onScreen = false
+        // Sound goes on in the background only when Settings says so (§11, Android).
+        if (!graph.prefs.backgroundAudio && !isChangingConfigurations) model.pause()
     }
 
     override fun onDestroy() {
-        controller?.let { MediaController.releaseFuture(it) }
+        controller?.let {
+            MediaController.releaseFuture(it)
+            unregisterReceiver(pipKeys)
+        }
         controller = null
         super.onDestroy()
     }
 
-    // ---- Volume and brightness (touch gestures, §8)
+    // ---- Picture in picture
 
-    private fun volumeFraction(): Float {
-        val max = audio.getStreamMaxVolume(AudioManager.STREAM_MUSIC).coerceAtLeast(1)
-        return audio.getStreamVolume(AudioManager.STREAM_MUSIC).toFloat() / max
+    private val hasPip by lazy { packageManager.hasSystemFeature(PackageManager.FEATURE_PICTURE_IN_PICTURE) }
+
+    private fun pipParams(): PictureInPictureParams {
+        // Android takes shapes up to 2.39 to 1, either way.
+        val shape = (if (model.shape > 0) model.shape else 16f / 9).coerceIn(1 / PIP_SHAPE, PIP_SHAPE)
+        val b = PictureInPictureParams.Builder()
+            .setAspectRatio(Rational((shape * 1000).roundToInt(), 1000))
+            .setActions(
+                listOf(
+                    pipKey(PIP_BACK, R.drawable.ic_back_10, "Back 10 s"),
+                    if (model.paused) pipKey(PIP_PLAY, R.drawable.ic_play, "Play") else pipKey(PIP_PLAY, R.drawable.ic_pause, "Pause"),
+                    pipKey(PIP_FORWARD, R.drawable.ic_forward_10, "Forward 10 s"),
+                ),
+            )
+        val w = window.decorView.width
+        val h = window.decorView.height
+        if (!inPip.value && w > 0 && h > 0) {
+            // Where the picture is: the small window grows out of it.
+            val pw = minOf(w.toFloat(), h * shape).roundToInt()
+            val ph = minOf(h.toFloat(), w / shape).roundToInt()
+            b.setSourceRectHint(Rect((w - pw) / 2, (h - ph) / 2, (w + pw) / 2, (h + ph) / 2))
+        }
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) b.setAutoEnterEnabled(carriesOn()).setSeamlessResizeEnabled(true)
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) b.setTitle(model.title).setSubtitle(model.line)
+        return b.build()
     }
 
-    private fun setVolume(f: Float) {
-        val max = audio.getStreamMaxVolume(AudioManager.STREAM_MUSIC)
-        audio.setStreamVolume(AudioManager.STREAM_MUSIC, (f.coerceIn(0f, 1f) * max).toInt(), 0)
+    /** Whether leaving opens the small window: only for a video that's playing. */
+    private fun carriesOn() = model.pictured && !model.paused && model.error == null && !closing.value
+
+    private fun updatePip() {
+        if (hasPip && !isFinishing) runCatching { setPictureInPictureParams(pipParams()) }
     }
 
-    private fun brightness(): Float {
-        val b = window.attributes.screenBrightness
-        return if (b < 0) 0.5f else b
+    private fun enterPip() {
+        if (runCatching { enterPictureInPictureMode(pipParams()) }.getOrDefault(false)) return
+        model.say("Picture in picture is off for Marquee in Android’s settings")
     }
 
-    private fun setBrightness(f: Float) {
-        window.attributes = window.attributes.apply { screenBrightness = f.coerceIn(0.01f, 1f) }
+    override fun onUserLeaveHint() {
+        super.onUserLeaveHint()
+        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.S && hasPip && carriesOn()) runCatching { enterPictureInPictureMode(pipParams()) }
     }
 
-    // ---- Keys (§8): hardware keyboards and remotes
+    override fun onPictureInPictureModeChanged(isInPictureInPictureMode: Boolean, newConfig: Configuration) {
+        super.onPictureInPictureModeChanged(isInPictureInPictureMode, newConfig)
+        inPip.value = isInPictureInPictureMode
+        if (isInPictureInPictureMode) {
+            // It comes back as it left, with only the picture.
+            model.openSheet(null)
+            model.hideControls()
+        } else if (!lifecycle.currentState.isAtLeast(Lifecycle.State.STARTED)) {
+            // The small window was closed: Android stops it first, and then says that it isn't small any more.
+            model.stop()
+        }
+    }
 
-    override fun onKeyDown(keyCode: Int, event: KeyEvent): Boolean {
-        val shift = event.isShiftPressed
-        when (keyCode) {
-            KeyEvent.KEYCODE_SPACE, KeyEvent.KEYCODE_MEDIA_PLAY_PAUSE -> model.togglePlay()
-            KeyEvent.KEYCODE_DPAD_LEFT -> if (model.controlsHidden) model.seekBy(if (shift) -60 else -10) else return super.onKeyDown(keyCode, event)
-            KeyEvent.KEYCODE_DPAD_RIGHT -> if (model.controlsHidden) model.seekBy(if (shift) 60 else 10) else return super.onKeyDown(keyCode, event)
-            KeyEvent.KEYCODE_M -> model.toggleMute()
-            KeyEvent.KEYCODE_A -> model.cycleAudio()
-            KeyEvent.KEYCODE_S -> model.cycleSubtitles()
-            KeyEvent.KEYCODE_N -> model.playNext()
-            KeyEvent.KEYCODE_F -> model.toggleFit()
-            KeyEvent.KEYCODE_Q, KeyEvent.KEYCODE_ESCAPE -> model.stop()
-            KeyEvent.KEYCODE_ENTER -> when (model.prompt) {
-                io.github.godyeh.marquee.core.Prompt.SkipIntro -> model.skipIntro()
-                io.github.godyeh.marquee.core.Prompt.UpNext -> model.playNext()
-                else -> return super.onKeyDown(keyCode, event)
+    @RequiresApi(Build.VERSION_CODES.S)
+    override fun onPictureInPictureUiStateChanged(pipState: PictureInPictureUiState) {
+        super.onPictureInPictureUiStateChanged(pipState)
+        // On its way to the small window: the controls don't shrink with the picture.
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.VANILLA_ICE_CREAM && pipState.isTransitioningToPip) {
+            model.openSheet(null)
+            model.hideControls()
+        }
+    }
+
+    private fun pipKey(what: Int, icon: Int, label: String) = RemoteAction(
+        Icon.createWithResource(this, icon), label, label,
+        PendingIntent.getBroadcast(this, what, Intent(PIP_KEY).setPackage(packageName).putExtra(PIP_WHAT, what), PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT),
+    )
+
+    private val pipKeys = object : BroadcastReceiver() {
+        override fun onReceive(context: Context, intent: Intent) {
+            when (intent.getIntExtra(PIP_WHAT, 0)) {
+                PIP_BACK -> model.seekBy(-10)
+                PIP_PLAY -> model.togglePlay()
+                PIP_FORWARD -> model.seekBy(10)
             }
-            else -> return super.onKeyDown(keyCode, event)
+        }
+    }
+
+    // ---- Keys (§8): a keyboard's or a remote's, the same as on the desktop
+
+    @SuppressLint("RestrictedApi")
+    override fun dispatchKeyEvent(event: KeyEvent): Boolean {
+        val plain = !event.isCtrlPressed && !event.isAltPressed && !event.isMetaPressed
+        if (event.action == KeyEvent.ACTION_DOWN && plain && !inPip.value && !closing.value && key(event)) return true
+        return super.dispatchKeyEvent(event)
+    }
+
+    /** What a key does; false when it's for the controls, or for Android. */
+    private fun key(e: KeyEvent): Boolean {
+        // Arrows and Enter are the controls' once the focus is on one of them.
+        val onControls = model.controlsFocused || model.sheet != null
+        when (e.keyCode) {
+            KeyEvent.KEYCODE_DPAD_LEFT, KeyEvent.KEYCODE_DPAD_RIGHT -> {
+                if (onControls) return pokes()
+                val by = if (e.isShiftPressed) 60 else 10
+                model.seekBy(if (e.keyCode == KeyEvent.KEYCODE_DPAD_LEFT) -by else by)
+                // The controls stay away, so the next press goes on with it.
+                return true
+            }
+            KeyEvent.KEYCODE_DPAD_UP, KeyEvent.KEYCODE_DPAD_DOWN -> {
+                if (onControls) return pokes()
+                // A remote has volume keys of its own; its arrows are for getting to the controls.
+                if (e.device?.keyboardType != InputDevice.KEYBOARD_TYPE_ALPHABETIC) {
+                    model.focusControls()
+                    return true
+                }
+                val level = levels.volume ?: return true
+                levels.volume = (level + if (e.keyCode == KeyEvent.KEYCODE_DPAD_UP) 0.05f else -0.05f).coerceIn(0f, 1f)
+                model.say("Volume ${((levels.volume ?: 0f) * 100).roundToInt()}%")
+                return true
+            }
+            KeyEvent.KEYCODE_Z -> model.nudgeSubtitles(-1)
+            KeyEvent.KEYCODE_X -> model.nudgeSubtitles(1)
+            KeyEvent.KEYCODE_SPACE -> if (onControls) return pokes() else once(e) { model.togglePlay() }
+            KeyEvent.KEYCODE_ENTER, KeyEvent.KEYCODE_NUMPAD_ENTER -> if (onControls || !model.canConfirm) return pokes() else once(e) { model.confirm() }
+            KeyEvent.KEYCODE_DPAD_CENTER -> if (onControls) return pokes() else once(e) { if (!model.confirm()) model.togglePlay() }
+            KeyEvent.KEYCODE_K -> once(e) { model.togglePlay() }
+            KeyEvent.KEYCODE_M -> once(e) { model.toggleMute() }
+            KeyEvent.KEYCODE_A -> once(e) { model.cycleAudio() }
+            KeyEvent.KEYCODE_S -> once(e) { model.cycleSubtitles() }
+            KeyEvent.KEYCODE_F -> once(e) { model.toggleFit() }
+            KeyEvent.KEYCODE_I -> once(e) { model.toggleStats() }
+            KeyEvent.KEYCODE_N -> once(e) { model.playNext() }
+            KeyEvent.KEYCODE_ESCAPE -> once(e) { if (model.sheet != null) model.openSheet(null) else model.stop() }
+            KeyEvent.KEYCODE_Q, KeyEvent.KEYCODE_DEL -> once(e) { model.stop() }
+            else -> return false
         }
         model.poke()
         return true
     }
 
+    private fun pokes(): Boolean {
+        model.poke()
+        return false
+    }
+
+    /** Held down, a key like this still counts once. */
+    private inline fun once(e: KeyEvent, block: () -> Unit) {
+        if (e.repeatCount == 0) block()
+    }
+
     companion object {
-        /** How long closing waits for the screen to start turning upright before closing anyway. */
+        /** From this narrowest side on it's a tablet, or a phone that's unfolded. */
+        private const val LARGE_DP = 600
+
+        /** How long closing waits for the screen to start turning back before it closes anyway. */
         private const val TURN_WAIT_MS = 400L
 
-        /** After turning upright, a moment for the turn's cross-fade before the player fades away. */
-        private const val TURNED_MS = 380L
+        /** After turning back, a moment before the player fades away; Android lets the turn finish first. */
+        private const val TURNED_MS = 120L
 
-        /** The picture and controls fade to black this fast when closing. */
-        private const val LEAVE_FADE_MS = 200
+        /** The picture and the controls go black this fast before the phone turns back. */
+        private const val LEAVE_MS = 200
+
+        private const val PIP_SHAPE = 2.39f
+        private const val PIP_KEY = "io.github.godyeh.marquee.PIP_KEY"
+        private const val PIP_WHAT = "what"
+        private const val PIP_BACK = 1
+        private const val PIP_PLAY = 2
+        private const val PIP_FORWARD = 3
 
         fun intent(context: Context, request: PlayRequest): Intent =
             request.into(Intent(context, PlayerActivity::class.java)).addFlags(Intent.FLAG_ACTIVITY_SINGLE_TOP)

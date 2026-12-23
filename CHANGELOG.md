@@ -6,6 +6,92 @@ Releases are on [GitHub Releases](https://github.com/GOD-YEH/marquee/releases): 
 
 ## [Unreleased]
 
+Nothing yet.
+
+## [0.7.0] - 2026-12-23
+
+A full pass over all four apps: every screen and the player reworked, one set of movements everywhere, and a long list of faults fixed. The Android app is rebuilt to match the others.
+
+### Added
+
+- **Skip more than intros.** Recaps, previews, commercials and credits have their own buttons, and Settings > Skipping sets each kind to a button, automatic or off. Your server has to have marked them (Jellyfin 10.10 or newer). Downloaded episodes keep their marks, so skipping works without a connection.
+- **Up Next counts down.** The next episode's picture and name come up with the credits, or for the last 30 seconds, with a countdown and a cross to stay with this one. "Play the next episode when one ends" in Settings turns the countdown off.
+- **Sign-in finds your server and asks who's watching.** Type a name or an address, without http:// or a port, and Marquee tries the usual ones and follows redirects. Then pick yourself from the people on that server.
+- **Downloads can be paused**, on the Mac, Windows and Android, and each shows how long it still needs. On a computer the Dock icon or taskbar button shows progress too, and the computer stays awake while a file comes down.
+- **Letters to jump by** beside long libraries sorted by name, on every app.
+- **Recent searches**, to open again with a click or clear.
+- **Chapter names** in the preview above the timeline, and when you jump from one chapter to the next.
+- **Fingers work on the video in a browser**, as in the Android app: drag sideways to move through it, keep tapping a side to skip further, and spread two fingers to fill the screen. The controls have larger buttons for touch and rearrange themselves for a phone, upright or sideways. On the Mac and Windows, pinching on the trackpad fills or fits the picture; it used to change the volume.
+- **A new player on Android**, with the same bar, sheet and names as the other apps, layouts for phones, tablets and split screen, and the same keys for a keyboard. Pages follow your finger during the back gesture.
+- **Open-Source Licenses** in Settings > About, for everything that's inside Marquee.
+
+### Changed
+
+- **One way of moving, on every screen of every app.** Artwork travels from the card you clicked to the title's page and back, lists and sheets come and go the same way, and what's under a finger or pointer answers at once. If your device is set to reduce motion, things fade instead.
+- **The player opens at once**, with the title's artwork, name and controls, and pausing, seeking or changing the volume already works while the video is being found. Between episodes, or while a track changes, the last picture stays on screen instead of black.
+- **What couldn't be loaded comes by itself once your server is back**: rows, pictures, searches and people, without pressing anything.
+- **Downloads keep going until they're done.** They wait for the server as long as it's away and carry on by themselves, also after quitting, a restart or a crash. On Android 14 and newer the phone doesn't stop them after a few hours any more, and starts them again when Wi-Fi is back, even if Marquee was closed.
+- **Where you stopped follows you both ways** between downloads and the server, and shows on every page, also without a connection.
+- **More files play as they are**, without your server converting them: Vorbis and PCM sound and 10-bit H.264 on the web and the Mac; VP8, ALAC and MP2 on Android phones that can.
+- **Languages, formats and tracks have names people know**, the same in every app: "English · TrueHD Atmos 7.1", "Japanese · SDH". A track nobody named goes by its number instead of "Unknown".
+- **Libraries of any size scroll smoothly**, and a page opens with what's already known about a title. Watched and favourite marks change everywhere at once.
+- **Notes over the video** ("Subtitles: English", "Forward 30 s") stay long enough to be read.
+- **Styled subtitles (ASS)** move out of the way of the controls on the web and the Mac, and turn into plain ones when no font has their letters, instead of showing boxes.
+- **Updates look after themselves.** On Android a new version waits for Wi-Fi and then downloads by itself. A check that fails is tried again after 15 minutes instead of 6 hours, on Windows too.
+- **The Mac app stays open when you close its window**, as Mac apps do, and its menus have the usual commands.
+- **The Windows player suits the computer it's on.** When the graphics can't keep up (also when a video without sound plays in slow motion), the picture is drawn more lightly by itself until Marquee quits, and at the lightest the controls use a plain dark material instead of glass. The glass and the picture modes cost nothing while they aren't on screen.
+- **The Windows player looks like part of Marquee:** a dark title bar, Marquee's icon, one button on the taskbar for the app and its player, dark tooltips and dialogs, and playback statistics in the same box as on the web instead of mpv's own text over the title.
+- **Everything reads better with large text** on Android, up to twice the usual size.
+
+### Fixed
+
+*Sound and picture*
+
+- **What you hear is the track that's marked**, on the web and the Mac. A browser plays the first sound track it can, so a film with Japanese first played Japanese under a menu that said English.
+- **No more sound over a black picture, or a picture without sound,** with files a device can't fully play. The server converts them. In a downloaded file another track in the same language stands in, and if nothing can, Marquee says why.
+- **XviD and DivX films** on Android that lost pictures are now converted.
+- **With subtitles off on Android,** the server no longer draws its own choice into a converted video.
+
+*The player*
+
+- **A lost connection doesn't end the video.** "Reconnecting…" shows after about five seconds and it carries on from the same place. A video that can't be played offers Try Again, which goes on from where you were.
+- **Quitting or closing the window during a video saves exactly where it stopped.**
+- **Subtitles stay clear** of the control bar, the skip button and the Up Next card, and stay with the picture in a tall window.
+- **The control bar's buttons** no longer run past its edge at some window widths.
+- **Holding a key down** on the web, the Mac and Windows no longer pauses and plays over and over, and a long press of Esc closes the player without also going back a page.
+- **Starting, closing or switching videos quickly** no longer mixes two up.
+- **The Up Next card** keeps its words while it leaves, instead of showing the next episode's time or the episode after it.
+- **Nothing plays after a show's last special.** It used to start the show again from its first episode.
+- **On Android,** Back stops the sound at once, the brightness gesture starts from the screen's own brightness, and a swipe in from the edge isn't taken for a tap.
+- **The video fills its window** on a Mac that always shows scroll bars, instead of leaving a strip at the side.
+
+*The player on Windows*
+
+- **A video started right after closing another one plays.** The old one ending used to take the new one with it.
+- **A connection that drops** no longer starts the next episode or closes the player. What's loaded plays on, and then the video goes on from the same place.
+- **The controls are there at once**, and what you press before the picture comes counts: pausing, moving through the video and every key.
+- **The keyboard's Play and Stop keys and the window's own close button** do what they say. A press of Play could count twice, and Stop used to leave an empty window behind.
+- **A slow double click** goes full screen without leaving the video paused.
+- **The volume is remembered**, also after quitting.
+- **If mpv ends unexpectedly**, Marquee says so and saves your place, instead of the window just disappearing.
+- **Subtitles behind the settings sheet** no longer run through its words.
+
+*Downloads*
+
+- **A download never touches files of your own.** On the Mac and Windows, a folder of the same name that was already in the place you download to could be written over, or deleted with the download. Marquee now only uses folders it made itself.
+- **A file that was replaced on the server** while it was coming down starts over, instead of ending up as two halves of different files.
+- **A drive that isn't connected** says so and brings its titles back when it returns. A file that was deleted can be downloaded again.
+- **On Android,** Try Again goes on from where it stopped instead of starting over, two people sharing a phone each keep their own copy, and a damaged list isn't replaced with an empty one.
+
+*Pages*
+
+- **Android no longer closes by itself** on a title whose cast has the same person twice, or in a library in random order.
+- **Episode dates** on Android were a day early or late in some time zones.
+- **Pages on a phone's browser** could be dragged sideways by a few pixels.
+- **"3m left" beside a button that says Play:** titles left after a few seconds count as not started, everywhere.
+- **Small files** no longer read "0.0 GB".
+- **Settings and lists survive a crash or a power cut** while they're being saved.
+
 ## [0.6.2] - 2026-12-21
 
 A fix for the Mac app. Windows, the web version and Android are the same as 0.6.1 apart from the version number.
@@ -212,7 +298,8 @@ The first public release: a Jellyfin player for Windows 10 and 11 that plays vid
 - Skip Intro (Enter), Up Next (N) and the next episode playing on its own.
 - Subtitle styling: any installed font (including Chinese, Japanese and Korean), colour, outline, position and delay.
 
-[Unreleased]: https://github.com/GOD-YEH/marquee/compare/v0.6.2...HEAD
+[Unreleased]: https://github.com/GOD-YEH/marquee/compare/v0.7.0...HEAD
+[0.7.0]: https://github.com/GOD-YEH/marquee/compare/v0.6.2...v0.7.0
 [0.6.2]: https://github.com/GOD-YEH/marquee/compare/v0.6.1...v0.6.2
 [0.6.1]: https://github.com/GOD-YEH/marquee/compare/v0.6.0...v0.6.1
 [0.6.0]: https://github.com/GOD-YEH/marquee/compare/v0.5.1...v0.6.0

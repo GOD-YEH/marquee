@@ -1,5 +1,6 @@
 // window.marquee's player and controls when the player runs in the page instead of in mpv:
 // the web version (bridge.ts) and the desktop app on macOS (src/macPlayer.ts).
+import { Superseded } from '../../electron/playerInfo';
 import type { MarqueeApi } from '../../electron/preload';
 import type { WebPlayer } from './player';
 
@@ -12,7 +13,9 @@ export function inPagePlayerApi(engine: WebPlayer): Pick<MarqueeApi, 'player' | 
           await engine.play(req);
           return { ok: true };
         } catch (e: any) {
-          await engine.stop();
+          // Closed while it was opening, or another video was started since: nothing went wrong.
+          if (e instanceof Superseded) return { ok: true };
+          void engine.stop();
           return { ok: false, error: e?.message || String(e), status: e?.status };
         }
       },

@@ -103,14 +103,21 @@ export const engine = new WebPlayer({
   upscaling: () => loadSettings().upscaling ?? true,
   saveUpscaling: (on) => saveSettings({ upscaling: on }),
   pictureMode: () => loadSettings().pictureMode ?? 'standard',
+  skipPrefs: () => loadSettings().skip ?? {},
+  autoplayNext: () => loadSettings().autoplayNext ?? true,
   savePictureMode: (mode) => saveSettings({ pictureMode: mode }),
 });
 
 const api: MarqueeApi = {
   session: {
     get: async () => read<Session>(sessionStorage, SESSION_KEY),
-    set: async (s) => write(sessionStorage, SESSION_KEY, s),
+    set: async (s) => {
+      write(sessionStorage, SESSION_KEY, s);
+      return true;
+    },
   },
+  // Only the Mac app has a menu bar of its own.
+  onCommand: () => () => undefined,
   update: {
     // The web version is whatever the server hosting it serves; there's nothing to update.
     get: async () => ({ status: 'off' }),
@@ -130,6 +137,7 @@ const api: MarqueeApi = {
     nativeControls: async () => false,
     active: () => undefined,
     state: () => undefined,
+    playing: () => undefined,
     setFullScreen: () => undefined,
     onCommand: () => () => undefined,
     onFullScreen: () => () => undefined,

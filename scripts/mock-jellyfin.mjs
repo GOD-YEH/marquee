@@ -9,18 +9,36 @@
 // Quick Connect: the console prints each code with the command that approves
 // it, standing in for another signed-in Jellyfin app.
 //
+// While it runs, answers can be slowed or made to fail, to see loading and error states:
+//   curl "http://127.0.0.1:8097/mock?latency=800&fail=/Shows/NextUp,/Items/Latest"
+//   curl "http://127.0.0.1:8097/mock?junk=m-4"   (m-4's own file can't be read; converted, it plays)
+//   curl "http://127.0.0.1:8097/mock?file=m-4:mpeg2.mkv"  (m-4 is that file in .mock-media, described as
+//      ffprobe finds it. mpeg2.mkv is made here: a picture phones and browsers can't show. Any other can be put there.)
+//   curl "http://127.0.0.1:8097/mock?kbps=200"   (downloads come at 200 KB a second)
+//   curl "http://127.0.0.1:8097/mock?replaced=m-4"  (m-4's file is another one now, to a download half done)
+//   curl "http://127.0.0.1:8097/mock"            (back to normal)
+// Two movies have the sound tracks they say, and are converted for a player that doesn't list the one
+// it asks for, as on a real server: "After the Rain" (E-AC-3, AAC and DTS), and "Saltwater Hymn", in
+// Japanese and English, for someone who set English as the one to hear though it comes second. Every
+// other file is H.264 with one AAC track.
+// MOCK_BIG=1500 adds a library of that many movies. MOCK_REDIRECT_PORT=8098 opens a second port that
+// sends everything on to this one, as a server that moved to https does.
+//
 // Requests to /Sessions/* are logged to .mock-media/requests.log.
 import http from 'node:http';
 import fs from 'node:fs';
 import path from 'node:path';
 import { randomBytes } from 'node:crypto';
-import { execFileSync } from 'node:child_process';
+import { execFileSync, spawnSync } from 'node:child_process';
+import { artPng, trickplayPng } from './mock-pictures.mjs';
 
 const PORT = Number(process.env.MOCK_PORT || 8097);
 const ROOT = path.resolve('.mock-media');
 const TICKS = 10_000_000;
 const DURATION = 180; // seconds of the sample video
-const USER = { Id: 'u-tester', Name: 'tester' };
+const USER = { Id: 'u-tester', Name: 'tester', HasPassword: true, PrimaryImageTag: 'p' };
+// Also on the sign-in page: someone without a password.
+const KID = { Id: 'u-kid', Name: 'Junior', HasPassword: false };
 const PASSWORD = 'test';
 const TOKEN = process.env.MOCK_TOKEN || 'mock-token-0123456789'; // start with another MOCK_TOKEN to test an expired sign-in
 // Downloads: MOCK_NO_DOWNLOADS=1 refuses them (as for an account without the download permission);
@@ -29,6 +47,7 @@ const NO_DOWNLOADS = process.env.MOCK_NO_DOWNLOADS === '1';
 const DOWNLOAD_KBPS = Number(process.env.MOCK_DOWNLOAD_KBPS || 0);
 // MOCK_REAL_SIZES=1 reports the sample file's real size, so a phone with little room can download it.
 const REAL_SIZES = process.env.MOCK_REAL_SIZES === '1';
+const BIG = Number(process.env.MOCK_BIG || 0);
 
 // ---------------------------------------------------------------- media
 fs.mkdirSync(ROOT, { recursive: true });
@@ -47,6 +66,64 @@ if (!fs.existsSync(VIDEO)) {
   ]);
 }
 
+// What the server sends when it converts: a playlist of fragmented MP4 pieces, H.264 and HEVC, as
+// Jellyfin makes them. Needs ffmpeg; without it, everything plays as it is.
+const HLS = {};
+const HLS_OUT = ['-c:a', 'aac', '-ac', '2', '-f', 'hls', '-hls_segment_type', 'fmp4', '-hls_time', '3', '-hls_playlist_type', 'vod', '-master_pl_name', 'master.m3u8'];
+const ffmpeg = ['ffmpeg', '/opt/homebrew/bin/ffmpeg'].find((x) => spawnSync(x, ['-version'], { stdio: 'ignore' }).status === 0);
+for (const [name, video] of Object.entries({
+  h264: ['-c:v', 'libx264', '-preset', 'veryfast', '-pix_fmt', 'yuv420p'],
+  hevc: process.platform === 'darwin' ? ['-c:v', 'hevc_videotoolbox', '-b:v', '2M', '-tag:v', 'hvc1'] : ['-c:v', 'libx265', '-preset', 'ultrafast', '-tag:v', 'hvc1'],
+})) {
+  const dir = path.join(ROOT, `hls-${name}`);
+  if (ffmpeg && !fs.existsSync(path.join(dir, 'master.m3u8'))) {
+    fs.mkdirSync(dir, { recursive: true });
+    console.log(`Generating a converted ${name} stream with ffmpeg…`);
+    spawnSync(ffmpeg, ['-y', '-loglevel', 'error', '-i', VIDEO, '-map', '0:v:0', '-map', '0:a:0', ...video, '-g', '72', ...HLS_OUT, 'main.m3u8'], { cwd: dir, stdio: 'inherit' });
+  }
+  if (fs.existsSync(path.join(dir, 'master.m3u8'))) HLS[name] = dir;
+}
+
+// Files with several sound tracks, each a tone of its own, to hear which one plays: English is 220 Hz
+// (its commentary 440), Japanese 330.
+const withSound = (name, tracks) => {
+  const file = path.join(ROOT, name);
+  if (ffmpeg && !fs.existsSync(file)) {
+    console.log(`Generating ${name} with ffmpeg…`);
+    const each = (f) => tracks.flatMap(f);
+    const tones = each((t) => ['-f', 'lavfi', '-i', `sine=f=${t.tone}:d=${DURATION}`]);
+    const sound = each((t, i) => ['-map', `${i + 1}`, `-c:a:${i}`, t.codec, `-ac:a:${i}`, `${t.channels}`, `-metadata:s:a:${i}`, `language=${t.language}`]);
+    spawnSync(ffmpeg, ['-y', '-loglevel', 'error', '-i', VIDEO, ...tones, '-map', '0:v:0', '-c:v', 'copy', ...sound, '-strict', '-2', file], { stdio: 'inherit' });
+  }
+  return file;
+};
+const TRACKS = withSound('tracks.mkv', [
+  { tone: 220, codec: 'eac3', channels: 6, language: 'eng' },
+  { tone: 330, codec: 'aac', channels: 2, language: 'jpn' },
+  { tone: 440, codec: 'dca', channels: 6, language: 'eng' },
+]);
+const LANGUAGES = withSound('languages.mkv', [
+  { tone: 330, codec: 'aac', channels: 2, language: 'jpn' },
+  { tone: 220, codec: 'aac', channels: 2, language: 'eng' },
+]);
+// And converted: the same picture with the sound that was asked for.
+for (const [name, file, track] of [['h264-jpn', LANGUAGES, 0], ['h264-commentary', TRACKS, 2]]) {
+  const dir = path.join(ROOT, `hls-${name}`);
+  if (HLS.h264 && fs.existsSync(file) && !fs.existsSync(path.join(dir, 'master.m3u8'))) {
+    fs.mkdirSync(dir, { recursive: true });
+    console.log(`Generating a converted ${name} stream with ffmpeg…`);
+    spawnSync(ffmpeg, ['-y', '-loglevel', 'error', '-i', path.join(HLS.h264, 'main.m3u8'), '-i', file, '-map', '0:v:0', '-map', `1:a:${track}`, '-c:v', 'copy', ...HLS_OUT, 'main.m3u8'], { cwd: dir, stdio: 'inherit' });
+  }
+  if (fs.existsSync(path.join(dir, 'master.m3u8'))) HLS[name] = dir;
+}
+
+// A picture phones and browsers have no decoder for.
+const MPEG2 = path.join(ROOT, 'mpeg2.mkv');
+if (ffmpeg && !fs.existsSync(MPEG2)) {
+  console.log('Generating mpeg2.mkv with ffmpeg…');
+  spawnSync(ffmpeg, ['-y', '-loglevel', 'error', '-i', VIDEO, '-map', '0:v:0', '-map', '0:a:0', '-c:v', 'mpeg2video', '-q:v', '6', '-c:a', 'copy', MPEG2], { stdio: 'inherit' });
+}
+
 const srtTime = (s) => {
   const ms = Math.round(s * 1000);
   const p = (n, w = 2) => String(n).padStart(w, '0');
@@ -63,7 +140,7 @@ const EN_LINES = [
   'Have you seen the lighthouse keeper?',
   'We should leave before the tide turns.',
   'This line is a little longer, to see how wrapping looks on screen.',
-  'Nobody remembers who built the bridge.',
+  '{\\an8}This one goes to the top of the picture.',
 ];
 const ZH_LINES = ['字幕测试：这是一行中文字幕。', '港口的灯在黄昏时亮起。', '你见过灯塔的守护人吗？', '我们应该在涨潮之前离开。', '这一句稍微长一点，用来看看换行的效果。', '没有人记得是谁建造了那座桥。'];
 const srt = (lines) =>
@@ -117,6 +194,19 @@ const people = [
   ['p-priya', 'Priya Nair'],
   ['p-sam', 'Sam Ruiz'],
 ].map(([Id, Name]) => ({ Id, Name, Type: 'Person', ImageTags: { Primary: 'p' }, Overview: `${Name} is a fictional actor who only exists on this mock server.` }));
+Object.assign(people[0], { PremiereDate: iso(Date.UTC(1978, 2, 4)), ProductionLocations: ['Bergen, Norway'] });
+Object.assign(people[1], { PremiereDate: iso(Date.UTC(1941, 9, 21)), EndDate: iso(Date.UTC(2019, 4, 2)) });
+// A biography long enough to be cut short on the person page.
+people[0].Overview +=
+  ' ' +
+  [
+    'Born in a town that was drawn on the back of an envelope, Ava first appeared in a school play about the weather.',
+    'The part had no lines, and the reviews singled out how convincingly it was not said.',
+    'A run of small roles followed: a passenger, a second passenger, and the voice of a lift.',
+    'Northbound made the name known to people who do not exist, and Paper Lanterns kept it there.',
+    'Between films there is a small workshop, a large dog and a collection of tide tables.',
+    'Asked about the secret of a long career, the answer has always been the same: arrive early, bring lunch, and never argue with a lighthouse.',
+  ].join(' ');
 const cast = (i) => [
   { ...people[i % 5], Role: 'Captain Ward', Type: 'Actor', PrimaryImageTag: 'p' },
   { ...people[(i + 1) % 5], Role: 'Iris', Type: 'Actor', PrimaryImageTag: 'p' },
@@ -126,11 +216,108 @@ const cast = (i) => [
 
 const streams = (hdr = true) => [
   { Index: 0, Type: 'Video', Codec: hdr ? 'hevc' : 'h264', Width: hdr ? 3840 : 1920, Height: hdr ? 2160 : 1080, VideoRange: hdr ? 'HDR' : 'SDR', VideoRangeType: hdr ? 'HDR10' : 'SDR', IsDefault: true },
-  { Index: 1, Type: 'Audio', Codec: hdr ? 'truehd' : 'eac3', Language: 'eng', DisplayTitle: hdr ? 'English - Dolby TrueHD Atmos 7.1' : 'English - Dolby Digital+ 5.1', Profile: hdr ? 'Dolby TrueHD + Dolby Atmos' : '', Channels: hdr ? 8 : 6, IsDefault: true },
+  { Index: 1, Type: 'Audio', Codec: hdr ? 'truehd' : 'aac', Language: 'eng', DisplayTitle: hdr ? 'English - Dolby TrueHD Atmos 7.1' : 'English - AAC - 5.1', Profile: hdr ? 'Dolby TrueHD + Dolby Atmos' : 'LC', Channels: hdr ? 8 : 6, IsDefault: true },
   { Index: 2, Type: 'Subtitle', Codec: 'subrip', Language: 'eng', DisplayTitle: 'English - SRT - External', IsExternal: true },
   { Index: 3, Type: 'Subtitle', Codec: 'subrip', Language: 'chi', DisplayTitle: 'Chinese - SRT - External', IsExternal: true },
   { Index: 4, Type: 'Subtitle', Codec: 'ass', Language: 'eng', DisplayTitle: 'English Styled - ASS - External', IsExternal: true },
+  { Index: 5, Type: 'Audio', Codec: 'aac', Language: 'jpn', DisplayTitle: 'Japanese - AAC - Stereo', Channels: 2 },
 ];
+/**
+ * The movies whose file has the sound their details say: one with a track most players can't decode
+ * first, and one in two languages, for someone who set the second as the one to hear.
+ */
+const OWN_SOUND = {
+  'After the Rain': {
+    file: TRACKS,
+    hears: 1,
+    audio: [
+      { Codec: 'eac3', Language: 'eng', DisplayTitle: 'English - Dolby Digital+ - 5.1', Channels: 6, IsDefault: true },
+      { Codec: 'aac', Language: 'jpn', DisplayTitle: 'Japanese - AAC - Stereo', Channels: 2 },
+      { Codec: 'dts', Language: 'eng', Title: 'Commentary', DisplayTitle: 'Commentary - English - DTS - 5.1', Channels: 6 },
+    ],
+  },
+  'Saltwater Hymn': {
+    file: LANGUAGES,
+    hears: 2,
+    audio: [
+      { Codec: 'aac', Language: 'jpn', DisplayTitle: 'Japanese - AAC - Stereo', Channels: 2, IsDefault: true },
+      { Codec: 'aac', Language: 'eng', DisplayTitle: 'English - AAC - Stereo', Channels: 2 },
+    ],
+  },
+};
+const ownSound = (id, name) => {
+  const own = OWN_SOUND[name];
+  if (!own || !fs.existsSync(own.file)) return undefined;
+  const [video, ...rest] = streams(false);
+  const subtitles = rest.filter((s) => s.Type === 'Subtitle');
+  return {
+    ...source(id, 'Default', false),
+    ...(REAL_SIZES && { Size: fs.statSync(own.file).size }),
+    MediaStreams: [video, ...own.audio.map((s) => ({ Type: 'Audio', ...s })), ...subtitles].map((s, Index) => ({ ...s, Index })),
+    DefaultAudioStreamIndex: own.hears,
+    DefaultSubtitleStreamIndex: own.audio.length + 1,
+  };
+};
+/** The file behind a title. */
+const fileOf = (id) => {
+  const file = slow.files.get(id) ?? OWN_SOUND[items.get(id)?.Name]?.file;
+  return file && fs.existsSync(file) ? file : VIDEO;
+};
+const TYPES = { '.mkv': 'video/x-matroska', '.webm': 'video/webm', '.avi': 'video/x-msvideo', '.ts': 'video/mp2t' };
+const typeOf = (file) => TYPES[path.extname(file)] ?? 'video/mp4';
+/** What ffprobe finds in a file, in Jellyfin's words. */
+const describe = (id, file) => {
+  const found = JSON.parse(execFileSync(ffmpeg.replace(/ffmpeg$/, 'ffprobe'), ['-v', 'error', '-show_streams', '-show_format', '-of', 'json', file]));
+  const kinds = { video: 'Video', audio: 'Audio', subtitle: 'Subtitle' };
+  const MediaStreams = found.streams.map((s) => ({
+    Index: s.index,
+    Type: kinds[s.codec_type] ?? 'Data',
+    Codec: s.codec_name,
+    Profile: s.profile,
+    Language: s.tags?.language,
+    Title: s.tags?.title,
+    DisplayTitle: [s.tags?.language, s.codec_name.toUpperCase(), s.channel_layout].filter(Boolean).join(' - '),
+    Channels: s.channels,
+    IsDefault: !!s.disposition?.default,
+    ...(s.codec_type === 'video' && { Width: s.width, Height: s.height, BitDepth: /1[02]/.test(s.pix_fmt) ? 10 : 8, VideoRange: 'SDR', VideoRangeType: 'SDR' }),
+  }));
+  return {
+    RunTimeTicks: Math.round(found.format.duration * TICKS),
+    MediaSources: [
+      {
+        ...source(id, 'Default', false),
+        Container: path.extname(file).slice(1),
+        Size: Number(found.format.size),
+        Bitrate: Number(found.format.bit_rate),
+        MediaStreams,
+        DefaultAudioStreamIndex: MediaStreams.find((s) => s.Type === 'Audio')?.Index,
+        DefaultSubtitleStreamIndex: -1,
+      },
+    ],
+  };
+};
+/** The converted stream's sound: that of the track asked for, where the file's tracks differ. */
+const soundOf = (id, m, audio) => {
+  const s = m.MediaStreams.find((x) => x.Type === 'Audio' && x.Index === (audio ?? m.DefaultAudioStreamIndex));
+  return !OWN_SOUND[items.get(id)?.Name] ? '' : s?.Title ? '-commentary' : s?.Language === 'jpn' ? '-jpn' : '';
+};
+/** Whether a player that sent this profile plays a file with these streams as it is, listening to `audio`. */
+/** Whether a profile's conditions for a codec hold, by Jellyfin's own rule: what isn't known counts as fine. */
+const meets = (conditions, s) =>
+  conditions.every(({ Condition, Property, Value }) => {
+    const is = { VideoBitDepth: s.BitDepth, Width: s.Width, Height: s.Height, VideoProfile: s.Profile, VideoRangeType: s.VideoRangeType }[Property];
+    if (is == null || is === 'Unknown') return true;
+    const any = Value.toLowerCase().split('|').includes(String(is).toLowerCase());
+    return Condition === 'LessThanEqual' ? is <= Number(Value) : Condition === 'NotEquals' ? !any : Condition === 'Equals' || Condition === 'EqualsAny' ? any : true;
+  });
+const playsAsIs = (profile, m, audio) => {
+  const sound = m.MediaStreams.find((s) => s.Type === 'Audio' && s.Index === (audio ?? m.DefaultAudioStreamIndex));
+  const picture = m.MediaStreams.find((s) => s.Type === 'Video');
+  const has = (list, x) => !list || !x || list.split(',').includes(x);
+  if (!profile) return true;
+  const fits = (profile.CodecProfiles || []).filter((p) => p.Type === 'Video' && p.Codec === picture?.Codec).every((p) => meets(p.Conditions, picture));
+  return fits && (profile.DirectPlayProfiles || []).some((p) => p.Type === 'Video' && has(p.Container, m.Container) && has(p.VideoCodec, picture?.Codec) && has(p.AudioCodec, sound?.Codec));
+};
 const source = (id, name = 'Default', hdr = true) => ({
   Id: id,
   Name: name,
@@ -181,7 +368,8 @@ MOVIES.forEach(([Name, ProductionYear, OfficialRating, CommunityRating, Overview
     ImageTags: { Primary: 'p', Logo: 'l', Thumb: 't' },
     BackdropImageTags: ['b'],
     PrimaryImageAspectRatio: 2 / 3,
-    MediaSources: twoVersions ? [source(Id, '4K HDR', true), source(`${Id}-1080`, '1080p', false)] : [source(Id, 'Default', i % 2 === 0)],
+    Chapters: ['Opening', 'The Letter', 'Crossing', 'What the Tide Left', 'Home'].map((Name, k) => ({ StartPositionTicks: k * 36 * TICKS, Name })),
+    MediaSources: twoVersions ? [source(Id, '4K HDR', true), source(`${Id}-1080`, '1080p', false)] : [ownSound(Id, Name) ?? source(Id, 'Default', i % 2 === 0)],
     _palette: PALETTE[i % PALETTE.length],
   });
 });
@@ -213,27 +401,33 @@ SHOWS.forEach(([Name, ProductionYear, OfficialRating, CommunityRating, Overview,
     BackdropImageTags: ['b'],
     _palette: pal,
   });
-  seasons.forEach((count, k) => {
-    const seasonId = `${sid}-s${k + 1}`;
-    add({ Id: seasonId, Name: `Season ${k + 1}`, Type: 'Season', SeriesId: sid, SeriesName: Name, IndexNumber: k + 1, ImageTags: { Primary: 'p' }, _palette: pal });
+  // Harbor Lights has Specials (season 0) too, which Jellyfin lists first.
+  const numbered = si === 0 ? [[0, 2], ...seasons.map((n, k) => [k + 1, n])] : seasons.map((n, k) => [k + 1, n]);
+  numbered.forEach(([number, count]) => {
+    const k = number - 1;
+    const seasonId = `${sid}-s${number}`;
+    const seasonName = number ? `Season ${number}` : 'Specials';
+    add({ Id: seasonId, Name: seasonName, Type: 'Season', SeriesId: sid, SeriesName: Name, IndexNumber: number, ImageTags: { Primary: 'p' }, _palette: pal });
     for (let e = 1; e <= count; e++) {
       add({
         Id: `${seasonId}-e${e}`,
-        Name: ['The Keeper', 'Low Water', 'Signal Fire', 'Fog Bank', 'Night Shift', 'First Light'][(e + k) % 6],
+        Name: number ? ['The Keeper', 'Low Water', 'Signal Fire', 'Fog Bank', 'Night Shift', 'First Light'][(e + k) % 6] : ['Behind the Light', 'The Lost Reel'][e - 1],
         Type: 'Episode',
         SeriesId: sid,
         SeriesName: Name,
         SeasonId: seasonId,
-        SeasonName: `Season ${k + 1}`,
+        SeasonName: seasonName,
         IndexNumber: e,
-        ParentIndexNumber: k + 1,
+        ParentIndexNumber: number,
         ProductionYear,
-        PremiereDate: iso(Date.UTC(ProductionYear, k * 3, e * 7)),
+        // A server keeps the date as midnight where it is, turned into UTC: here one east of Greenwich.
+        PremiereDate: iso(Date.UTC(ProductionYear, Math.max(0, k) * 3, number ? e * 7 : 200 + e) - 8 * 3600e3),
         DateCreated: iso(now - (seq++ % 9) * day),
         OverviewSource: 1,
-        Overview: `Episode ${e} of season ${k + 1}. Something changes in town, and nobody wants to say it out loud.`,
+        Overview: `Episode ${e} of ${number ? `season ${number}` : 'the specials'}. Something changes in town, and nobody wants to say it out loud.`,
         RunTimeTicks: DURATION * TICKS,
         ImageTags: { Primary: 'p' },
+        Chapters: ['Cold Open', 'Titles', 'The Harbor', 'After Dark'].map((Name, c) => ({ StartPositionTicks: c * 45 * TICKS, Name })),
         SeriesPrimaryImageTag: 'p',
         ParentBackdropItemId: sid,
         ParentBackdropImageTags: ['b'],
@@ -248,6 +442,26 @@ SHOWS.forEach(([Name, ProductionYear, OfficialRating, CommunityRating, Overview,
   });
 });
 for (const p of people) items.set(p.Id, { ...p, _palette: PALETTE[people.indexOf(p) % PALETTE.length] });
+
+// A large library, for paging, jumping to a letter and scrolling.
+if (BIG) {
+  const A = ['Amber', 'Broken', 'Crimson', 'Distant', 'Electric', 'Forgotten', 'Golden', 'Hollow', 'Iron', 'Jade', 'Kind', 'Lonely', 'Midnight', 'Northern', 'Open', 'Paper', 'Quiet', 'Restless', 'Silver', 'Tall', 'Unwritten', 'Velvet', 'Winter', 'Young'];
+  const B = ['Archive', 'Bridge', 'Comet', 'Door', 'Engine', 'Forest', 'Garden', 'Hour', 'Island', 'Journey', 'Kingdom', 'Letter', 'Mirror', 'Night', 'Orchard', 'Passage', 'River', 'Station', 'Tower', 'Voyage'];
+  for (let i = 0; i < BIG; i++) {
+    // Every pair of words once, in a mixed order, then again with a number.
+    const n = (i * 7) % (A.length * B.length);
+    const again = Math.floor(i / (A.length * B.length));
+    const Name = `${A[n % A.length]} ${B[Math.floor(n / A.length)]}${again ? ` ${again + 1}` : ''}`;
+    const Id = `b-${i + 1}`;
+    const ProductionYear = 1960 + (i % 64);
+    add({
+      Id, Name, SortName: Name, Type: 'Movie', ParentId: 'v-archive', ProductionYear,
+      PremiereDate: iso(Date.UTC(ProductionYear, i % 12, 1 + (i % 28))), DateCreated: iso(now - (30 + i) * day), OfficialRating: 'PG', CommunityRating: 5 + (i % 45) / 10,
+      Overview: 'One of many, to see how a large library behaves.', Genres: [['Drama', 'Comedy', 'Mystery', 'Adventure'][i % 4]], People: cast(i), RunTimeTicks: DURATION * TICKS,
+      ImageTags: { Primary: 'p' }, BackdropImageTags: ['b'], PrimaryImageAspectRatio: 2 / 3, MediaSources: [source(Id, 'Default', false)], _palette: PALETTE[i % PALETTE.length],
+    });
+  }
+}
 
 // Trickplay (scrubbing thumbnails): a thumbnail every 10 s in sheets of 4 × 4. The last
 // sheet is shorter, like older servers make it. "Northbound" has none, to test without.
@@ -278,8 +492,63 @@ function trickplaySheet(n) {
 const views = [
   { Id: 'v-movies', Name: 'Movies', Type: 'CollectionFolder', CollectionType: 'movies', ImageTags: { Primary: 'p' }, _palette: PALETTE[0] },
   { Id: 'v-shows', Name: 'Shows', Type: 'CollectionFolder', CollectionType: 'tvshows', ImageTags: { Primary: 'p' }, _palette: PALETTE[2] },
+  ...(BIG ? [{ Id: 'v-archive', Name: 'Archive', Type: 'CollectionFolder', CollectionType: 'movies', ImageTags: { Primary: 'p' }, _palette: PALETTE[6] }] : []),
+  // A kind Marquee can't show: it must never be offered.
+  { Id: 'v-music', Name: 'Music', Type: 'CollectionFolder', CollectionType: 'music', ImageTags: { Primary: 'p' }, _palette: PALETTE[7] },
 ];
 for (const v of views) items.set(v.Id, v);
+
+// BlurHash: each picture as a few letters, which apps draw as a soft stand-in until the picture is
+// there. Jellyfin sends them with every item; these are worked out from the artwork's own colours.
+const B83 = '0123456789ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz#$%*+,-.:;=?@[]^_{|}~';
+const b83 = (n, len) => Array.from({ length: len }, (_, i) => B83[Math.floor(n / 83 ** (len - 1 - i)) % 83]).join('');
+const toLinear = (v) => ((v /= 255) <= 0.04045 ? v / 12.92 : ((v + 0.055) / 1.055) ** 2.4);
+const toSrgb = (v) => Math.round(255 * ((v = Math.min(1, Math.max(0, v))) <= 0.0031308 ? v * 12.92 : 1.055 * v ** (1 / 2.4) - 0.055));
+const rgb = (hex) => [1, 3, 5].map((i) => parseInt(hex.slice(i, i + 2), 16));
+function blurhash([from, to], w, h, cx, cy) {
+  const [a, b] = [rgb(from), rgb(to)];
+  const soft = (x, y, bx, by, r) => 1 / (1 + Math.exp((Math.hypot((x - bx) * w, (y - by) * h) / Math.hypot(w, h) / 0.707 - r) * 24));
+  const px = [];
+  for (let j = 0; j < h; j++)
+    for (let i = 0; i < w; i++) {
+      const [x, y] = [(i + 0.5) / w, (j + 0.5) / h];
+      const [right, left] = [0.55 * soft(x, y, 0.78, 0.28, 0.38), 0.12 * soft(x, y, 0.18, 0.82, 0.3)];
+      px.push([0, 1, 2].map((c) => {
+        const base = a[c] + (b[c] - a[c]) * ((x + y) / 2);
+        const lit = base + (b[c] - base) * right;
+        return toLinear(lit + (255 - lit) * left);
+      }));
+    }
+  const parts = [];
+  for (let j = 0; j < cy; j++)
+    for (let i = 0; i < cx; i++) {
+      const sum = [0, 0, 0];
+      px.forEach((p, n) => {
+        const k = Math.cos((Math.PI * i * ((n % w) + 0.5)) / w) * Math.cos((Math.PI * j * (Math.floor(n / w) + 0.5)) / h);
+        for (let c = 0; c < 3; c++) sum[c] += p[c] * k;
+      });
+      parts.push(sum.map((v) => (v * (i || j ? 2 : 1)) / px.length));
+    }
+  const [dc, ...ac] = parts;
+  const most = Math.max(...ac.flat().map(Math.abs));
+  const q = Math.max(0, Math.min(82, Math.floor(most * 166 - 0.5)));
+  const max = (q + 1) / 166;
+  const level = (v) => Math.max(0, Math.min(18, Math.floor(Math.sign(v / max) * Math.abs(v / max) ** 0.5 * 9 + 9.5)));
+  return b83(cx - 1 + (cy - 1) * 9, 1) + b83(q, 1) + b83((toSrgb(dc[0]) << 16) | (toSrgb(dc[1]) << 8) | toSrgb(dc[2]), 4) + ac.map(([r, g, bl]) => b83(level(r) * 361 + level(g) * 19 + level(bl), 2)).join('');
+}
+const hashes = new Map();
+const hashOf = (pal, wide) => {
+  const key = pal + wide;
+  if (!hashes.has(key)) hashes.set(key, wide ? blurhash(pal, 32, 18, 5, 3) : blurhash(pal, 20, 30, 3, 4));
+  return hashes.get(key);
+};
+/** As Jellyfin sends them: by kind of picture, then by the picture's tag (a parent's pictures too). */
+function blurHashes(it) {
+  if (!it._palette) return undefined;
+  const wide = hashOf(it._palette, true);
+  const own = ['Episode', 'CollectionFolder'].includes(it.Type) ? wide : hashOf(it._palette, false);
+  return { Primary: { p: own }, Backdrop: { b: wide }, Thumb: { t: wide } };
+}
 
 // ---------------------------------------------------------------- user data
 const quickRequests = new Map(); // Quick Connect: secret -> { code, approved }
@@ -298,8 +567,20 @@ for (const id of ['m-2', 's-2', 's-1-s1-e3', 'p-ava']) ud(id).IsFavorite = true;
 
 const episodesOf = (seriesId) => [...items.values()].filter((x) => x.Type === 'Episode' && x.SeriesId === seriesId);
 
+// What Jellyfin leaves out of a list unless it's asked for (the item's own address has everything).
+const ASKED_FOR = ['CanDownload', 'Chapters', 'ChildCount', 'DateCreated', 'Genres', 'MediaSources', 'Overview', 'ParentId', 'People', 'PrimaryImageAspectRatio', 'SortName', 'Studios', 'Taglines', 'Trickplay'];
+/** An item as a list gives it: with the fields that were asked for. */
+const listed = (q) => {
+  const fields = (q.get('fields') || '').split(',');
+  return (it) => {
+    const out = withUserData(it);
+    for (const f of ASKED_FOR) if (!fields.includes(f)) delete out[f];
+    return out;
+  };
+};
+
 function withUserData(it) {
-  const out = { ...it };
+  const out = { ...it, ImageBlurHashes: blurHashes(it) };
   delete out._palette;
   if (['Movie', 'Episode'].includes(it.Type)) {
     const u = ud(it.Id);
@@ -309,11 +590,11 @@ function withUserData(it) {
     const eps = it.Type === 'Series' ? episodesOf(it.Id) : episodesOf(it.SeriesId).filter((e) => e.SeasonId === it.Id);
     const unplayed = eps.filter((e) => !ud(e.Id).Played).length;
     out.UserData = { Played: unplayed === 0, UnplayedItemCount: unplayed, IsFavorite: ud(it.Id).IsFavorite };
-  }
+  } else if (it.Type === 'Person') out.UserData = { IsFavorite: ud(it.Id).IsFavorite };
   return out;
 }
 
-// ---------------------------------------------------------------- artwork (SVG)
+// ---------------------------------------------------------------- artwork (SVG for browsers, PNG for apps)
 const esc = (s) => String(s).replace(/&/g, '&amp;').replace(/</g, '&lt;');
 function art(it, type) {
   const [a, b] = it._palette || PALETTE[0];
@@ -360,6 +641,10 @@ const send = (res, code, body, type = 'application/json') => {
   res.writeHead(code, { 'Content-Type': type, ...CORS });
   res.end(body === undefined ? '' : typeof body === 'string' || Buffer.isBuffer(body) ? body : JSON.stringify(body));
 };
+/** Browsers say they take SVG in an image's Accept header; apps get a PNG. */
+const showsSvg = (req) => /svg/.test(req.headers.accept || '');
+const sendArt = (req, res, it, type, maxWidth) =>
+  showsSvg(req) ? send(res, 200, art(it, type), 'image/svg+xml') : send(res, 200, artPng(it, type, it._palette || PALETTE[0], maxWidth), 'image/png');
 // Like Jellyfin 12, which accepts only the Authorization header (MediaBrowser scheme) and the ApiKey
 // parameter. MOCK_LEGACY_AUTH=1 also takes the old ways (X-Emby-Token, X-Emby-Authorization, api_key),
 // as Jellyfin 10.x and a 12 server with EnableLegacyAuthorization switched back on do.
@@ -397,12 +682,14 @@ function sortItems(list, sortBy = 'SortName', order = 'Ascending') {
 }
 const page = (list, q) => {
   const start = Number(q.get('startIndex') || 0);
-  const limit = Number(q.get('limit') || 1000);
-  return { Items: list.slice(start, start + limit).map(withUserData), TotalRecordCount: list.length, StartIndex: start };
+  const limit = Number(q.get('limit') ?? 1000);
+  return { Items: list.slice(start, start + limit).map(listed(q)), TotalRecordCount: list.length, StartIndex: start };
 };
 
 function queryItems(q) {
   let list = [...items.values()].filter((x) => ['Movie', 'Series', 'Episode', 'Season'].includes(x.Type));
+  const ids = q.get('ids');
+  if (ids) return ids.split(',').map((id) => items.get(id)).filter(Boolean);
   const types = q.get('includeItemTypes');
   const parent = q.get('parentId');
   if (types) list = list.filter((x) => types.split(',').includes(x.Type));
@@ -417,14 +704,34 @@ function queryItems(q) {
   if (q.get('isPlayed') === 'false') list = list.filter((x) => !withUserData(x).UserData?.Played);
   if (q.get('isFavorite') === 'true' || (q.get('filters') || '').split(',').includes('IsFavorite')) list = list.filter((x) => ud(x.Id).IsFavorite);
   if (q.get('imageTypes') === 'Backdrop') list = list.filter((x) => x.BackdropImageTags?.length);
+  const before = q.get('nameLessThan')?.toLowerCase();
+  if (before) list = list.filter((x) => (x.SortName || x.Name).toLowerCase() < before);
   return sortItems(list, q.get('sortBy') || 'SortName', q.get('sortOrder') || 'Ascending');
 }
 
-function nextUpFor(seriesId) {
-  const eps = sortItems(episodesOf(seriesId), 'PremiereDate');
+/** As TVSeriesManager does it: the first unwatched episode after the last watched one, never a special. */
+function nextUpFor(seriesId, resumable) {
+  const order = (e) => e.ParentIndexNumber * 1000 + e.IndexNumber;
+  const eps = episodesOf(seriesId).filter((e) => e.ParentIndexNumber > 0).sort((a, b) => order(a) - order(b));
   const lastPlayed = eps.map((e) => ud(e.Id).Played).lastIndexOf(true);
-  return eps.slice(lastPlayed + 1).find((e) => !ud(e.Id).Played);
+  const next = eps.slice(lastPlayed + 1).find((e) => !ud(e.Id).Played);
+  // Without enableResumable, a show whose next episode was started isn't in Next Up at all.
+  return next && !resumable && ud(next.Id).PlaybackPositionTicks > 0 ? undefined : next;
 }
+
+// Set while it runs, at /mock (see the top of this file).
+const slow = { latency: 0, fail: [], junk: [], files: new Map(), replaced: [], kbps: DOWNLOAD_KBPS };
+/** Titles as they were before they became another file ("m-4:mpeg2.mkv"). */
+const usual = new Map();
+const swapFiles = (list) => {
+  for (const [id, was] of usual) Object.assign(items.get(id), was);
+  slow.files = new Map(list.map((x) => x.split(':')).map(([id, name]) => [id, path.join(ROOT, path.basename(name))]));
+  for (const [id, file] of slow.files) {
+    const it = items.get(id);
+    usual.set(id, usual.get(id) ?? { MediaSources: it.MediaSources, RunTimeTicks: it.RunTimeTicks });
+    Object.assign(it, describe(id, file));
+  }
+};
 
 const server = http.createServer(async (req, res) => {
   const url = new URL(req.url, `http://${req.headers.host}`);
@@ -432,11 +739,30 @@ const server = http.createServer(async (req, res) => {
   const p = url.pathname.replace(/\/+$/, '') || '/';
   const parts = p.split('/').filter(Boolean);
   if (req.method === 'OPTIONS') return send(res, 204);
+  if (p === '/mock') {
+    slow.latency = Number(q.get('latency') || 0);
+    slow.fail = (q.get('fail') || '').split(',').filter(Boolean);
+    slow.junk = (q.get('junk') || '').split(',').filter(Boolean);
+    try {
+      swapFiles((q.get('file') || '').split(',').filter(Boolean));
+    } catch (e) {
+      return send(res, 400, { error: `ffprobe couldn't read that: ${e.message}` });
+    }
+    slow.replaced = (q.get('replaced') || '').split(',').filter(Boolean);
+    slow.kbps = Number(q.get('kbps') || DOWNLOAD_KBPS);
+    return send(res, 200, { ...slow, files: [...slow.files] });
+  }
+  const picture = parts[0] === 'Items' && parts[2] === 'Images';
+  if (slow.latency) await new Promise((r) => setTimeout(r, picture ? slow.latency / 2 : slow.latency));
+  if (slow.fail.some((x) => p.includes(x))) return send(res, 500, { error: 'made to fail' });
 
   // ---- public
   if (p === '/System/Info/Public') return send(res, 200, { ServerName: 'Mock Jellyfin', Version: '10.10.3', Id: 'mock-server', ProductName: 'Jellyfin Server' });
+  if (p === '/Users/Public') return send(res, 200, [USER, KID]);
+  if (p === '/UserImage') return sendArt(req, res, { Name: USER.Name, Type: 'Person' }, 'Primary', Number(q.get('maxWidth')));
   if (p === '/Users/AuthenticateByName' && req.method === 'POST') {
     const b = await readBody(req);
+    if (b.Username === KID.Name && !b.Pw) return send(res, 200, { AccessToken: TOKEN, User: KID, ServerId: 'mock-server' });
     if (b.Username === USER.Name && b.Pw === PASSWORD) return send(res, 200, { AccessToken: TOKEN, User: USER, ServerId: 'mock-server' });
     return send(res, 401, { error: 'bad credentials' });
   }
@@ -461,7 +787,7 @@ const server = http.createServer(async (req, res) => {
   if (parts[0] === 'Items' && parts[2] === 'Images') {
     const it = items.get(parts[1]);
     if (!it) return send(res, 404);
-    return send(res, 200, art(it, parts[3]), 'image/svg+xml');
+    return sendArt(req, res, it, parts[3], Number(q.get('maxWidth')));
   }
 
   // ---- everything else needs the token: the Authorization header or ApiKey, as on Jellyfin 12
@@ -488,12 +814,13 @@ const server = http.createServer(async (req, res) => {
   if (p === '/Shows/NextUp') {
     const seriesId = q.get('seriesId');
     const series = seriesId ? [seriesId] : [...items.values()].filter((x) => x.Type === 'Series' && episodesOf(x.Id).some((e) => ud(e.Id).Played)).map((x) => x.Id);
-    return send(res, 200, page(series.map(nextUpFor).filter(Boolean), q));
+    const resumable = q.get('enableResumable') !== 'false';
+    return send(res, 200, page(series.map((id) => nextUpFor(id, resumable)).filter(Boolean), q));
   }
   if (p === '/Items/Latest') {
     const parent = q.get('parentId');
+    let list = sortItems([...items.values()].filter((x) => ['Series', 'Movie'].includes(x.Type) && x.ParentId === parent), 'DateCreated', 'Descending');
     const type = parent === 'v-shows' ? 'Series' : 'Movie';
-    let list = sortItems([...items.values()].filter((x) => x.Type === type), 'DateCreated', 'Descending');
     // Like Jellyfin, which groups new episodes: the newest show comes back as the season they
     // arrived in, the next as its one new episode, so cards for both can be checked.
     if (type === 'Series')
@@ -503,7 +830,7 @@ const server = http.createServer(async (req, res) => {
         if (i === 1) return episodesOf(s.Id).at(-1) ?? s;
         return s;
       });
-    return send(res, 200, list.slice(0, Number(q.get('limit') || 20)).map(withUserData));
+    return send(res, 200, list.slice(0, Number(q.get('limit') || 20)).map(listed(q)));
   }
   if (p === '/Items') return send(res, 200, page(queryItems(q), q));
   if (p === '/Genres') {
@@ -522,7 +849,8 @@ const server = http.createServer(async (req, res) => {
     return send(res, 200, page(list, q));
   }
   if (parts[0] === 'Shows' && parts[2] === 'Episodes') {
-    let list = sortItems(episodesOf(parts[1]), 'PremiereDate');
+    // Specials come first, as on a real server.
+    let list = [...episodesOf(parts[1])].sort((a, b) => a.ParentIndexNumber - b.ParentIndexNumber || a.IndexNumber - b.IndexNumber);
     if (q.get('seasonId')) list = list.filter((e) => e.SeasonId === q.get('seasonId'));
     if (q.get('startItemId')) list = list.slice(Math.max(0, list.findIndex((e) => e.Id === q.get('startItemId'))));
     return send(res, 200, page(list, q));
@@ -535,13 +863,26 @@ const server = http.createServer(async (req, res) => {
   if (parts[0] === 'Items' && parts[2] === 'PlaybackInfo') {
     const it = items.get(parts[1]);
     if (!it?.MediaSources) return send(res, 404);
+    const ask = await readBody(req);
     // The file actually served (sample.mkv) is H.264 + AAC, which browsers play as is, so say it
-    // can play directly, as a real server does when the player's DeviceProfile allows it.
+    // can play directly, as a real server does when the player's DeviceProfile allows it. "Low Tide"
+    // always has to be converted (to HEVC), and so does anything asked for that way (to H.264). Files
+    // whose sound is what they say go by the profile, like everything on a real server.
     // External subtitles get the address to fetch them from, as Jellyfin gives them (the Android app uses it).
+    const asIs = fileOf(it.Id) === VIDEO || playsAsIs(ask.DeviceProfile, it.MediaSources[0], ask.AudioStreamIndex);
+    const kind = it.Name === 'Low Tide' ? 'hevc' : ask.EnableDirectPlay === false || !asIs ? `h264${soundOf(it.Id, it.MediaSources[0], ask.AudioStreamIndex)}` : undefined;
+    const converted = kind && ask.EnableTranscoding !== false ? HLS[kind] && kind : undefined;
+    log(`playback item=${it.Id} audio=${ask.AudioStreamIndex} sub=${ask.SubtitleStreamIndex}${converted ? ` converted to ${converted}` : ''}`);
     const MediaSources = it.MediaSources.map((m) => ({
       ...m,
-      SupportsDirectPlay: true,
-      SupportsDirectStream: true,
+      SupportsDirectPlay: !converted,
+      SupportsDirectStream: !converted,
+      ...(converted && {
+        SupportsTranscoding: true,
+        TranscodingUrl: `/videos/${it.Id}/hls/${converted}/master.m3u8?MediaSourceId=${m.Id}&ApiKey=${TOKEN}`,
+        TranscodingSubProtocol: 'hls',
+        TranscodingContainer: 'mp4',
+      }),
       MediaStreams: m.MediaStreams.map((st) =>
         st.Type === 'Subtitle' && st.IsExternal
           ? { ...st, DeliveryMethod: 'External', IsTextSubtitleStream: true, DeliveryUrl: `/Videos/${it.Id}/${m.Id}/Subtitles/${st.Index}/0/Stream.${st.Codec === 'ass' ? 'ass' : 'srt'}` }
@@ -554,24 +895,37 @@ const server = http.createServer(async (req, res) => {
     const it = items.get(parts[1]);
     return it ? send(res, 200, withUserData(it)) : send(res, 404);
   }
+  if (parts[0]?.toLowerCase() === 'videos' && parts[2] === 'hls' && HLS[parts[3]] && /^[\w.-]+$/.test(parts[4] || '')) {
+    const file = path.join(HLS[parts[3]], parts[4]);
+    if (!fs.existsSync(file)) return send(res, 404);
+    // Every address in the playlists carries the token, as Jellyfin's do.
+    if (file.endsWith('.m3u8')) {
+      const text = fs.readFileSync(file, 'utf8').replace(/^(?!#)(.+)$/gm, `$1?ApiKey=${TOKEN}`).replace(/URI="([^"]+)"/g, `URI="$1?ApiKey=${TOKEN}"`);
+      return send(res, 200, text, 'application/vnd.apple.mpegurl');
+    }
+    return send(res, 200, fs.readFileSync(file), 'video/mp4');
+  }
   if ((parts[0] === 'UserPlayedItems' || parts[0] === 'UserFavoriteItems') && parts[1]) {
     const u = ud(parts[1]);
     const on = req.method === 'POST';
     if (parts[0] === 'UserPlayedItems') {
-      const targets = items.get(parts[1])?.Type === 'Series' ? episodesOf(parts[1]).map((e) => e.Id) : [parts[1]];
+      const of = items.get(parts[1]);
+      const targets =
+        of?.Type === 'Series' ? episodesOf(of.Id).map((e) => e.Id) : of?.Type === 'Season' ? episodesOf(of.SeriesId).filter((e) => e.SeasonId === of.Id).map((e) => e.Id) : [parts[1]];
       for (const id of targets) Object.assign(ud(id), { Played: on, PlaybackPositionTicks: 0 });
     } else u.IsFavorite = on;
     return send(res, 200, u);
   }
   if (parts[0] === 'MediaSegments') {
+    // Harbor Lights has one of each kind; Starfall Academy the usual two. Movies have none.
     const it = items.get(parts[1]);
-    const segs =
-      it?.Type === 'Episode'
-        ? [
-            { Id: 'seg-intro', ItemId: it.Id, Type: 'Intro', StartTicks: 5 * TICKS, EndTicks: 20 * TICKS },
-            { Id: 'seg-outro', ItemId: it.Id, Type: 'Outro', StartTicks: 150 * TICKS, EndTicks: DURATION * TICKS },
-          ]
-        : [];
+    const marked =
+      it?.Type !== 'Episode'
+        ? []
+        : it.SeriesId === 's-1'
+          ? [['Recap', 0, 5], ['Intro', 5, 20], ['Commercial', 60, 75], ['Preview', 135, 145], ['Outro', 150, DURATION]]
+          : [['Intro', 5, 20], ['Outro', 150, DURATION]];
+    const segs = marked.map(([Type, from, to]) => ({ Id: `seg-${Type}`, ItemId: it.Id, Type, StartTicks: from * TICKS, EndTicks: to * TICKS }));
     return send(res, 200, { Items: segs, TotalRecordCount: segs.length });
   }
   if (parts[0] === 'Sessions' && parts[1] === 'Playing') {
@@ -579,11 +933,15 @@ const server = http.createServer(async (req, res) => {
     const kind = parts[2] || 'Start';
     log(`${kind.padEnd(8)} item=${b.ItemId} pos=${((b.PositionTicks || 0) / TICKS).toFixed(1)}s paused=${b.IsPaused} audio=${b.AudioStreamIndex} sub=${b.SubtitleStreamIndex} method=${b.PlayMethod}`);
     const it = items.get(b.ItemId);
+    // Starting a title that was watched makes it one that's being watched.
+    if (it && kind === 'Start') Object.assign(ud(b.ItemId), { Played: false, LastPlayedDate: iso(Date.now()) });
     if (it && (kind === 'Progress' || kind === 'Stopped')) {
       const u = ud(b.ItemId);
       u.LastPlayedDate = iso(Date.now());
-      if (kind === 'Stopped' && b.PositionTicks >= 0.9 * it.RunTimeTicks) Object.assign(u, { Played: true, PlaybackPositionTicks: 0, PlayCount: u.PlayCount + 1 });
-      else u.PlaybackPositionTicks = b.PositionTicks || 0;
+      // Jellyfin's rules: the first 5 % isn't a place to resume from, and past 90 % it's watched.
+      const part = (b.PositionTicks || 0) / it.RunTimeTicks;
+      if (kind === 'Stopped' && part >= 0.9) Object.assign(u, { Played: true, PlaybackPositionTicks: 0, PlayCount: u.PlayCount + 1 });
+      else u.PlaybackPositionTicks = part < 0.05 ? 0 : b.PositionTicks;
     }
     return send(res, 204);
   }
@@ -593,31 +951,44 @@ const server = http.createServer(async (req, res) => {
   if (req.method === 'DELETE' && parts[0] === 'Videos' && parts[1] === 'ActiveEncodings') return send(res, 204);
   if (parts[0] === 'Videos' && parts[2] === 'stream') {
     log(`stream   item=${parts[1]} ${req.headers.range || ''}`);
-    const size = fs.statSync(VIDEO).size;
+    if (slow.junk.includes(parts[1])) {
+      res.writeHead(200, { 'Content-Type': 'video/x-matroska', 'Content-Length': 65_536, ...CORS });
+      return res.end(randomBytes(65_536));
+    }
+    const file = fileOf(parts[1]);
+    const size = fs.statSync(file).size;
     const m = /bytes=(\d*)-(\d*)/.exec(req.headers.range || '');
     if (m) {
       const start = m[1] ? Number(m[1]) : 0;
       const end = m[2] ? Math.min(Number(m[2]), size - 1) : size - 1;
-      res.writeHead(206, { 'Content-Type': 'video/x-matroska', 'Content-Range': `bytes ${start}-${end}/${size}`, 'Content-Length': end - start + 1, 'Accept-Ranges': 'bytes', ...CORS });
-      return fs.createReadStream(VIDEO, { start, end }).pipe(res);
+      res.writeHead(206, { 'Content-Type': typeOf(file), 'Content-Range': `bytes ${start}-${end}/${size}`, 'Content-Length': end - start + 1, 'Accept-Ranges': 'bytes', ...CORS });
+      return fs.createReadStream(file, { start, end }).pipe(res);
     }
-    res.writeHead(200, { 'Content-Type': 'video/x-matroska', 'Content-Length': size, 'Accept-Ranges': 'bytes', ...CORS });
-    return fs.createReadStream(VIDEO).pipe(res);
+    res.writeHead(200, { 'Content-Type': typeOf(file), 'Content-Length': size, 'Accept-Ranges': 'bytes', ...CORS });
+    return fs.createReadStream(file).pipe(res);
   }
-  // The original file, for downloads (the server checks the account may download).
+  // The original file, for downloads (the server checks the account may download). Like the real one,
+  // it goes on from the middle only while the file is the one the download began with (If-Range).
   if (parts[0] === 'Items' && parts[2] === 'Download') {
-    log(`download item=${parts[1]} ${req.headers.range || ''}${NO_DOWNLOADS ? ' -> 403' : ''}`);
+    const file = fileOf(parts[1]);
+    const size = fs.statSync(file).size;
+    const modified = new Date(Date.UTC(2026, 0, slow.replaced.includes(parts[1]) ? 2 : 1)).toUTCString();
+    const range = /bytes=(\d+)-/.exec(req.headers.range || '');
+    const same = !req.headers['if-range'] || req.headers['if-range'] === modified;
+    const start = range && same ? Number(range[1]) : 0;
+    log(`download item=${parts[1]} ${req.headers.range || ''}${NO_DOWNLOADS ? ' -> 403' : range && !same ? ' -> replaced, from the start' : ''}`);
     if (NO_DOWNLOADS) return send(res, 403);
-    const size = fs.statSync(VIDEO).size;
-    const m = /bytes=(\d*)-/.exec(req.headers.range || '');
-    const start = m?.[1] ? Number(m[1]) : 0;
-    const head = { 'Content-Type': 'video/x-matroska', 'Content-Length': size - start, 'Accept-Ranges': 'bytes', 'Content-Disposition': `attachment; filename="${parts[1]}.mkv"`, ...CORS };
+    if (start >= size) {
+      res.writeHead(416, { 'Content-Range': `bytes */${size}`, ...CORS });
+      return res.end();
+    }
+    const head = { 'Content-Type': typeOf(file), 'Content-Length': size - start, 'Accept-Ranges': 'bytes', 'Last-Modified': modified, 'Content-Disposition': `attachment; filename="${parts[1]}${path.extname(file)}"`, ...CORS };
     res.writeHead(start ? 206 : 200, start ? { ...head, 'Content-Range': `bytes ${start}-${size - 1}/${size}` } : head);
-    const stream = fs.createReadStream(VIDEO, { start });
-    if (!DOWNLOAD_KBPS) return stream.pipe(res);
+    const stream = fs.createReadStream(file, { start });
+    if (!slow.kbps) return stream.pipe(res);
     // Sends a slice every 100 ms at the set speed.
     stream.pause();
-    const slice = Math.max(1, Math.round((DOWNLOAD_KBPS * 1024) / 10));
+    const slice = Math.max(1, Math.round((slow.kbps * 1024) / 10));
     const timer = setInterval(() => {
       const chunk = stream.read(slice) ?? stream.read();
       if (chunk) res.write(chunk);
@@ -629,9 +1000,12 @@ const server = http.createServer(async (req, res) => {
   }
   if (parts[0] === 'Videos' && parts[2]?.toLowerCase() === 'trickplay') {
     const n = Number(/^(\d+)\.jpg$/.exec(parts[4] || '')?.[1]);
-    const svg = items.get(parts[1])?.Trickplay && parts[3] === '320' && Number.isInteger(n) ? trickplaySheet(n) : null;
-    log(`trickplay item=${parts[1]} sheet=${parts[4]} source=${q.get('mediaSourceId')}${svg ? '' : ' -> 404'}`);
-    return svg ? send(res, 200, svg, 'image/svg+xml') : send(res, 404);
+    const it = items.get(parts[1]);
+    // As on a real server, a version's sheets are under its own id: asking for another's finds nothing.
+    const has = it?.Trickplay && parts[3] === '320' && Number.isInteger(n) && (!q.get('mediaSourceId') || it.Trickplay[q.get('mediaSourceId')]);
+    const sheet = !has ? null : showsSvg(req) ? trickplaySheet(n) : trickplayPng(n, TRICKPLAY);
+    log(`trickplay item=${parts[1]} sheet=${parts[4]} source=${q.get('mediaSourceId')}${sheet ? '' : ' -> 404'}`);
+    return sheet ? send(res, 200, sheet, showsSvg(req) ? 'image/svg+xml' : 'image/png') : send(res, 404);
   }
   if (parts[0] === 'Videos' && parts[3] === 'Attachments') {
     // Liberation Sans (SIL Open Font License), the fallback font that ships with the subtitle renderer.
@@ -640,7 +1014,8 @@ const server = http.createServer(async (req, res) => {
     return fs.existsSync(font) && parts[4] === '0' ? send(res, 200, fs.readFileSync(font), 'font/woff2') : send(res, 404);
   }
   if (parts[0] === 'Videos' && parts[3] === 'Subtitles') {
-    const file = { 2: 'en.srt', 3: 'zh.srt', 4: 'styled.ass' }[parts[4]];
+    const track = items.get(parts[1])?.MediaSources?.[0].MediaStreams.find((s) => s.Type === 'Subtitle' && s.Index === Number(parts[4]));
+    const file = track && (track.Codec === 'ass' ? 'styled.ass' : track.Language === 'chi' ? 'zh.srt' : 'en.srt');
     if (!file) return send(res, 404);
     log(`subtitle item=${parts[1]} index=${parts[4]}`);
     return send(res, 200, fs.readFileSync(path.join(ROOT, file)), file.endsWith('.ass') ? 'text/x-ssa; charset=utf-8' : 'application/x-subrip; charset=utf-8');
@@ -649,5 +1024,16 @@ const server = http.createServer(async (req, res) => {
   log(`404 ${req.method} ${p}${url.search}`);
   send(res, 404, { error: 'not implemented in mock' });
 });
+
+const REDIRECT_PORT = Number(process.env.MOCK_REDIRECT_PORT || 0);
+if (REDIRECT_PORT)
+  http
+    .createServer((req, res) => {
+      // To the same machine as it was asked at: an emulator knows this one by another address.
+      const host = (req.headers.host || '127.0.0.1').replace(/:\d+$/, '');
+      res.writeHead(301, { Location: `http://${host}:${PORT}${req.url}`, ...CORS });
+      res.end();
+    })
+    .listen(REDIRECT_PORT, '127.0.0.1', () => console.log(`Moved: http://127.0.0.1:${REDIRECT_PORT} sends everything on to port ${PORT}`));
 
 server.listen(PORT, '127.0.0.1', () => console.log(`Mock Jellyfin on http://127.0.0.1:${PORT}  (user "${USER.Name}", password "${PASSWORD}")`));

@@ -29,7 +29,7 @@ The user runs Marquee from `/Applications/Marquee.app` day to day, built from th
 
 ## Checks before pushing
 
-- Desktop and web (CI runs these): `npm run typecheck`, `npx vite build`, `node scripts/build-electron.mjs`, `npm run web:build`.
+- Desktop and web (CI runs these): `npm run typecheck`, `npm test`, `npx vite build`, `node scripts/build-electron.mjs`, `npm run web:build`.
 - Android, in `android/`: `./gradlew lint test assembleDebug`, or `.\gradlew.bat lint test assembleDebug` on Windows. Needs JDK 17+ and the Android SDK.
 
 ## Rules
@@ -39,4 +39,5 @@ The user runs Marquee from `/Applications/Marquee.app` day to day, built from th
 - Commit messages say in plain words what changes for the person using the app.
 - The repo is public: no personal details, tokens or paths from your own computer in files or commit messages.
 - The logo is `docs/logo.svg` plus the files listed in STANDARDS §2.7. After changing it, run `npm run icons`.
+- After adding or updating a dependency, run `npm run licenses` and look over `notices/THIRD_PARTY_NOTICES.md`. No GPL code inside the apps (mpv is a separate program).
 - mpv playback works on Windows only. On a Mac, test the Mac app (which uses the web player), the web app and Android.

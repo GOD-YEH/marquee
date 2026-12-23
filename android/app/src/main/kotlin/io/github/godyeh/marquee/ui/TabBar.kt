@@ -1,31 +1,25 @@
 package io.github.godyeh.marquee.ui
 
-import androidx.compose.ui.unit.IntOffset
-import io.github.godyeh.marquee.ui.theme.MqMotion
-import io.github.godyeh.marquee.ui.theme.LocalReducedMotion
-import androidx.compose.foundation.layout.width
-import androidx.compose.foundation.layout.offset
-import androidx.compose.foundation.layout.fillMaxSize
-import androidx.compose.foundation.layout.BoxWithConstraints
-import androidx.compose.animation.core.tween
-import androidx.compose.animation.core.snap
-import androidx.compose.animation.core.animateDpAsState
-import androidx.compose.animation.animateColorAsState
 import androidx.annotation.DrawableRes
-import androidx.compose.foundation.ExperimentalFoundationApi
-import androidx.compose.foundation.background
-import androidx.compose.foundation.border
+import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.animateColorAsState
+import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.slideInVertically
+import androidx.compose.animation.slideOutVertically
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.interaction.collectIsFocusedAsState
-import androidx.compose.foundation.interaction.collectIsPressedAsState
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.fillMaxHeight
+import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.isImeVisible
@@ -35,7 +29,9 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.foundation.selection.selectable
+import androidx.compose.foundation.selection.selectableGroup
 import androidx.compose.material3.Icon
+import androidx.compose.material3.LocalTextStyle
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
@@ -43,24 +39,26 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.semantics.Role
-import androidx.compose.ui.semantics.semantics
-import androidx.compose.ui.semantics.selectableGroup
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.rememberTextMeasurer
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
+import androidx.compose.ui.unit.TextUnit
 import androidx.compose.ui.unit.dp
-import androidx.compose.ui.unit.sp
 import androidx.navigation.NavBackStackEntry
 import androidx.navigation.compose.currentBackStackEntryAsState
 import io.github.godyeh.marquee.R
 import io.github.godyeh.marquee.ui.components.focusRing
-import io.github.godyeh.marquee.ui.components.pressScale
+import io.github.godyeh.marquee.ui.theme.LocalReducedMotion
 import io.github.godyeh.marquee.ui.theme.MqColor
+import io.github.godyeh.marquee.ui.theme.MqMotion
 import io.github.godyeh.marquee.ui.theme.MqShape
 import io.github.godyeh.marquee.ui.theme.MqSpace
+import io.github.godyeh.marquee.ui.theme.MqType
 
 /** The places on a phone's tab bar, in order (§7). Settings stays at the top right. */
 enum class Tab(val route: String, val label: String, @param:DrawableRes val icon: Int) {
@@ -95,79 +93,101 @@ val TabBarSpace: Dp = TabBarHeight + MqSpace.sp2 * 2
 
 /**
  * The tab bar (§7): on a phone, the places you switch between sit at the bottom, in reach of a
- * thumb. A floating glass pill, the same glass as the player's dock, with each place's icon and
- * name; the one you're in is white on a lighter pill, which slides over to the tab you choose.
- * That pill sits 4 dp inside the bar, so the two are concentric (§3): the bar's ends are 32 dp
- * round, the highlight's 32 − 4 = 28 dp, half its height. Tapping the tab you're in goes back to
- * its first screen, or to the top once there. The bar steps aside while the keyboard is open.
+ * thumb. A floating pill of glass with each place's icon and name; the one you're in is white on a
+ * lighter pill, which glides over to the tab you choose. That pill sits 4 dp inside the bar, so the
+ * two are concentric (§3): the bar's ends are 32 dp round, the highlight's 32 − 4 = 28 dp, half its
+ * height. Tapping the tab you're in goes back to its first screen, or to the top once there. The bar
+ * steps aside while the keyboard is open.
  */
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
 fun TabBar(modifier: Modifier = Modifier) {
-    if (WindowInsets.isImeVisible) return
     val nav = LocalNav.current
     val entry by nav.controller.currentBackStackEntryAsState()
     val current = Tab.of(entry)
     val reduced = LocalReducedMotion.current
-    BoxWithConstraints(
-        modifier
-            .windowInsetsPadding(WindowInsets.navigationBars)
-            .padding(horizontal = MqSpace.sp4, vertical = MqSpace.sp2)
-            .widthIn(max = 520.dp)
-            .fillMaxWidth()
-            .height(TabBarHeight)
-            .clip(MqShape.full)
-            .background(MqColor.barTint)
-            .background(MqColor.glassSheen)
-            .border(0.5.dp, MqColor.hair, MqShape.full)
-            .padding(MqSpace.sp1),
+    val enter = fadeIn(MqMotion.arriving(MqMotion.base))
+    val exit = fadeOut(MqMotion.leaving())
+    AnimatedVisibility(
+        !WindowInsets.isImeVisible,
+        modifier,
+        enter = if (reduced) enter else enter + slideInVertically(MqMotion.arriving()) { it / 2 },
+        exit = if (reduced) exit else exit + slideOutVertically(MqMotion.leaving()) { it / 2 },
+        label = "tab bar",
     ) {
-        val gap = MqSpace.sp1
-        val n = Tab.entries.size
-        val itemW = (maxWidth - gap * (n - 1)) / n
-        // One highlight for the bar, gliding to the chosen tab (none of the glide with reduced motion).
-        val x by animateDpAsState(
-            (itemW + gap) * Tab.entries.indexOf(current),
-            if (reduced) snap() else tween(MqMotion.fade, easing = MqMotion.ease),
-            label = "tab highlight",
-        )
-        // Read while placing, not while composing, so the glide doesn't recompose the bar each frame.
-        Box(Modifier.offset { IntOffset(x.roundToPx(), 0) }.width(itemW).fillMaxHeight().clip(MqShape.full).background(MqColor.tabActive))
-        Row(Modifier.fillMaxSize().semantics { selectableGroup() }, horizontalArrangement = Arrangement.spacedBy(gap)) {
-            Tab.entries.forEach { t ->
-                TabItem(t, selected = t == current, onClick = { nav.tab(t) }, modifier = Modifier.weight(1f))
+        BoxWithConstraints(
+            Modifier
+                .windowInsetsPadding(WindowInsets.navigationBars)
+                .padding(horizontal = MqSpace.sp4, vertical = MqSpace.sp2)
+                .widthIn(max = 520.dp)
+                .fillMaxWidth()
+                .height(TabBarHeight),
+        ) {
+            FloatShadow(MqShape.full, y = 12, radius = 36, alpha = 0.35f)
+            Box(Modifier.matchParentSize().glass(MqShape.full, MqColor.barTint, MqColor.barTintSolid).glassSheen(MqShape.full))
+            val choices = remember { Choices() }
+            val gaps = MqSpace.sp1 * (Tab.entries.size - 1)
+            // The names sit where the capsule's ends curve in, so they keep a little off its sides.
+            val size = nameSize((maxWidth - MqSpace.sp1 * 2 - gaps) / Tab.entries.size - 10.dp)
+            Row(
+                Modifier.fillMaxSize().padding(MqSpace.sp1).glides(choices, current).selectableGroup(),
+                horizontalArrangement = Arrangement.spacedBy(MqSpace.sp1),
+            ) {
+                Tab.entries.forEach { t ->
+                    TabItem(t, size, selected = t == current, onClick = { nav.tab(t) }, modifier = Modifier.weight(1f).choice(choices, t))
+                }
             }
         }
     }
 }
 
-@OptIn(ExperimentalFoundationApi::class)
+/**
+ * One text size for all the names, at which the longest fits its place: smaller than usual on a narrow
+ * phone, or when the phone's own text size is large.
+ */
 @Composable
-private fun TabItem(tab: Tab, selected: Boolean, onClick: () -> Unit, modifier: Modifier) {
+private fun nameSize(room: Dp): TextUnit {
+    val measurer = rememberTextMeasurer(cacheSize = 0)
+    val density = LocalDensity.current
+    val style = LocalTextStyle.current.copy(fontSize = MqType.xs2, fontWeight = FontWeight.SemiBold)
+    return remember(room, density, style) {
+        val longest = Tab.entries.maxOf { measurer.measure(it.label, style, maxLines = 1).size.width }
+        MqType.xs2 * minOf(1f, with(density) { room.toPx() } / longest)
+    }
+}
+
+@Composable
+private fun TabItem(tab: Tab, size: TextUnit, selected: Boolean, onClick: () -> Unit, modifier: Modifier) {
     val source = remember { MutableInteractionSource() }
-    val pressed by source.collectIsPressedAsState()
+    val pressed by source.collectIsHeldAsState()
     val focused by source.collectIsFocusedAsState()
-    val scale = pressScale(pressed)
-    val tint by animateColorAsState(if (selected) MqColor.text else MqColor.muted, tween(MqMotion.hover, easing = MqMotion.ease), label = "tab tint")
-    Box(
+    val reduced = LocalReducedMotion.current
+    val small by animateFloatAsState(
+        if (pressed && !reduced) 0.88f else 1f,
+        if (pressed) MqMotion.arriving(MqMotion.press) else MqMotion.spring(),
+        label = "tab press",
+    )
+    val tint by animateColorAsState(if (selected) MqColor.text else MqColor.muted, MqMotion.fading(), label = "tab tint")
+    Column(
         modifier
             .fillMaxHeight()
-            .graphicsLayer { scaleX = scale; scaleY = scale }
             .focusRing(focused, MqShape.full)
-            .clip(MqShape.full)
             .selectable(selected = selected, interactionSource = source, indication = null, role = Role.Tab, onClick = onClick),
-        contentAlignment = Alignment.Center,
+        horizontalAlignment = Alignment.CenterHorizontally,
+        verticalArrangement = Arrangement.Center,
     ) {
-        Column(horizontalAlignment = Alignment.CenterHorizontally) {
-            Icon(painterResource(tab.icon), contentDescription = null, tint = tint, modifier = Modifier.size(22.dp))
-            Spacer(Modifier.height(2.dp))
-            Text(
-                tab.label,
-                color = tint,
-                fontSize = 11.sp,
-                fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Medium,
-                maxLines = 1,
-            )
-        }
+        Icon(
+            painterResource(tab.icon), contentDescription = null, tint = tint,
+            modifier = Modifier.size(22.dp).graphicsLayer { scaleX = small; scaleY = small },
+        )
+        Spacer(Modifier.height(2.dp))
+        Text(
+            tab.label,
+            color = tint,
+            fontSize = size,
+            fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Medium,
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis,
+        )
     }
 }

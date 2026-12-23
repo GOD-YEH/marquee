@@ -1,6 +1,6 @@
 // Where the subtitle renderer's worker, WebAssembly and fallback font end up after Vite bundles
 // them. Passed to JASSUB explicitly, because Vite can't follow the paths it builds at run time.
-import workerUrl from 'jassub/dist/worker/worker.js?worker&url';
+import workerUrl from './assWorker.ts?worker&url';
 import wasmUrl from 'jassub/dist/wasm/jassub-worker.wasm?url';
 import wasmWorkerUrl from 'jassub/dist/wasm/jassub-worker.js?url';
 import modernWasmUrl from 'jassub/dist/wasm/jassub-worker-modern.wasm?url';

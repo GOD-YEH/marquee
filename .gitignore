@@ -6,9 +6,13 @@ release/
 resources/mpv/*
 !resources/mpv/mpv.conf
 !resources/mpv/input.conf
+!resources/mpv/LICENSE-GPL-3.0.txt
 !resources/mpv/shaders/
 .mock-media/
 
 # Mac Finder files, and Claude Code settings that are personal to one computer
 .DS_Store
 .claude/settings.local.json
+
+# Pictures and logs of the Windows checks (tests/windows)
+check-windows/

@@ -1,9 +1,19 @@
 package io.github.godyeh.marquee.core
 
+import java.time.Instant
+import java.time.LocalDate
+import java.time.LocalDateTime
+import java.time.ZoneOffset
+import java.time.format.DateTimeFormatter
+import java.util.Locale
 import kotlin.math.max
 import kotlin.math.roundToInt
+import kotlin.math.roundToLong
 
 // Wording follows STANDARDS §10, and matches src/api/jellyfin.ts on desktop.
+
+/** Marquee speaks English on every phone, so its numbers do too: "2.8", "1,500". */
+fun english(pattern: String, vararg args: Any?): String = String.format(Locale.US, pattern, *args)
 
 fun formatRuntime(ticks: Long?): String {
     if (ticks == null || ticks <= 0) return ""
@@ -14,11 +24,29 @@ fun formatRuntime(ticks: Long?): String {
     return if (h > 0) "${h}h ${m}m" else "${m}m"
 }
 
+/**
+ * Where a title carries on, in ticks: where it was left ([at]), or 0 (its start) when that's in its
+ * first half minute, or so near its end ([length]) that there's nothing left to see.
+ */
+fun carryOn(at: Long, length: Long?): Long {
+    val end = length?.takeIf { it > 0 } ?: Long.MAX_VALUE
+    return if (at > 30 * TICKS_PER_SECOND && at < end - 10 * TICKS_PER_SECOND) at else 0
+}
+
+/** Playing it carries on where it was left, so its button says Resume. */
+val Item.inProgress: Boolean get() = carryOn(resumeTicks, runTimeTicks) > 0
+
+/** How far along a title is, 0 to 100: 0 when playing it starts at its start. */
+fun progressPct(it: Item): Double {
+    val length = it.runTimeTicks?.takeIf { n -> n > 0 } ?: return 0.0
+    return carryOn(it.resumeTicks, length) * 100.0 / length
+}
+
+/** "1h 20m left", or nothing when playing it starts at its start. */
 fun remaining(it: Item): String {
-    val pos = it.resumeTicks
-    val run = it.runTimeTicks ?: return ""
-    if (pos <= 0) return ""
-    return "${formatRuntime(max(0, run - pos))} left"
+    val length = it.runTimeTicks?.takeIf { n -> n > 0 } ?: return ""
+    val at = carryOn(it.resumeTicks, length)
+    return if (at > 0) "${formatRuntime(length - at)} left" else ""
 }
 
 fun episodeLabel(it: Item): String {
@@ -28,26 +56,52 @@ fun episodeLabel(it: Item): String {
     return if (s.isNotEmpty() && e.isNotEmpty()) "$s · $e" else s + e
 }
 
-/** 0..100 */
-fun progressPct(it: Item): Double {
-    val ud = it.userData ?: return 0.0
-    ud.playedPercentage?.let { p -> if (p > 0) return p }
-    val pos = ud.playbackPositionTicks ?: 0
-    val run = it.runTimeTicks ?: 0
-    return if (pos > 0 && run > 0) pos.toDouble() / run * 100 else 0.0
-}
-
 /** "1 item", "24 items" (with thousands separators). */
 fun countLabel(n: Int, one: String, many: String = "${one}s"): String =
-    if (n == 1) "1 $one" else "%,d %s".format(n, many)
+    if (n == 1) "1 $one" else english("%,d %s", n, many)
 
 /** "1 Season", "3 Seasons". */
 fun seasonsLabel(n: Int): String = if (n == 1) "1 Season" else "$n Seasons"
 
+private const val DAY_SECONDS = 86_400.0
+private val DATE = DateTimeFormatter.ofPattern("MMM d, uuuu", Locale.US)
+
+/** The day a date stands for: servers keep it as midnight where they are, turned into UTC, so it's the nearest UTC midnight. */
+private fun dayOf(iso: String?): LocalDate? {
+    if (iso.isNullOrBlank()) return null
+    val at = runCatching { Instant.parse(iso) }.recoverCatching { LocalDateTime.parse(iso).toInstant(ZoneOffset.UTC) }.getOrNull() ?: return null
+    return LocalDate.ofEpochDay((at.epochSecond / DAY_SECONDS).roundToLong())
+}
+
+/** A release date or birthday: "Jan 7, 2022". */
+fun formatDate(iso: String?): String = dayOf(iso)?.format(DATE).orEmpty()
+
+fun yearOf(iso: String?): Int? = dayOf(iso)?.year
+
+/** "2022", or "2019–2023" for a show that has ended. */
 fun yearLabel(it: Item): String {
     val y = it.productionYear ?: return ""
-    val end = it.endDate?.take(4)?.toIntOrNull()
-    return if (it.type == "Series" && end != null && end != y) "$y–$end" else "$y"
+    val end = if (it.type == "Series") yearOf(it.endDate) else null
+    return if (end != null && end != y) "$y–$end" else "$y"
+}
+
+/** Where a title goes in the alphabet: its first letter without accents, "#" for a digit, else "". */
+fun letterOf(name: String): String {
+    val c = java.text.Normalizer.normalize(name.trim(), java.text.Normalizer.Form.NFD).firstOrNull() ?: return ""
+    return when {
+        c.isDigit() -> "#"
+        c.uppercaseChar() in 'A'..'Z' -> c.uppercase()
+        else -> ""
+    }
+}
+
+/** What an error answer from the server means, in words people can act on (same as electron/http.ts). */
+fun httpMessage(status: Int): String = when {
+    status == 401 -> "You were signed out by the server."
+    status == 403 -> "The server doesn’t allow your account to do that."
+    status == 404 -> "The server couldn’t find that. It may have been removed."
+    status >= 500 -> "The server ran into a problem (error $status)."
+    else -> "The server turned that down (error $status)."
 }
 
 /** 83 -> "1:23", 3725 -> "1:02:05". */
@@ -56,7 +110,7 @@ fun formatClock(totalSeconds: Long): String {
     val h = s / 3600
     val m = (s % 3600) / 60
     val sec = s % 60
-    return if (h > 0) "%d:%02d:%02d".format(h, m, sec) else "%d:%02d".format(m, sec)
+    return if (h > 0) english("%d:%02d:%02d", h, m, sec) else english("%d:%02d", m, sec)
 }
 
 /** The show an episode or season belongs to, when the server says. */
@@ -69,21 +123,40 @@ private fun showName(it: Item): String? =
  */
 fun cardTitle(it: Item): String = showName(it) ?: it.name
 
-/** The line under a card title: "S1 · E3 · Fog Bank" or "Season 2 · 2024" under a show's name. */
-fun cardMeta(it: Item): String {
+/**
+ * The line under a card title: "S1 · E3 · Fog Bank" or "Season 2 · 2024" under a show's name, the year
+ * under anything else, or on a wide card (Continue Watching) how much is left.
+ */
+fun cardMeta(it: Item, landscape: Boolean = false): String {
     val show = showName(it)
     val year = it.productionYear?.toString().orEmpty()
     return when {
         it.type == "Episode" -> listOf(episodeLabel(it), if (show != null) it.name else "").filter { s -> s.isNotEmpty() }.joinToString(" · ")
         show != null -> listOf(it.name, year).filter { s -> s.isNotEmpty() }.joinToString(" · ")
-        it.type == "Series" && it.childCount != null && it.childCount > 0 -> seasonsLabel(it.childCount)
         it.type == "Person" -> ""
-        else -> year
+        else -> (if (landscape) remaining(it) else "").ifEmpty { year }
     }
 }
 
 /** An item's full name for menus and read-aloud labels: "Show · Season 2" for seasons and episodes. */
 fun itemLabel(it: Item): String = showName(it)?.let { s -> "$s · ${it.name}" } ?: it.name
+
+/** Someone in a title: who, and every part they had. */
+data class CastMember(val person: Person, val part: String)
+
+/** Everyone named once, with every part they had: "Ada Holt", "Director · Mara". */
+fun castOf(people: List<Person>): List<CastMember> {
+    val parts = LinkedHashMap<String, Pair<Person, LinkedHashSet<String>>>()
+    for (p in people) {
+        if (p.id.isEmpty() || p.type != "Actor" && p.type != "GuestStar" && p.type != "Director") continue
+        val part = if (p.type == "Director") "Director" else p.role.orEmpty()
+        parts.getOrPut(p.id) { p to LinkedHashSet() }.second += part
+    }
+    return parts.values.take(30).map { (p, all) -> CastMember(p, all.filter { it.isNotEmpty() }.joinToString(" · ")) }
+}
+
+/** "AC" for Ava Chen, for a photo that isn't there. */
+fun initials(name: String): String = name.split(' ').filter { it.isNotEmpty() }.joinToString("") { it.take(1) }.take(2)
 
 /** Quality badges (4K, HDR, Dolby Vision, Atmos, 5.1 …) for a media source. Same rules as desktop. */
 fun mediaBadges(src: MediaSource?): List<String> {
@@ -104,13 +177,13 @@ fun mediaBadges(src: MediaSource?): List<String> {
         range.contains("HDR10PLUS") -> out += "HDR10+"
         range.contains("HDR") || range.contains("HLG") || range.contains("PQ") -> out += "HDR"
     }
-    v?.codec?.let { out += it.uppercase().replace("H264", "H.264") }
+    v?.codec?.let { out += codecName(it) }
     val a = src.mediaStreams.firstOrNull { it.type == "Audio" && (it.isDefault ?: true) } ?: src.audioStreams.firstOrNull()
     if (a != null) {
         val t = "${a.displayTitle.orEmpty()} ${a.profile.orEmpty()}".lowercase()
         if (t.contains("atmos")) out += "Atmos"
-        else a.codec?.let { out += it.uppercase().replace("EAC3", "DD+").replace("AC3", "DD").replace("TRUEHD", "TrueHD") }
-        a.channels?.let { c -> out += if (c >= 8) "7.1" else if (c >= 6) "5.1" else if (c == 2) "Stereo" else "${c}ch" }
+        else a.codec?.let { out += codecName(it, a.profile) }
+        channelsName(a.channels).ifEmpty { null }?.let { out += it }
     }
     if (src.subtitleStreams.isNotEmpty()) out += "CC"
     return out.distinct()

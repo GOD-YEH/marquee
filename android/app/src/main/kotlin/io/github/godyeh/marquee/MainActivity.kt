@@ -2,6 +2,8 @@ package io.github.godyeh.marquee
 
 import android.content.Intent
 import android.os.Bundle
+import android.view.View
+import android.view.ViewTreeObserver
 import androidx.activity.ComponentActivity
 import androidx.activity.SystemBarStyle
 import androidx.activity.compose.setContent
@@ -29,6 +31,16 @@ class MainActivity : ComponentActivity() {
                 CompositionLocalProvider(LocalApp provides app) { AppRoot() }
             }
         }
+        // The splash screen stays for the moment it takes to read the saved sign-in, so the first thing
+        // drawn is already the right screen.
+        val root = findViewById<View>(android.R.id.content)
+        root.viewTreeObserver.addOnPreDrawListener(object : ViewTreeObserver.OnPreDrawListener {
+            override fun onPreDraw(): Boolean {
+                if (app.booting) return false
+                root.viewTreeObserver.removeOnPreDrawListener(this)
+                return true
+            }
+        })
     }
 
     override fun onNewIntent(intent: Intent) {
@@ -44,8 +56,12 @@ class MainActivity : ComponentActivity() {
     override fun onStart() {
         super.onStart()
         graph.updater.checkIfDue()
-        // Downloads that were waiting (or paused by Android) carry on.
-        graph.downloads.resume()
+        app.shown(true)
+    }
+
+    override fun onStop() {
+        app.shown(false)
+        super.onStop()
     }
 
     companion object {

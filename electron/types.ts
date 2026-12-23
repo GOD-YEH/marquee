@@ -1,6 +1,7 @@
 // Types shared between the Electron main process and the renderer.
 import type { KeyMap } from './keys';
 import type { TrackMemory } from './tracks';
+import type { SkipPrefs } from './segments';
 
 export interface Session {
   server: string;
@@ -22,6 +23,17 @@ export interface PlayRequest {
   startTicks?: number;
   /** Which of audioIndex/subtitleIndex the user picked by hand; those are remembered for the rest of the show. */
   remember?: { audio?: boolean; sub?: boolean };
+  /** What the screen already knows about the video, so the player opens at once and fills in the rest. */
+  preview?: PlayPreview;
+}
+
+export interface PlayPreview {
+  title: string;
+  subtitle?: string;
+  /** Address of the artwork shown while the video opens. */
+  backdrop?: string;
+  /** Length in seconds. */
+  duration?: number;
 }
 
 export interface Settings {
@@ -40,14 +52,27 @@ export interface Settings {
   upscaling?: boolean;
   /** Picture mode, every player (Standard unless changed). */
   pictureMode?: PictureMode;
+  /** The next episode plays by itself when one ends. On unless turned off. */
+  autoplayNext?: boolean;
+  /** Windows' player: the volume it was left at (the in-page player keeps its own). */
+  volume?: { level: number; muted: boolean };
   /** Where new downloads are saved (electron/downloads.ts); the Videos (Movies on a Mac) folder's Marquee folder unless changed. */
   downloadFolder?: string;
+  /** What to do in each kind of segment (electron/segments.ts); a Skip button unless changed. */
+  skip?: SkipPrefs;
 }
 
 // ---------- Downloads (electron/downloads.ts; docs/STANDARDS.md §11) ----------
 
-/** Where a download stands, as the Downloads page shows it. */
-export type DownloadState = 'queued' | 'downloading' | 'waiting' | 'retrying' | 'done' | 'failed';
+/**
+ * Where a download stands, as the Downloads page shows it.
+ * - queued: waits for its turn.
+ * - waiting: for a network connection. retrying: for the server, which is asked again by itself.
+ * - stopped: until someone signs in again; `error` says why.
+ * - paused: by the person, until they resume it.
+ * - failed: `error` says why, and Try Again goes on from what's here.
+ */
+export type DownloadState = 'queued' | 'downloading' | 'waiting' | 'retrying' | 'stopped' | 'paused' | 'done' | 'failed';
 
 /** A subtitle saved beside a downloaded video, for a Jellyfin stream index. */
 export interface SavedSubtitle {
@@ -73,6 +98,12 @@ export interface DownloadEntry {
   bytes: number;
   total: number;
   error?: string;
+  /** What tells the server's file apart (electron/fileFetch.ts), to go on with the same one after a break. */
+  stamp?: string;
+  /** Finished, but its drive isn't connected now. */
+  away?: boolean;
+  /** Its intro, credits and so on as the server marked them, for Skip without a connection. Missing until it has been asked. */
+  segments?: { Type: string; StartTicks: number; EndTicks: number }[];
   subtitles: SavedSubtitle[];
   /** The artwork's file name in the folder, once saved. */
   art?: string;
@@ -84,9 +115,20 @@ export interface DownloadEntry {
   addedAt: number;
 }
 
+export type DownloadPlace = Pick<DownloadEntry, 'positionTicks' | 'played' | 'unsynced' | 'positionAt'>;
+
+/** How far a download is, or where it was left: it changes too often to send the whole list each time. */
+export interface DownloadPatch {
+  itemId: string;
+  change: Partial<DownloadEntry>;
+  perSecond: number;
+}
+
 /** The signed-in person's downloads and where they go. */
 export interface DownloadsInfo {
   entries: DownloadEntry[];
+  /** Bytes a second of the one coming down, or 0 while that can't be told. */
+  perSecond: number;
   /** Where new downloads are saved. */
   folder: string;
   /** Free space where new downloads go, in bytes. */
@@ -173,10 +215,14 @@ export const REMEMBERED_PROPS: PlayerProp[] = [
   'deband',
 ];
 
+/** What the Mac's menu bar can ask the page to do (electron/main.ts, src/App.tsx). */
+export type AppCommand = 'settings' | 'search' | 'home' | 'favorites' | 'downloads' | 'back';
+
 export type PlayerEvent =
   | { type: 'started'; itemId: string; title: string }
   | { type: 'ended' }
-  | { type: 'error'; message: string };
+  /** `at`: the video this ended, and where, so it can be tried again from there. */
+  | { type: 'error'; message: string; at?: { itemId: string; positionTicks: number } };
 
 export interface TrackInfo {
   id: number;
@@ -184,10 +230,14 @@ export interface TrackInfo {
   title?: string;
   lang?: string;
   codec?: string;
+  /** What the codec's name leaves out: "DTS-HD MA", "Dolby TrueHD + Dolby Atmos". */
+  profile?: string;
   channels?: number;
   external?: boolean;
   selected?: boolean;
   forced?: boolean;
+  /** For people who can't hear it: the sounds are written down too. */
+  sdh?: boolean;
   /** For external tracks: the URL/file mpv loaded it from. */
   src?: string;
 }
@@ -202,6 +252,8 @@ export interface UpscalingState {
 
 export interface OverlayState {
   loading: boolean;
+  /** From Play until the video's first picture. The artwork (`backdrop`) shows meanwhile. */
+  opening?: boolean;
   title: string;
   subtitle?: string;
   position: number;
@@ -214,20 +266,32 @@ export interface OverlayState {
   muted: boolean;
   fullscreen: boolean;
   tracks: TrackInfo[];
+  /** Where chapters start, in seconds, and what they're called (in the same order; empty when unnamed). */
   chapters: number[];
+  chapterNames?: string[];
   /** True when mpv can blur the video behind the controls (real frosted glass). */
   glass?: boolean;
   /** True when there's a next episode to play. */
   hasNext?: boolean;
   props: PlayerProps;
-  prompt?: { kind: 'intro' } | { kind: 'next'; title: string; code: string; image?: string };
+  /** Skip (Intro, Recap, Credits…) or Up Next, shown over the video (electron/segments.ts). */
+  prompt?:
+    | { kind: 'skip'; label: string }
+    /** `auto`: it plays by itself when this one ends, unless told to stay (the `stay` command). */
+    | { kind: 'next'; title: string; code: string; image?: string; auto: boolean };
+  /** A short note the overlay shows once, such as "Skipped Intro"; a new id shows it again. */
+  notice?: { text: string; id: number };
+  /** What the player is waiting for, when it's more than loading ("Reconnecting…"). */
+  status?: string;
+  /** Artwork shown while it opens (address). */
+  backdrop?: string;
   /** Thumbnails for previews while scrubbing, when the server has made them. */
   trickplay?: TrickplayView;
   /** Settings this player can't change (the web player has no deband, for example); the settings sheet hides them. */
   unsupported?: PlayerProp[];
   /** Loudest volume the player allows, in percent (mpv 130, browsers 100). */
   maxVolume?: number;
-  /** Lines for the playback stats box, when the player draws stats itself (web). Undefined = hidden. */
+  /** The lines of the statistics box. Undefined = hidden. */
   stats?: string[];
   /** Upscaling, for players that have it (the in-page player); undefined hides the setting. */
   upscaling?: UpscalingState;
@@ -279,12 +343,15 @@ export interface GlassLayout {
 }
 
 export type OverlayCommand =
-  | { type: 'toggle-pause' }
+  /** `mediaKey`: from the keyboard's Play key, which Windows hands to mpv as well. */
+  | { type: 'toggle-pause'; mediaKey?: boolean }
   | { type: 'seek'; to: number }
   | { type: 'seek-rel'; by: number }
   | { type: 'chapter'; by: 1 | -1 }
   /** Raise subtitles by this % of the window height (so they clear the visible controls). */
   | { type: 'sub-lift'; pct: number }
+  /** Take the subtitles off the picture for a moment: the timeline's preview shows another one over them. */
+  | { type: 'sub-hide'; on: boolean }
   | { type: 'volume'; value: number }
   | { type: 'volume-rel'; by: number }
   | { type: 'toggle-mute' }
@@ -292,8 +359,10 @@ export type OverlayCommand =
   | { type: 'sid'; id: number | 'no' }
   | { type: 'cycle'; prop: 'audio' | 'sub' }
   | { type: 'fullscreen' }
-  | { type: 'skip-intro' }
+  | { type: 'skip' }
   | { type: 'next' }
+  /** Hides Up Next, and the next episode doesn't play by itself after this one. */
+  | { type: 'stay' }
   | { type: 'set'; prop: PlayerProp; value: number | string | boolean }
   | { type: 'reset'; props: PlayerProp[] }
   | { type: 'stats' }

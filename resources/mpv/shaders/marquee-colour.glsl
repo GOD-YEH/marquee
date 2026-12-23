@@ -6,7 +6,8 @@
 // left alone), 1 Vivid, 2 Cinema. It keeps it at 0 for HDR video.
 //
 // MAIN is the frame right after it's turned into RGB, still gamma-encoded and
-// before scaling, so the mode costs one pass at the video's own size.
+// before scaling, so the mode costs one pass at the video's own size, and
+// Standard costs nothing (WHEN).
 
 //!PARAM mq_mode
 //!DESC Picture mode: 0 Standard, 1 Vivid, 2 Cinema
@@ -17,6 +18,7 @@
 
 //!HOOK MAIN
 //!BIND HOOKED
+//!WHEN mq_mode
 //!DESC Marquee picture mode
 
 const vec3 MQ_LUMA = vec3(0.2126, 0.7152, 0.0722);

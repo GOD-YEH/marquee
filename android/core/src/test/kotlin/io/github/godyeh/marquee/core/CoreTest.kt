@@ -1,5 +1,6 @@
 package io.github.godyeh.marquee.core
 
+import java.util.Locale
 import kotlinx.coroutines.test.runTest
 import kotlinx.serialization.json.jsonArray
 import kotlinx.serialization.json.jsonObject
@@ -32,6 +33,20 @@ class FormatTest {
         assertEquals("3 Seasons", seasonsLabel(3))
     }
 
+    @Test fun numbersAreEnglishInAnyLanguage() {
+        val before = Locale.getDefault()
+        try {
+            for (tag in listOf("de-DE", "ar-EG-u-nu-arab", "zh-CN")) {
+                Locale.setDefault(Locale.forLanguageTag(tag))
+                assertEquals("1,204 items", countLabel(1204, "item"))
+                assertEquals("2.8 GB", formatBytes(2_800_000_000))
+                assertEquals("1:02:05", formatClock(3725))
+            }
+        } finally {
+            Locale.setDefault(before)
+        }
+    }
+
     @Test fun episodeAndClock() {
         assertEquals("S2 · E5", episodeLabel(Item(type = "Episode", parentIndexNumber = 2, indexNumber = 5)))
         assertEquals("", episodeLabel(Item(type = "Movie")))
@@ -55,6 +70,38 @@ class FormatTest {
         val movie = Item(type = "Movie", name = "Northbound", productionYear = 2023)
         assertEquals("Northbound", cardTitle(movie))
         assertEquals("2023", cardMeta(movie))
+        // On a wide card (Continue Watching) a title that was started says how much is left.
+        val started = movie.copy(runTimeTicks = 6000 * TICKS_PER_SECOND, userData = UserData(playbackPositionTicks = 3000 * TICKS_PER_SECOND))
+        assertEquals("50m left", cardMeta(started, landscape = true))
+        assertEquals("2023", cardMeta(started))
+    }
+
+    @Test fun datesAreTheServersDays() {
+        // Midnight where the server is, turned into UTC: the day before in Asia, the same day in America.
+        assertEquals("Jan 7, 2022", formatDate("2022-01-06T16:00:00.0000000Z"))
+        assertEquals("Jan 7, 2022", formatDate("2022-01-07T00:00:00.0000000Z"))
+        assertEquals("Jan 7, 2022", formatDate("2022-01-07T08:00:00Z"))
+        assertEquals("Jan 7, 2022", formatDate("2022-01-07T00:00:00.0000000"))
+        assertEquals("", formatDate("soon"))
+        assertEquals("", formatDate(null))
+        assertEquals(2022, yearOf("2021-12-31T16:00:00Z"))
+        assertEquals("2019–2023", yearLabel(Item(type = "Series", productionYear = 2019, endDate = "2023-05-01T00:00:00Z")))
+        assertEquals("2019", yearLabel(Item(type = "Series", productionYear = 2019)))
+        assertEquals("2019", yearLabel(Item(type = "Movie", productionYear = 2019, endDate = "2023-05-01T00:00:00Z")))
+    }
+
+    @Test fun lettersOfTheAlphabetBar() {
+        assertEquals("E", letterOf("Élite"))
+        assertEquals("#", letterOf("12 Monkeys"))
+        assertEquals("A", letterOf(" after the rain"))
+        assertEquals("", letterOf("千と千尋の神隠し"))
+        assertEquals("", letterOf(""))
+    }
+
+    @Test fun errorsArePlainSentences() {
+        assertEquals("You were signed out by the server.", httpMessage(401))
+        assertEquals("The server ran into a problem (error 502).", httpMessage(502))
+        assertEquals("The server turned that down (error 400).", httpMessage(400))
     }
 
     @Test fun badges() {
@@ -68,13 +115,41 @@ class FormatTest {
         assertEquals(listOf("4K", "Dolby Vision", "HEVC", "DD+", "5.1", "CC"), mediaBadges(src))
     }
 
+    /** The progress line, "left" and Resume all go by where playing it really carries on. */
     @Test fun progress() {
-        val it = Item(runTimeTicks = 1000, userData = UserData(playbackPositionTicks = 250))
-        assertEquals(25.0, progressPct(it), 0.001)
+        fun left(at: Long, of: Long? = 6000) = Item(runTimeTicks = of?.times(TICKS_PER_SECOND), userData = UserData(playbackPositionTicks = at * TICKS_PER_SECOND))
+        assertEquals(25.0, progressPct(left(1500)), 0.001)
+        assertEquals("1h 15m left", remaining(left(1500)))
+        assertTrue(left(1500).inProgress)
+        // In its first half minute, at its very end, never started, or of unknown length.
+        for (it in listOf(left(20), left(5995), left(0), Item(runTimeTicks = 1000), left(1500, null))) {
+            assertEquals(0.0, progressPct(it), 0.0)
+            assertEquals("", remaining(it))
+        }
+        assertEquals("2021", cardMeta(left(20).copy(type = "Movie", productionYear = 2021), landscape = true))
+        assertEquals("1h 15m left", cardMeta(left(1500).copy(type = "Movie", productionYear = 2021), landscape = true))
     }
 }
 
 class PlaybackRulesTest {
+    @Test fun aTrackInPlaceOfOneThisPhoneCannotPlay() {
+        fun audio(i: Int, codec: String, language: String?, channels: Int, title: String? = null) =
+            MediaStream(index = i, type = "Audio", codec = codec, language = language, channels = channels, title = title)
+        val tracks = listOf(
+            audio(1, "truehd", "eng", 8), audio(2, "aac", "eng", 2, "Director’s Commentary"), audio(3, "aac", "en", 2),
+            audio(4, "ac3", "eng", 6), audio(5, "aac", "jpn", 2), audio(6, "dts", "jpn", 6), audio(7, "dts", "fre", 6),
+        )
+        val plays = { s: MediaStream -> s.codec == "aac" || s.codec == "ac3" }
+        // The same language, however it's written, in the fullest sound.
+        assertEquals(4, standIn(tracks, 1, plays))
+        assertEquals(3, standIn(tracks, 1) { it.codec == "aac" })
+        assertEquals(5, standIn(tracks, 6, plays))
+        // Never another language, nor someone talking over the film.
+        assertEquals(null, standIn(tracks, 7, plays))
+        assertEquals(null, standIn(tracks.take(2), 1, plays))
+        assertEquals(null, standIn(tracks, null, plays))
+    }
+
     private val streams = listOf(
         MediaStream(index = 1, type = "Audio", language = "eng"),
         MediaStream(index = 2, type = "Audio", language = "jpn"),
@@ -87,15 +162,6 @@ class PlaybackRulesTest {
         assertEquals(4, pickSubtitle(streams, TrackMemory(subtitleLanguage = "eng")))
         assertEquals(-1, pickSubtitle(streams, TrackMemory(subtitlesOff = true)))
         assertNull(pickAudio(streams, null))
-    }
-
-    @Test fun prompts() {
-        val seg = Segments(introStart = 10.0, introEnd = 70.0, outroStart = 1200.0)
-        assertEquals(Prompt.SkipIntro, promptAt(30.0, 1300.0, seg, hasNext = true))
-        assertEquals(Prompt.None, promptAt(100.0, 1300.0, seg, hasNext = true))
-        assertEquals(Prompt.UpNext, promptAt(1250.0, 1300.0, seg, hasNext = true))
-        assertEquals(Prompt.None, promptAt(1250.0, 1300.0, seg, hasNext = false))
-        assertEquals(Prompt.UpNext, promptAt(1290.0, 1300.0, Segments(), hasNext = true))
     }
 
     @Test fun profileTranscodesToHls() {
@@ -135,12 +201,41 @@ class PlaybackRulesTest {
         assertFalse(profiles.any { it["Codec"]!!.jsonPrimitive.content == "av1" }) // not decodable here
     }
 
+    @Test fun aDownloadPlaysByTheSameRulesAsAStream() {
+        val caps = DeviceCaps(
+            setOf("h264", "hevc", "mpeg4"), setOf("aac"),
+            maxSize = mapOf("hevc" to DeviceCaps.Size(1920, 1088)), tenBit = setOf("hevc"), refuses = mapOf("mpeg4" to setOf("Advanced Simple Profile")),
+        )
+        fun video(codec: String?, profile: String? = null, height: Int? = 1080, bits: Int? = 8, range: String? = "SDR") =
+            caps.plays(MediaStream(type = "Video", codec = codec, profile = profile, width = height?.let { it * 16 / 9 }, height = height, bitDepth = bits, videoRangeType = range))
+        assertTrue(video("h264", "High") && video("hevc", bits = 10, range = "HDR10") && video(null) && video("h264", height = null, bits = null, range = null))
+        assertFalse(video("hevc", height = 2160)) // larger than its decoder takes
+        assertFalse(video("h264", bits = 10))
+        assertFalse(video("hevc", bits = 10, range = "DOVI")) // nothing to fall back to
+        assertFalse(video("mpeg2video"))
+        assertTrue(video("mpeg4", "Simple Profile"))
+        assertFalse(video("mpeg4", "Advanced Simple Profile"))
+        assertTrue(caps.plays(MediaStream(type = "Audio", codec = "aac")) && !caps.plays(MediaStream(type = "Audio", codec = "eac3")))
+
+        val mpeg4 = deviceProfile(caps)["CodecProfiles"]!!.jsonArray.map { it.jsonObject }.first { it["Codec"]!!.jsonPrimitive.content == "mpeg4" }
+        val refused = mpeg4["Conditions"]!!.jsonArray.map { it.jsonObject }.first { it["Property"]!!.jsonPrimitive.content == "VideoProfile" }
+        assertEquals("NotEquals" to "Advanced Simple Profile", refused["Condition"]!!.jsonPrimitive.content to refused["Value"]!!.jsonPrimitive.content)
+    }
+
     @Test fun thumbnailTiles() {
         val t = Thumbs("s", TrickplayInfo(width = 320, tileWidth = 10, tileHeight = 10, thumbnailCount = 250, interval = 10_000))
         assertEquals(Triple(0, 0, 0), t.tileAt(0.0))
         assertEquals(Triple(0, 5, 1), t.tileAt(155.0))
         assertEquals(Triple(1, 0, 0), t.tileAt(1000.0))
         assertEquals(Triple(2, 9, 4), t.tileAt(99_999.0)) // clamped to the last thumbnail
+    }
+
+    @Test fun thumbnailsOfAnotherVersionAreAskedForUnderItsId() {
+        val info = TrickplayInfo(width = 320, height = 180, tileWidth = 10, tileHeight = 10, thumbnailCount = 9, interval = 10_000)
+        val it = Item(trickplay = mapOf("hd" to mapOf("320" to info, "640" to info.copy(width = 640))))
+        assertEquals("hd", thumbsFor(it, "uhd")!!.sourceId)
+        assertEquals(320, thumbsFor(it, "hd")!!.info.width)
+        assertNull(thumbsFor(Item(), "hd"))
     }
 }
 
@@ -155,7 +250,7 @@ class JellyfinClientTest {
 
     @Test fun signsInAndSendsHeader() = runTest {
         server.enqueue(MockResponse().setBody("""{"AccessToken":"tok","User":{"Id":"u1","Name":"chai"},"Extra":1}"""))
-        val s = JellyfinAuth(http).login(normalizeServer(base), "chai", "pw")
+        val s = JellyfinAuth(http).login(base.trimEnd('/'), "chai", "pw")
         assertEquals("tok", s.token)
         val req = server.takeRequest()
         assertEquals("/jf/Users/AuthenticateByName", req.path)
@@ -171,13 +266,13 @@ class JellyfinClientTest {
             fail()
         } catch (e: ApiException) {
             assertEquals(401, e.status)
-            assertEquals("That username or password isn't right.", e.message)
+            assertEquals("That username and password don’t match.", e.message)
         }
     }
 
     @Test fun expiredTokenCallsBack() = runTest {
         var expired = false
-        val jf = Jellyfin(Session(base, "old", "u1", "chai"), http) { expired = true }
+        val jf = Jellyfin(Session(base, "old", "u1", "chai"), http, onUnauthorized = { expired = true })
         server.enqueue(MockResponse().setResponseCode(401))
         try {
             jf.views()
@@ -198,8 +293,8 @@ class JellyfinClientTest {
         val r = jf.resume()
         val ep = r.items.single()
         assertTrue(ep.played)
-        assertEquals("$base/Items/s1/Images/Primary?tag=t9&quality=90&maxWidth=400", jf.poster(ep))
-        assertTrue(jf.landscape(ep)!!.contains("/Items/e1/Images/Primary"))
+        assertEquals("$base/Items/s1/Images/Primary?tag=t9&quality=90&maxWidth=400", jf.poster(ep)!!.url)
+        assertTrue(jf.landscape(ep)!!.url.contains("/Items/e1/Images/Primary"))
         val req = server.takeRequest()
         assertTrue(req.path!!.startsWith("/jf/UserItems/Resume?userId=u1"))
         assertTrue(req.getHeader("Authorization")!!.contains("Token=\"tok\""))
@@ -208,11 +303,17 @@ class JellyfinClientTest {
     @Test fun offlineServerHasStatusZero() = runTest {
         server.shutdown()
         try {
-            JellyfinAuth(http).publicInfo(base)
+            JellyfinAuth(http).publicUsers(base)
             fail()
         } catch (e: ApiException) {
             assertEquals(0, e.status)
-            assertEquals("Couldn't reach the server.", e.message)
+            assertEquals("Couldn’t reach the server.", e.message)
         }
+        assertFalse(http.answers(base))
+    }
+
+    @Test fun anyAnswerMeansTheServerIsThere() = runTest {
+        server.enqueue(MockResponse().setResponseCode(503))
+        assertTrue(http.answers(base))
     }
 }

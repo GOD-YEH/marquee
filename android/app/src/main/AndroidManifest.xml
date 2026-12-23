@@ -5,8 +5,12 @@
     <uses-permission android:name="android.permission.INTERNET" />
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE" />
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE_MEDIA_PLAYBACK" />
-    <!-- Downloads (download/DownloadService.kt): kept going in the background, with a notification
-         that shows their progress (asked for when the first download starts, Android 13+). -->
+    <!-- Sound in the background with the screen off (player/Engine.kt). -->
+    <uses-permission android:name="android.permission.WAKE_LOCK" />
+    <!-- Downloads: kept going in the background (download/DownloadJob.kt, before Android 14
+         DownloadService.kt), with a notification that shows their progress (asked for when the first
+         download starts, Android 13+). -->
+    <uses-permission android:name="android.permission.RUN_USER_INITIATED_JOBS" />
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE_DATA_SYNC" />
     <uses-permission android:name="android.permission.POST_NOTIFICATIONS" />
     <!-- Updating itself from GitHub releases (update/Updater.kt), without asking each time once it has
@@ -18,6 +22,7 @@
     <application
         android:name=".MarqueeApp"
         android:allowBackup="false"
+        android:dataExtractionRules="@xml/data_extraction_rules"
         android:enableOnBackInvokedCallback="true"
         android:icon="@mipmap/ic_launcher"
         android:roundIcon="@mipmap/ic_launcher_round"
@@ -25,6 +30,7 @@
         android:networkSecurityConfig="@xml/network_security_config"
         android:supportsRtl="true"
         android:theme="@style/Theme.Marquee"
+        tools:ignore="DataExtractionRules"
         tools:targetApi="35">
 
         <activity
@@ -52,6 +58,10 @@
             android:name=".update.InstallResult"
             android:exported="false" />
 
+        <service
+            android:name=".download.DownloadJob"
+            android:exported="false"
+            android:permission="android.permission.BIND_JOB_SERVICE" />
         <service
             android:name=".download.DownloadService"
             android:exported="false"

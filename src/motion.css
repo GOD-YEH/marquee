@@ -1,0 +1,65 @@
+/* ==========================================================================
+   Motion (docs/STANDARDS.md §2.6): the lengths and curves everything that moves
+   uses, in the app and in the player's controls. Android has the same ones in
+   ui/theme/Tokens.kt (MqMotion).
+
+   - Arriving uses --ease-out: quick off the mark, then settling.
+   - Leaving uses --ease-in and is shorter than arriving: what's going shouldn't hold anything up.
+   - Moving from place to place on screen uses --ease-move, or --spring for things
+     you flick or press.
+   - One screen's words are gone (--t-press) before the next one's can be read (--t-gap later):
+     words over words are a blur.
+   ========================================================================== */
+:root {
+  --t-press: 0.1s; /* a press giving way */
+  --t-fast: 0.16s; /* hover and colour; small things leaving */
+  --t-base: 0.24s; /* menus, sheets, notes; the player's controls */
+  --t-slow: 0.38s; /* screens, artwork, one thing turning into another */
+  --t-spring: 0.5s; /* how long --spring takes to settle */
+  --t-gap: 0.06s; /* how long the next screen lets the last one go first */
+  --ease-out: cubic-bezier(0.16, 1, 0.3, 1);
+  --ease-in: cubic-bezier(0.5, 0, 0.9, 0.4);
+  --ease-move: cubic-bezier(0.3, 0, 0.1, 1);
+  --spring: cubic-bezier(0.2, 1.2, 0.4, 1);
+}
+/* A real spring where the browser can draw one: response 0.34 s, 3 % past the mark and back. */
+@supports (transition-timing-function: linear(0, 1)) {
+  :root {
+    --spring: linear(
+      0, 0.053, 0.176, 0.329, 0.485, 0.627, 0.747, 0.843, 0.914, 0.965, 0.999, 1.018, 1.028, 1.032, 1.03, 1.027, 1.022, 1.017, 1.012, 1.008, 1.005,
+      1.003, 1.001, 1, 0.999, 0.999, 1
+    );
+  }
+}
+
+/* The highlight that glides to the chosen tab or option (src/motion.tsx, Glide). Its row is
+   position: relative and the choices sit above it. */
+.glide {
+  position: absolute;
+  top: 0;
+  left: 0;
+  pointer-events: none;
+  opacity: 0;
+  transition:
+    transform var(--t-spring) var(--spring),
+    width var(--t-spring) var(--spring),
+    height var(--t-spring) var(--spring),
+    opacity var(--t-fast) linear;
+}
+
+@keyframes fade-in {
+  from {
+    opacity: 0;
+  }
+}
+@keyframes fade-out {
+  to {
+    opacity: 0;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .glide {
+    transition: opacity var(--t-fast) linear;
+  }
+}

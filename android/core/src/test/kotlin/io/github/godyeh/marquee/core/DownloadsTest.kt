@@ -28,9 +28,10 @@ class DownloadsTest {
 
     @Test
     fun failuresSayWhatHappened() {
-        assertEquals("The server doesn't allow downloads for your account.", downloadError(403))
-        assertEquals("The server couldn't find the file.", downloadError(404))
-        assertEquals("The server returned an error (HTTP 500).", downloadError(500))
+        assertEquals("The server doesn’t allow downloads for your account.", downloadError(403))
+        assertEquals("The server couldn’t find the file.", downloadError(404))
+        assertEquals("You were signed out by the server.", downloadError(401))
+        assertEquals("The server ran into a problem (error 500).", downloadError(500))
     }
 
     @Test
@@ -83,26 +84,59 @@ class DownloadsTest {
     }
 
     @Test
+    fun afterTheLastSpecialThereIsNothing() {
+        val entries = listOf(entry(episode("s0e2", 0, 2)), entry(episode("s1e1", 1, 1)))
+        assertEquals("s0e2", nextDownloadedEpisode(entries, episode("s0e1", 0, 1))?.id)
+        assertNull(nextDownloadedEpisode(entries, episode("s0e2", 0, 2)))
+        // From the server's list, which has the specials first. One set between two episodes is followed by the second.
+        assertFalse(episode("s1e1", 1, 1).follows(episode("s0e2", 0, 2)))
+        assertTrue(episode("s0e2", 0, 2).follows(episode("s0e1", 0, 1)))
+        assertTrue(episode("s1e5", 1, 5).follows(episode("s0e2", 0, 2)))
+        assertTrue(episode("s2e1", 2, 1).follows(episode("s1e4", 1, 4)))
+    }
+
+    @Test
     fun linesAndSizesReadWell() {
         assertEquals("740 MB", formatBytes(740_000_000))
         assertEquals("9.8 GB", formatBytes(9_800_000_000))
         assertEquals("48 GB", formatBytes(48_300_000_000))
         val e = entry(Item(id = "m", type = "Movie", runTimeTicks = 90 * 60 * TICKS_PER_SECOND), DownloadState.Downloading).copy(bytes = 420_000_000, total = 1_000_000_000)
-        assertEquals("Downloading 42% · 420 MB of 1.0 GB", downloadLine(e))
+        assertEquals("42% of 1.0 GB", downloadLine(e))
+        assertEquals("42% of 1.0 GB · 10m left", downloadLine(e, perSecond = 1_000_000))
+        assertEquals("420 MB so far", downloadLine(e.copy(total = 0)))
+        assertEquals("Paused · 42% of 1.0 GB", downloadLine(e.copy(state = DownloadState.Paused)))
+        assertEquals("Waiting for the server", downloadLine(e.copy(state = DownloadState.Retrying)))
+        assertEquals("1m left", timeLeft(1_000_000, 1_000_000))
+        assertEquals("2h 47m left", timeLeft(10_000_000_000, 1_000_000))
         assertEquals("1h 30m · 1.0 GB", downloadLine(e.copy(state = DownloadState.Done)))
         assertEquals("Waiting for Wi-Fi", downloadLine(e.copy(state = DownloadState.WaitingForWifi)))
     }
 
     @Test
     fun theNewerPlaceWins() {
-        val e = entry(episode("a", 1, 2)).copy(positionTicks = 600, positionAt = 2_000)
-        assertEquals(PositionSync.Nothing, positionSync(e, 5_000))
+        val at = 1_766_131_215_758L
+        val e = entry(episode("a", 1, 2)).copy(positionTicks = 600, positionAt = at)
+        fun there(ticks: Long, playedAt: String?, played: Boolean = false) =
+            e.item.copy(userData = UserData(playbackPositionTicks = ticks, played = played, lastPlayedDate = playedAt))
+        val before = "2025-12-19T08:00:14.0000000Z"
+        val after = "2025-12-19T08:00:17.0000000Z"
+
+        // Watched here without a connection.
         val watchedHere = e.copy(unsynced = true)
-        assertEquals(PositionSync.Send, positionSync(watchedHere, 1_000))
-        assertEquals(PositionSync.Send, positionSync(watchedHere, null))
-        assertEquals(PositionSync.Adopt, positionSync(watchedHere, 3_000))
+        assertEquals(PositionSync.Send, positionSync(watchedHere, there(100, before), at + 5_000))
+        assertEquals(PositionSync.Send, positionSync(watchedHere, there(0, null), at + 5_000))
+        assertEquals(PositionSync.Adopt, positionSync(watchedHere, there(900, after), at + 5_000))
+
+        // Watched somewhere else since the server heard of it: this phone follows.
+        assertEquals(PositionSync.Adopt, positionSync(e, there(900, after), at + 5_000))
+        assertEquals(PositionSync.Adopt, positionSync(e, there(0, after, played = true), at + 5_000))
+        assertEquals(PositionSync.Nothing, positionSync(e, there(600, after), at + 5_000))
+        // Played here since the question was asked, or nothing said about it.
+        assertEquals(PositionSync.Nothing, positionSync(e, there(100, before), at - 5_000))
+        assertEquals(PositionSync.Nothing, positionSync(e, e.item, at + 5_000))
         assertEquals(1_766_131_215_758L, isoMillis("2025-12-19T08:00:15.7580000Z"))
         assertNull(isoMillis("not a date"))
+        assertEquals(600L, e.copy(item = there(5, null)).asLeft.resumeTicks)
     }
 
     @Test
@@ -110,5 +144,50 @@ class DownloadsTest {
         val e = entry(episode("a", 1, 2)).copy(subtitles = listOf(SavedSubtitle(2, "subtitle-2.srt")), positionTicks = 42, unsynced = true)
         val text = MarqueeJson.encodeToString(DownloadIndex.serializer(), DownloadIndex(listOf(e)))
         assertEquals(e, MarqueeJson.decodeFromString(DownloadIndex.serializer(), text).entries.single())
+    }
+
+    @Test
+    fun aListThatIsPartlyUnreadableKeepsTheRest() {
+        val list = listOf(entry(episode("a", 1, 1)), entry(episode("b", 1, 2)).copy(stamp = "\"abc\"", state = DownloadState.Paused))
+        val text = MarqueeJson.encodeToString(DownloadIndex.serializer(), DownloadIndex(list))
+        val back = readDownloads(text)
+        assertTrue(back.whole)
+        assertEquals(list, back.entries)
+
+        val odd = readDownloads(text.replaceFirst("\"itemId\":\"a\"", "\"itemId\":{}"))
+        assertFalse(odd.whole)
+        assertEquals(listOf("b"), odd.entries.map { it.itemId })
+
+        assertTrue(readDownloads("{}").run { whole && entries.isEmpty() })
+        assertFalse(readDownloads("").whole)
+        assertFalse(readDownloads("{\"entries\":[{").whole)
+        // What an older version wrote when Android had stopped a download.
+        assertEquals(DownloadState.Stopped, readDownloads(text.replace("\"Held\"", "\"Paused\"")).entries[1].state)
+    }
+
+    @Test
+    fun twoPeopleKeepTheirOwn() {
+        val mine = entry(episode("a", 1, 1))
+        val theirs = mine.copy(userId = "someone-else")
+        assertFalse(mine.key == theirs.key)
+        val taken = setOf("a", "a-2")
+        assertEquals("a-3", downloadFolderName("a") { it in taken })
+        assertEquals("b", downloadFolderName("b") { it in taken })
+    }
+
+    @Test
+    fun placesAreKeptApart() {
+        val a = entry(episode("a", 1, 1)).copy(positionTicks = 100, positionAt = 1_000)
+        val b = a.copy(positionTicks = 700, unsynced = true, positionAt = 9_000)
+        val saved = DownloadPlaces.of(listOf(b))
+        assertEquals(b, MarqueeJson.decodeFromString(DownloadPlaces.serializer(), MarqueeJson.encodeToString(DownloadPlaces.serializer(), saved)).put(a))
+        // The list was saved later than the place.
+        assertEquals(a.copy(positionAt = 10_000), saved.put(a.copy(positionAt = 10_000)))
+    }
+
+    @Test
+    fun onlySomeGoOnByThemselves() {
+        val by = DownloadState.entries.associateWith { entry(episode("a", 1, 1), it).active }
+        assertEquals(setOf(DownloadState.Paused, DownloadState.Done, DownloadState.Failed), by.filterValues { !it }.keys)
     }
 }

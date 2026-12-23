@@ -1,10 +1,10 @@
 <?xml version="1.0" encoding="utf-8"?>
-<!-- The player closing: it fades out over the app while shrinking a little. -->
+<!-- The player closing: it fades away over the app while shrinking a little. -->
 <set xmlns:android="http://schemas.android.com/apk/res/android"
-    android:interpolator="@interpolator/mq_ease"
+    android:interpolator="@interpolator/mq_ease_in"
     android:zAdjustment="top"
     android:shareInterpolator="true">
     <alpha android:fromAlpha="1" android:toAlpha="0" android:duration="240" />
-    <scale android:fromXScale="1" android:toXScale="0.96" android:fromYScale="1" android:toYScale="0.96"
+    <scale android:fromXScale="1" android:toXScale="0.98" android:fromYScale="1" android:toYScale="0.98"
         android:pivotX="50%" android:pivotY="50%" android:duration="240" />
 </set>

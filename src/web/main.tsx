@@ -4,14 +4,17 @@
 import React from 'react';
 import { createRoot } from 'react-dom/client';
 import { engine, installBridge } from './bridge';
+import { playerInHistory } from './routes';
 import ErrorBoundary from '../components/ErrorBoundary';
 import './web.css';
 
 installBridge();
+playerInHistory(engine);
 
 const html = document.documentElement;
 // platform-web drops the desktop window-button spacing; platform-mac shows ⌘ in key hints.
-html.classList.add('platform-web', /Mac OS X|Macintosh|iPhone|iPad/.test(navigator.userAgent) ? 'platform-mac' : 'platform-other');
+html.classList.add('platform-web');
+html.classList.toggle('platform-mac', /Mac OS X|Macintosh|iPhone|iPad/.test(navigator.userAgent));
 
 Promise.all([import('../App'), import('./PlayerHost')]).then(([{ default: App }, { default: PlayerHost }]) => {
   createRoot(document.getElementById('root')!).render(

@@ -16,6 +16,12 @@ export const PlayIcon = ({ size = 20 }: P) => (
     <path d="M7 4.5v15a1 1 0 0 0 1.53.85l12-7.5a1 1 0 0 0 0-1.7l-12-7.5A1 1 0 0 0 7 4.5z" />
   </svg>
 );
+/** The player's (Fluent), as Android's ic_pause. */
+export const PauseIcon = ({ size = 20 }: P) => (
+  <svg width={size} height={size} viewBox="0 0 24 24" fill="currentColor">
+    <path d="M5.75 3C4.78 3 4 3.78 4 4.75v14.5c0 .97.78 1.75 1.75 1.75h3.5c.96 0 1.75-.78 1.75-1.75V4.75C11 3.78 10.2 3 9.25 3zm9 0C13.78 3 13 3.78 13 4.75v14.5c0 .97.78 1.75 1.75 1.75h3.5c.96 0 1.75-.78 1.75-1.75V4.75C20 3.78 19.2 3 18.25 3z" />
+  </svg>
+);
 export const HomeIcon = ({ size }: P) => (
   <svg {...base(size)}>
     <path d="M4 10.2 12 4l8 6.2V19a1 1 0 0 1-1 1h-4.5v-5.5h-5V20H5a1 1 0 0 1-1-1z" />
@@ -95,6 +101,48 @@ export const TrashIcon = ({ size }: P) => (
 export const FolderIcon = ({ size }: P) => (
   <svg {...base(size)}>
     <path d="M3 6.5A1.5 1.5 0 0 1 4.5 5H9l2 2.5h8.5A1.5 1.5 0 0 1 21 9v9.5a1.5 1.5 0 0 1-1.5 1.5h-15A1.5 1.5 0 0 1 3 18.5z" />
+  </svg>
+);
+export const InfoIcon = ({ size }: P) => (
+  <svg {...base(size)}>
+    <circle cx="12" cy="12" r="9" />
+    <path d="M12 11v5.5M12 7.6v.1" />
+  </svg>
+);
+/** A television: the show an episode belongs to. */
+export const ShowIcon = ({ size }: P) => (
+  <svg {...base(size)}>
+    <rect x="3" y="5" width="18" height="12" rx="2" />
+    <path d="M8 21h8" />
+  </svg>
+);
+export const PlusIcon = ({ size }: P) => (
+  <svg {...base(size)}>
+    <path d="M12 5v14M5 12h14" />
+  </svg>
+);
+export const ShuffleIcon = ({ size }: P) => (
+  <svg {...base(size)}>
+    <path d="M3 7h3.5c2 0 3.2 1 4.2 2.6l2.6 4.8c1 1.6 2.2 2.6 4.2 2.6H21M3 17h3.5c1.5 0 2.6-.6 3.4-1.6M13.9 8.8c.8-1.1 2-1.8 3.6-1.8H21M18 4l3 3-3 3M18 14l3 3-3 3" />
+  </svg>
+);
+export const EyeIcon = ({ size, off }: P & { off?: boolean }) => (
+  <svg {...base(size)}>
+    <path d="M2.5 12S6 5.5 12 5.5 21.5 12 21.5 12 18 18.5 12 18.5 2.5 12 2.5 12z" />
+    <circle cx="12" cy="12" r="2.8" />
+    {off && <path d="M4 4l16 16" />}
+  </svg>
+);
+export const UserIcon = ({ size }: P) => (
+  <svg {...base(size)}>
+    <circle cx="12" cy="8" r="4" />
+    <path d="M4.5 20.5c.8-3.6 3.8-5.5 7.5-5.5s6.7 1.9 7.5 5.5" />
+  </svg>
+);
+export const ClockIcon = ({ size }: P) => (
+  <svg {...base(size)}>
+    <circle cx="12" cy="12" r="9" />
+    <path d="M12 7v5l3.2 2" />
   </svg>
 );
 export const MoreIcon = ({ size }: P) => (

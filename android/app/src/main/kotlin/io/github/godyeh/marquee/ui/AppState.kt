@@ -1,164 +1,305 @@
 package io.github.godyeh.marquee.ui
 
 import android.app.Application
+import android.os.SystemClock
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.MutableState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
+import androidx.compose.runtime.snapshotFlow
 import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import androidx.lifecycle.viewmodel.compose.viewModel
 import io.github.godyeh.marquee.MarqueeApp
-import io.github.godyeh.marquee.core.ApiException
+import io.github.godyeh.marquee.core.DownloadEntry
 import io.github.godyeh.marquee.core.Item
 import io.github.godyeh.marquee.core.Jellyfin
 import io.github.godyeh.marquee.core.Session
+import io.github.godyeh.marquee.core.Titles
+import io.github.godyeh.marquee.core.UserData
+import io.github.godyeh.marquee.core.fromLastTime
+import io.github.godyeh.marquee.core.fromServer
 import io.github.godyeh.marquee.player.PlaybackBus
+import java.util.concurrent.ConcurrentHashMap
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 import kotlinx.coroutines.withTimeoutOrNull
-
-/** How long the saved sign-in check may hold the app on its start-up screen. */
-private const val BOOT_CHECK_MS = 4_000L
 
 /** Who to sign back in after the server ended the session (§6: server and user already filled in). */
 data class Relogin(val server: String, val serverName: String?, val userName: String)
 
 data class Toast(val id: Long, val message: String, val error: Boolean)
 
+/**
+ * How each title stands (watched, favorite, how far along), as something screens can watch: marking a
+ * title on one screen shows on every other at once, and only what shows that title is drawn again.
+ */
+class TitleStates {
+    private val cells = ConcurrentHashMap<String, MutableState<UserData?>>()
+    val store = Titles { id, data -> cells[id]?.value = data }
+
+    /** [item] as it stands now. */
+    @Composable
+    fun current(item: Item): Item {
+        val cell = remember(this, item.id) {
+            cells.getOrPut(item.id) { mutableStateOf(null) }.also { if (it.value == null) it.value = store.data(item.id) }
+        }
+        val data = cell.value
+        return if (data == null || data == item.userData) item else remember(item, data) { item.copy(userData = data) }
+    }
+}
+
 /** App-wide state: the session, the libraries, toasts, and the refresh counter screens watch. */
 class AppViewModel(app: Application) : AndroidViewModel(app) {
     val graph = (app as MarqueeApp).graph
 
+    /** Until the saved sign-in has been read, which takes a moment; the splash screen stays that long. */
     var booting by mutableStateOf(true)
         private set
     var jf by mutableStateOf<Jellyfin?>(null)
         private set
-    var views by mutableStateOf<List<Item>>(emptyList())
+    var titles by mutableStateOf(TitleStates())
+        private set
+
+    /** The libraries, null until they're known; [viewsError] says why they can't be. */
+    var views by mutableStateOf<List<Item>?>(null)
+        private set
+    var viewsError by mutableStateOf<String?>(null)
         private set
     var relogin by mutableStateOf<Relogin?>(null)
         private set
 
-    /** Goes up after playback ends and after watched/favourite changes; screens refresh in place. */
+    /** Goes up after playback ends and after something is marked watched or a favorite; screens refresh in place. */
     var refreshKey by mutableIntStateOf(0)
         private set
 
     var toast by mutableStateOf<Toast?>(null)
         private set
 
+    /** The last search of this session, to pick up from. */
+    var searched = ""
+
     /** Set by the downloads notification: the signed-in app opens its Downloads screen. */
     var openDownloads by mutableStateOf(false)
+
+    /** Settings is on top: it says itself what the note about a new version would. */
+    var inSettings by mutableStateOf(false)
     private var toastId = 0L
     private var viewsJob: Job? = null
+    private val shown = MutableStateFlow(false)
+    private var leftAt = 0L
+
+    /** When the server last came back, and how long it's given if it goes again soon after. */
+    private var backAt = -SHAKY_MS
+    private var againIn = 0L
+    private var askedAt = 0L
+
+    /** It's only asked because a picture didn't come. */
+    private var doubting = false
 
     init {
         viewModelScope.launch {
-            val saved = graph.sessions.load()
-            if (saved != null) {
-                val client = graph.jellyfin(saved) { expire() }
-                // Check the saved sign-in, but give a server that's away or slow a few seconds, not the
-                // full network timeout: then the app opens with the session and its screens show the
-                // errors and retry (a later 401 from any of them still returns to sign-in).
-                val rejected = withTimeoutOrNull(BOOT_CHECK_MS) {
-                    try {
-                        client.me()
-                        false
-                    } catch (e: ApiException) {
-                        e.status == 401
-                    }
-                } ?: false
-                if (rejected) {
-                    graph.sessions.clear()
-                    relogin = Relogin(saved.server, saved.serverName, saved.userName)
-                } else {
-                    start(client)
-                }
-            }
+            // The app opens straight away with the saved sign-in: a server that's slow or away doesn't
+            // hold it up, and one that has ended the session answers 401, which leads to signing in.
+            val saved = withContext(Dispatchers.IO) { graph.sessions.load() }
+            if (saved != null) start(saved)
             booting = false
         }
-        viewModelScope.launch { PlaybackBus.ended.collect { if (it > 0) refreshKey++ } }
-        // The phone has a network again: screens reload from the server, and offline watching syncs.
         viewModelScope.launch {
-            graph.connection.back.collect {
+            PlaybackBus.ended.collect { played ->
                 val client = jf ?: return@collect
-                loadViews(client, keep = true)
+                launch {
+                    runCatching { titles.store.refresh(client, played) }
+                    learnDownloads(played.mapNotNull(graph.downloads::entry))
+                }
                 refreshKey++
             }
         }
+        viewModelScope.launch {
+            graph.connection.lost.collect {
+                val client = jf ?: return@collect
+                if (viewsJob?.isActive == true && !doubting) return@collect
+                // Asked again until it answers, so everything comes back by itself. One that drops out
+                // again and again is given longer each time.
+                againIn = if (SystemClock.elapsedRealtime() - backAt < SHAKY_MS) (againIn * 2).coerceIn(ASK_MS, SHAKY_MS) else 0
+                loadViews(client, after = againIn)
+            }
+        }
+        viewModelScope.launch {
+            graph.connection.doubts.collect {
+                val client = jf ?: return@collect
+                if (viewsJob?.isActive == true) return@collect
+                loadViews(client, after = (askedAt + DOUBT_MS - SystemClock.elapsedRealtime()).coerceAtLeast(0))
+                doubting = true
+            }
+        }
+        // The phone has a network again: no need to wait.
+        viewModelScope.launch {
+            graph.connection.back.collect { jf?.let(::loadViews) }
+        }
+        // Nor for downloads that wait for the server.
+        viewModelScope.launch {
+            snapshotFlow { graph.connection.offline }.collect { if (!it && jf != null) graph.downloads.resume() }
+        }
     }
 
-    private fun start(client: Jellyfin) {
+    /** Marquee is on screen, or no longer. After a while away, what it shows is asked for again. */
+    fun shown(on: Boolean) {
+        if (on == shown.value) return
+        if (on) {
+            graph.downloads.resume()
+            if (leftAt > 0 && SystemClock.elapsedRealtime() - leftAt > STALE_MS) reload()
+        } else {
+            leftAt = SystemClock.elapsedRealtime()
+        }
+        shown.value = on
+    }
+
+    private fun start(session: Session) {
+        lateinit var client: Jellyfin
+        titles = TitleStates()
+        client = graph.jellyfin(session, titles.store) { expire(client) }
         jf = client
-        graph.downloads.signedIn(client.session.server, client.session.userId)
+        graph.downloads.signedIn(client)
+        viewModelScope.launch {
+            graph.downloads.ready()
+            if (jf === client) learnDownloads(graph.downloads.entries)
+        }
+        views = null
         loadViews(client)
     }
 
-    /** Libraries drive the header and Home. If the server is offline, retry on a 5 s backoff doubling to 60 s (§6). */
-    private fun loadViews(client: Jellyfin, keep: Boolean = false) {
+    /**
+     * Where downloads were left shows everywhere, not only in Downloads: without a connection in place
+     * of what the server said last time, and what it hasn't heard of yet until it has.
+     */
+    private fun learnDownloads(entries: List<DownloadEntry>) {
+        val (ours, told) = entries.partition { it.unsynced }
+        titles.store.learn(told.map { it.asLeft }, Titles.ON_THIS_DEVICE)
+        titles.store.learn(ours.map { it.asLeft }, titles.store.now())
+    }
+
+    /**
+     * Libraries drive the header and Home: last time's first, then the server's. They're also how the
+     * server is asked whether it's there: while it can't be reached, again and again for as long as
+     * Marquee is on screen (§6), or as soon as another request gets through. Then everything that
+     * couldn't be loaded meanwhile is.
+     */
+    private fun loadViews(client: Jellyfin, after: Long = 0) {
         viewsJob?.cancel()
-        if (!keep) views = emptyList()
+        viewsError = null
+        doubting = false
         viewsJob = viewModelScope.launch {
-            var wait = 5_000L
+            if (views == null) views = runCatching { fromLastTime { client.views().items } }.getOrNull()
+            delay(after)
+            var missed = false
+            val since = SystemClock.elapsedRealtime()
             while (jf === client) {
+                shown.first { it }
+                askedAt = SystemClock.elapsedRealtime()
                 try {
-                    views = client.views().items
-                    // The server answers: positions from downloads watched without a connection go to
-                    // it, and Continue Watching reloads to show them.
-                    if (graph.downloads.sync(client)) refreshKey++
-                    return@launch
+                    views = fromServer { client.views().items }
+                    viewsError = null
+                    missed = graph.connection.settle() || missed
+                    if (missed) backAt = SystemClock.elapsedRealtime()
+                    // Places from downloads watched without a connection go to the server first, so
+                    // Continue Watching shows them.
+                    if (graph.downloads.sync(client) || missed) refreshKey++
+                    missed = false
+                    // Unless it went away again meanwhile.
+                    if (!graph.connection.owes) return@launch
                 } catch (e: CancellationException) {
                     throw e
                 } catch (e: Exception) {
-                    delay(wait)
-                    wait = (wait * 2).coerceAtMost(60_000L)
+                    missed = true
+                    if (views == null) viewsError = e.message ?: WENT_WRONG
                 }
+                val wait = ((SystemClock.elapsedRealtime() - since) / 4).coerceIn(ASK_MS, ASK_LONGEST_MS)
+                if (graph.connection.offline) withTimeoutOrNull(wait) { snapshotFlow { graph.connection.offline }.first { !it } }
+                else delay(wait)
             }
         }
     }
 
+    /** Try Again: everything on screen is asked for once more. */
+    fun reload() {
+        reloadViews()
+        refreshKey++
+    }
+
+    /** Try Again, where the libraries couldn't be loaded. */
+    fun reloadViews() {
+        jf?.let(::loadViews)
+    }
+
     fun signedIn(session: Session) {
-        graph.sessions.save(session)
+        viewModelScope.launch(Dispatchers.IO) { graph.sessions.save(session) }
         relogin = null
-        start(graph.jellyfin(session) { expire() })
+        toast = null
+        start(session)
     }
 
     fun signOut() {
         val client = jf ?: return
-        viewModelScope.launch { client.logout() }
-        graph.sessions.clear()
+        graph.appScope.launch { client.logout() }
+        leave()
         graph.clearOfflineCache()
-        graph.downloads.signedOut()
-        jf = null
-        views = emptyList()
+        graph.prefs.clearSearches()
         relogin = null
     }
 
     /** The server rejected the token: back to sign-in with the server and user filled in. */
-    fun expire() {
-        val cur = jf ?: return
-        graph.downloads.signedOut()
-        jf = null
-        views = emptyList()
-        graph.sessions.clear()
-        val s = cur.session
+    private fun expire(client: Jellyfin) {
+        if (jf !== client) return // someone else has signed in since
+        leave()
+        val s = client.session
         relogin = Relogin(s.server, s.serverName, s.userName)
-        toast = null
     }
 
-    /** Work that should outlive the screen that started it (e.g. a watched toggle from a sheet). */
+    private fun leave() {
+        viewsJob?.cancel()
+        graph.sessions.clear()
+        graph.downloads.signedOut()
+        jf = null
+        toast = null
+        searched = ""
+    }
+
+    /** Work that should outlive the screen that started it (e.g. a download started from a sheet). */
     fun viewModelScopeLaunch(block: suspend () -> Unit) {
         viewModelScope.launch { block() }
     }
 
-    fun bump() {
-        refreshKey++
+    /** Marks [item] watched or not. It shows at once everywhere, and is taken back if the server says no. */
+    fun setPlayed(item: Item, on: Boolean) = change("watched status") { titles.store.setPlayed(it, item, on) }
+
+    fun setFavorite(item: Item, on: Boolean) = change("Favorites") { titles.store.setFavorite(it, item, on) }
+
+    private fun change(what: String, block: suspend (Jellyfin) -> Unit) {
+        val client = jf ?: return
+        viewModelScope.launch {
+            try {
+                block(client)
+                refreshKey++
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                notify("Couldn’t update $what. ${e.message ?: ""}".trim(), error = true)
+            }
+        }
     }
 
     fun notify(message: String, error: Boolean = false) {
@@ -170,7 +311,29 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
     }
 }
 
+/** What's on screen counts as out of date after this long away from it (as on the web, src/App.tsx). */
+private const val STALE_MS = 10 * 60_000L
+
+/** A server that can't be reached is asked again after a quarter of the time it has been away, but no sooner or later than this (as on the web). */
+private const val ASK_MS = 5_000L
+private const val ASK_LONGEST_MS = 30_000L
+
+/** One that drops out again within this long of coming back is given longer each time, up to as long again. */
+private const val SHAKY_MS = 5 * 60_000L
+
+/** A picture that didn't come is a reason to ask, though not more often than this. */
+private const val DOUBT_MS = 10_000L
+
 val LocalApp = staticCompositionLocalOf<AppViewModel> { error("No AppViewModel") }
+
+/**
+ * The signed-in server, for every screen past sign-in. A screen on its way out after signing out
+ * still has the one it was drawn with.
+ */
+val LocalJf = staticCompositionLocalOf<Jellyfin> { error("Not signed in") }
+
+/** What to say when something failed without words of its own. */
+internal const val WENT_WRONG = "Something went wrong."
 
 /**
  * One async section's state (§6): loading, loaded, empty or failed. A background refresh that fails
@@ -184,54 +347,92 @@ class Load<T> internal constructor(private val scope: CoroutineScope) {
     var loading by mutableStateOf(true)
         private set
 
+    /** What's shown is what the server said last time; its new answer is on its way, or [error] says why not. */
+    var lastTime by mutableStateOf(false)
+        private set
+
     internal var loader: suspend () -> T = { throw IllegalStateException("not set") }
+
+    /** What to show until the server answers, made from its answers of last time only. */
+    internal var before: (suspend () -> T)? = null
     internal var seenRefresh = Int.MIN_VALUE
+    internal var seenAll = 0
+
+    /** It hasn't come (yet). */
+    internal var missing = true
+        private set
     private var job: Job? = null
 
-    fun reload() = run(background = data != null)
+    fun reload() = run()
 
-    internal fun run(background: Boolean) {
+    internal fun run() {
         job?.cancel()
         loading = true
-        if (!background) error = null
+        missing = true
+        if (data == null) error = null
         job = scope.launch {
             try {
+                val first = before
+                if (data == null && first != null) {
+                    runCatching { fromLastTime(first) }.getOrNull()?.let {
+                        data = it
+                        lastTime = true
+                    }
+                }
                 val v = loader()
                 data = v
                 error = null
+                lastTime = false
+                missing = false
             } catch (e: CancellationException) {
                 throw e
             } catch (e: Exception) {
-                if (!(background && data != null)) error = e.message ?: "Something went wrong."
+                if (data == null || lastTime) error = e.message ?: WENT_WRONG
             } finally {
                 loading = false
             }
         }
     }
 
-    /** Update what's shown without a reload (e.g. after a watched toggle). */
+    /** Update what's shown without a reload. */
     fun set(value: T) {
         data = value
+        lastTime = false
     }
 }
 
 /** Holds a screen's loads for as long as the screen is on the back stack, so Back shows it as it was. */
 class ScreenStore : ViewModel() {
     val loads = HashMap<String, Any>()
+    val header = HeaderInfo()
 }
 
+/**
+ * Loads something for as long as its screen is on the back stack, and again (quietly) whenever
+ * [refresh] goes up. What didn't come is asked for again with the app's next refresh in any case,
+ * which is when the server is back. With [kept], what the server said last time shows until it
+ * answers; [before] makes that out of its last answers in a way of its own.
+ */
 @Suppress("UNCHECKED_CAST")
 @Composable
-fun <T> rememberLoad(vararg keys: Any?, refresh: Int = 0, loader: suspend () -> T): Load<T> {
+fun <T> rememberLoad(
+    vararg keys: Any?,
+    refresh: Int = LocalApp.current.refreshKey,
+    kept: Boolean = false,
+    before: (suspend () -> T)? = null,
+    loader: suspend () -> T,
+): Load<T> {
     val store: ScreenStore = viewModel()
     val key = keys.joinToString("|")
     val load = store.loads.getOrPut(key) { Load<T>(store.viewModelScope) } as Load<T>
     load.loader = loader
-    LaunchedEffect(load, refresh) {
-        if (load.seenRefresh != refresh) {
-            val background = load.seenRefresh != Int.MIN_VALUE && load.data != null
+    load.before = before ?: loader.takeIf { kept }
+    val all = LocalApp.current.refreshKey
+    LaunchedEffect(load, refresh, all) {
+        if (load.seenRefresh != refresh || (load.missing && load.seenAll != all)) {
             load.seenRefresh = refresh
-            load.run(background)
+            load.seenAll = all
+            load.run()
         }
     }
     return load
