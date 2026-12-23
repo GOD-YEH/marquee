@@ -24,7 +24,7 @@ let controls;
 const FULL = { x: 0, y: 0, width: 1920, height: 1080 };
 /** The window while a video plays, in the picture's shape, and before. */
 const WINDOW = { x: 200, y: 120, width: 1100, height: 700 };
-/** So few, on a slow machine without a graphics card, are still a movement and not a jump. A Mac with one makes thirty. */
+/** So few, on a slow virtual machine, are still a movement and not a jump. A Mac of one's own makes thirty. */
 const STEPS = 2;
 const SHAPED = { x: 200, y: 161, width: 1100, height: 619 };
 const place = () => main('(({ x, y, width, height }) => ({ x, y, width, height }))(win.getBounds())');
@@ -83,8 +83,6 @@ const checks = {
     app = await startMac();
     await app.until(`!!document.querySelector('.login input')`, 20_000);
     await sleep(1500);
-    // Without a graphics card the app takes another way into full screen (electron/macFullScreen.ts).
-    say(`Pages are drawn by a graphics card: ${await main('electron.app.getGPUFeatureStatus().gpu_compositing')}`);
     await main(`(win.setBounds(${JSON.stringify(WINDOW)}), true)`);
     await app.eval(`(() => { const f = document.querySelector('.login input'); f.focus(); f.select(); })()`);
     await app.type(SERVER);
@@ -173,7 +171,8 @@ const checks = {
       ok('and back, to its place', (await isFull(false)) && (await isAt(WINDOW)), await place());
     };
     say(`     ${path.basename(await film('home', 6, thereAndBack))}`);
-    // Twice more with the page all green, so that a strip without it would show: over Home, and with nothing else there.
+    // Twice more with the page all green, so that a strip without it would show: over Home, which takes GitHub's Macs too
+    // long to be laid out on the way, and with nothing else there, which doesn't.
     for (const [name, rest] of [['filled', 'block'], ['plain', 'none']]) {
       await app.eval(`(() => {
         const cover = document.createElement('div');

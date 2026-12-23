@@ -11,13 +11,13 @@
 // A video is the same picture in both sizes: the page is drawn once, and scaled. Any other page is laid out anew on the
 // way, for one size after the other (follows). Chromium gives it the window's size, but goes by the page's own view, so
 // that gets another. A larger page is there before the edge that uncovers it, a smaller one after the edge that covers
-// it, so there's never an empty strip beside it. Where the page takes too long for that, as it does without a graphics
-// card, it's laid out once, for the whole screen, before anything moves.
+// it, so there's never an empty strip beside it. Where the page takes too long for that, it's laid out once, for the whole
+// screen, before anything moves.
 //
 // A window has its new size at once, and the page in it a moment later: until then it would show in a corner of the
 // larger window, as small as before, or cut off by the smaller one. So the screen stays as it is until the page has been
 // drawn (unseen), and AppKit waits for that too, which is why toggleFullScreen: is answered here as well.
-import { app, screen, systemPreferences, type BrowserWindow, type Rectangle } from 'electron';
+import { screen, systemPreferences, type BrowserWindow, type Rectangle } from 'electron';
 import { along, between, halt, restingBounds } from './glide';
 import { boolBytes, doubleBytes, longBytes, nsWindow, objc, ptrBytes, rectBytes, same, type NSRect, type Ptr } from './objc';
 import { cornerOf, shownAs, type Shown } from './place';
@@ -38,14 +38,14 @@ const DRAWN_MS = 400;
 const HELD_MS = 25;
 /** How long a page takes to be on the screen, once it has been laid out: frames. */
 const SHOWN = 2;
+/** And one to spare. A strip beside a page that's too small shows; what's cut off from one that's too large doesn't. */
+const SPARE = 1;
 /** A page that takes longer than this for a new size can't keep up with an edge that moves: milliseconds. */
-const SLOW_MS = 120;
+const SLOW_MS = 100;
 
 const all = new Set<MacFullScreen>();
 const of = (window: Ptr) => [...all].find((m) => same(m.window, window));
 const calm = () => systemPreferences.getAnimationSettings().prefersReducedMotion;
-/** Pages are drawn by a graphics card. A Mac in a virtual machine may have none, and there a larger page takes longer. */
-const quick = () => app.getGPUFeatureStatus().gpu_compositing === 'enabled';
 
 let answering = false;
 /** The windows made from here on answer AppKit: it may look at what one answers only as it's made. */
@@ -270,7 +270,7 @@ export class MacFullScreen {
     // AppKit took so long to start that it's as it was: it just gets its size.
     if (!look) return this.finish();
     // The edges set off once the page is ahead of them.
-    const wait = look.page ? Math.min(this.takes, ms / 2) : 0;
+    const wait = look.page ? Math.min(this.takes + (SPARE * 1000) / hz(to), ms / 2) : 0;
     r.later(...this.shows(look, wholly(to), ms, wait));
     if (look.page) this.follows(look.page, to, to, ms - wait);
   }
@@ -286,8 +286,8 @@ export class MacFullScreen {
     // The window takes its place under the picture, in one go with the page's drawing for it.
     this.last = () => void this.unseen(to.width, ...this.moves(false), this.sized(flipped(to)), this.larger(false));
     r.together([...this.moves(true, look), windowed, this.larger(true), this.shows(wholly(from), look, ms * MOVES)]);
-    // Not later than it has to be, or more of the page than need be is cut off meanwhile; and never too early.
-    if (look.page) this.follows(from, look.page, from, ms * MOVES, ((SHOWN - 0.5) * 1000) / hz(from));
+    // The page comes after the edges, which macOS may be late with.
+    if (look.page) this.follows(from, look.page, from, ms * MOVES, (-SPARE * 1000) / hz(from));
     this.finishIn(ms * MOVES);
   }
 
@@ -333,7 +333,7 @@ export class MacFullScreen {
     const ratio = this.tell.picture();
     const scaled = ratio ? shownAs(frame, full, ratio) : null;
     const shown = scaled ?? cornerOf(frame, full);
-    return { ...shown, corner: this.corner / shown.scale, page: scaled || this.takes > SLOW_MS || !quick() ? undefined : frame };
+    return { ...shown, corner: this.corner / shown.scale, page: scaled || this.takes > SLOW_MS ? undefined : frame };
   }
 
   /** The page's own size, in the upper left corner of a window as large as `full`. */
@@ -343,13 +343,13 @@ export class MacFullScreen {
     return view ? [[view, 'setFrame:', rectBytes({ x: 0, y: full.height - height, w: width, h: height })]] : [];
   }
 
-  /** The page is laid out for each size that a window has between two places, in one that's as large as `full`, and so long before. */
+  /** The page is laid out for each size that a window has between two places, in one that's as large as `full`: so long before, or after. */
   private follows(from: Rectangle, to: Rectangle, full: Rectangle, ms: number, before = 0) {
     const r = objc()!;
     const curve = settles(ms);
     this.stop();
     this.stop = along(ms, hz(full), (k) => {
-      for (const call of this.paged(between(from, to, curve(Math.min(1, k + before / ms))), full)) r.later(...call);
+      for (const call of this.paged(between(from, to, curve(Math.min(1, Math.max(0, k + before / ms)))), full)) r.later(...call);
     });
   }
 
