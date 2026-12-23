@@ -59,23 +59,24 @@ fun LibraryTiles(libs: List<Item>) {
         Pressable(
             onClick = { nav.go(Routes.library(v.id, v.name, v.collectionType)) },
             label = v.name,
-            shape = MqShape.sm,
+            shape = MqShape.art,
+            scale = 0.98f,
             modifier = Modifier.weight(1f).aspectRatio(16f / 9f),
         ) {
-            Box(Modifier.fillMaxSize()) {
+            Box(Modifier.fillMaxSize().artEdge(MqShape.art)) {
                 Artwork(remember(jf, v) { jf.primary(v, 640) }, Modifier.fillMaxSize(), shape = null, wide = true)
                 Box(Modifier.fillMaxSize().background(TileShade))
                 Text(
                     v.name, color = Color.White, fontSize = if (compact) MqType.md else MqType.lg, fontWeight = FontWeight.Bold, maxLines = 1, overflow = TextOverflow.Ellipsis,
-                    modifier = Modifier.align(Alignment.BottomStart).padding(horizontal = if (compact) MqSpace.sp3 else MqSpace.sp4, vertical = if (compact) 10.dp else MqSpace.sp3),
+                    modifier = Modifier.align(Alignment.BottomStart).padding(horizontal = if (compact) MqSpace.sp3 else MqSpace.sp4, vertical = if (compact) 10.dp else 14.dp),
                 )
             }
         }
     }
 }
 
-private val TileShade = Brush.verticalGradient(0.4f to Color.Transparent, 1f to Color.Black.copy(alpha = 0.75f))
+private val TileShade = Brush.verticalGradient(0.3f to Color.Transparent, 0.55f to Color.Black.copy(alpha = 0.18f), 1f to Color.Black.copy(alpha = 0.72f))
 
 /** The tiles while the libraries are on their way. */
 @Composable
-fun SkeletonTiles(count: Int = 4) = TileGrid(List(count) { it }) { SkeletonBox(Modifier.weight(1f).aspectRatio(16f / 9f), MqShape.sm) }
+fun SkeletonTiles(count: Int = 4) = TileGrid(List(count) { it }) { SkeletonBox(Modifier.weight(1f).aspectRatio(16f / 9f), MqShape.art) }

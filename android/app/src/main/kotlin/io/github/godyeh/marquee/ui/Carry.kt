@@ -133,7 +133,7 @@ class Carries {
 
 /** A place artwork can leave from and come back to. */
 @Composable
-fun rememberArtSpot(id: String, art: Art?, corner: Dp = MqRadius.sm, banner: Boolean = false, zoom: () -> Float = { 1f }): ArtSpot {
+fun rememberArtSpot(id: String, art: Art?, corner: Dp = MqRadius.art, banner: Boolean = false, zoom: () -> Float = { 1f }): ArtSpot {
     val carries = LocalNav.current.carries
     val place = LocalPlace.current
     val spot = remember(place, id) { ArtSpot("$place/$id") }

@@ -28,13 +28,11 @@ import io.github.godyeh.marquee.ui.LocalNav
 import io.github.godyeh.marquee.ui.Routes
 import io.github.godyeh.marquee.ui.SUPPORTED_LIBRARIES
 import io.github.godyeh.marquee.ui.ScreenHeader
-import io.github.godyeh.marquee.ui.components.ButtonKind
 import io.github.godyeh.marquee.ui.components.CardRow
 import io.github.godyeh.marquee.ui.components.EmptyState
 import io.github.godyeh.marquee.ui.components.ErrorBox
 import io.github.godyeh.marquee.ui.components.Hero
 import io.github.godyeh.marquee.ui.components.LibraryTiles
-import io.github.godyeh.marquee.ui.components.MqButton
 import io.github.godyeh.marquee.ui.components.RowHead
 import io.github.godyeh.marquee.ui.components.SkeletonHero
 import io.github.godyeh.marquee.ui.components.SkeletonRow
@@ -85,7 +83,7 @@ fun HomeScreen() {
         // Content types let a row scrolling in reuse the composition of one that scrolled out.
         item("hero", contentType = "hero") {
             if (featured.isEmpty() && (!picks.loading || failed != null || nothing)) {
-                Spacer(Modifier.height(headerTop() + pageTop()))
+                Spacer(Modifier.height(headerTop() + MqSpace.sp8))
             } else {
                 // The rows start a little way up into it, so it's drawn taller than the room it takes.
                 Arrives(featured.isNotEmpty(), Modifier.height(height - heroOverlap()).wrapContentHeight(Alignment.Top, unbounded = true), waiting = { SkeletonHero(height) }) {
@@ -97,7 +95,8 @@ fun HomeScreen() {
             item("failed", contentType = "note") {
                 Box(Modifier.padding(horizontal = layout.pad).padding(bottom = rowGap())) {
                     if (saved > 0) OfflineNote(saved, app::reload)
-                    else ErrorBox(if (resume.data != null) "Couldn’t reach your server. This is from last time." else "Couldn’t load your library.", failed, app::reload)
+                    else if (resume.data != null) ErrorBox("Couldn’t reach your server", "This is from last time. $failed", app::reload)
+                    else ErrorBox("Couldn’t load your library", failed, app::reload)
                 }
             }
         }
@@ -140,13 +139,11 @@ private fun Latest(v: Item, load: Load<List<Item>>, quiet: Boolean, modifier: Mo
     val items = load.data
     val error = load.error
     if (items == null && error != null) {
-        if (!quiet) Box(modifier.padding(horizontal = LocalMqLayout.current.pad)) { ErrorBox("Couldn’t load what’s new in ${v.name}.", error, load::reload) }
+        if (!quiet) Box(modifier.padding(horizontal = LocalMqLayout.current.pad)) { ErrorBox("Couldn’t load what’s new in ${v.name}", error, load::reload) }
         return
     }
     Arrives(items != null, modifier, waiting = { SkeletonRow(title) }) {
-        CardRow(title, items.orEmpty()) {
-            MqButton("See All", { nav.go(Routes.library(v.id, v.name, v.collectionType)) }, kind = ButtonKind.Link, small = true)
-        }
+        CardRow(title, items.orEmpty(), onOpen = { nav.go(Routes.library(v.id, v.name, v.collectionType)) })
     }
 }
 

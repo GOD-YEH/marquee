@@ -1,8 +1,6 @@
 package io.github.godyeh.marquee.ui.screens
 
-import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxSize
-import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.runtime.Composable
@@ -13,10 +11,9 @@ import io.github.godyeh.marquee.ui.LocalApp
 import io.github.godyeh.marquee.ui.Routes
 import io.github.godyeh.marquee.ui.SUPPORTED_LIBRARIES
 import io.github.godyeh.marquee.ui.components.EmptyState
-import io.github.godyeh.marquee.ui.components.ErrorBox
+import io.github.godyeh.marquee.ui.components.FailedPage
 import io.github.godyeh.marquee.ui.components.LibraryTiles
 import io.github.godyeh.marquee.ui.components.SkeletonTiles
-import io.github.godyeh.marquee.ui.theme.LocalMqLayout
 
 /** Libraries (the phone's tab bar): the same tiles as on Home. */
 @Composable
@@ -30,7 +27,7 @@ fun LibrariesScreen() {
     LazyColumn(state = list, contentPadding = listPadding(), modifier = Modifier.fillMaxSize()) {
         item("title") { PageTitle("Libraries") }
         if (libs == null && error != null) {
-            item("failed") { Box(Modifier.padding(horizontal = LocalMqLayout.current.pad)) { ErrorBox("Couldn’t load your libraries.", error, app::reloadViews) } }
+            item("failed") { FailedPage("Couldn’t load your libraries", error, app::reloadViews) }
         } else {
             item("tiles") {
                 Arrives(libs != null, waiting = { SkeletonTiles() }) {

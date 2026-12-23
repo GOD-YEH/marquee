@@ -2,7 +2,6 @@ package io.github.godyeh.marquee.ui.screens
 
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxSize
-import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.rememberLazyListState
@@ -17,11 +16,10 @@ import io.github.godyeh.marquee.ui.Routes
 import io.github.godyeh.marquee.ui.arriving
 import io.github.godyeh.marquee.ui.components.CardRow
 import io.github.godyeh.marquee.ui.components.EmptyState
-import io.github.godyeh.marquee.ui.components.ErrorBox
+import io.github.godyeh.marquee.ui.components.FailedPage
 import io.github.godyeh.marquee.ui.components.SkeletonRow
 import io.github.godyeh.marquee.ui.rememberArrival
 import io.github.godyeh.marquee.ui.rememberLoad
-import io.github.godyeh.marquee.ui.theme.LocalMqLayout
 import kotlinx.coroutines.async
 import kotlinx.coroutines.coroutineScope
 
@@ -61,7 +59,7 @@ fun FavoritesScreen() {
     val come = rememberArrival(all != null)
     LazyColumn(state = list, contentPadding = listPadding(), modifier = Modifier.fillMaxSize()) {
         item("title") { PageTitle("Favorites", all?.takeIf { it.isNotEmpty() }?.let { countLabel(it.size, "item") } ?: "") }
-        fav.error?.let { e -> item("failed") { Box(Modifier.padding(horizontal = LocalMqLayout.current.pad)) { ErrorBox("Couldn’t load your favorites.", e, fav::reload) } } }
+        fav.error?.let { e -> item("failed") { FailedPage("Couldn’t load your favorites", e, fav::reload) } }
         if (all == null && fav.loading) {
             item("waiting") { SkeletonRow("Movies") }
             item("waiting too") { SkeletonRow("TV Shows") }

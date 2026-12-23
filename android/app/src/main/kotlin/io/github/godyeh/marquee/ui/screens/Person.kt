@@ -4,14 +4,15 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.aspectRatio
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.grid.GridCells
 import androidx.compose.foundation.lazy.grid.GridItemSpan
 import androidx.compose.foundation.lazy.grid.LazyGridScope
@@ -30,7 +31,6 @@ import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.em
 import androidx.compose.ui.zIndex
-import io.github.godyeh.marquee.R
 import io.github.godyeh.marquee.core.Item
 import io.github.godyeh.marquee.core.formatDate
 import io.github.godyeh.marquee.ui.Flight
@@ -42,11 +42,12 @@ import io.github.godyeh.marquee.ui.components.Artwork
 import io.github.godyeh.marquee.ui.components.Clamp
 import io.github.godyeh.marquee.ui.components.EmptyState
 import io.github.godyeh.marquee.ui.components.ErrorBox
+import io.github.godyeh.marquee.ui.components.FavoriteButton
 import io.github.godyeh.marquee.ui.components.ItemCard
-import io.github.godyeh.marquee.ui.components.MqButton
 import io.github.godyeh.marquee.ui.components.SeenPicture
 import io.github.godyeh.marquee.ui.components.SkeletonBox
 import io.github.godyeh.marquee.ui.components.SkeletonGrid
+import io.github.godyeh.marquee.ui.components.artEdge
 import io.github.godyeh.marquee.ui.components.gridColumns
 import io.github.godyeh.marquee.ui.components.gridGap
 import io.github.godyeh.marquee.ui.components.gridRowGap
@@ -57,6 +58,8 @@ import io.github.godyeh.marquee.ui.rememberLoad
 import io.github.godyeh.marquee.ui.theme.LocalMqLayout
 import io.github.godyeh.marquee.ui.theme.MqColor
 import io.github.godyeh.marquee.ui.theme.MqRadius
+import io.github.godyeh.marquee.ui.theme.MqShape
+import io.github.godyeh.marquee.ui.theme.MqSize
 import io.github.godyeh.marquee.ui.theme.MqSpace
 import io.github.godyeh.marquee.ui.theme.MqType
 
@@ -78,7 +81,7 @@ fun PersonScreen(id: String, title: String) {
     val person = rememberLoad("person", id, refresh = 0, kept = true) { jf.item(id) }
     val credits = rememberLoad("credits", id, kept = true) { jf.personCredits(id) }
     val p = person.data ?: known?.takeIf { it.whole }?.item
-    val flight = rememberFlight(MqRadius.sm)
+    val flight = rememberFlight(MqRadius.art)
     val grid = rememberLazyGridState()
     ScrollTopOn(Routes.person(id, title), grid)
     GridHeader(grid, title)
@@ -91,13 +94,13 @@ fun PersonScreen(id: String, title: String) {
         LazyVerticalGrid(
             columns = GridCells.Fixed(gridColumns(maxWidth - layout.pad * 2, layout.posterW, gap)),
             state = grid,
-            contentPadding = PaddingValues(start = layout.pad, end = layout.pad, top = headerTop() + pageTop(), bottom = bottomInset() + MqSpace.sp12),
+            contentPadding = gridPadding(),
             horizontalArrangement = Arrangement.spacedBy(gap),
             modifier = Modifier.fillMaxSize(),
         ) {
             // Over what follows it: the photo crosses the page on its way here from where it was tapped.
             item("head", span = { GridItemSpan(maxLineSpan) }, contentType = "head") { Box(Modifier.zIndex(1f)) { PersonHead(id, title, p, loading = person.loading, flight) } }
-            person.error?.takeIf { p == null }?.let { e -> whole("failed") { ErrorBox("Couldn’t load more about $title.", e, person::reload) } }
+            person.error?.takeIf { p == null }?.let { e -> whole("failed") { ErrorBox("Couldn’t load more about $title", e, person::reload) } }
             whole("section") {
                 Text(
                     "In Your Library", style = MaterialTheme.typography.headlineMedium, color = MqColor.text,
@@ -107,7 +110,7 @@ fun PersonScreen(id: String, title: String) {
             if (credits.data == null) {
                 whole("waiting") {
                     val e = credits.error
-                    if (e != null) ErrorBox("Couldn’t load $title’s titles.", e, credits::reload) else SkeletonGrid(words, rows = 2)
+                    if (e != null) ErrorBox("Couldn’t load $title’s titles", e, credits::reload) else SkeletonGrid(words, rows = 2)
                 }
             } else if (titles.isEmpty()) {
                 whole("empty") { EmptyState("Not in your library", text = "None of the movies or shows with $title are in your library.") }
@@ -122,7 +125,7 @@ private fun PersonHead(id: String, name: String, p: Item?, loading: Boolean, fli
     val app = LocalApp.current
     val jf = LocalJf.current
     val layout = LocalMqLayout.current
-    val body = MaterialTheme.typography.bodyLarge.copy(lineHeight = 1.6.em)
+    val body = MaterialTheme.typography.bodyLarge.copy(lineHeight = 1.55.em)
     val words = Modifier.graphicsLayer { alpha = flight.body }
     val more = @Composable { m: Modifier ->
         val overview = p?.overview
@@ -133,7 +136,7 @@ private fun PersonHead(id: String, name: String, p: Item?, loading: Boolean, fli
             }
         }
     }
-    Column(Modifier.padding(bottom = if (layout.compact) MqSpace.sp6 else 36.dp)) {
+    Column(Modifier.padding(bottom = if (layout.compact) MqSpace.sp8 else MqSpace.sp10)) {
         Row(Modifier.zIndex(1f), horizontalArrangement = Arrangement.spacedBy(if (layout.compact) MqSpace.sp4 else MqSpace.sp8)) {
             Box(Modifier.zIndex(1f).width(if (layout.compact) 112.dp else 180.dp).aspectRatio(2f / 3f)) {
                 Box(Modifier.fillMaxSize().flies(flight)) {
@@ -141,22 +144,14 @@ private fun PersonHead(id: String, name: String, p: Item?, loading: Boolean, fli
                     Artwork(p?.let { jf.primary(it) } ?: came, Modifier.fillMaxSize(), shape = null, fallback = if (p != null) name else null)
                     SeenPicture(came, Modifier.fillMaxSize().graphicsLayer { alpha = flight.cover })
                 }
+                Spacer(words.fillMaxSize().artEdge(MqShape.art))
             }
             Column(words.weight(1f)) {
                 val style = MaterialTheme.typography.displayMedium
                 Text(name, style = if (layout.compact) style.copy(fontSize = MqType.phoneTitle) else style, color = MqColor.text, modifier = Modifier.semantics { heading() })
-                Column(Modifier.padding(top = MqSpace.sp1), verticalArrangement = Arrangement.spacedBy(MqSpace.sp2)) {
-                    if (p != null) {
-                        life(p).takeIf { it.isNotEmpty() }?.let { Text(it, style = MaterialTheme.typography.bodyLarge, color = MqColor.muted) }
-                        // Watched means nothing for a person; a favorite does.
-                        val now = app.titles.current(p)
-                        MqButton(
-                            if (now.isFavorite) "Favorite" else "Add to Favorites", { app.setFavorite(now, !now.isFavorite) }, small = true,
-                            icon = if (now.isFavorite) R.drawable.ic_heart_filled else R.drawable.ic_heart, lit = if (now.isFavorite) MqColor.fav else null,
-                        )
-                    }
-                }
-                if (!layout.compact) more(Modifier.width(680.dp))
+                Text(p?.let(::life).orEmpty(), style = MaterialTheme.typography.bodyMedium, color = MqColor.muted, minLines = 1, modifier = Modifier.padding(top = MqSpace.sp1))
+                Box(Modifier.padding(top = if (layout.compact) MqSpace.sp3 else MqSpace.sp4).height(MqSize.ctlH)) { if (p != null) FavoriteButton(app.titles.current(p)) }
+                if (!layout.compact) more(Modifier.widthIn(max = 680.dp))
             }
         }
         if (layout.compact) more(words)

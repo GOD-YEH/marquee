@@ -5,16 +5,14 @@ import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.ContentTransform
 import androidx.compose.animation.SizeTransform
 import androidx.compose.animation.animateContentSize
-import androidx.compose.animation.core.EaseInOut
 import androidx.compose.animation.core.Animatable
+import androidx.compose.animation.core.EaseInOut
 import androidx.compose.animation.core.keyframes
-import androidx.compose.animation.core.tween
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.animation.slideInHorizontally
 import androidx.compose.animation.slideOutHorizontally
 import androidx.compose.foundation.background
-import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -22,6 +20,7 @@ import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
@@ -32,11 +31,11 @@ import androidx.compose.foundation.layout.safeDrawing
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
-import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.Icon
+import androidx.compose.material3.LocalTextStyle
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -56,16 +55,16 @@ import androidx.compose.ui.autofill.ContentType
 import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.drawBehind
-import androidx.compose.ui.draw.dropShadow
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
-import androidx.compose.ui.input.InputMode
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.CompositingStrategy
+import androidx.compose.ui.graphics.drawscope.translate
 import androidx.compose.ui.graphics.drawscope.withTransform
 import androidx.compose.ui.graphics.graphicsLayer
-import androidx.compose.ui.graphics.shadow.Shadow
+import androidx.compose.ui.input.InputMode
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.platform.LocalInputModeManager
@@ -82,9 +81,10 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.text.style.TextIndent
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.text.withStyle
-import androidx.compose.ui.unit.DpOffset
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.em
@@ -93,10 +93,11 @@ import io.github.godyeh.marquee.core.ApiException
 import io.github.godyeh.marquee.core.PublicUser
 import io.github.godyeh.marquee.core.QuickConnectStart
 import io.github.godyeh.marquee.core.Session
-import io.github.godyeh.marquee.ui.drift
+import io.github.godyeh.marquee.ui.BehindGlass
+import io.github.godyeh.marquee.ui.Brand
 import io.github.godyeh.marquee.ui.LocalApp
 import io.github.godyeh.marquee.ui.Relogin
-import io.github.godyeh.marquee.ui.components.Artwork
+import io.github.godyeh.marquee.ui.components.Avatar
 import io.github.godyeh.marquee.ui.components.ButtonKind
 import io.github.godyeh.marquee.ui.components.MqButton
 import io.github.godyeh.marquee.ui.components.MqIconButton
@@ -104,6 +105,8 @@ import io.github.godyeh.marquee.ui.components.MqSpinner
 import io.github.godyeh.marquee.ui.components.MqTextField
 import io.github.godyeh.marquee.ui.components.Pressable
 import io.github.godyeh.marquee.ui.components.SkeletonBox
+import io.github.godyeh.marquee.ui.drift
+import io.github.godyeh.marquee.ui.glassy
 import io.github.godyeh.marquee.ui.theme.LocalMqLayout
 import io.github.godyeh.marquee.ui.theme.LocalReducedMotion
 import io.github.godyeh.marquee.ui.theme.MqColor
@@ -284,8 +287,8 @@ fun LoginScreen(given: Relogin?) {
 
     val compact = LocalMqLayout.current.compact
     val shake = shaking(shakes)
-    Box(Modifier.fillMaxSize().background(MqColor.bg)) {
-        Glow()
+    Box(Modifier.fillMaxSize()) {
+        BehindGlass(Modifier.fillMaxSize().background(MqColor.bg)) { Glow() }
         Column(
             Modifier
                 .fillMaxSize()
@@ -300,19 +303,13 @@ fun LoginScreen(given: Relogin?) {
                     .offset { IntOffset((shake.value * density).toInt(), 0) }
                     .widthIn(max = 420.dp)
                     .fillMaxWidth()
-                    .dropShadow(MqShape.lg, Shadow(radius = 80.dp, color = Color.Black, offset = DpOffset(0.dp, 30.dp), alpha = 0.5f))
-                    .clip(MqShape.lg)
-                    .background(CardFill)
-                    .border(1.dp, MqColor.line, MqShape.lg)
+                    .glassy(MqShape.sheet, thick = true)
                     .padding(horizontal = if (compact) MqSpace.sp6 else MqSpace.sp10, vertical = if (compact) MqSpace.sp8 else MqSpace.sp10),
                 horizontalAlignment = Alignment.CenterHorizontally,
             ) {
                 Box(Modifier.fillMaxWidth(), contentAlignment = Alignment.Center) {
-                    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(MqSpace.sp2), modifier = Modifier.clearAndSetSemantics { contentDescription = "Marquee" }) {
-                        Box(Modifier.size(12.dp).dropShadow(MqShape.full, Shadow(radius = 14.dp, color = MqColor.accent, alpha = 0.7f)).background(BrandDot, MqShape.full))
-                        Text("Marquee", color = MqColor.text, fontSize = MqType.xl2, fontWeight = FontWeight.Bold, letterSpacing = (-0.02).em)
-                    }
-                    if (before != null) MqIconButton(R.drawable.ic_back, before.second, ::back, Modifier.align(Alignment.CenterStart).offset(x = (-14).dp), restTint = MqColor.text2)
+                    Brand(Modifier.semantics { contentDescription = "Marquee" }, large = true)
+                    if (before != null) MqIconButton(R.drawable.ic_back, before.second, ::back, Modifier.align(Alignment.CenterStart).offset(x = (-8).dp), iconSize = 22.dp)
                 }
                 Spacer(Modifier.height(MqSpace.sp6))
                 AnimatedContent(step, Modifier.fillMaxWidth(), transitionSpec = stepping(), contentAlignment = Alignment.TopCenter, label = "sign-in step") { at ->
@@ -325,8 +322,7 @@ fun LoginScreen(given: Relogin?) {
                             Step.Server -> {
                                 val focus = remember { FocusRequester() }
                                 LaunchedEffect(Unit) { runCatching { focus.requestFocus() } }
-                                Title("Connect to Jellyfin")
-                                Said("Enter your server’s address.")
+                                Title("Connect to Jellyfin", "Enter your server’s address.")
                                 MqTextField(
                                     server, { server = it }, "Server address", placeholder = "192.168.1.10 or jellyfin.example.com",
                                     keyboardType = KeyboardType.Uri, imeAction = ImeAction.Go, onIme = ::connect,
@@ -340,10 +336,9 @@ fun LoginScreen(given: Relogin?) {
                                 val firstPerson = remember { FocusRequester() }
                                 val keys = LocalInputModeManager.current.inputMode == InputMode.Keyboard
                                 LaunchedEffect(people != null, keys) { if (keys) runCatching { firstPerson.requestFocus() } }
-                                Title("Who’s Watching?")
-                                Said(where)
+                                Title("Who’s Watching?", where)
                                 FlowRow(
-                                    Modifier.fillMaxWidth().heightIn(max = 340.dp).verticalScroll(rememberScrollState()).padding(vertical = MqSpace.sp2),
+                                    Modifier.pastMargins(if (compact) MqSpace.sp3 else MqSpace.sp4).heightIn(max = 340.dp).verticalScroll(rememberScrollState()).padding(top = MqSpace.sp2, bottom = MqSpace.sp3),
                                     horizontalArrangement = Arrangement.spacedBy(MqSpace.sp2, Alignment.CenterHorizontally),
                                     verticalArrangement = Arrangement.spacedBy(MqSpace.sp4),
                                 ) {
@@ -359,7 +354,7 @@ fun LoginScreen(given: Relogin?) {
                                             }
                                         }) { Avatar(server, u, busy = busy == u.id) }
                                     } ?: repeat(2) {
-                                        Column(Modifier.width(TILE).clearAndSetSemantics {}, horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(MqSpace.sp2)) {
+                                        Column(Modifier.width(tileWidth()).clearAndSetSemantics {}, horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(MqSpace.sp2)) {
                                             SkeletonBox(Modifier.size(FACE), MqShape.full)
                                             SkeletonBox(Modifier.width(64.dp).height(12.dp))
                                         }
@@ -371,7 +366,7 @@ fun LoginScreen(given: Relogin?) {
                                         show(Step.User)
                                     }) {
                                         Box(Modifier.size(FACE).background(MqColor.fill2, MqShape.full), contentAlignment = Alignment.Center) {
-                                            Icon(painterResource(R.drawable.ic_person), contentDescription = null, tint = MqColor.muted, modifier = Modifier.size(30.dp))
+                                            Icon(painterResource(R.drawable.ic_person), contentDescription = null, tint = MqColor.text2, modifier = Modifier.size(32.dp))
                                         }
                                     }
                                 }
@@ -384,8 +379,7 @@ fun LoginScreen(given: Relogin?) {
                                 LaunchedEffect(Unit) { runCatching { (if (user.isEmpty()) name else password).requestFocus() } }
                                 val picked = who
                                 if (picked != null) Avatar(server, picked)
-                                Title(picked?.name ?: "Sign In")
-                                Said(where)
+                                Title(picked?.name ?: "Sign In", where)
                                 if (relogin != null) Notice("Your server signed you out. Sign in again to carry on.")
                                 if (picked == null) {
                                     MqTextField(
@@ -405,15 +399,14 @@ fun LoginScreen(given: Relogin?) {
                             Step.Quick -> {
                                 val focus = LocalFocusManager.current
                                 LaunchedEffect(Unit) { focus.clearFocus() }
-                                Title("Quick Connect")
-                                Said(where)
+                                Title("Quick Connect", where)
                                 Text(
                                     buildAnnotatedString {
                                         append("On a phone or computer where you’re signed in to Jellyfin, open your user settings, choose ")
-                                        withStyle(SpanStyle(fontWeight = FontWeight.Bold)) { append("Quick Connect") }
+                                        withStyle(SpanStyle(color = MqColor.text, fontWeight = FontWeight.SemiBold)) { append("Quick Connect") }
                                         append(" and enter this code:")
                                     },
-                                    color = MqColor.text, style = MaterialTheme.typography.bodyLarge, textAlign = TextAlign.Center, modifier = Modifier.padding(bottom = MqSpace.sp2),
+                                    color = MqColor.text2, style = MaterialTheme.typography.bodyLarge, textAlign = TextAlign.Center, modifier = Modifier.padding(bottom = MqSpace.sp2),
                                 )
                                 val c = quick
                                 if (c != null) {
@@ -435,10 +428,11 @@ fun LoginScreen(given: Relogin?) {
     }
 }
 
-private val CardFill = Color(0xB814161C)
-private val TILE = 108.dp
 private val FACE = 84.dp
-private val BrandDot = Brush.radialGradient(0f to Color(0xFFFFF3D1), 0.45f to MqColor.accent, 1f to MqColor.accent2)
+
+/** How much room each person has: three beside each other on most phones. */
+@Composable
+private fun tileWidth(): Dp = if (LocalMqLayout.current.compact) 100.dp else 108.dp
 
 /** From one step to the next, like screens: one goes out and the other comes in, while the card changes size around them. */
 @Composable
@@ -477,57 +471,57 @@ private fun shaking(times: Int): State<Float> {
     return x.asState()
 }
 
-/** Two soft lights behind the card, drifting. */
+/** The lights of the marquee, above the card, drifting a little. */
 @Composable
 private fun Glow() {
     val at = remember { mutableFloatStateOf(0f) }
     if (!LocalReducedMotion.current) {
         LaunchedEffect(Unit) {
             while (true) {
-                drift(0f, 1f, 18_000, EaseInOut) { at.floatValue = it }
-                drift(1f, 0f, 18_000, EaseInOut) { at.floatValue = it }
+                drift(0f, 1f, 9_000, EaseInOut) { at.floatValue = it }
+                drift(1f, 0f, 9_000, EaseInOut) { at.floatValue = it }
             }
         }
     }
-    val lights = remember { listOf(Color(0xFFF6B84B) to 0.18f, Color(0xFF785AFF) to 0.16f).map { (c, a) -> Brush.radialGradient(listOf(c.copy(alpha = a), c.copy(alpha = 0f)), center = Offset.Zero, radius = 1000f) } }
-    Box(
+    val lights = remember { listOf(Color(0xFFFFBE6E) to 0.2f, Color(0xFFFF783C) to 0.15f).map { (c, a) -> Brush.radialGradient(listOf(c.copy(alpha = a), c.copy(alpha = 0f)), center = Offset.Zero, radius = 1000f) } }
+    Spacer(
         Modifier
             .fillMaxSize()
             .graphicsLayer {
-                translationX = size.width * 0.056f * at.floatValue
-                translationY = -size.height * 0.042f * at.floatValue
-                val s = 1f + 0.06f * at.floatValue
+                translationY = size.height * 0.028f * at.floatValue
+                val s = 1f + 0.08f * at.floatValue
                 scaleX = s
                 scaleY = s
+                alpha = 1f - 0.2f * at.floatValue
+                compositingStrategy = CompositingStrategy.ModulateAlpha
             }
             .drawBehind {
                 // Ovals as wide and high as the window asks for: circles, stretched.
-                fun light(brush: Brush, x: Float, y: Float, reach: Float) = withTransform({
-                    translate(size.width * x, size.height * y)
-                    scale(size.width * reach / 1000f, size.height * reach / 1000f, Offset.Zero)
+                fun light(brush: Brush, y: Float, wide: Float, high: Float) = withTransform({
+                    translate(size.width / 2, size.height * y)
+                    scale(size.width * wide / 1000f, size.height * high / 1000f, Offset.Zero)
                 }) { drawCircle(brush, 1000f, Offset.Zero) }
-                light(lights[0], 0.22f, 0.22f, 0.392f)
-                light(lights[1], 0.85f, 0.78f, 0.441f)
+                light(lights[0], -0.032f, 0.294f, 0.403f)
+                light(lights[1], -0.088f, 0.55f, 0.6f)
             },
     )
 }
 
+/** What this step asks, and under it where or how. */
 @Composable
-private fun Title(text: String) =
+private fun Title(text: String, under: String) = Column(
+    Modifier.padding(bottom = MqSpace.sp2), horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(MqSpace.sp1),
+) {
     Text(text, style = MaterialTheme.typography.displaySmall, color = MqColor.text, textAlign = TextAlign.Center, modifier = Modifier.semantics { heading() })
-
-@Composable
-private fun Said(text: String) {
-    if (text.isNotEmpty()) Text(text, style = MaterialTheme.typography.bodyLarge, color = MqColor.muted, textAlign = TextAlign.Center, modifier = Modifier.padding(bottom = MqSpace.sp2))
+    if (under.isNotEmpty()) Text(under, style = MaterialTheme.typography.bodyLarge, color = MqColor.muted, textAlign = TextAlign.Center)
 }
 
 @Composable
 private fun Notice(text: String) = Text(
-    text, style = MaterialTheme.typography.bodySmall.copy(lineHeight = 1.45.em), color = MqColor.text,
+    text, style = MaterialTheme.typography.bodySmall.copy(lineHeight = 1.45.em), color = MqColor.text, textAlign = TextAlign.Center,
     modifier = Modifier
         .fillMaxWidth()
-        .background(MqColor.accentSoft, MqShape.sm)
-        .border(1.dp, MqColor.accent.copy(alpha = 0.35f), MqShape.sm)
+        .background(MqColor.accentSoft, MqShape.art)
         .padding(horizontal = MqSpace.sp4, vertical = MqSpace.sp3),
 )
 
@@ -544,18 +538,19 @@ private fun FormError(err: String) {
 @Composable
 private fun Code(code: String) = Text(
     if (code.length == 6) "${code.take(3)} ${code.drop(3)}" else code,
-    color = MqColor.text, fontSize = MqType.xl4, fontWeight = FontWeight.ExtraBold, letterSpacing = 0.12.em, textAlign = TextAlign.Center, maxLines = 1,
+    color = MqColor.text, fontSize = MqType.xl4, fontWeight = FontWeight.Bold, letterSpacing = 0.1.em, textAlign = TextAlign.Center, maxLines = 1,
+    // As much before the first figure as after the last.
+    style = LocalTextStyle.current.merge(textIndent = TextIndent(firstLine = 0.1.em), fontFeatureSettings = "tnum"),
     modifier = Modifier
         .fillMaxWidth()
-        .background(MqColor.fill, MqShape.md)
-        .border(1.dp, MqColor.line, MqShape.md)
+        .background(MqColor.fill, MqShape.box)
         .padding(vertical = MqSpace.sp5)
         .semantics { contentDescription = "Code ${code.toList().joinToString(" ")}" },
 )
 
 @Composable
 private fun PersonTile(name: String, enabled: Boolean, onClick: () -> Unit, modifier: Modifier = Modifier, face: @Composable () -> Unit) {
-    Pressable(onClick = { if (enabled) onClick() }, label = name, shape = MqShape.md, modifier = modifier.width(TILE)) {
+    Pressable(onClick = { if (enabled) onClick() }, label = name, shape = MqShape.box, modifier = modifier.width(tileWidth())) {
         Column(Modifier.fillMaxWidth().clearAndSetSemantics {}, horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(MqSpace.sp2)) {
             face()
             Text(name, color = MqColor.text2, style = MaterialTheme.typography.titleSmall, maxLines = 1, overflow = TextOverflow.Ellipsis)
@@ -563,20 +558,3 @@ private fun PersonTile(name: String, enabled: Boolean, onClick: () -> Unit, modi
     }
 }
 
-/** Someone's picture, or their first letter. */
-@Composable
-private fun Avatar(server: String, user: PublicUser, busy: Boolean = false) {
-    val auth = LocalApp.current.graph.auth
-    val px = with(LocalDensity.current) { FACE.roundToPx() }
-    val art = remember(server, user, px) { auth.userImage(server, user, px) }
-    Box(Modifier.size(FACE), contentAlignment = Alignment.Center) {
-        Box(Modifier.fillMaxSize().alpha(if (busy) 0.35f else 1f).clip(MqShape.full), contentAlignment = Alignment.Center) {
-            if (art != null) Artwork(art, Modifier.fillMaxSize(), shape = null)
-            else {
-                Box(Modifier.fillMaxSize().background(Brush.linearGradient(listOf(MqColor.accent, MqColor.accent2))))
-                Text(user.name.take(1).uppercase(), color = MqColor.onAccent, fontSize = MqType.xl3, fontWeight = FontWeight.SemiBold)
-            }
-        }
-        if (busy) MqSpinner()
-    }
-}

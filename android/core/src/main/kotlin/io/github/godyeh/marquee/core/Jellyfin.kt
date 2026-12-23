@@ -340,7 +340,8 @@ class Jellyfin(
     /** Header value for media requests (images, streams) so the token never goes in a URL. */
     val authorization: String get() = http.authorization(session.token)
 
-    suspend fun me() { call<Unit>("Users/Me", reader = null) }
+    /** Who's signed in, as the server has them: their name and their picture. */
+    suspend fun me(): PublicUser = get("Users/Me", emptyMap(), PublicUser.serializer())
 
     /** Best effort: signing out with a token the server already dropped isn't an "expired" event. */
     suspend fun logout() {

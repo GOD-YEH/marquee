@@ -21,7 +21,6 @@ import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.rememberLazyListState
-import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
@@ -40,6 +39,8 @@ import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.semantics.clearAndSetSemantics
+import androidx.compose.ui.semantics.heading
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
@@ -63,17 +64,18 @@ import io.github.godyeh.marquee.ui.Tab
 import io.github.godyeh.marquee.ui.components.Artwork
 import io.github.godyeh.marquee.ui.components.ButtonKind
 import io.github.godyeh.marquee.ui.components.EmptyState
+import io.github.godyeh.marquee.ui.components.FootLine
 import io.github.godyeh.marquee.ui.components.MqButton
 import io.github.godyeh.marquee.ui.components.MqIconButton
 import io.github.godyeh.marquee.ui.components.MqSheet
 import io.github.godyeh.marquee.ui.components.Pressable
-import io.github.godyeh.marquee.ui.components.ProgressLine
 import io.github.godyeh.marquee.ui.components.SheetItem
 import io.github.godyeh.marquee.ui.components.SheetLine
 import io.github.godyeh.marquee.ui.theme.LocalMqLayout
 import io.github.godyeh.marquee.ui.theme.MqColor
 import io.github.godyeh.marquee.ui.theme.MqMotion
 import io.github.godyeh.marquee.ui.theme.MqShape
+import io.github.godyeh.marquee.ui.theme.MqSize
 import io.github.godyeh.marquee.ui.theme.MqSpace
 import io.github.godyeh.marquee.ui.theme.MqType
 import io.github.godyeh.marquee.ui.theme.thisDevice
@@ -133,10 +135,6 @@ fun DownloadsScreen() {
     if (shown != null) DownloadSheet(shown) { sheetFor = null }
 }
 
-/** The row reaches 12 dp past its picture, whose left corners are half the row's (§3). */
-private val RowShape = RoundedCornerShape(22.dp)
-private val RowArt = RoundedCornerShape(topStart = 11.dp, topEnd = 10.dp, bottomEnd = 10.dp, bottomStart = 11.dp)
-
 @Composable
 private fun DownloadRow(e: DownloadEntry, modifier: Modifier, onMore: () -> Unit) {
     val app = LocalApp.current
@@ -150,34 +148,35 @@ private fun DownloadRow(e: DownloadEntry, modifier: Modifier, onMore: () -> Unit
     Pressable(
         onClick = { if (e.done) nav.play(it) else onMore() },
         label = listOfNotNull(title, sub, line).joinToString(", "),
-        shape = RowShape, scale = 1f, lit = MqColor.panel2,
+        shape = MqShape.box, scale = 1f, lit = MqColor.panel2,
         onLongClick = onMore, longClickLabel = "Actions",
-        modifier = modifier.fillMaxWidth().padding(horizontal = layout.pad - MqSpace.sp3).padding(bottom = MqSpace.sp1),
+        modifier = modifier.fillMaxWidth().pictureRow(),
     ) {
         Row(
-            Modifier.fillMaxWidth().padding(MqSpace.sp3),
+            Modifier.fillMaxWidth().padding(ROW_PAD),
             horizontalArrangement = Arrangement.spacedBy(if (layout.compact) MqSpace.sp3 else MqSpace.sp5), verticalAlignment = Alignment.CenterVertically,
         ) {
-            val wide = if (layout.compact) (layout.width * 0.32f).coerceIn(112.dp, 160.dp) else (layout.width * 0.18f).coerceIn(160.dp, 240.dp)
+            val wide = if (layout.compact) (layout.width * 0.32f).coerceIn(112.dp, 160.dp) else (layout.width * 0.16f).coerceIn(160.dp, 220.dp)
             Box(Modifier.width(wide).aspectRatio(16f / 9f).clearAndSetSemantics {}) {
                 val art = remember(e.itemId, e.art) { app.graph.downloads.artFile(e)?.let { f -> Art("file://${f.path}") } }
-                Artwork(art, Modifier.fillMaxSize(), shape = RowArt, wide = true, fallback = title)
-                if (e.done && watched > 0f) ProgressLine(watched, Modifier.align(Alignment.BottomStart).padding(horizontal = MqSpace.sp2).padding(bottom = MqSpace.sp2))
+                // Without artwork the picture stays blank: the title is right beside it.
+                Artwork(art, Modifier.fillMaxSize(), wide = true, fallback = "")
                 if (e.done) {
-                    Box(Modifier.align(Alignment.Center).size(36.dp).background(Color.Black.copy(alpha = 0.45f), MqShape.full), contentAlignment = Alignment.Center) {
-                        Icon(painterResource(if (e.played) R.drawable.ic_check else R.drawable.ic_play), contentDescription = null, tint = MqColor.text, modifier = Modifier.size(18.dp))
+                    Box(Modifier.matchParentSize().clip(MqShape.art)) { FootLine(watched) }
+                    Box(Modifier.align(Alignment.Center).size(MqSize.ctlHSm).background(PlayFill, MqShape.full), contentAlignment = Alignment.Center) {
+                        Icon(painterResource(if (e.played) R.drawable.ic_check else R.drawable.ic_play), contentDescription = null, tint = Color.White, modifier = Modifier.size(if (e.played) 16.dp else 18.dp))
                     }
                 }
             }
-            Column(Modifier.weight(1f).clearAndSetSemantics {}, verticalArrangement = Arrangement.spacedBy(MqSpace.sp1)) {
+            Column(Modifier.weight(1f).clearAndSetSemantics {}, verticalArrangement = Arrangement.spacedBy(2.dp)) {
                 Text(
-                    title, color = MqColor.text, fontSize = if (layout.compact) MqType.md else MqType.lg, fontWeight = FontWeight(650), lineHeight = 1.35.em,
+                    title, color = MqColor.text, fontSize = if (layout.compact) MqType.md else MqType.lg, fontWeight = FontWeight.SemiBold, lineHeight = 1.3.em,
                     maxLines = 2, overflow = TextOverflow.Ellipsis,
                 )
                 if (!sub.isNullOrEmpty()) Text(sub, color = MqColor.text2, style = MaterialTheme.typography.bodyMedium, maxLines = 1, overflow = TextOverflow.Ellipsis)
                 Text(
                     line, color = if (e.state == DownloadState.Failed) MqColor.warn else MqColor.muted,
-                    style = MaterialTheme.typography.bodyMedium, maxLines = 2, overflow = TextOverflow.Ellipsis,
+                    style = MaterialTheme.typography.bodySmall, maxLines = 2, overflow = TextOverflow.Ellipsis,
                 )
                 if (!e.done && e.state != DownloadState.Failed) DownloadBar(e.fraction)
             }
@@ -185,6 +184,16 @@ private fun DownloadRow(e: DownloadEntry, modifier: Modifier, onMore: () -> Unit
         }
     }
 }
+
+/** Behind Play, over a download's picture. */
+private val PlayFill = Color(0xB8121318)
+
+/** A row with a picture 10 dp inside it, which reaches as far past the page's margin: its corners are the picture's plus that. */
+internal val ROW_PAD = 10.dp
+
+/** Where such a row goes, 4 dp from the next. */
+@Composable
+internal fun Modifier.pictureRow(): Modifier = padding(horizontal = LocalMqLayout.current.pad - ROW_PAD).padding(bottom = MqSpace.sp1)
 
 /** How far a download is. It goes on smoothly from one report to the next. */
 @Composable
@@ -197,7 +206,7 @@ private fun DownloadBar(fraction: Float?) {
             .fillMaxWidth()
             .height(4.dp)
             .clip(MqShape.full)
-            .background(Color.White.copy(alpha = 0.15f))
+            .background(Color.White.copy(alpha = 0.16f))
             .drawBehind { drawRoundRect(MqColor.accent, size = Size(size.width * at, size.height), cornerRadius = CornerRadius(size.height / 2)) },
     )
 }
@@ -242,10 +251,10 @@ private fun DownloadSheet(e: DownloadEntry, onDismiss: () -> Unit) {
 fun OfflineNote(saved: Int, onRetry: () -> Unit) {
     val app = LocalApp.current
     val nav = LocalNav.current
-    Column(Modifier.padding(horizontal = LocalMqLayout.current.pad).padding(bottom = MqSpace.sp8).widthIn(max = 640.dp)) {
+    Column(Modifier.widthIn(max = 640.dp)) {
         Text(
             if (app.graph.connection.offline) "You’re offline" else "Can’t reach your server",
-            color = MqColor.text, style = MaterialTheme.typography.titleLarge,
+            color = MqColor.text, style = MaterialTheme.typography.headlineMedium, modifier = Modifier.semantics { heading() },
         )
         Text(
             "Downloaded titles play as usual, and where you stop is sent to the server when it’s back.",

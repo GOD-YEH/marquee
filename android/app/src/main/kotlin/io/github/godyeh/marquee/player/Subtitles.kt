@@ -4,8 +4,6 @@ import android.text.Spanned
 import android.text.style.StyleSpan
 import android.text.style.UnderlineSpan
 import androidx.annotation.OptIn
-import androidx.compose.animation.core.animateDpAsState
-import androidx.compose.animation.core.snap
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
@@ -51,8 +49,6 @@ import io.github.godyeh.marquee.core.SubtitleBackground
 import io.github.godyeh.marquee.core.SubtitleSpot
 import io.github.godyeh.marquee.core.SubtitleStyle
 import io.github.godyeh.marquee.core.subtitleSpot
-import io.github.godyeh.marquee.ui.theme.LocalReducedMotion
-import io.github.godyeh.marquee.ui.theme.MqMotion
 import kotlin.math.roundToInt
 
 // The sizes of resources/mpv/mpv.conf and the web player (src/web/PlayerHost.tsx), in lines of a 720-line picture.
@@ -68,14 +64,14 @@ private val MIN_FONT = 16.dp
  * here (libass draws those as their makers styled them), nor do subtitles that are pictures.
  *
  * [low] is where the picture ends in a window much taller than it, in px from the bottom: the lines stay
- * with it. [clear] is how far up from the bottom the controls or a prompt reach, in px, and [beside] how
- * much of the right side the sheet takes. [low] and [clear] are read while placing the lines, so when
- * they're animated the lines move without being laid out again.
+ * with it, also when it has moved [up]. [clear] is how far up from the bottom the controls or a prompt
+ * reach, in px, and [under] how far down from the top the title does. The sheet beside the picture has
+ * [taken] this much of the right side, so they move [aside].
+ * What moves is read only while placing the lines, so they aren't laid out again for every step of it.
  */
 @OptIn(UnstableApi::class)
 @Composable
-fun SubtitleLayer(cues: List<Cue>, style: SubtitleStyle, low: () -> Float, clear: () -> Float, small: Boolean, modifier: Modifier = Modifier, beside: Dp = 0.dp) {
-    val aside = animateDpAsState(beside / 2, if (LocalReducedMotion.current) snap() else MqMotion.moving(MqMotion.base), label = "aside")
+fun SubtitleLayer(cues: List<Cue>, style: SubtitleStyle, low: () -> Float, clear: () -> Float, under: () -> Float, up: () -> Dp, aside: () -> Dp, taken: Dp, small: Boolean, modifier: Modifier = Modifier) {
     val lines = remember(cues) { linesOf(cues) }
     if (lines.isEmpty()) return
     BoxWithConstraints(modifier.fillMaxSize().clearAndSetSemantics {}) {
@@ -86,15 +82,15 @@ fun SubtitleLayer(cues: List<Cue>, style: SubtitleStyle, low: () -> Float, clear
         val margin = unit * MARGIN
         for ((spot, text) in lines) {
             val place = when (spot) {
-                SubtitleSpot.Top -> Modifier.align(Alignment.TopCenter).offset { IntOffset(-aside.value.roundToPx(), low().roundToInt()) }.padding(top = margin)
-                SubtitleSpot.Middle -> Modifier.align(Alignment.Center).offset { IntOffset(-aside.value.roundToPx(), 0) }
+                SubtitleSpot.Top -> Modifier.align(Alignment.TopCenter).offset { IntOffset(-aside().roundToPx(), maxOf(margin.toPx() + low() - up().toPx(), under()).roundToInt()) }
+                SubtitleSpot.Middle -> Modifier.align(Alignment.Center).offset { IntOffset(-aside().roundToPx(), -up().roundToPx()) }
                 SubtitleSpot.Bottom -> Modifier.align(Alignment.BottomCenter).offset {
                     // Up from the bottom by the Position setting, and further only as much as it takes to clear what's there.
-                    val own = margin.toPx() + low() + (height.toPx() - 2 * low()) * (100 - style.position.coerceIn(0, 100)) / 100
-                    IntOffset(-aside.value.roundToPx(), -maxOf(own, clear()).roundToInt())
+                    val own = margin.toPx() + low() + (height.toPx() - 2 * low()) * (100 - style.position.coerceIn(0, 100)) / 100 + up().toPx()
+                    IntOffset(-aside().roundToPx(), -maxOf(own, clear()).roundToInt())
                 }
             }
-            Lines(text, style, unit, (maxWidth - beside) * 0.9f, small, place)
+            Lines(text, style, unit, (maxWidth - taken) * 0.9f, small, place)
         }
     }
 }

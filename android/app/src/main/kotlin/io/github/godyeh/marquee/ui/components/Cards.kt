@@ -7,6 +7,7 @@ import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.interaction.collectIsFocusedAsState
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxScope
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
@@ -15,6 +16,7 @@ import androidx.compose.foundation.layout.aspectRatio
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
@@ -38,8 +40,10 @@ import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
+import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.semantics.CustomAccessibilityAction
 import androidx.compose.ui.semantics.Role
@@ -49,6 +53,7 @@ import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import io.github.godyeh.marquee.R
 import io.github.godyeh.marquee.core.Item
@@ -76,37 +81,39 @@ import io.github.godyeh.marquee.ui.theme.textScale
 /** Called when a title is opened from the cards inside: Search remembers what was looked for. */
 val LocalOnOpen = staticCompositionLocalOf<() -> Unit> { {} }
 
-/** What sits on a title's artwork (§4 Card): the watched tick or how many are left, and how far along it is. */
+/** What sits on a title's artwork (§4 Card): that it's watched or how many are left, and how far along it is. */
 @Composable
 fun ArtMarks(item: Item, modifier: Modifier = Modifier) {
     Box(modifier.fillMaxSize()) {
         val left = item.userData?.unplayedItemCount ?: 0
-        if (item.played) {
+        if (item.played || left > 0) {
+            val height = 24.dp * textScale()
+            // Nearly opaque: a blur behind each of these would make long lists stutter.
             Box(
-                Modifier.align(Alignment.TopEnd).padding(MqSpace.sp2).size(24.dp).clip(MqShape.full).background(MqColor.accent),
+                Modifier.align(Alignment.TopEnd).padding(MqSpace.sp2).height(height).widthIn(min = height).clip(MqShape.full).background(MqColor.badge).padding(horizontal = if (item.played) 0.dp else 7.dp),
                 contentAlignment = Alignment.Center,
             ) {
-                Icon(painterResource(R.drawable.ic_check), contentDescription = null, tint = MqColor.onAccent, modifier = Modifier.size(14.dp))
-            }
-        } else if (left > 0) {
-            Box(
-                Modifier.align(Alignment.TopEnd).padding(MqSpace.sp2).height(24.dp * textScale()).widthIn(min = 24.dp * textScale()).clip(MqShape.full).background(CountFill).padding(horizontal = MqSpace.sp2),
-                contentAlignment = Alignment.Center,
-            ) {
-                Text(left.toString(), color = Color.White, fontSize = MqType.xs2, fontWeight = FontWeight.ExtraBold, maxLines = 1)
+                if (item.played) Icon(painterResource(R.drawable.ic_check), contentDescription = null, tint = Color.White, modifier = Modifier.size(14.dp * textScale()))
+                else Text(left.toString(), color = Color.White, fontSize = MqType.xs2, fontWeight = FontWeight.Bold, maxLines = 1)
             }
         }
-        val pct = progressPct(item)
-        if (pct > 0) ProgressLine((pct / 100).toFloat(), Modifier.align(Alignment.BottomCenter).padding(10.dp))
+        FootLine((progressPct(item) / 100).toFloat())
     }
 }
 
-/** Nearly opaque: a blur behind each of these would make long lists stutter. */
-private val CountFill = Color(0xE00F1014)
+/** How far along something is, at the foot of its picture: nothing at 0. A light picture gets a little shade behind it. */
+@Composable
+fun BoxScope.FootLine(fraction: Float) {
+    if (fraction <= 0f) return
+    Spacer(Modifier.align(Alignment.BottomCenter).fillMaxWidth().height(44.dp).background(FootShade))
+    ProgressLine(fraction, Modifier.align(Alignment.BottomCenter).padding(10.dp))
+}
+
+private val FootShade = Brush.verticalGradient(listOf(Color.Transparent, Color.Black.copy(alpha = 0.55f)))
 
 /** How far along something is: a 4 dp line that fills. */
 @Composable
-fun ProgressLine(fraction: Float, modifier: Modifier = Modifier, track: Color = Color.White.copy(alpha = 0.25f), ms: Int = MqMotion.slow) {
+fun ProgressLine(fraction: Float, modifier: Modifier = Modifier, track: Color = MqColor.track, ms: Int = MqMotion.slow) {
     val at by animateFloatAsState(fraction.coerceIn(0f, 1f), MqMotion.arriving(ms), label = "progress")
     Box(
         modifier.fillMaxWidth().height(4.dp).clip(MqShape.full).background(track).drawBehind {
@@ -118,9 +125,17 @@ fun ProgressLine(fraction: Float, modifier: Modifier = Modifier, track: Color = 
 /**
  * Card (§4): poster 2:3 or landscape 16:9, title and one meta line. Tap opens (or plays, for
  * Continue Watching), long-press opens the actions sheet. Its picture goes along to the title's page.
+ * [here] marks the one whose page this is, among the others of its season; [lines] are words of its own there.
  */
 @Composable
-fun ItemCard(item: Item, modifier: Modifier = Modifier, landscape: Boolean = false, playOnClick: Boolean = false) {
+fun ItemCard(
+    item: Item,
+    modifier: Modifier = Modifier,
+    landscape: Boolean = false,
+    playOnClick: Boolean = false,
+    here: Boolean = false,
+    lines: ((Item) -> Pair<String, String>)? = null,
+) {
     val app = LocalApp.current
     val nav = LocalNav.current
     val jf = LocalJf.current
@@ -135,8 +150,7 @@ fun ItemCard(item: Item, modifier: Modifier = Modifier, landscape: Boolean = fal
         if (pressed) MqMotion.arriving(MqMotion.press) else MqMotion.spring(),
         label = "press",
     )
-    val title = cardTitle(now)
-    val meta = cardMeta(now, landscape)
+    val (title, meta) = lines?.invoke(now) ?: (cardTitle(now) to cardMeta(now, landscape))
     val art = remember(item, landscape) { if (landscape) jf.landscape(item) else jf.poster(item) }
     val spot = rememberArtSpot(item.id, art)
     val away by spot.away()
@@ -165,42 +179,53 @@ fun ItemCard(item: Item, modifier: Modifier = Modifier, landscape: Boolean = fal
                 .fillMaxWidth()
                 .aspectRatio(if (landscape) 16f / 9f else 2f / 3f)
                 .artSpot(spot, nav.carries) { scale.value }
-                .focusRing(focused, MqShape.sm),
+                .focusRing(focused || here, MqShape.art),
         ) {
             Artwork(art, Modifier.fillMaxSize(), wide = landscape, fallback = title)
             ArtMarks(now, Modifier.graphicsLayer { alpha = marks })
-            if (focused && item.isPlayable) {
-                Box(Modifier.align(Alignment.Center).size(52.dp).clip(MqShape.full).background(MqColor.primaryFill), contentAlignment = Alignment.Center) {
-                    Icon(painterResource(R.drawable.ic_play), contentDescription = null, tint = MqColor.onAccent, modifier = Modifier.size(22.dp))
-                }
-            }
         }
         // Always two lines high, so cards beside each other end level.
-        Column(Modifier.height(MqSize.cardMeta * textScale()).padding(start = 2.dp, end = 2.dp, top = MqSpace.sp2)) {
-            Text(title, color = MqColor.text, style = MaterialTheme.typography.titleSmall, maxLines = 1, overflow = TextOverflow.Ellipsis)
+        Column(Modifier.height(MqSize.cardMeta * textScale()).padding(top = MqSpace.sp2)) {
+            Text(title, color = if (here) MqColor.accent else MqColor.text, style = MaterialTheme.typography.titleSmall, maxLines = 1, overflow = TextOverflow.Ellipsis)
             if (meta.isNotEmpty()) Text(meta, color = MqColor.muted, style = MaterialTheme.typography.bodySmall, maxLines = 1, overflow = TextOverflow.Ellipsis)
         }
     }
 }
 
-/** Space around a row of cards: 24 under it on a phone, 36 on a tablet. */
+/** The space under a row of cards. */
 @Composable
-fun rowGap() = if (LocalMqLayout.current.compact) MqSpace.sp6 else 36.dp
+fun rowGap() = if (LocalMqLayout.current.compact) MqSpace.sp8 else MqSpace.sp10
 
 /** The gap between cards that are side by side. */
 @Composable
 fun cardGap() = if (LocalMqLayout.current.compact) MqSpace.sp3 else MqSpace.sp4
 
-/** A heading over a row, and what can be done with all of it. */
+/** A heading over a row. One that leads somewhere ([onOpen]) is the way there itself, with a chevron to say so. [action] comes right after it. */
 @Composable
-fun RowHead(title: String, modifier: Modifier = Modifier, action: (@Composable () -> Unit)? = null) {
-    Row(modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-        Text(title, style = MaterialTheme.typography.headlineMedium, color = MqColor.text, modifier = Modifier.weight(1f).semantics { heading() })
+fun RowHead(title: String, modifier: Modifier = Modifier, onOpen: (() -> Unit)? = null, action: (@Composable () -> Unit)? = null) {
+    val name = @Composable { m: Modifier -> Text(title, style = MaterialTheme.typography.headlineMedium, color = MqColor.text, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = m.semantics { heading() }) }
+    Row(modifier.fillMaxWidth().heightIn(min = 28.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(MqSpace.sp4)) {
+        if (onOpen == null) {
+            name(Modifier.weight(1f, fill = false))
+        } else {
+            LinkedName(onOpen, Modifier.weight(1f, fill = false)) { name(it) }
+        }
         action?.invoke()
     }
 }
 
-/** Row (§4): heading plus a horizontal scroller. Nothing when there are no titles. */
+/** A [name] that leads somewhere, with a chevron after it: a row's heading, and the show over an episode's name. */
+@Composable
+fun LinkedName(onOpen: () -> Unit, modifier: Modifier = Modifier, chevron: Dp = 20.dp, name: @Composable (Modifier) -> Unit) {
+    Pressable(onClick = onOpen, label = null, shape = MqShape.xs, clips = false, modifier = modifier) {
+        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(2.dp)) {
+            name(Modifier.weight(1f, fill = false))
+            Icon(painterResource(R.drawable.ic_chevron_right), contentDescription = null, tint = MqColor.dim, modifier = Modifier.padding(top = 1.dp).size(chevron * textScale()))
+        }
+    }
+}
+
+/** Row (§4): heading plus a horizontal scroller. Nothing when there are no titles. [here] is the id of the one whose page this is. */
 @Composable
 fun CardRow(
     title: String,
@@ -208,13 +233,17 @@ fun CardRow(
     modifier: Modifier = Modifier,
     landscape: Boolean = false,
     playOnClick: Boolean = false,
-    action: (@Composable () -> Unit)? = null,
+    onOpen: (() -> Unit)? = null,
+    here: String? = null,
+    lines: ((Item) -> Pair<String, String>)? = null,
 ) {
     if (items.isEmpty()) return
     // A server can name a title twice in one list; each card needs a key of its own.
     val cards = remember(items) { items.distinctBy { it.id } }
     val layout = LocalMqLayout.current
-    val state = rememberLazyListState()
+    // It starts at the one whose page this is, with a bit of the one before it in view.
+    val density = LocalDensity.current
+    val state = rememberLazyListState(cards.indexOfFirst { it.id == here }.coerceAtLeast(0), if (here != null) with(density) { -(layout.pad * 2).roundToPx() } else 0)
     // A new title at the front (the server's answer replacing the saved one, or something just
     // watched) is shown, rather than the row holding on to the card that used to be first; a row
     // scrolled on purpose stays where it is. Read without watching, so scrolling doesn't recompose.
@@ -226,7 +255,7 @@ fun CardRow(
         first
     }
     Column(modifier.padding(bottom = rowGap())) {
-        RowHead(title, Modifier.padding(horizontal = layout.pad), action)
+        RowHead(title, Modifier.padding(horizontal = layout.pad), onOpen)
         Spacer(Modifier.height(MqSpace.sp3))
         CompositionLocalProvider(LocalPlace provides "${LocalPlace.current}/$title") {
             LazyRow(
@@ -239,7 +268,7 @@ fun CardRow(
                         it,
                         // One that's added, or gone because it has been watched, makes the others move over.
                         Modifier.animateItem(MqMotion.fading(MqMotion.base), MqMotion.moving(), MqMotion.fading()).width(if (landscape) layout.landW else layout.posterW),
-                        landscape, playOnClick,
+                        landscape, playOnClick, here = it.id == here, lines,
                     )
                 }
             }

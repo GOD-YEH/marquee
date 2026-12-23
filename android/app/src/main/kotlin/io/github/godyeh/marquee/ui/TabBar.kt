@@ -11,13 +11,13 @@ import androidx.compose.animation.slideOutVertically
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.interaction.collectIsFocusedAsState
 import androidx.compose.foundation.layout.Arrangement
-import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.asPaddingValues
 import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -39,6 +39,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.res.painterResource
@@ -93,11 +94,10 @@ val TabBarSpace: Dp = TabBarHeight + MqSpace.sp2 * 2
 
 /**
  * The tab bar (§7): on a phone, the places you switch between sit at the bottom, in reach of a
- * thumb. A floating pill of glass with each place's icon and name; the one you're in is white on a
- * lighter pill, which glides over to the tab you choose. That pill sits 4 dp inside the bar, so the
- * two are concentric (§3): the bar's ends are 32 dp round, the highlight's 32 − 4 = 28 dp, half its
- * height. Tapping the tab you're in goes back to its first screen, or to the top once there. The bar
- * steps aside while the keyboard is open.
+ * thumb. A floating capsule of glass with each place's icon and name; the one you're in is white on a
+ * lighter pill 4 dp inside it, which glides over to the tab you choose. Tapping the tab you're in goes
+ * back to its first screen, or to the top once there. The page fades out behind the bar ([TabBarFade]),
+ * and the bar steps aside while the keyboard is open.
  */
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
@@ -123,8 +123,7 @@ fun TabBar(modifier: Modifier = Modifier) {
                 .fillMaxWidth()
                 .height(TabBarHeight),
         ) {
-            FloatShadow(MqShape.full, y = 12, radius = 36, alpha = 0.35f)
-            Box(Modifier.matchParentSize().glass(MqShape.full, MqColor.barTint, MqColor.barTintSolid).glassSheen(MqShape.full))
+            Spacer(Modifier.matchParentSize().glassy(MqShape.full))
             val choices = remember { Choices() }
             val gaps = MqSpace.sp1 * (Tab.entries.size - 1)
             // The names sit where the capsule's ends curve in, so they keep a little off its sides.
@@ -139,6 +138,20 @@ fun TabBar(modifier: Modifier = Modifier) {
             }
         }
     }
+}
+
+/** The page fades out behind the tab bar, so nothing shows through under it or beside it. Part of the page, so the bar's glass shows it too. */
+@OptIn(ExperimentalLayoutApi::class)
+@Composable
+fun TabBarFade(modifier: Modifier = Modifier) {
+    val page = LocalPage.current
+    val shown by animateFloatAsState(if (WindowInsets.isImeVisible) 0f else 1f, MqMotion.fading(MqMotion.base), label = "tab bar fade")
+    val under = WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding()
+    Spacer(
+        modifier.fillMaxWidth().height(under + TabBarSpace + MqSpace.sp6).drawBehind {
+            if (shown > 0f) drawRect(fade(page.value, 0f to 0f, 0.16f to 0.26f, 0.42f to 0.76f, 0.7f to 1f, 1f to 1f), alpha = shown)
+        },
+    )
 }
 
 /**

@@ -302,8 +302,15 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
         }
     }
 
+    /** A short message at the bottom. One sentence goes without its full stop, as a label does. */
     fun notify(message: String, error: Boolean = false) {
-        toast = Toast(++toastId, message, error)
+        toast = Toast(++toastId, if (MORE_THAN_ONE.containsMatchIn(message)) message else message.replace(LAST_STOP, "$1"), error)
+    }
+
+    private companion object {
+        /** A sentence ends and another begins. */
+        val MORE_THAN_ONE = Regex("[.!?…]\\s")
+        val LAST_STOP = Regex("([^.])\\.$")
     }
 
     fun dismissToast(id: Long) {

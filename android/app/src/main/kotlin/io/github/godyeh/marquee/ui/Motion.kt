@@ -1,10 +1,10 @@
 package io.github.godyeh.marquee.ui
 
-import androidx.compose.animation.core.LinearEasing
-import androidx.compose.animation.core.Easing
 import androidx.compose.animation.EnterTransition
 import androidx.compose.animation.ExitTransition
 import androidx.compose.animation.core.Animatable
+import androidx.compose.animation.core.Easing
+import androidx.compose.animation.core.LinearEasing
 import androidx.compose.animation.core.VectorConverter
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.fadeIn
@@ -18,6 +18,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.Stable
 import androidx.compose.runtime.State
+import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateMapOf
 import androidx.compose.runtime.mutableStateOf
@@ -32,11 +33,14 @@ import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.CompositingStrategy
+import androidx.compose.ui.graphics.TransformOrigin
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.layout.boundsInParent
 import androidx.compose.ui.layout.onPlaced
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.unit.Dp
+import androidx.compose.ui.unit.DpOffset
 import androidx.compose.ui.unit.dp
 import io.github.godyeh.marquee.ui.theme.LocalReducedMotion
 import io.github.godyeh.marquee.ui.theme.MqColor
@@ -245,3 +249,48 @@ private const val DRIFT_STEP_MS = 40L
 
 /** Frames stop while a screen is covered. A longer wait for one than this is that, not a slow phone. */
 private const val DRIFT_GAP_MS = 120L
+
+/**
+ * Something that floats over the rest comes and goes: it fades in as it moves [from] a little off its place
+ * (and from [scale] to its size), and fades out where it is. [rememberLast] has what it says on its way out.
+ * AnimatedVisibility would cut its shadow off until it's all there; here everything in it fades by itself.
+ */
+@Composable
+fun Floats(
+    visible: Boolean,
+    modifier: Modifier = Modifier,
+    from: DpOffset = DpOffset(0.dp, 12.dp),
+    scale: Float = 1f,
+    origin: TransformOrigin = TransformOrigin.Center,
+    comes: Int = MqMotion.base,
+    goes: Int = MqMotion.fast,
+    content: @Composable () -> Unit,
+) {
+    val there = remember { Animatable(0f) }
+    val placed = remember { Animatable(0f) }
+    LaunchedEffect(visible) {
+        if (visible) {
+            if (there.value == 0f) placed.snapTo(0f)
+            launch { placed.animateTo(1f, MqMotion.arriving(comes)) }
+            there.animateTo(1f, MqMotion.arriving(comes))
+        } else {
+            there.animateTo(0f, MqMotion.fading(goes))
+        }
+    }
+    val gone by remember { derivedStateOf { there.value == 0f } }
+    if (gone && !visible) return
+    val still = LocalReducedMotion.current
+    Box(
+        modifier.graphicsLayer {
+            compositingStrategy = CompositingStrategy.ModulateAlpha
+            alpha = there.value
+            if (still) return@graphicsLayer
+            val off = 1f - placed.value
+            translationX = from.x.toPx() * off
+            translationY = from.y.toPx() * off
+            scaleX = 1f - (1f - scale) * off
+            scaleY = scaleX
+            transformOrigin = origin
+        },
+    ) { content() }
+}

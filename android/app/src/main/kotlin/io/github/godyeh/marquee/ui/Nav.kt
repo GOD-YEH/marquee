@@ -10,6 +10,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.staticCompositionLocalOf
+import androidx.compose.ui.graphics.Color
 import androidx.lifecycle.viewmodel.compose.viewModel
 import androidx.navigation.NavBackStackEntry
 import androidx.navigation.NavHostController
@@ -20,6 +21,7 @@ import io.github.godyeh.marquee.graph
 import io.github.godyeh.marquee.player.PlayRequest
 import io.github.godyeh.marquee.player.PlayerActivity
 import io.github.godyeh.marquee.player.previewOf
+import io.github.godyeh.marquee.ui.theme.MqColor
 import kotlinx.coroutines.flow.MutableSharedFlow
 
 /** Library types the app can browse (same set as desktop's Nav). */
@@ -53,6 +55,9 @@ class HeaderInfo {
     /** The page's name, and whether its own heading has gone under the header. */
     var title by mutableStateOf<String?>(null)
     var named by mutableStateOf(false)
+
+    /** The page's colour: a title's page takes on a little of its artwork's ([pageColor]). */
+    var tone by mutableStateOf(MqColor.bg)
 }
 
 /**
@@ -165,15 +170,17 @@ val LocalNav = staticCompositionLocalOf<Navigator> { error("No Navigator") }
 
 /**
  * Tells the header about the screen this is called on: whether to be [solid], whether artwork is under
- * it ([overArt]), and the page's [title] with whether its own heading has gone under it ([named]).
+ * it ([overArt]), and the page's [title] with whether its own heading has gone under it ([named]). [tone]
+ * is the page's colour.
  */
 @Composable
-fun ScreenHeader(solid: Boolean, overArt: Boolean = false, title: String? = null, named: Boolean = false) {
+fun ScreenHeader(solid: Boolean, overArt: Boolean = false, title: String? = null, named: Boolean = false, tone: Color = MqColor.bg) {
     val info = viewModel<ScreenStore>().header
     SideEffect {
         info.solid = solid
         info.overArt = overArt
         info.title = title
         info.named = named
+        info.tone = tone
     }
 }

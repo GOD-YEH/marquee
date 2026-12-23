@@ -8,6 +8,7 @@ import android.view.accessibility.AccessibilityManager
 import androidx.activity.compose.BackHandler
 import androidx.annotation.OptIn
 import androidx.compose.animation.core.animate
+import androidx.compose.animation.core.animateDpAsState
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.snap
 import androidx.compose.foundation.background
@@ -15,6 +16,9 @@ import androidx.compose.foundation.focusable
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -22,6 +26,8 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.safeDrawing
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -44,6 +50,7 @@ import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.CompositingStrategy
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.input.pointer.PointerEventPass
 import androidx.compose.ui.input.pointer.pointerInput
@@ -56,9 +63,11 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Density
 import androidx.compose.ui.unit.Dp
+import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.em
 import androidx.compose.ui.viewinterop.AndroidView
 import androidx.compose.ui.zIndex
 import androidx.media3.common.util.UnstableApi
@@ -67,8 +76,12 @@ import androidx.media3.ui.PlayerView
 import io.github.godyeh.marquee.R
 import io.github.godyeh.marquee.core.SegmentAction
 import io.github.godyeh.marquee.ui.rememberHeld
+import io.github.godyeh.marquee.ui.solidGlass
 import io.github.godyeh.marquee.ui.theme.LocalReducedMotion
+import io.github.godyeh.marquee.ui.theme.MqColor
 import io.github.godyeh.marquee.ui.theme.MqMotion
+import io.github.godyeh.marquee.ui.theme.MqShape
+import io.github.godyeh.marquee.ui.theme.MqSize
 import io.github.godyeh.marquee.ui.theme.MqType
 import io.github.godyeh.marquee.ui.theme.textScale
 import io.github.peerless2012.ass.media.kt.withAssSupport
@@ -107,36 +120,48 @@ fun PlayerScreen(model: PlayerModel, levels: Levels, inPip: Boolean, settled: Bo
         val dock = controls && model.error == null
         HidesControls(model, stay)
 
-        val asking = model.prompt.takeIf { here && model.sheet == null && (it is SegmentAction.Button || it == SegmentAction.Next && model.next != null) }
+        val open = here && model.sheet != null
+        val asking = model.prompt.takeIf { here && !open && (it is SegmentAction.Button || it == SegmentAction.Next && model.next != null) }
         val promptSize = remember { mutableStateOf(IntSize.Zero) }
-        val lift = subtitleLift(frame, dock, promptSize.value.takeIf { asking != null })
 
-        // The timeline's preview is right where the lines are, and shows another moment: they step aside while it's dragged.
+        // The timeline's preview is right where the lines are, and shows another moment: they step aside while it's
+        // dragged, and so does what's offered.
         val lines = animateFloatAsState(if (rememberHeld(scrubbing, 150)) 0f else 1f, MqMotion.fading(), label = "lines")
 
-        Picture(model, zoom, lift, lines, hidden = hidePicture)
-        // A phone held sideways: the sheet's share of the picture. The lines stay beside it, so a style
-        // can be judged while it's chosen, and so do the notes.
-        val beside = if (here && frame.short && model.sheet != null) frame.sheetWidth + 24.dp + edges.right else 0.dp
+        // Nothing covers the picture while something about it is chosen: held upright it goes up to the top line, with
+        // its lines, and the sheet has the rest. A picture that fills the window can't, so there the lines go over the sheet.
+        val picture = if (model.fit && model.shape > 0) minOf(maxHeight, maxWidth / model.shape) else maxHeight
+        val moving = if (LocalReducedMotion.current) snap<Dp>() else MqMotion.moving()
+        val up = animateDpAsState(if (open) frame.up(picture) else 0.dp, moving, label = "up")
+        val lift = subtitleLift(frame, dock, promptSize.value.takeIf { asking != null }, if (open && frame.upright) frame.sheetHeight(picture) else 0.dp)
+        // The ones at the top of the picture go under the title.
+        val under = clearBy(if (controls) frame.below + 8.dp else 0.dp)
+
+        Picture(model, zoom, lift, up, lines, hidden = hidePicture)
+        // A phone held sideways: the sheet's share of the picture. The lines stay beside it, and so do the notes.
+        val taken = if (open && frame.short) frame.sheetWidth + 24.dp + edges.right else 0.dp
+        val aside = animateDpAsState(taken / 2, moving, label = "aside")
         // Far more black under the picture than a film's own bars (a window held upright): the lines stay
         // with the picture there, as the styled ones do, and don't go to the bottom of the window.
-        val under = if (model.shape > 0) (maxHeight - maxWidth / model.shape) / 2 else 0.dp
-        val low = with(LocalDensity.current) { if (under > maxHeight * TALL) under.toPx() else 0f }
-        SubtitleLayer(model.cues, model.subtitleStyle, { low * (1 - zoom.at) }, { lift.value }, small = bare, Modifier.graphicsLayer { alpha = lines.value }, beside)
+        val black = if (model.shape > 0) (maxHeight - maxWidth / model.shape) / 2 else 0.dp
+        val low = with(LocalDensity.current) { if (black > maxHeight * TALL) black.toPx() else 0f }
+        SubtitleLayer(model.cues, model.subtitleStyle, { low * (1 - zoom.at) }, { lift.value }, { under.value }, { up.value }, { aside.value }, taken, small = bare, Modifier.graphicsLayer { alpha = lines.value })
         OpeningArt(model.backdrop, model.card, visible = !model.pictured && !closing)
         if (bare) return@BoxWithConstraints
 
         // Over the controls while they fade away, so a tap then is one on the picture.
         Touch(model, frame, levels, scrub, zoom, controls, Modifier.zIndex(if (controls) 0f else 1f).focusRequester(focus.picture).focusable())
-        Controls(model, frame, controls, dock, scrub, focus, onPip)
+        Controls(model, frame, controls, dock && !(open && frame.sheetHidesBar), scrub, focus, onPip)
         focus.Follow(controls, asking != null, model.sheet != null, model.error != null)
 
         Box(Modifier.fillMaxSize().zIndex(2f).onFocusChanged { focus.onOthers = it.hasFocus }) {
-            Waiting(busy && here && model.error == null, if (model.reconnecting) "Reconnecting…" else null)
-            Prompt(model, asking, frame) { promptSize.value = it }
-            model.stats?.let { if (here) Statistics(it, Modifier.offset(22.dp + edges.left, 124.dp + edges.top)) }
-            if (here) PlayerSheet(model, frame)
-            Notes(model, frame, beside)
+            // The middle of the picture, wherever it is now.
+            val middle = Modifier.offset { IntOffset(-aside.value.roundToPx(), -up.value.roundToPx()) }
+            Waiting(busy && here && model.error == null, if (model.reconnecting) "Reconnecting…" else null, middle)
+            Prompt(model, asking, frame, Modifier.graphicsLayer { alpha = lines.value }) { promptSize.value = it }
+            Statistics(model.stats.takeIf { here }, frame)
+            if (here) PlayerSheet(model, frame, picture)
+            Notes(model, frame, taken, aside, middle)
             PlayerError(model.error.takeIf { here }, onRetry = { model.retry() }, onClose = { model.stop() })
         }
     }
@@ -232,30 +257,64 @@ private fun Controls(model: PlayerModel, frame: Frame, shown: Boolean, dock: Boo
     if (top.gone && low.gone) return
     Box(Modifier.fillMaxSize().zIndex(0.5f).onFocusChanged { focus.onControls = it.hasFocus }) {
         if (!top.gone) {
-            // A soft shade, so what's on it reads over bright scenes.
-            Box(Modifier.fillMaxWidth().height(150.dp).graphicsLayer { alpha = top.alpha.value }.background(TopShade))
-            Box(Modifier.comes(top, (-8).dp).pokes(model).padding(start = 18.dp + frame.edges.left, top = 14.dp + frame.edges.top)) {
-                GlassButton("Close", { model.stop() }, icon = R.drawable.ic_dismiss)
-            }
-            Column(Modifier.comes(top, (-8).dp).padding(start = 22.dp + frame.edges.left, top = 72.dp + frame.edges.top).widthIn(max = frame.width * 0.55f)) {
-                Text(model.title, color = Over.text, fontSize = TITLE, fontWeight = FontWeight.SemiBold, style = OnVideo, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.semantics { heading() })
-                if (model.line.isNotEmpty()) Text(model.line, color = Over.text2, fontSize = MqType.Overlay.sm, style = OnVideo, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.padding(top = 3.dp))
-            }
+            // A soft shade, so what's on it reads over bright scenes. It has no edge to see.
+            Box(Modifier.fillMaxWidth().height(frame.below + 88.dp).graphicsLayer { alpha = top.alpha.value }.background(TopShade))
+            TopLine(model, frame, onPip, Modifier.comes(top, (-8).dp))
         }
         if (!low.gone) {
             Dock(
-                model, frame, dock, scrub, focus.play, onPip,
-                Modifier.align(Alignment.BottomCenter).padding(bottom = frame.dockBottom).comes(low, 12.dp).pokes(model),
+                model, frame, dock, scrub, focus.play,
+                Modifier.align(Alignment.BottomCenter).padding(bottom = frame.barBottom).comes(low, 12.dp).pokes(model),
             )
         }
     }
 }
 
-private val TITLE = MqType.xl
+/** Close where the pages have Back, what's playing, and at the other end what's about the screen. */
+@Composable
+private fun TopLine(model: PlayerModel, frame: Frame, onPip: (() -> Unit)?, modifier: Modifier) {
+    // The buttons look 44 high; a finger has 48, which reaches [out] over their edges.
+    val out = (MqSize.touch - MqSize.ctlH) / 2
+    Row(
+        modifier.fillMaxWidth().padding(start = frame.headStart - out, end = frame.headEnd - out, top = frame.headTop - out).height(MqSize.touch),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        PlayerButton(R.drawable.ic_close, "Close", { model.stop() }, Modifier.pokes(model).size(MqSize.touch), glass = true)
+        Spacer(Modifier.width(12.dp - out))
+        // A note over the middle has room beside the names where there's any.
+        Column(if (frame.roomy) Modifier.widthIn(max = frame.width / 2 - frame.headStart - 240.dp).weight(1f, fill = false) else Modifier.weight(1f)) {
+            Text(
+                model.title, color = Over.text, fontSize = if (frame.phone) MqType.md else MqType.lg, lineHeight = 1.3.em, fontWeight = FontWeight.SemiBold, style = OnVideo,
+                maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.semantics { heading() },
+            )
+            if (model.line.isNotEmpty()) Text(model.line, color = Over.text2, fontSize = MqType.xs, lineHeight = 1.35.em, style = OnVideo, maxLines = 1, overflow = TextOverflow.Ellipsis)
+        }
+        if (frame.roomy) Spacer(Modifier.weight(1f)) else Spacer(Modifier.width(12.dp - out))
+        // Beside the picture the sheet has the whole height.
+        val there by animateFloatAsState(if (frame.short && model.sheet != null) 0f else 1f, MqMotion.fading(), label = "screen")
+        if (there > 0f) {
+            Box(Modifier.pokes(model).graphicsLayer { alpha = there; compositingStrategy = CompositingStrategy.ModulateAlpha }) {
+                Box(Modifier.matchParentSize().padding(out).solidGlass(MqShape.full, MqColor.glassOver))
+                Row {
+                    // A 36 circle to look at, 4 inside the capsule, and to a finger all of its half.
+                    @Composable
+                    fun Side(icon: Int, name: String, on: Boolean?, start: Dp, end: Dp, onClick: () -> Unit) = PlayerButton(
+                        icon, name, onClick, Modifier.size(MqSize.ctlH + start + end, MqSize.touch), size = MqSize.ctlHSm, on = on, around = PaddingValues(start = start, end = end),
+                    )
+                    val last = if (onPip == null) out else 0.dp
+                    Side(if (model.fit) R.drawable.ic_scale_fill else R.drawable.ic_scale_fit, if (model.fit) "Fill Screen" else "Fit to Screen", !model.fit, out, last) { model.toggleFit() }
+                    if (onPip != null) Side(R.drawable.ic_pip, "Picture in Picture", null, 0.dp, out, onPip)
+                }
+            }
+        }
+    }
+}
 
 private val TopShade = Brush.verticalGradient(
-    0f to Color.Black.copy(alpha = 0.5f),
-    0.55f to Color.Black.copy(alpha = 0.22f),
+    0f to Color.Black.copy(alpha = 0.52f),
+    0.24f to Color.Black.copy(alpha = 0.42f),
+    0.56f to Color.Black.copy(alpha = 0.22f),
+    0.82f to Color.Black.copy(alpha = 0.07f),
     1f to Color.Transparent,
 )
 
@@ -275,6 +334,8 @@ private fun rememberEntrance(shown: Boolean): Entrance {
 private fun Modifier.comes(e: Entrance, from: Dp): Modifier {
     val still = LocalReducedMotion.current
     return graphicsLayer {
+        // Each thing fades by itself: a fading picture of them all would end where they do, and cut off their shadows.
+        compositingStrategy = CompositingStrategy.ModulateAlpha
         alpha = e.alpha.value
         translationY = if (still) 0f else e.away.value * from.toPx()
     }
@@ -285,19 +346,23 @@ private fun Modifier.comes(e: Entrance, from: Dp): Modifier {
 /**
  * How far up from the bottom the subtitles have to be, in px: over the controls while they show, and
  * then over what's offered (Skip, Up Next, this large) too, where that reaches in to where the lines
- * are. With the controls gone there's room for them under it.
+ * are; or over the [sheet] in the bar's place, this high. With the controls gone there's room for them under it.
  */
 @Composable
-private fun subtitleLift(frame: Frame, dock: Boolean, prompt: IntSize?): State<Float> {
-    val density = LocalDensity.current
-    val to = with(density) {
-        val offered = if (dock && prompt != null && frame.width - frame.promptEnd - prompt.width.toDp() < frame.width * 0.78f) frame.promptBottom + prompt.height.toDp() else 0.dp
-        val reach = maxOf(if (dock) frame.dockTop else 0.dp, offered)
-        if (reach > 0.dp) (reach + 12.dp).toPx() else 0f
+private fun subtitleLift(frame: Frame, dock: Boolean, prompt: IntSize?, sheet: Dp): State<Float> {
+    val offered = with(LocalDensity.current) {
+        if (dock && prompt != null && frame.width - frame.promptEnd - prompt.width.toDp() < frame.width * 0.78f) frame.promptBottom + prompt.height.toDp() else 0.dp
     }
-    // Down again only once what was there has almost faded, or they'd fall through it.
+    val reach = maxOf(if (sheet > 0.dp) frame.sheetBottom + sheet else if (dock) frame.barTop else 0.dp, offered)
+    return clearBy(if (reach > 0.dp) reach + 12.dp else 0.dp)
+}
+
+/** So far in from the window's edge the lines are clear of what's there, in px. Back only once that has almost faded, or they'd pass through it. */
+@Composable
+private fun clearBy(reach: Dp): State<Float> {
+    val to = with(LocalDensity.current) { reach.toPx() }
     val after = if (to == 0f) MqMotion.base else 0
-    return animateFloatAsState(to, if (LocalReducedMotion.current) snap(after) else MqMotion.arriving(delay = after), label = "lift")
+    return animateFloatAsState(to, if (LocalReducedMotion.current) snap(after) else MqMotion.arriving(delay = after), label = "clear")
 }
 
 /**
@@ -307,7 +372,7 @@ private fun subtitleLift(frame: Frame, dock: Boolean, prompt: IntSize?): State<F
  */
 @OptIn(UnstableApi::class)
 @Composable
-private fun Picture(model: PlayerModel, zoom: Zoom, lift: State<Float>, lines: State<Float>, hidden: Boolean) {
+private fun Picture(model: PlayerModel, zoom: Zoom, lift: State<Float>, up: State<Dp>, lines: State<Float>, hidden: Boolean) {
     AndroidView(
         factory = { context ->
             VideoView(context).apply {
@@ -323,7 +388,7 @@ private fun Picture(model: PlayerModel, zoom: Zoom, lift: State<Float>, lines: S
                 importantForAccessibility = View.IMPORTANT_FOR_ACCESSIBILITY_NO_HIDE_DESCENDANTS
                 (subtitleView?.parent as? View)?.addOnLayoutChangeListener { frame, l, t, r, b, _, _, _, _ ->
                     if (r > l && b > t) zoom.fill = max(width / (r - l).toFloat(), height / (b - t).toFloat()).coerceAtLeast(1f)
-                    place(zoom, lift.value, frame)
+                    place(zoom, lift.value, up.value, frame)
                 }
             }
         },
@@ -342,7 +407,7 @@ private fun Picture(model: PlayerModel, zoom: Zoom, lift: State<Float>, lines: S
                 subtitles.setCues(model.cues.filter { it.bitmap != null })
                 subtitles.alpha = lines.value
             }
-            v.place(zoom, lift.value, subtitles?.parent as? View)
+            v.place(zoom, lift.value, up.value, subtitles?.parent as? View)
             v.keepScreenOn = !model.paused && model.error == null
             // On its way out it's covered in black, which a surface under the window would show through.
             v.videoSurfaceView?.visibility = if (hidden) View.INVISIBLE else View.VISIBLE
@@ -366,14 +431,16 @@ private class VideoView(context: Context) : PlayerView(context) {
         super.onContentAspectRatioChanged(contentFrame, if (shape > 0) shape else aspectRatio)
 }
 
-/** Grows the picture as far as [zoom] says, and lifts the subtitles that are drawn on it clear of the controls. */
+/** Grows the picture as far as [zoom] says, moves it [up], and lifts the subtitles that are drawn on it clear of the controls. */
 @OptIn(UnstableApi::class)
-private fun PlayerView.place(zoom: Zoom, lift: Float, frame: View?) {
+private fun PlayerView.place(zoom: Zoom, lift: Float, up: Dp, frame: View?) {
+    val moved = up.value * resources.displayMetrics.density
+    translationY = -moved
     (videoSurfaceView as? SurfaceView)?.let {
         it.scaleX = zoom.scale
         it.scaleY = zoom.scale
     }
     // Black under the picture already keeps them clear of some of it.
     val below = if (frame != null) height - frame.bottom else 0
-    subtitleView?.translationY = -max(0f, lift - below)
+    subtitleView?.translationY = -max(0f, lift - below - moved)
 }

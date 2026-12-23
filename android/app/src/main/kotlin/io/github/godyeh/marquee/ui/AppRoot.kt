@@ -8,6 +8,7 @@ import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.EnterExitState
 import androidx.compose.animation.SizeTransform
+import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.core.animateDpAsState
 import androidx.compose.animation.core.snap
 import androidx.compose.animation.fadeIn
@@ -15,24 +16,26 @@ import androidx.compose.animation.fadeOut
 import androidx.compose.animation.scaleIn
 import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.background
-import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxScope
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.ime
 import androidx.compose.foundation.layout.isImeVisible
 import androidx.compose.foundation.layout.navigationBars
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.union
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.layout.windowInsetsPadding
-import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Icon
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
@@ -41,14 +44,17 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.semantics.LiveRegionMode
 import androidx.compose.ui.semantics.liveRegion
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.em
 import androidx.core.content.ContextCompat
 import androidx.navigation.NamedNavArgument
 import androidx.navigation.NavBackStackEntry
@@ -56,6 +62,7 @@ import androidx.navigation.NavGraphBuilder
 import androidx.navigation.NavType
 import androidx.navigation.compose.NavHost
 import androidx.navigation.compose.composable
+import androidx.navigation.compose.currentBackStackEntryAsState
 import androidx.navigation.compose.rememberNavController
 import androidx.navigation.navArgument
 import io.github.godyeh.marquee.R
@@ -81,7 +88,10 @@ import io.github.godyeh.marquee.ui.theme.LocalMqLayout
 import io.github.godyeh.marquee.ui.theme.LocalReducedMotion
 import io.github.godyeh.marquee.ui.theme.MqColor
 import io.github.godyeh.marquee.ui.theme.MqMotion
+import io.github.godyeh.marquee.ui.theme.MqShape
+import io.github.godyeh.marquee.ui.theme.MqSize
 import io.github.godyeh.marquee.ui.theme.MqSpace
+import io.github.godyeh.marquee.ui.theme.MqType
 import io.github.godyeh.marquee.ui.theme.thisDevice
 import io.github.godyeh.marquee.update.UpdateNote
 import kotlin.math.roundToInt
@@ -98,9 +108,14 @@ fun AppRoot() {
             transitionSpec = { fadeIn(MqMotion.arriving(delay = MqMotion.press)) togetherWith fadeOut(MqMotion.leaving()) },
             label = "signed in",
         ) { jf ->
-            if (jf == null) LoginScreen(app.relogin) else CompositionLocalProvider(LocalJf provides jf) { Signed() }
+            // Each side has a page of its own for the glass over it.
+            CompositionLocalProvider(LocalBackdrop provides rememberBackdrop()) {
+                Box(Modifier.fillMaxSize()) {
+                    if (jf == null) LoginScreen(app.relogin) else CompositionLocalProvider(LocalJf provides jf) { Signed() }
+                    Notes(signedIn = jf != null)
+                }
+            }
         }
-        Notes(signedIn = app.jf != null)
     }
 }
 
@@ -112,16 +127,20 @@ private fun Signed() {
     val jf = LocalJf.current
     val nav = remember(controller, jf) { Navigator(context, controller, jf) }
     val compact = LocalMqLayout.current.compact
-    val backdrop = rememberBackdrop()
     val slide = with(LocalDensity.current) { 28.dp.toPx().roundToInt() }
     val reduced = LocalReducedMotion.current
     val motion = remember(slide, reduced, nav) { ScreenMotion(slide, reduced, nav.carries) }
-    CompositionLocalProvider(LocalNav provides nav, LocalBackdrop provides backdrop, LocalTabBarSpace provides if (compact) TabBarSpace else 0.dp) {
-        Box(Modifier.fillMaxSize()) {
+    val top by controller.currentBackStackEntryAsState()
+    val header = top?.let { headerOf(it) }
+    // The whole window takes on the page's colour, and goes over to the next page's with it.
+    val page = animateColorAsState(header?.tone ?: MqColor.bg, MqMotion.moving(), label = "page")
+    CompositionLocalProvider(LocalNav provides nav, LocalPage provides page, LocalTabBarSpace provides if (compact) TabBarSpace else 0.dp) {
+        // What the glass over it shows: the page, and how it fades out under the header and the tab bar.
+        BehindGlass(Modifier.fillMaxSize().drawBehind { drawRect(page.value) }) {
             NavHost(
                 controller,
                 startDestination = Routes.HOME,
-                modifier = Modifier.fillMaxSize().behindGlass(backdrop),
+                modifier = Modifier.fillMaxSize(),
                 enterTransition = { motion.enter(this, back = false) },
                 exitTransition = { motion.exit(this, back = false) },
                 popEnterTransition = { motion.enter(this, back = true) },
@@ -141,6 +160,10 @@ private fun Signed() {
                 screen(Routes.DOWNLOADS) { DownloadsScreen() }
                 screen(Routes.LIBRARIES) { LibrariesScreen() }
             }
+            if (header != null) HeaderFade(header)
+            if (compact) TabBarFade(Modifier.align(Alignment.BottomCenter))
+        }
+        Box(Modifier.fillMaxSize()) {
             Header(Modifier.align(Alignment.TopCenter))
             // Phones: the places you switch between, at the bottom (§7).
             if (compact) TabBar(Modifier.align(Alignment.BottomCenter))
@@ -223,7 +246,7 @@ private fun BoxScope.Notes(signedIn: Boolean) {
 }
 
 /**
- * Toasts (§4): a capsule at the bottom centre, info for 3.5 s, errors for 7 s, gone sooner at a tap;
+ * Toasts (§4): a capsule of glass at the bottom centre, info for 3.5 s, errors for 7 s, gone sooner at a tap;
  * read out by screen readers. One at a time; a new one takes the old one's place.
  */
 @Composable
@@ -250,23 +273,22 @@ private fun ToastHost() {
 
 @Composable
 private fun ToastCard(t: Toast, onDismiss: () -> Unit) {
-    // A capsule while it's one line, and still round when it's more.
-    val shape = RoundedCornerShape(22.dp)
-    val below = if (LocalMqLayout.current.compact) MqSpace.sp3 else MqSpace.sp6
-    Box(Modifier.padding(start = MqSpace.sp4, end = MqSpace.sp4, bottom = below).widthIn(max = 560.dp)) {
-        FloatShadow(shape)
-        Text(
-            t.message,
-            color = MqColor.text,
-            style = MaterialTheme.typography.bodyMedium,
-            modifier = Modifier
-                .clip(shape)
-                .background(MqColor.float)
-                .border(1.dp, if (t.error) MqColor.errorLine else MqColor.line, shape)
-                .clickable(interactionSource = null, indication = null, onClickLabel = "Dismiss", onClick = onDismiss)
-                .semantics { liveRegion = if (t.error) LiveRegionMode.Assertive else LiveRegionMode.Polite }
-                .padding(horizontal = MqSpace.sp5, vertical = 11.dp),
-        )
+    // As high as a button and a capsule while it's one line, and just as round when it's more.
+    val below = if (LocalMqLayout.current.compact) MqSpace.sp3 else MqSpace.sp8
+    Row(
+        Modifier
+            .padding(start = MqSpace.sp4, end = MqSpace.sp4, bottom = below)
+            .widthIn(max = 560.dp)
+            .heightIn(min = MqSize.ctlH)
+            .glassy(MqShape.box, thick = true)
+            .clickable(interactionSource = null, indication = null, onClickLabel = "Dismiss", onClick = onDismiss)
+            .semantics(mergeDescendants = true) { liveRegion = if (t.error) LiveRegionMode.Assertive else LiveRegionMode.Polite }
+            .padding(start = if (t.error) MqSpace.sp4 else MqSpace.sp5, end = MqSpace.sp5, top = 10.dp, bottom = 10.dp),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(MqSpace.sp3),
+    ) {
+        if (t.error) Icon(painterResource(R.drawable.ic_alert), contentDescription = null, tint = MqColor.danger, modifier = Modifier.size(20.dp))
+        Text(t.message, color = MqColor.text, fontSize = MqType.sm, fontWeight = FontWeight.Medium, lineHeight = 1.45.em)
     }
 }
 
