@@ -348,7 +348,7 @@ fun rememberFlight(corner: Dp = 0.dp): Flight {
     ) { if (it == EnterExitState.Visible) 1f else 0f }
     val turning = t.animateFloat({ MqMotion.fading(MqMotion.base) }, label = "longer words") { if (it == EnterExitState.Visible) 1f else 0f }
     val lasting = t.animateFloat(
-        { if (targetState == EnterExitState.Visible) MqMotion.fading(MqMotion.base, delay = MqMotion.base) else MqMotion.fading(MqMotion.press) },
+        { if (targetState == EnterExitState.Visible) MqMotion.fading(delay = MqMotion.slow) else MqMotion.fading(MqMotion.press) },
         label = "last words",
     ) { if (it == EnterExitState.Visible) 1f else 0f }
     if (carried != null) {

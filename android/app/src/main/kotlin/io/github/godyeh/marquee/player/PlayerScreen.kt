@@ -76,6 +76,7 @@ import androidx.media3.ui.AspectRatioFrameLayout
 import androidx.media3.ui.PlayerView
 import io.github.godyeh.marquee.R
 import io.github.godyeh.marquee.core.SegmentAction
+import io.github.godyeh.marquee.ui.fades
 import io.github.godyeh.marquee.ui.rememberHeld
 import io.github.godyeh.marquee.ui.solidGlass
 import io.github.godyeh.marquee.ui.theme.LocalReducedMotion
@@ -141,9 +142,10 @@ fun PlayerScreen(model: PlayerModel, levels: Levels, inPip: Boolean, settled: Bo
         val up = animateDpAsState(if (open) frame.up(picture) else 0.dp, pushed, label = "up")
         val bar = dock && !(open && frame.sheetHidesBar)
         val beside = open && frame.short
-        val lift = subtitleLift(frame, bar, promptSize.value.takeIf { asking != null }, if (open && !beside) tall else 0.dp, unseen = beside)
+        val none = model.wordless
+        val lift = subtitleLift(frame, bar, promptSize.value.takeIf { asking != null }, if (open && !beside) tall else 0.dp, unseen = beside, none)
         // The ones at the top of the picture go under the title.
-        val under = clearBy(if (controls) frame.below + 8.dp else 0.dp)
+        val under = clearBy(if (controls) frame.below + 8.dp else 0.dp, none = none)
 
         Picture(model, zoom, lift, up, lines, hidden = hidePicture)
         // A phone held sideways: the sheet's share of the picture. The lines stay beside it, and so do the notes.
@@ -162,7 +164,7 @@ fun PlayerScreen(model: PlayerModel, levels: Levels, inPip: Boolean, settled: Bo
         val black = if (model.shape > 0) (maxHeight - maxWidth / model.shape) / 2 else 0.dp
         val low = with(LocalDensity.current) { if (black > maxHeight * TALL) black.toPx() else 0f }
         SubtitleLayer(model.cues, model.subtitleStyle, { low * (1 - zoom.at) }, { lift.value }, { under.value }, { up.value }, left, small = bare, Modifier.graphicsLayer { alpha = lines.value * there.value })
-        OpeningArt(model.backdrop, model.card, visible = !model.pictured && !closing)
+        OpeningArt(model.backdrop, model.card, model.onPage, settled, visible = !model.pictured && !closing)
         if (bare) return@BoxWithConstraints
 
         // Over the controls while they fade away, so a tap then is one on the picture.
@@ -175,7 +177,7 @@ fun PlayerScreen(model: PlayerModel, levels: Levels, inPip: Boolean, settled: Bo
             val over = animateDpAsState(if (!open || frame.short) 0.dp else if (frame.up(picture) > 0.dp) frame.up(picture) else (frame.sheetBottom + tall) / 2, pushed, label = "middle")
             val middle = Modifier.offset { IntOffset(-aside.value.roundToPx(), -over.value.roundToPx()) }
             Waiting(busy && here && model.error == null, if (model.reconnecting) "Reconnecting…" else null, middle)
-            Prompt(model, asking, frame, Modifier.graphicsLayer { alpha = lines.value }) { promptSize.value = it }
+            Prompt(model, asking, frame, Modifier.fades { lines.value }) { promptSize.value = it }
             Statistics(model.stats.takeIf { here && (!open || frame.roomBeside > 0.dp) }, frame, if (open) frame.roomBeside else Dp.Infinity)
             if (here) PlayerSheet(model, frame, picture) { tall = it }
             Notes(model, frame, taken, aside, middle)
@@ -371,25 +373,32 @@ private fun Modifier.comes(e: Entrance, from: Dp): Modifier {
  * are; or over the [sheet], this high. With the controls gone there's room for them under it.
  */
 @Composable
-private fun subtitleLift(frame: Frame, dock: Boolean, prompt: IntSize?, sheet: Dp, unseen: Boolean): State<Float> {
+private fun subtitleLift(frame: Frame, dock: Boolean, prompt: IntSize?, sheet: Dp, unseen: Boolean, none: Boolean): State<Float> {
     val offered = with(LocalDensity.current) {
         if (dock && prompt != null && frame.width - frame.promptEnd - prompt.width.toDp() < frame.width * 0.78f) frame.promptBottom + prompt.height.toDp() else 0.dp
     }
     val reach = maxOf(if (sheet > 0.dp) frame.sheetBottom + sheet else if (dock) frame.barTop else 0.dp, offered)
-    return clearBy(if (reach > 0.dp) reach + 12.dp else 0.dp, rides = sheet > 0.dp, unseen)
+    return clearBy(if (reach > 0.dp) reach + 12.dp else 0.dp, rides = sheet > 0.dp, unseen, none)
 }
 
 /**
  * So far in from the window's edge the lines are clear of what's there, in px. Back only once that has almost faded,
  * or they'd pass through it; at once when it's still there and only gets smaller ([rides] on the sheet's edge), and
- * in one step while they're [unseen], on their way beside it.
+ * in one step while they're [unseen], on their way beside it. With [none] there, the next one finds its place ready
+ * and doesn't come up through the controls.
  */
 @Composable
-private fun clearBy(reach: Dp, rides: Boolean = false, unseen: Boolean = false): State<Float> {
+private fun clearBy(reach: Dp, rides: Boolean = false, unseen: Boolean = false, none: Boolean = false): State<Float> {
     val to = with(LocalDensity.current) { reach.toPx() }
     val last = remember { floatArrayOf(to) }
-    val after = remember(to) { (if (to == 0f) MqMotion.base else if (to < last[0] && !rides) BACK_AFTER_MS else 0).also { last[0] = to } }
-    return animateFloatAsState(to, if (unseen) snap(MqMotion.press) else if (LocalReducedMotion.current) snap(after) else MqMotion.arriving(delay = after), label = "clear")
+    val (further, after) = remember(to) { ((to > last[0]) to (if (to == 0f) MqMotion.base else if (to < last[0] && !rides) BACK_AFTER_MS else 0)).also { last[0] = to } }
+    val how = when {
+        none && further -> snap()
+        unseen -> snap(MqMotion.press)
+        LocalReducedMotion.current -> snap(after)
+        else -> MqMotion.arriving<Float>(delay = after)
+    }
+    return animateFloatAsState(to, how, label = "clear")
 }
 
 /** How far into the fade of the sheet, or of an offer, the lines come back down to the bar. */

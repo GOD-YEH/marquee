@@ -25,6 +25,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.CompositingStrategy
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.input.pointer.pointerInput
@@ -131,6 +132,7 @@ fun Letters(current: String, onPick: (String) -> Unit) {
                         .offset { IntOffset(-(64 + 16).dp.roundToPx(), ((LETTERS.indexOf(shown) + 0.5f) / LETTERS.size * height.toPx() - 32.dp.toPx()).roundToInt()) }
                         .requiredSize(64.dp)
                         .graphicsLayer {
+                            compositingStrategy = CompositingStrategy.ModulateAlpha
                             alpha = holding
                             scaleX = 0.92f + 0.08f * holding
                             scaleY = scaleX

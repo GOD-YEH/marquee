@@ -93,6 +93,15 @@ fun rememberArrival(ready: Boolean): State<Float> {
     return a.asState()
 }
 
+/**
+ * [alpha] for something with a shadow. Android draws what's half transparent into a box of its own size first, which
+ * would cut the shadow off, until it's all there and the shadow with it.
+ */
+fun Modifier.fades(alpha: () -> Float): Modifier = graphicsLayer {
+    compositingStrategy = CompositingStrategy.ModulateAlpha
+    this.alpha = alpha()
+}
+
 /** Comes in with [progress]: fades in and rises [rise]. */
 @Composable
 fun Modifier.arriving(progress: State<Float>, rise: Dp = 12.dp): Modifier {

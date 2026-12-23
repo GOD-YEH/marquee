@@ -1,11 +1,14 @@
 package io.github.godyeh.marquee.player
 
 import android.content.Intent
+import androidx.compose.ui.geometry.Rect
+import androidx.compose.ui.unit.IntSize
 import io.github.godyeh.marquee.core.Item
 import io.github.godyeh.marquee.core.Jellyfin
 import io.github.godyeh.marquee.core.carryOn
 import io.github.godyeh.marquee.core.playerTitles
 import io.github.godyeh.marquee.download.Downloads
+import io.github.godyeh.marquee.ui.OnPage
 
 /**
  * What to play. Track indexes come from the title page's pickers; [rememberAudio] and
@@ -39,6 +42,7 @@ data class PlayRequest(
                 .putExtra("line", p.line)
                 .putExtra("backdrop", p.backdrop)
                 .putExtra("card", p.card)
+                .putExtra("onPage", p.onPage?.run { floatArrayOf(at.left, at.top, at.right, at.bottom, window.width.toFloat(), window.height.toFloat()) })
                 .putExtra("durationMs", p.durationMs)
                 .putExtra("positionMs", p.positionMs)
         }
@@ -59,6 +63,7 @@ data class PlayRequest(
                 preview = i.getStringExtra("title")?.let { title ->
                     PlayPreview(
                         title, i.getStringExtra("line").orEmpty(), i.getStringExtra("backdrop"), i.getStringExtra("card"),
+                        i.getFloatArrayExtra("onPage")?.takeIf { it.size == 6 }?.let { OnPage(Rect(it[0], it[1], it[2], it[3]), IntSize(it[4].toInt(), it[5].toInt())) },
                         i.getLongExtra("durationMs", 0), i.getLongExtra("positionMs", 0),
                     )
                 },
@@ -75,6 +80,8 @@ data class PlayPreview(
     val backdrop: String? = null,
     /** The picture a card shows: on screen a moment ago, for until the wide one is here. */
     val card: String? = null,
+    /** Where the page it's opened from has the wide one on the screen, if it does. */
+    val onPage: OnPage? = null,
     val durationMs: Long = 0,
     val positionMs: Long = 0,
 )

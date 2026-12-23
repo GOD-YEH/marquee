@@ -223,7 +223,8 @@ fun MqButton(
             horizontalArrangement = Arrangement.spacedBy(MqSpace.sp2),
         ) {
             sign()
-            Text(text, color = fg, style = name, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f, fill = false))
+            // (Where there's no end to the room, a weight would leave the words none.)
+            Text(text, color = fg, style = name, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = if (before != null) Modifier else Modifier.weight(1f, fill = false))
             if (progress != null) {
                 Spacer(
                     Modifier.padding(horizontal = 2.dp).size(56.dp, 4.dp).drawBehind {

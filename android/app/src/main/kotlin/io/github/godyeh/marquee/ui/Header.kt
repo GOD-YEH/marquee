@@ -104,6 +104,9 @@ fun HeaderFade(info: HeaderInfo) {
 @Composable
 fun headerOf(entry: NavBackStackEntry): HeaderInfo = viewModel<ScreenStore>(viewModelStoreOwner = entry).header
 
+/** For two things that take turns in one place. */
+private fun swapping(comes: Boolean) = if (comes) MqMotion.fading<Float>(MqMotion.base, MqMotion.gap) else MqMotion.fading(MqMotion.press)
+
 @Composable
 private fun PhoneHeader(entry: NavBackStackEntry) {
     val nav = LocalNav.current
@@ -113,10 +116,11 @@ private fun PhoneHeader(entry: NavBackStackEntry) {
     Row(Modifier.fillMaxSize().padding(horizontal = MqSpace.sp4), verticalAlignment = Alignment.CenterVertically) {
         Box(Modifier.weight(1f), contentAlignment = Alignment.CenterStart) {
             // The tab bar names a tab's own page, and so does its heading. Only Home, which has none, shows the logo.
-            val brand by animateFloatAsState(if (target == Routes.HOME) 1f else 0f, MqMotion.fading(), label = "logo")
-            if (brand > 0f) Brand(Modifier.graphicsLayer { alpha = brand }) { nav.go(Routes.HOME) }
-            val back by animateFloatAsState(if (pastTab) 1f else 0f, MqMotion.fading(), label = "back")
-            if (back > 0f) MqIconButton(R.drawable.ic_back, "Back", { nav.back() }, Modifier.graphicsLayer { alpha = back }, glass = true, iconSize = 22.dp)
+            // They share the corner: the one that goes is gone before the other can be read.
+            val brand by animateFloatAsState(if (target == Routes.HOME) 1f else 0f, swapping(target == Routes.HOME), label = "logo")
+            if (brand > 0f) Brand(Modifier.fades { brand }) { nav.go(Routes.HOME) }
+            val back by animateFloatAsState(if (pastTab) 1f else 0f, swapping(pastTab), label = "back")
+            if (back > 0f) MqIconButton(R.drawable.ic_back, "Back", { nav.back() }, Modifier.fades { back }, glass = true, iconSize = 22.dp)
             // The name of the page before goes, and then this one's comes, if it's one that shows its name already.
             AnimatedContent(
                 PageName(info.takeIf { target != Routes.HOME }, if (pastTab) MqSize.ctlH + MqSpace.sp4 else MqSpace.sp1), contentAlignment = Alignment.CenterStart, contentKey = { it.of },
@@ -125,7 +129,7 @@ private fun PhoneHeader(entry: NavBackStackEntry) {
         }
         // In Settings itself the gear has nothing left to do.
         val gear by animateFloatAsState(if (target == Routes.SETTINGS) 0f else 1f, MqMotion.fading(), label = "gear")
-        if (gear > 0f) MqIconButton(R.drawable.ic_gear, "Settings", { nav.go(Routes.SETTINGS) }, Modifier.graphicsLayer { alpha = gear }, glass = true)
+        if (gear > 0f) MqIconButton(R.drawable.ic_gear, "Settings", { nav.go(Routes.SETTINGS) }, Modifier.fades { gear }, glass = true)
     }
 }
 
@@ -174,7 +178,7 @@ private fun TabletHeader(entry: NavBackStackEntry, places: List<Choice>) {
             Row(verticalAlignment = Alignment.CenterVertically) {
                 val shown by animateFloatAsState(if (nav.controller.previousBackStackEntry != null) 1f else 0f, MqMotion.fading(), label = "back")
                 Box(Modifier.width(MqSize.ctlHSm + MqSpace.sp1)) {
-                    if (shown > 0f) MqIconButton(R.drawable.ic_back, "Back", { nav.back() }, Modifier.graphicsLayer { alpha = shown }, iconSize = 22.dp)
+                    if (shown > 0f) MqIconButton(R.drawable.ic_back, "Back", { nav.back() }, Modifier.fades { shown }, iconSize = 22.dp)
                 }
                 Brand { nav.go(Routes.HOME) }
             }

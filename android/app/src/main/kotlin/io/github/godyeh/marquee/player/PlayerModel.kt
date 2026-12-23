@@ -85,6 +85,7 @@ import io.github.godyeh.marquee.core.standIn
 import io.github.godyeh.marquee.core.streamPlan
 import io.github.godyeh.marquee.core.thumbsFor
 import io.github.godyeh.marquee.core.trackName
+import io.github.godyeh.marquee.ui.OnPage
 import java.io.File
 import kotlin.math.abs
 import kotlin.math.sign
@@ -124,6 +125,9 @@ class PlayerModel(app: Application) : AndroidViewModel(app) {
     var backdrop by mutableStateOf<String?>(null)
         private set
     var card by mutableStateOf<String?>(null)
+        private set
+    /** Where the page it was opened from had that artwork on the screen. */
+    var onPage: OnPage? = null
         private set
     var item by mutableStateOf<Item?>(null)
         private set
@@ -179,6 +183,9 @@ class PlayerModel(app: Application) : AndroidViewModel(app) {
 
     /** The text subtitles to draw now, and what they look like. */
     val cues: List<Cue> get() = feed.cues
+
+    /** No line of the subtitles is on the screen. Styled ones don't say (libass draws those), so with one chosen it's only known before the picture is here. */
+    val wordless: Boolean get() = !pictured || cues.isEmpty() && subtitleList.firstOrNull { it.index == subtitleIndex }?.codec?.lowercase() !in setOf("ass", "ssa")
     var subtitleStyle by mutableStateOf(prefs.subtitleStyle)
         private set
     /** Tenths of a second the subtitles come later than the video; earlier when negative. For this video only. */
@@ -406,6 +413,7 @@ class PlayerModel(app: Application) : AndroidViewModel(app) {
         line = p?.line.orEmpty()
         backdrop = p?.backdrop
         card = p?.card
+        onPage = p?.onPage
         item = null
         source = null
         saved = null

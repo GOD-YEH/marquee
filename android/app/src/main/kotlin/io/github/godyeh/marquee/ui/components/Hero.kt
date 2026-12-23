@@ -30,6 +30,7 @@ import androidx.compose.foundation.selection.selectableGroup
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.MutableIntState
 import androidx.compose.runtime.SideEffect
@@ -60,6 +61,8 @@ import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.input.pointer.PointerEventPass
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.platform.LocalViewConfiguration
+import androidx.compose.ui.platform.ViewConfiguration
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.contentDescription
@@ -68,6 +71,7 @@ import androidx.compose.ui.semantics.paneTitle
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
+import androidx.compose.ui.unit.DpSize
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.em
 import coil3.SingletonImageLoader
@@ -85,6 +89,7 @@ import io.github.godyeh.marquee.ui.artSpot
 import io.github.godyeh.marquee.ui.drift
 import io.github.godyeh.marquee.ui.fade
 import io.github.godyeh.marquee.ui.onBanner
+import io.github.godyeh.marquee.ui.pagePicture
 import io.github.godyeh.marquee.ui.rememberArtSpot
 import io.github.godyeh.marquee.ui.screens.bottomInset
 import io.github.godyeh.marquee.ui.screens.windowHeight
@@ -358,7 +363,7 @@ private fun HeroPicture(it: Item, first: Boolean, away: Boolean, onSpot: (ArtSpo
     SideEffect { onSpot(spot) }
     Box(Modifier.fillMaxSize().artSpot(spot, LocalNav.current.carries).graphicsLayer { alpha = shown.value; clip = true }) {
         Artwork(
-            art, Modifier.fillMaxSize().graphicsLayer { scaleX = zoom; scaleY = zoom },
+            art, Modifier.fillMaxSize().graphicsLayer { scaleX = zoom; scaleY = zoom }.pagePicture(art?.url),
             shape = null, wide = true, alignment = BannerCrop, whole = true,
         )
     }
@@ -403,7 +408,7 @@ private val DOT_PAD = 4.dp
 
 /** One dot for each pick; the lit one is wider, and fills as its time runs. */
 @Composable
-private fun Dots(picks: Picks, reduced: Boolean, modifier: Modifier) {
+private fun Dots(picks: Picks, reduced: Boolean, modifier: Modifier) = RealTargets {
     Row(modifier.selectableGroup()) {
         picks.items.forEachIndexed { i, x ->
             val on = i == picks.at
@@ -431,6 +436,17 @@ private fun Dots(picks: Picks, reduced: Boolean, modifier: Modifier) {
             }
         }
     }
+}
+
+/**
+ * Small targets in a row, as wide as they look. Android makes each 48 dp wide and lets the next one cut it off, so a
+ * screen reader would name the one beside the finger.
+ */
+@Composable
+private fun RealTargets(content: @Composable () -> Unit) {
+    val usual = LocalViewConfiguration.current
+    val real = remember(usual) { object : ViewConfiguration by usual { override val minimumTouchTargetSize = DpSize.Zero } }
+    CompositionLocalProvider(LocalViewConfiguration provides real, content = content)
 }
 
 /** The room the picks will take, while they're on their way. */

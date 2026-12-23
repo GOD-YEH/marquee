@@ -9,6 +9,7 @@ import androidx.compose.animation.core.tween
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.foundation.Canvas
+import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.gestures.detectTapGestures
@@ -89,7 +90,9 @@ import io.github.godyeh.marquee.core.SegmentAction
 import io.github.godyeh.marquee.core.episodeLabel
 import io.github.godyeh.marquee.core.formatClock
 import io.github.godyeh.marquee.ui.Floats
+import io.github.godyeh.marquee.ui.OnPage
 import io.github.godyeh.marquee.ui.collectIsHeldAsState
+import io.github.godyeh.marquee.ui.comesFrom
 import io.github.godyeh.marquee.ui.components.Artwork
 import io.github.godyeh.marquee.ui.components.ButtonKind
 import io.github.godyeh.marquee.ui.components.MqButton
@@ -98,7 +101,9 @@ import io.github.godyeh.marquee.ui.components.SeenPicture
 import io.github.godyeh.marquee.ui.components.focusRing
 import io.github.godyeh.marquee.ui.components.pictureRequest
 import io.github.godyeh.marquee.ui.components.pressScale
+import io.github.godyeh.marquee.ui.components.rememberSeen
 import io.github.godyeh.marquee.ui.drift
+import io.github.godyeh.marquee.ui.fades
 import io.github.godyeh.marquee.ui.rememberHeld
 import io.github.godyeh.marquee.ui.rememberLast
 import io.github.godyeh.marquee.ui.solidGlass
@@ -120,14 +125,18 @@ import kotlinx.coroutines.delay
  * focus, because it has its title in it, and letters this large would flash by; where Android can't do that
  * (before 12) it's black until then.
  * As the player opens the artwork grows into it from 96 %, over black: a window that grew would show the
- * page behind as a bright frame around it.
+ * page behind as a bright frame around it. A picture that was [onPage] already stays where it is while the page
+ * around it goes, and then goes to its place, unless the phone turns ([settled]): the turn fades the one into the other.
  */
 @Composable
-internal fun OpeningArt(backdrop: String?, card: String?, visible: Boolean, modifier: Modifier = Modifier) {
+internal fun OpeningArt(backdrop: String?, card: String?, onPage: OnPage?, settled: Boolean, visible: Boolean, modifier: Modifier = Modifier) {
     val there by animateFloatAsState(if (visible) 1f else 0f, MqMotion.fading(MqMotion.slow), label = "artwork")
     val art = rememberLast(if (visible && (backdrop != null || card != null)) (backdrop to card) else null)
     val reduced = LocalReducedMotion.current
-    val entered = remember { Animatable(if (reduced) 1f else 0.96f) }
+    val seen = rememberSeen(art?.first?.takeIf { onPage != null && !reduced }?.let { Art(it) })
+    val way = remember { Animatable(if (seen != null) 0f else 1f) }
+    LaunchedEffect(settled) { if (settled) way.animateTo(1f, MqMotion.settling()) }
+    val entered = remember { Animatable(if (reduced || seen != null) 1f else 0.96f) }
     LaunchedEffect(entered) {
         // The window begins to fade in once it has drawn something.
         repeat(2) { withFrameNanos { } }
@@ -138,6 +147,10 @@ internal fun OpeningArt(backdrop: String?, card: String?, visible: Boolean, modi
     if (!reduced) LaunchedEffect(art.second) { drift(1f, 1.05f, 14_000, MqMotion.easeOut) { grown = it } }
     Box(modifier.fillMaxSize().graphicsLayer { alpha = there }.background(Color.Black).clearAndSetSemantics {}) {
         Box(Modifier.fillMaxSize().graphicsLayer { scaleX = grown * entered.value; scaleY = scaleX }) {
+            if (seen != null && onPage != null) {
+                Image(seen, null, Modifier.fillMaxSize().comesFrom(onPage, seen.width.toFloat() / seen.height) { way.value }, contentScale = ContentScale.FillBounds)
+                return@Box
+            }
             if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) SeenPicture(art.second?.let { Art(it) }, Modifier.fillMaxSize().blur(48.dp))
             art.first?.let { url ->
                 val context = LocalPlatformContext.current
@@ -176,7 +189,7 @@ internal fun BoxScope.Waiting(waiting: Boolean, status: String?, modifier: Modif
             if (words != null) {
                 Text(
                     words, color = Over.text, fontSize = MqType.sm, fontWeight = FontWeight.SemiBold, style = OnVideo, maxLines = 1, softWrap = false,
-                    modifier = Modifier.offset(y = 45.dp).graphicsLayer { alpha = told }.clearAndSetSemantics {},
+                    modifier = Modifier.offset(y = 45.dp).fades { told }.clearAndSetSemantics {},
                 )
             }
         }

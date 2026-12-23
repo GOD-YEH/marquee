@@ -66,6 +66,7 @@ import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.geometry.RoundRect
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.CompositingStrategy
 import androidx.compose.ui.graphics.FilterQuality
 import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.graphics.Path
@@ -282,7 +283,12 @@ internal fun PlayerButton(
             ) {
                 Box(
                     Modifier
-                        .graphicsLayer { scaleX = scale; scaleY = scale; alpha = there }
+                        .graphicsLayer {
+                            compositingStrategy = CompositingStrategy.ModulateAlpha
+                            scaleX = scale
+                            scaleY = scale
+                            alpha = there
+                        }
                         .focusRing(focused, MqShape.full)
                         .size(size)
                         .then(if (glass) Modifier.solidGlass(MqShape.full, MqColor.glassOver) else Modifier)

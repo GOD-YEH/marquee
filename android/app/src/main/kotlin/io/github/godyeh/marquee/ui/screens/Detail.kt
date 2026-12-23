@@ -124,6 +124,7 @@ import io.github.godyeh.marquee.ui.components.topShade
 import io.github.godyeh.marquee.ui.flies
 import io.github.godyeh.marquee.ui.follows
 import io.github.godyeh.marquee.ui.pageColor
+import io.github.godyeh.marquee.ui.pagePicture
 import io.github.godyeh.marquee.ui.rememberActing
 import io.github.godyeh.marquee.ui.rememberArrival
 import io.github.godyeh.marquee.ui.rememberFlight
@@ -275,7 +276,7 @@ private fun Backdrop(it: Item, saved: Boolean, flight: Flight, height: Dp, gone:
                 },
             ) {
                 when {
-                    wide != null -> Artwork(wide, Modifier.fillMaxSize(), shape = null, wide = true, alignment = BannerCrop, whole = true)
+                    wide != null -> Artwork(wide, Modifier.fillMaxSize().pagePicture(wide.url), shape = null, wide = true, alignment = BannerCrop, whole = true)
                     own != null -> SoftArtwork(own, if (compact) 28.dp else 48.dp)
                 }
             }
