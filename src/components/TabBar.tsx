@@ -1,6 +1,7 @@
-import type { CSSProperties, ReactNode } from 'react';
+import type { ReactNode } from 'react';
 import { useApp, type Route } from '../ctx';
 import { HAS_DOWNLOADS } from '../downloads';
+import { Glide } from '../motion';
 import { tabAt } from '../navigation';
 import { DownloadIcon, HeartIcon, HomeIcon, LibrariesIcon, SearchIcon } from './Icons';
 
@@ -25,7 +26,7 @@ export default function TabBar({ stack }: { stack: Route[] }) {
     <>
       <div className="tabbar-fade" aria-hidden="true" />
       <nav className="tabbar glassy" aria-label="Places">
-        <span className="tabbar-pill" aria-hidden="true" style={{ '--n': TABS.length, '--i': at } as CSSProperties} />
+        <Glide on={at} className="pill" />
         {TABS.map((t, i) => (
           <button key={t.label} className={i === at ? 'on' : ''} aria-current={i === at ? 'page' : undefined} onClick={() => place(t.route)}>
             {t.icon}

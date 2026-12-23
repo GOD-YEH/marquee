@@ -8,6 +8,7 @@ import androidx.compose.animation.core.animateFloat
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.infiniteRepeatable
 import androidx.compose.animation.core.rememberInfiniteTransition
+import androidx.compose.animation.core.snap
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
@@ -63,6 +64,7 @@ import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.drawOutline
 import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.graphics.drawscope.clipRect
 import androidx.compose.ui.graphics.drawscope.translate
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.res.painterResource
@@ -82,7 +84,6 @@ import androidx.compose.ui.text.input.VisualTransformation
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
-import androidx.compose.ui.util.lerp
 import io.github.godyeh.marquee.ui.collectIsHeldAsState
 import io.github.godyeh.marquee.ui.glassy
 import io.github.godyeh.marquee.ui.theme.LocalReducedMotion
@@ -249,6 +250,10 @@ fun MqIconButton(
     iconSize: Dp = 20.dp,
     /** The icon's colour at rest, when it's bare. */
     restTint: Color = MqColor.text2,
+    /** Switched on, its sign is written from left to right (a tick) instead of popping up. */
+    written: Boolean = false,
+    /** Drawn instead of the [icon], in its colour and size: one with a part that moves by itself. */
+    sign: (@Composable (Color, Modifier) -> Unit)? = null,
     /** Drawn over the button, such as the ring that fills while a title downloads. */
     over: (@Composable () -> Unit)? = null,
 ) {
@@ -272,16 +277,14 @@ fun MqIconButton(
         },
         MqMotion.fading(if (pressed) MqMotion.press else MqMotion.fast), label = "fill",
     )
-    val pop = remember { Animatable(1f) }
     val was = remember { booleanArrayOf(on == true) }
     val reduced = LocalReducedMotion.current
-    LaunchedEffect(on) {
-        if (on == true && !was[0] && !reduced) {
-            pop.snapTo(0.4f)
-            pop.animateTo(1f, MqMotion.spring())
-        }
-        was[0] = on == true
-    }
+    // Switched just now, it starts from less in the very same frame. On it springs up; off it only gives way for a moment.
+    val turned = remember(on) { (on != null && on != was[0] && !reduced).also { was[0] = on == true } }
+    val pop = remember(on) { Animatable(if (!turned || on == true && written) 1f else if (on == true) 0.4f else 0.8f) }
+    val stroke = remember(on) { Animatable(if (turned && on == true && written) 0f else 1f) }
+    LaunchedEffect(pop) { pop.animateTo(1f, MqMotion.lively()) }
+    LaunchedEffect(stroke) { stroke.animateTo(1f, MqMotion.moving(MqMotion.base)) }
     val size = if (round || glass) MqSize.ctlH else MqSize.ctlHSm
     // The tooltip puts a box of its own round the button, so where the button goes has to be said outside it.
     Box(modifier, contentAlignment = Alignment.Center) {
@@ -304,7 +307,9 @@ fun MqIconButton(
                     },
                 contentAlignment = Alignment.Center,
             ) {
-                Icon(painterResource(icon), contentDescription = null, tint = tint, modifier = Modifier.size(iconSize).graphicsLayer { scaleX = pop.value; scaleY = pop.value })
+                val moves = Modifier.size(iconSize).graphicsLayer { scaleX = pop.value; scaleY = pop.value }
+                    .drawWithContent { clipRect(right = this.size.width * stroke.value) { this@drawWithContent.drawContent() } }
+                if (sign != null) sign(tint, moves) else Icon(painterResource(icon), contentDescription = null, tint = tint, modifier = moves)
                 over?.invoke()
             }
         }
@@ -455,16 +460,16 @@ fun MqTextField(
 /** A switch, amber when it's on. The row it's in is what's tapped ([MqSwitchRow]). */
 @Composable
 fun MqSwitch(checked: Boolean, pressed: Boolean, modifier: Modifier = Modifier) {
-    val on by animateFloatAsState(if (checked) 1f else 0f, MqMotion.spring(), label = "switch")
     val track by animateColorAsState(if (checked) MqColor.accent else MqColor.fill3, MqMotion.fading(), label = "track")
-    // The knob leans the way it's about to go.
-    val wide by animateFloatAsState(if (pressed) 23f else 20f, MqMotion.arriving(MqMotion.fast), label = "knob")
+    // Pressed, the knob leans the way it's about to go. Its front edge goes first and its back edge follows, as a highlight's do.
+    val lean = if (pressed) 3f else 0f
+    val still = LocalReducedMotion.current
+    val start by animateFloatAsState(if (checked) 21f - lean else 3f, if (still) snap() else if (checked) MqMotion.trail() else MqMotion.lead(), label = "knob's start")
+    val end by animateFloatAsState(if (checked) 41f else 23f + lean, if (still) snap() else if (checked) MqMotion.lead() else MqMotion.trail(), label = "knob's end")
     Canvas(modifier.size(44.dp, 26.dp)) {
         drawRoundRect(track, cornerRadius = CornerRadius(size.height / 2))
-        val w = wide.dp.toPx()
         val inset = 3.dp.toPx()
-        val x = lerp(inset, size.width - inset - w, on)
-        drawRoundRect(Color.White, Offset(x, inset), Size(w, size.height - inset * 2), CornerRadius(size.height / 2 - inset))
+        drawRoundRect(Color.White, Offset(start.dp.toPx(), inset), Size((end - start).dp.toPx(), size.height - inset * 2), CornerRadius(size.height / 2 - inset))
     }
 }
 

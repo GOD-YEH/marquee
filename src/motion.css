@@ -7,6 +7,8 @@
    - Leaving uses --ease-in and is shorter than arriving: what's going shouldn't hold anything up.
    - Moving from place to place on screen uses --ease-move, or --spring for things
      you flick or press.
+   - What glides stretches on the way: its front edge goes by --lead, its back one by --trail.
+     An icon that acts out what it does comes back by --lively, which only something that small may.
    - One screen's words are gone (--t-press) before the next one's can be read (--t-gap later):
      words over words are a blur.
    ========================================================================== */
@@ -21,30 +23,49 @@
   --ease-in: cubic-bezier(0.5, 0, 0.9, 0.4);
   --ease-move: cubic-bezier(0.3, 0, 0.1, 1);
   --spring: cubic-bezier(0.2, 1.2, 0.4, 1);
+  --lead: cubic-bezier(0.1, 0.6, 0.3, 1);
+  --trail: cubic-bezier(0.3, 0.9, 0.4, 1);
+  --lively: cubic-bezier(0.2, 1.7, 0.4, 1);
 }
-/* A real spring where the browser can draw one: response 0.34 s, 3 % past the mark and back. */
+/* Real springs where the browser can draw them. --spring: response 0.34 s, 3 % past the mark and back.
+   --lead: 0.26 s, never past it. --trail: 0.4 s, 3 % past it. --lively: 0.3 s, 16 % past it. */
 @supports (transition-timing-function: linear(0, 1)) {
   :root {
     --spring: linear(
       0, 0.053, 0.176, 0.329, 0.485, 0.627, 0.747, 0.843, 0.914, 0.965, 0.999, 1.018, 1.028, 1.032, 1.03, 1.027, 1.022, 1.017, 1.012, 1.008, 1.005,
       1.003, 1.001, 1, 0.999, 0.999, 1
     );
+    --lead: linear(
+      0, 0.08, 0.238, 0.406, 0.554, 0.675, 0.767, 0.836, 0.885, 0.921, 0.946, 0.963, 0.975, 0.983, 0.989, 0.993, 0.995, 0.997, 0.998, 0.999, 0.999,
+      0.999, 1
+    );
+    --trail: linear(
+      0, 0.039, 0.134, 0.259, 0.392, 0.522, 0.64, 0.741, 0.825, 0.892, 0.942, 0.979, 1.003, 1.019, 1.028, 1.031, 1.031, 1.029, 1.025, 1.021, 1.017,
+      1.013, 1.01, 1.007, 1.004, 1.002, 1
+    );
+    --lively: linear(
+      0, 0.07, 0.24, 0.453, 0.668, 0.855, 0.999, 1.096, 1.148, 1.163, 1.152, 1.124, 1.089, 1.054, 1.024, 1, 0.984, 0.976, 0.973, 0.975, 0.98,
+      0.985, 0.991, 0.996, 1, 1.003, 1
+    );
   }
 }
 
 /* The highlight that glides to the chosen tab or option (src/motion.tsx, Glide). Its row is
-   position: relative and the choices sit above it. */
+   position: relative and the choices sit above it. It has two edges rather than a place and a width, so
+   that the one in front can go first: it's longer on the way, and a touch short as it arrives. */
 .glide {
   position: absolute;
-  top: 0;
-  left: 0;
   pointer-events: none;
   opacity: 0;
   transition:
-    transform var(--t-spring) var(--spring),
-    width var(--t-spring) var(--spring),
+    left var(--t-spring) var(--trail),
+    right var(--t-spring) var(--lead),
+    top var(--t-spring) var(--spring),
     height var(--t-spring) var(--spring),
     opacity var(--t-fast) linear;
+}
+.glide.back {
+  transition-timing-function: var(--lead), var(--trail), var(--spring), var(--spring), linear;
 }
 
 @keyframes fade-in {

@@ -144,7 +144,7 @@ class Navigator(private val context: Context, val controller: NavHostController,
     }
 
     fun play(it: Item, request: PlayRequest = PlayRequest(it.id)) {
-        // The player grows in over the app instead of the system's "another app opens" animation
+        // The player fades in over the app instead of the system's "another app opens" animation
         // (it runs in its own task, for picture-in-picture).
         val options = ActivityOptions.makeCustomAnimation(context, R.anim.player_open, R.anim.stay)
         // What this screen knows about the title shows in the player at once.

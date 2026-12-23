@@ -13,6 +13,9 @@ export const CAN_TRANSITION = typeof document.startViewTransition === 'function'
 root.toggleAttribute('data-vt', CAN_TRANSITION);
 
 const NAME = 'art';
+/** Until the last line of a new page's words is there (styles.css, [data-lines]). */
+const LINES_MS = 900;
+let written = 0;
 let running: ViewTransition | undefined;
 const named = new Set<HTMLElement>();
 const name = (el: HTMLElement) => {
@@ -23,6 +26,31 @@ const unname = () => {
   for (const el of named) el.style.removeProperty('view-transition-name');
   named.clear();
 };
+
+/** How far the artwork's way bends, as a part of its length, and at the most, in pixels. */
+const BEND = 0.09;
+const MOST = 44;
+/** Progress along --ease-move, as the browser moves the artwork: [part of the time, part of the way]. */
+const MOVE = Array.from({ length: 13 }, (_, i) => {
+  const s = i / 12;
+  const [a, b, c] = [3 * (1 - s) ** 2 * s, 3 * (1 - s) * s ** 2, s ** 3];
+  return [a * 0.3 + b * 0.1 + c, b + c];
+});
+/**
+ * What's carried goes on a slight arc, as a thing that's handed over does: up first and then across, and back
+ * down the same way. The browser takes it there in a straight line, so this is only what's beside that.
+ */
+function arc(from: DOMRect, to: DOMRect): Keyframe[] {
+  const [x, y] = [to.left + to.width / 2 - from.left - from.width / 2, to.top + to.height / 2 - from.top - from.height / 2];
+  const far = Math.hypot(x, y);
+  if (far < 1) return [];
+  // Square to the way, on its upper side; the closer to straight up or down, the less there is of it.
+  const bend = (Math.min(far * BEND, MOST) / far) * (x < 0 ? -1 : 1) * Math.min(1, Math.abs(x / far) * 2);
+  return MOVE.map(([time, way]) => {
+    const k = 4 * way * (1 - way) * bend;
+    return { offset: time, translate: `${(k * y).toFixed(2)}px ${(-k * x).toFixed(2)}px` };
+  });
+}
 
 /** Whether enough of it is in the window for the eye to follow. */
 function inView(el: Element | null | undefined): el is HTMLElement {
@@ -43,20 +71,30 @@ export function transition(step: Step, update: () => void, art?: { from?: Elemen
   const still = reducedMotion();
   const from = !still && inView(art?.from) ? art.from : undefined;
   const corner = from ? getComputedStyle(from).borderRadius : '';
+  const start = from?.getBoundingClientRect();
+  clearTimeout(written);
+  delete root.dataset.lines;
   root.dataset.nav = step;
   // "from" while the old screen's picture is taken, "to" for the new one's.
   if (from) root.dataset.art = 'from';
   else delete root.dataset.art;
   if (from) name(from);
   let cornerTo: string | undefined;
+  let end: DOMRect | undefined;
   const t = document.startViewTransition(() => {
     unname();
     update();
     const to = from && art?.to();
     if (inView(to)) {
       cornerTo = getComputedStyle(to).borderRadius;
+      end = to.getBoundingClientRect();
       root.dataset.art = 'to';
       name(to);
+      // The new page's words follow it, a line at a time. That goes on after the change itself is over.
+      if (step === 'in') {
+        root.dataset.lines = '';
+        written = window.setTimeout(() => delete root.dataset.lines, LINES_MS);
+      }
     } else delete root.dataset.art;
   });
   running = t;
@@ -64,10 +102,9 @@ export function transition(step: Step, update: () => void, art?: { from?: Elemen
     () => {
       if (cornerTo === undefined) return;
       // The frame around both pictures goes from the corners of the one to those of the other.
-      root.animate(
-        { borderRadius: [corner, cornerTo] },
-        { duration: motionToken('--t-slow'), easing: motionToken('--ease-move'), pseudoElement: `::view-transition-image-pair(${NAME})` },
-      );
+      const duration = motionToken('--t-slow');
+      root.animate({ borderRadius: [corner, cornerTo] }, { duration, easing: motionToken('--ease-move'), pseudoElement: `::view-transition-image-pair(${NAME})` });
+      root.animate(arc(start!, end!), { duration, pseudoElement: `::view-transition-group(${NAME})` });
     },
     () => undefined, // skipped: another one took over, or the window was hidden
   );

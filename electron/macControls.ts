@@ -149,6 +149,7 @@ export class MacControls {
     if (on === this.shown || this.win.isDestroyed()) return;
     this.shown = on;
     if (on) {
+      this.live()?.webContents.send('overlay:opened');
       const child = this.live() ?? this.create();
       this.fit();
       this.passThrough(false);

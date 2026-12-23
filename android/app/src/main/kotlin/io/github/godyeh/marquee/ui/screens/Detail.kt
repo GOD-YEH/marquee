@@ -21,6 +21,7 @@ import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyListState
 import androidx.compose.foundation.lazy.rememberLazyListState
+import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -37,14 +38,17 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.blur
 import androidx.compose.ui.draw.clipToBounds
 import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.layout.LayoutCoordinates
 import androidx.compose.ui.layout.onPlaced
 import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
+import androidx.compose.ui.unit.DpOffset
 import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.em
@@ -70,13 +74,16 @@ import io.github.godyeh.marquee.core.progressPct
 import io.github.godyeh.marquee.core.remaining
 import io.github.godyeh.marquee.core.trackName
 import io.github.godyeh.marquee.player.PlayRequest
+import io.github.godyeh.marquee.ui.Acting
 import io.github.godyeh.marquee.ui.Arrives
 import io.github.godyeh.marquee.ui.Flight
 import io.github.godyeh.marquee.ui.LocalApp
 import io.github.godyeh.marquee.ui.LocalJf
 import io.github.godyeh.marquee.ui.LocalNav
+import io.github.godyeh.marquee.ui.REST
 import io.github.godyeh.marquee.ui.Routes
 import io.github.godyeh.marquee.ui.ScreenHeader
+import io.github.godyeh.marquee.ui.acts
 import io.github.godyeh.marquee.ui.arriving
 import io.github.godyeh.marquee.ui.components.Artwork
 import io.github.godyeh.marquee.ui.components.BannerCrop
@@ -108,7 +115,9 @@ import io.github.godyeh.marquee.ui.components.rowGap
 import io.github.godyeh.marquee.ui.components.titleFacts
 import io.github.godyeh.marquee.ui.components.topShade
 import io.github.godyeh.marquee.ui.flies
+import io.github.godyeh.marquee.ui.follows
 import io.github.godyeh.marquee.ui.pageColor
+import io.github.godyeh.marquee.ui.rememberActing
 import io.github.godyeh.marquee.ui.rememberArrival
 import io.github.godyeh.marquee.ui.rememberFlight
 import io.github.godyeh.marquee.ui.rememberLoad
@@ -194,31 +203,26 @@ fun DetailScreen(id: String, seasonId: String?) {
         }
         Backdrop(it, shown.saved, flight, places.picture) { list.gone() }
         val come = rememberArrival(whole)
-        LazyColumn(
-            state = list, contentPadding = PaddingValues(bottom = pageEnd()),
-            modifier = Modifier.fillMaxSize().graphicsLayer {
-                alpha = flight.body
-                translationY = (1f - flight.body) * 12.dp.toPx()
-            },
-        ) {
-            item("head", contentType = "head") { DetailHead(it, !whole && load.loading, shown.saved, places) { nameEnd.floatValue = it } }
+        val rest = Modifier.follows(flight, REST)
+        LazyColumn(state = list, contentPadding = PaddingValues(bottom = pageEnd()), modifier = Modifier.fillMaxSize()) {
+            item("head", contentType = "head") { DetailHead(it, !whole && load.loading, shown.saved, places, flight) { nameEnd.floatValue = it } }
             val failed = load.error
             if (!whole && failed != null) {
                 // One message for the whole page, and one button that tries all of it again.
                 item("failed") {
-                    Box(Modifier.padding(horizontal = layout.pad).padding(bottom = rowGap())) { ErrorBox("Couldn’t load everything about this title", failed, app::reload) }
+                    Box(rest.padding(horizontal = layout.pad).padding(bottom = rowGap())) { ErrorBox("Couldn’t load everything about this title", failed, app::reload) }
                 }
             }
-            if (seasons != null) seasons(seasons, quiet = !whole)
+            if (seasons != null) seasons(seasons, quiet = !whole, rest)
             if (!shown.saved) {
-                if (it.type == "Episode") item("season") { SameSeason(it) }
+                if (it.type == "Episode") item("season") { Box(rest) { SameSeason(it) } }
                 if (whole) {
                     val cast = castOf(it.people)
-                    if (cast.isNotEmpty()) item("cast") { Box(Modifier.arriving(come)) { CastRow(cast) } }
+                    if (cast.isNotEmpty()) item("cast") { Box(rest.arriving(come)) { CastRow(cast) } }
                 } else if (load.loading) {
-                    item("cast") { SkeletonPeople() }
+                    item("cast") { Box(rest) { SkeletonPeople() } }
                 }
-                if (it.type == "Movie" || it.type == "Series") item("similar") { Similar(it.id, quiet = !whole) }
+                if (it.type == "Movie" || it.type == "Series") item("similar") { Box(rest) { Similar(it.id, quiet = !whole) } }
             }
         }
     }
@@ -323,7 +327,7 @@ private fun rememberTracks(it: Item, source: MediaSource?): Tracks {
 
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
-private fun DetailHead(given: Item, more: Boolean, saved: Boolean, places: DetailPlaces, onNameEnd: (Float) -> Unit) {
+private fun DetailHead(given: Item, more: Boolean, saved: Boolean, places: DetailPlaces, flight: Flight, onNameEnd: (Float) -> Unit) {
     val app = LocalApp.current
     val jf = LocalJf.current
     val nav = LocalNav.current
@@ -359,23 +363,24 @@ private fun DetailHead(given: Item, more: Boolean, saved: Boolean, places: Detai
     ) {
         val episode = it.type == "Episode"
         if (episode && it.seriesName != null && it.seriesId != null) {
-            LinkedName({ nav.go(Routes.detail(it.seriesId!!, it.seasonId)) }, Modifier.padding(bottom = MqSpace.sp3), chevron = 18.dp) { m ->
+            LinkedName({ nav.go(Routes.detail(it.seriesId!!, it.seasonId)) }, Modifier.follows(flight, 0).padding(bottom = MqSpace.sp3), chevron = 18.dp) { m ->
                 Text(it.seriesName!!, color = MqColor.text2, style = MaterialTheme.typography.titleLarge, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = m)
             }
         }
         val gap = with(LocalDensity.current) { nameGap().toPx() }
         TitleLogo(
             it.name, if (episode || saved) null else remember(jf, it.id) { jf.logo(it) }, episode = episode,
-            modifier = Modifier.onPlaced { c -> head[0]?.takeIf { h -> h.isAttached }?.let { h -> onNameEnd(h.localPositionOf(c, Offset(0f, c.size.height - gap)).y) } },
+            // Where it's going to be: measured outside of its movement.
+            modifier = Modifier.onPlaced { c -> head[0]?.takeIf { h -> h.isAttached }?.let { h -> onNameEnd(h.localPositionOf(c, Offset(0f, c.size.height - gap)).y) } }.follows(flight, 0),
         )
         val badges = mediaBadges(source)
         val marks = if (badges.isNotEmpty() || waits) listOfNotNull(it.officialRating?.ifEmpty { null }) + badges else emptyList()
-        Facts(titleFacts(it, marked = marks.isNotEmpty()))
-        Marks(marks, Modifier.padding(top = 10.dp), waits = waits && badges.isEmpty())
+        Facts(titleFacts(it, marked = marks.isNotEmpty()), Modifier.follows(flight, 1))
+        Marks(marks, Modifier.follows(flight, 2).padding(top = 10.dp), waits = waits && badges.isEmpty())
         val tagline = it.taglines.firstOrNull()?.takeIf { t -> t.isNotBlank() && !places.low }
         val overview = it.overview?.takeIf { o -> o.isNotBlank() }
         if (tagline != null || overview != null) {
-            Column(Modifier.padding(top = MqSpace.sp4), verticalArrangement = Arrangement.spacedBy(MqSpace.sp1)) {
+            Column(Modifier.follows(flight, 3).padding(top = MqSpace.sp4), verticalArrangement = Arrangement.spacedBy(MqSpace.sp1)) {
                 val body = MaterialTheme.typography.bodyLarge.copy(lineHeight = 1.55.em)
                 if (tagline != null) Text(tagline, color = MqColor.text, style = body, fontWeight = FontWeight.SemiBold)
                 if (overview != null) Clamp(overview, 4, body, MqColor.text2)
@@ -398,18 +403,18 @@ private fun DetailHead(given: Item, more: Boolean, saved: Boolean, places: Detai
         }
         if (compact) {
             // Play across the page, and the rest in equal parts under it.
-            play(Modifier.padding(top = MqSpace.sp6).fillMaxWidth())
-            Row(Modifier.padding(top = 10.dp), horizontalArrangement = Arrangement.spacedBy(MqSpace.sp2)) { others(Modifier.weight(1f)) }
+            play(Modifier.follows(flight, 4).padding(top = MqSpace.sp6).fillMaxWidth())
+            Row(Modifier.follows(flight, 5).padding(top = 10.dp), horizontalArrangement = Arrangement.spacedBy(MqSpace.sp2)) { others(Modifier.weight(1f)) }
         } else {
-            Row(Modifier.padding(top = MqSpace.sp6), horizontalArrangement = Arrangement.spacedBy(MqSpace.sp3)) { play(Modifier.weight(1f, fill = false)); others(Modifier) }
+            Row(Modifier.follows(flight, 4).padding(top = MqSpace.sp6), horizontalArrangement = Arrangement.spacedBy(MqSpace.sp3)) { play(Modifier.weight(1f, fill = false)); others(Modifier) }
         }
         downloads.entry(it.id)?.takeIf { video }?.let { e ->
             Text(
                 if (e.done) "Downloaded to ${thisDevice()} · ${formatBytes(e.total)}" else downloadLine(e, downloads.perSecond),
-                color = if (e.state == DownloadState.Failed) MqColor.warn else MqColor.muted, style = MaterialTheme.typography.bodySmall, modifier = Modifier.padding(top = MqSpace.sp3),
+                color = if (e.state == DownloadState.Failed) MqColor.warn else MqColor.muted, style = MaterialTheme.typography.bodySmall, modifier = Modifier.follows(flight, 5).padding(top = MqSpace.sp3),
             )
         }
-        if (video && (source != null || waits)) Pickers(sources, source, tracks) { picked = it }
+        if (video && (source != null || waits)) Pickers(sources, source, tracks, Modifier.follows(flight, 5)) { picked = it }
     }
 }
 
@@ -418,7 +423,7 @@ private class Pick(val label: String, val options: List<String>, val selected: I
 
 /** What it plays with, and what file it is: as a group of rows on a phone, in small capsules on a wide screen. */
 @Composable
-private fun Pickers(sources: List<MediaSource>, source: MediaSource?, tracks: Tracks, onSource: (String) -> Unit) {
+private fun Pickers(sources: List<MediaSource>, source: MediaSource?, tracks: Tracks, modifier: Modifier, onSource: (String) -> Unit) {
     val picks = if (source == null) emptyList() else buildList {
         if (sources.size > 1) add(Pick("Version", sources.map { s -> s.name ?: s.container ?: "File" }, sources.indexOf(source)) { i -> onSource(sources[i].id) })
         val audio = source.audioStreams
@@ -436,19 +441,19 @@ private fun Pickers(sources: List<MediaSource>, source: MediaSource?, tracks: Tr
     val waiting = if (source == null) listOf("Audio", "Subtitles") else emptyList()
     val file = source?.takeIf { s -> (s.size ?: 0) > 0 }?.let(::fileInfo).orEmpty()
     if (LocalMqLayout.current.compact) {
-        Rows(Modifier.padding(top = MqSpace.sp5)) {
+        Rows(modifier.padding(top = MqSpace.sp5)) {
             picks.forEach { p -> PickerRow(p.label, p.options, p.selected, p.onSelect) }
             waiting.forEach { ValueRow(it, null) }
             if (source == null || file.isNotEmpty()) ValueRow("File", if (source == null) null else file)
         }
         return
     }
-    FlowRow(Modifier.padding(top = MqSpace.sp5), horizontalArrangement = Arrangement.spacedBy(MqSpace.sp2), verticalArrangement = Arrangement.spacedBy(MqSpace.sp2)) {
+    FlowRow(modifier.padding(top = MqSpace.sp5), horizontalArrangement = Arrangement.spacedBy(MqSpace.sp2), verticalArrangement = Arrangement.spacedBy(MqSpace.sp2)) {
         picks.forEach { p -> MqPicker(p.label, p.options, p.selected, p.onSelect, named = true) }
         waiting.forEach { SkeletonBox(Modifier.width(180.dp).height(MqSize.ctlHSm), MqShape.full) }
     }
-    if (source == null) SkeletonBox(Modifier.padding(top = MqSpace.sp4).width(200.dp).height(12.dp))
-    else if (file.isNotEmpty()) Text(file, color = MqColor.muted, style = MaterialTheme.typography.bodySmall, modifier = Modifier.padding(top = MqSpace.sp3))
+    if (source == null) SkeletonBox(modifier.padding(top = MqSpace.sp4).width(200.dp).height(12.dp))
+    else if (file.isNotEmpty()) Text(file, color = MqColor.muted, style = MaterialTheme.typography.bodySmall, modifier = modifier.padding(top = MqSpace.sp3))
 }
 
 /** "MKV · HEVC · 48 GB · 62.1 Mbps". */
@@ -456,6 +461,15 @@ private fun fileInfo(s: MediaSource): String {
     val size = s.size?.takeIf { it > 0 }?.let(::formatBytes)
     val mbps = s.bitrate?.takeIf { it > 0 }?.let { english("%.1f Mbps", it / 1e6) }
     return listOfNotNull(s.container?.uppercase(), codecName(s.videoStream?.codec), size, mbps).filter { it.isNotEmpty() }.joinToString(" · ")
+}
+
+/** Download's sign, whose arrow falls onto its line when it's used. */
+@Composable
+private fun DownloadSign(falls: Acting, tint: Color, modifier: Modifier) {
+    Box(modifier) {
+        Icon(painterResource(R.drawable.ic_download_arrow), contentDescription = null, tint = tint, modifier = Modifier.fillMaxSize().acts(falls, shift = DpOffset(0.dp, 3.dp)))
+        Icon(painterResource(R.drawable.ic_download_line), contentDescription = null, tint = tint, modifier = Modifier.fillMaxSize())
+    }
 }
 
 /**
@@ -471,9 +485,11 @@ private fun DownloadButton(it: Item, sourceId: String?, modifier: Modifier, wide
     val e = downloads.entry(it.id)
     if (e == null && !isDownloadable(it)) return
     var starting by remember { mutableStateOf(false) }
+    val falls = rememberActing()
     val start = {
         if (!starting) {
             starting = true
+            falls.go()
             app.viewModelScopeLaunch {
                 val why = downloads.start(jf, it, sourceId)
                 starting = false
@@ -491,6 +507,7 @@ private fun DownloadButton(it: Item, sourceId: String?, modifier: Modifier, wide
         },
         { if (e == null || e.state == DownloadState.Failed) start() else nav.go(Routes.DOWNLOADS) },
         modifier, round = true, wide = wide, on = if (e?.done == true) true else null, iconSize = 18.dp,
+        sign = if (e?.done == true) null else { tint, m -> DownloadSign(falls, tint, m) },
         over = if (e != null && !e.done && e.state != DownloadState.Failed) ({ DownloadRing(e.fraction) }) else null,
     )
 }

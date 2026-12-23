@@ -87,7 +87,9 @@ export default function SettingsPanel({
 
 /**
  * The sheet is as tall as what's in it, and stands on its foot: when that changes (it opens, another tab), its top
- * edge goes there and uncovers what's in it, which stays where it is. `onTall` is told how tall it's going to be.
+ * edge goes there and uncovers what's in it, which stays where it is. `onTall` is told how tall it's going to be:
+ * the subtitles go up a moment before the edge does, and down a moment after it (PlayerOverlay.tsx), so it never
+ * runs over them.
  */
 function useGrow(ref: RefObject<HTMLDivElement | null>, place: number, onTall: (px: number) => void) {
   const told = useRef(onTall);
@@ -104,9 +106,11 @@ function useGrow(ref: RefObject<HTMLDivElement | null>, place: number, onTall: (
     told.current(tall);
     // Where mpv draws the glass it can't follow an edge frame for frame.
     if (reducedMotion() || sheet.closest('.glass-on')) return;
-    const from = before.current ?? foot.offsetHeight + 6;
+    // Beside the picture it comes in from its side (overlay.css).
+    const beside = getComputedStyle(sheet).justifySelf === 'end';
+    const from = before.current ?? (beside ? tall : foot.offsetHeight + 6);
     if (from === tall) return;
-    const how = { duration: motionToken('--t-slow'), easing: motionToken('--ease-out') };
+    const how = { duration: motionToken('--t-slow'), easing: motionToken('--ease-out'), delay: tall > from ? motionToken('--t-gap') : 0, fill: 'backwards' as const };
     const moves = [
       sheet.animate([{ height: `${from}px` }, { height: `${tall}px` }], how),
       body.animate([{ flex: 'none', height: `${inside}px` }, { flex: 'none', height: `${inside}px` }], how),
@@ -141,7 +145,7 @@ function Subtitles({ s, onFont }: { s: OverlayState; onFont: () => void }) {
         <TrackList label="Subtitle track" tracks={s.tracks.filter((t) => t.type === 'sub')} offOption onPick={(id) => cmd({ type: 'sid', id })} />
         <Section title="Position and Timing" onReset={resets(s, 'sub-pos', 'sub-delay')}>
           <SliderRow label="Position" min={50} max={100} step={1} value={p['sub-pos']} text={(v) => (v >= 100 ? 'Bottom' : `${Math.round(100 - v)}% up`)} onChange={(v) => set('sub-pos', v)} onReset={() => reset('sub-pos')} />
-          <Stepper label="Delay" value={p['sub-delay']} step={0.1} text={(v) => `${v > 0 ? '+' : ''}${v.toFixed(1)} s`} onChange={(v) => set('sub-delay', v)} />
+          <Stepper label="Delay" value={p['sub-delay']} step={0.1} text={(v) => (v === 0 ? '0 s' : `${v > 0 ? '+' : ''}${v.toFixed(1)} s`)} onChange={(v) => set('sub-delay', v)} />
         </Section>
         {!hidden(s, 'sub-ass-override') && (
           <Section title="Styled Subtitles">

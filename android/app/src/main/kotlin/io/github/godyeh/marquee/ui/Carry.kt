@@ -40,6 +40,8 @@ import androidx.navigation.NavBackStackEntry
 import io.github.godyeh.marquee.core.Art
 import io.github.godyeh.marquee.ui.theme.MqMotion
 import io.github.godyeh.marquee.ui.theme.MqRadius
+import kotlin.math.abs
+import kotlin.math.hypot
 import kotlin.math.roundToInt
 
 /*
@@ -189,6 +191,7 @@ class Flight internal constructor(
     private val going: State<Float>,
     private val covering: State<Float>,
     private val words: State<Float>,
+    private val lines: List<State<Float>>,
     private val over: State<Float>,
     /** The picture's own corners at its place here. */
     private val rounded: Float,
@@ -202,8 +205,11 @@ class Flight internal constructor(
     /** How much of the card's own picture still shows over this page's. */
     val cover: Float get() = if (on) covering.value else 0f
 
-    /** The page's words and lists. */
-    val body: Float get() = if (on) words.value else 1f
+    /** How much of the page's line [n] is there, counted from the top: they follow the picture one after another, and go together. */
+    fun line(n: Int): Float = if (on) lines[n.coerceAtMost(LINES - 1)].value else 1f
+
+    /** Lines only rise on their way in. */
+    internal val comes: Boolean get() = on && !leaving()
 
     /** The picture itself, which only fades when its card isn't there any more, or over the banner, whose words it covers. */
     val alpha: Float
@@ -242,7 +248,7 @@ fun rememberFlight(corner: Dp = 0.dp): Flight {
     val carried = remember(screen) { screen?.let { carries.of(it.entry.id) } }
     if (screen == null) {
         val one = remember { mutableFloatStateOf(1f) }
-        return remember { Flight(carries, null, null, one, one, one, one, rounded) { false } }
+        return remember { Flight(carries, null, null, one, one, one, emptyList(), one, rounded) { false } }
     }
     val t = screen.transition
     val going = t.animateFloat({ MqMotion.moving() }, label = "artwork") { if (it == EnterExitState.Visible) 1f else 0f }
@@ -251,6 +257,13 @@ fun rememberFlight(corner: Dp = 0.dp): Flight {
         { if (targetState == EnterExitState.Visible) MqMotion.arriving(delay = 100) else MqMotion.fading(MqMotion.press) },
         label = "words",
     ) { if (it == EnterExitState.Visible) 1f else 0f }
+    val lines = List(LINES) { n ->
+        t.animateFloat(
+            // The first waits until a poster's own title has nearly gone.
+            { if (targetState == EnterExitState.Visible) MqMotion.arriving(delay = MqMotion.fast + n * LINE_GAP_MS) else MqMotion.fading(MqMotion.press) },
+            label = "line $n",
+        ) { if (it == EnterExitState.Visible) 1f else 0f }
+    }
     val over = t.animateFloat(
         { if (targetState == EnterExitState.Visible) MqMotion.fading(60) else MqMotion.fading(140, delay = BANNER_THERE_MS) },
         label = "over the banner",
@@ -263,8 +276,35 @@ fun rememberFlight(corner: Dp = 0.dp): Flight {
         }
         DisposableEffect(carried) { onDispose { if (carries.inAir === carried) carries.inAir = null } }
     }
-    return remember(screen, carried, rounded) { Flight(carries, screen.entry.id, carried, going, cover, words, over, rounded) { t.targetState == EnterExitState.PostExit } }
+    return remember(screen, carried, rounded) { Flight(carries, screen.entry.id, carried, going, cover, words, lines, over, rounded) { t.targetState == EnterExitState.PostExit } }
 }
+
+/** The lines that follow a picture: a head's five or so, and then all that's under it ([REST]). */
+private const val LINES = 7
+internal const val REST = LINES - 1
+private const val LINE_GAP_MS = 35
+
+/** One of the page's lines, [n] from the top: it rises into place after the picture and the lines over it. */
+fun Modifier.follows(f: Flight, n: Int): Modifier = if (f.carried == null) this else graphicsLayer {
+    val there = f.line(n)
+    alpha = there
+    translationY = if (f.comes) (1f - there) * 12.dp.toPx() else 0f
+}
+
+/**
+ * How far beside the straight way a picture is at [p] of it: what's carried goes on a slight arc, up first and
+ * then across, and back down the same way. [x] and [y] are how far it goes, [most] the furthest it strays (src/transition.ts).
+ */
+internal fun bend(x: Float, y: Float, p: Float, most: Float): Offset {
+    val far = hypot(x, y)
+    if (far < 1f) return Offset.Zero
+    // Square to the way, on its upper side; the closer to straight up or down, the less there is of it.
+    val k = 4 * p * (1 - p) * minOf(far * BEND, most) / far * (if (x < 0) -1 else 1) * minOf(1f, abs(x / far) * 2)
+    return Offset(k * y, -k * x)
+}
+
+private const val BEND = 0.09f
+private val BEND_MOST = 44.dp
 
 /** Lays the title page's picture out between its card and its place here. Its parent gives it that place's size. */
 fun Modifier.flies(f: Flight): Modifier = if (f.carried == null) this else layout { measurable, constraints ->
@@ -279,7 +319,8 @@ fun Modifier.flies(f: Flight): Modifier = if (f.carried == null) this else layou
         val now = measurable.measure(Constraints.fixed(lerp(from.width, w.toFloat(), p).roundToInt(), lerp(from.height, h.toFloat(), p).roundToInt()))
         layout(w, h) {
             val here = coordinates?.positionInRoot() ?: Offset.Zero
-            now.place(lerp(from.left - here.x, 0f, p).roundToInt(), lerp(from.top - here.y, 0f, p).roundToInt())
+            val aside = bend(here.x + w / 2f - from.center.x, here.y + h / 2f - from.center.y, p, BEND_MOST.toPx())
+            now.place((lerp(from.left - here.x, 0f, p) + aside.x).roundToInt(), (lerp(from.top - here.y, 0f, p) + aside.y).roundToInt())
         }
     }
 }.graphicsLayer {

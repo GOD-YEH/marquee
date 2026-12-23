@@ -18,6 +18,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateMapOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.withFrameMillis
 import androidx.compose.ui.Modifier
@@ -39,6 +40,7 @@ import androidx.compose.ui.unit.dp
 import io.github.godyeh.marquee.ui.theme.LocalReducedMotion
 import io.github.godyeh.marquee.ui.theme.MqColor
 import io.github.godyeh.marquee.ui.theme.MqMotion
+import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.delay
@@ -112,6 +114,16 @@ fun rememberSwap(key: Any?): State<Float> {
     return a.asState()
 }
 
+/** The size of a mark that has just been made while one looks at it: it springs up when [on] comes true for the same [key]. */
+@Composable
+fun rememberPop(key: Any, on: Boolean): State<Float> {
+    val still = LocalReducedMotion.current
+    val was = remember(key) { Holder(on) }
+    val size = remember(key, on) { Animatable(if (on && !was.value && !still) 0.4f else 1f).also { was.value = on } }
+    LaunchedEffect(size) { size.animateTo(1f, MqMotion.lively()) }
+    return size.asState()
+}
+
 /** What's on screen while its replacement loads (another filter, another season) steps back. */
 @Composable
 fun Modifier.waits(stale: Boolean): Modifier {
@@ -161,6 +173,42 @@ fun InteractionSource.collectIsHeldAsState(): State<Boolean> {
     return held
 }
 
+/**
+ * An icon that acts out what it does, once, when it's used ([go]): it goes the way it sends you and springs back.
+ * How far is said where it's drawn ([acts]). Nothing with reduced motion. The counterpart of `act` in src/motion.tsx.
+ */
+@Stable
+class Acting internal constructor(private val scope: CoroutineScope, private val still: Boolean) {
+    internal val way = Animatable(0f)
+
+    fun go() {
+        if (still) return
+        scope.launch {
+            way.animateTo(1f, MqMotion.arriving(ACT_MS))
+            way.animateTo(0f, MqMotion.lively())
+        }
+    }
+
+    private companion object {
+        const val ACT_MS = 124
+    }
+}
+
+@Composable
+fun rememberActing(): Acting {
+    val scope = rememberCoroutineScope()
+    val still = LocalReducedMotion.current
+    return remember(scope, still) { Acting(scope, still) }
+}
+
+/** Goes with [of]: round by [turn] degrees [about] a point of it, or over by [shift]. */
+fun Modifier.acts(of: Acting, turn: Float = 0f, about: TransformOrigin = TransformOrigin.Center, shift: DpOffset = DpOffset.Zero): Modifier = graphicsLayer {
+    transformOrigin = about
+    rotationZ = turn * of.way.value
+    translationX = shift.x.toPx() * of.way.value
+    translationY = shift.y.toPx() * of.way.value
+}
+
 /** Where the choices in a row are, for the highlight that glides from one to the next ([glides]). */
 @Stable
 class Choices {
@@ -172,13 +220,15 @@ fun Modifier.choice(choices: Choices, key: Any): Modifier = onPlaced { choices.s
 
 /**
  * Draws the highlight behind the [chosen] one of a row of [choices]: a capsule (or with corners of
- * [radius]) that glides from the old choice to the new one on a spring. Goes on the row itself, inside
+ * [radius]) that glides from the old choice to the new one. The edge in front leaves at once and the one behind
+ * follows, so it's longer on its way and closes up where it lands. Goes on the row itself, inside
  * anything that scrolls it. [inset] is how much lower than the choices it is, above and below.
  */
 @Composable
 fun Modifier.glides(choices: Choices, chosen: Any?, color: Color = MqColor.fill2, radius: Dp? = null, inset: Dp = 0.dp): Modifier {
     val reduced = LocalReducedMotion.current
-    val at = remember { Animatable(Rect.Zero, Rect.VectorConverter) }
+    val start = remember { Animatable(Offset.Zero, Offset.VectorConverter) }
+    val end = remember { Animatable(Offset.Zero, Offset.VectorConverter) }
     val alpha = remember { Animatable(0f) }
     val sits = remember { Holder<Any?>(null) }
     val gliding = remember { Holder(false) }
@@ -195,17 +245,21 @@ fun Modifier.glides(choices: Choices, chosen: Any?, color: Color = MqColor.fill2
         if (glide) {
             gliding.value = true
             launch { alpha.animateTo(1f, MqMotion.fading()) }
-            at.animateTo(spot, MqMotion.spring())
+            val on = spot.right > end.value.x || spot.bottom > end.value.y
+            val front = launch { if (on) end.animateTo(spot.bottomRight, MqMotion.lead()) else start.animateTo(spot.topLeft, MqMotion.lead()) }
+            if (on) start.animateTo(spot.topLeft, MqMotion.trail()) else end.animateTo(spot.bottomRight, MqMotion.trail())
+            front.join()
             gliding.value = false
         } else {
-            at.snapTo(spot)
+            start.snapTo(spot.topLeft)
+            end.snapTo(spot.bottomRight)
             alpha.snapTo(1f)
         }
     }
     return drawBehind {
         // The first time, it's drawn where the row has just been laid out, without waiting a frame.
         val first = sits.value == null && chosen != null
-        val r = if (first) choices.spots[chosen] ?: return@drawBehind else at.value
+        val r = if (first) choices.spots[chosen] ?: return@drawBehind else Rect(start.value, end.value)
         val a = if (first) 1f else alpha.value
         if (r.width > 0f && a > 0f) {
             val off = inset.toPx()
@@ -244,7 +298,7 @@ private const val DRIFT_GAP_MS = 120L
 /**
  * Something that floats over the rest comes and goes: it fades in as it moves [from] a little off its place
  * (and from [scale] to its size), and fades out where it is. [rememberLast] has what it says on its way out.
- * With [already], what's visible from the start makes no entrance.
+ * With [already], what's visible from the start makes no entrance. It waits [after] for what's leaving its place.
  * AnimatedVisibility would cut its shadow off until it's all there; here everything in it fades by itself.
  */
 @Composable
@@ -256,6 +310,7 @@ fun Floats(
     origin: TransformOrigin = TransformOrigin.Center,
     comes: Int = MqMotion.base,
     goes: Int = MqMotion.fast,
+    after: Int = 0,
     already: Boolean = false,
     content: @Composable () -> Unit,
 ) {
@@ -265,8 +320,8 @@ fun Floats(
     LaunchedEffect(visible) {
         if (visible) {
             if (there.value == 0f) placed.snapTo(0f)
-            launch { placed.animateTo(1f, MqMotion.arriving(comes)) }
-            there.animateTo(1f, MqMotion.arriving(comes))
+            launch { placed.animateTo(1f, MqMotion.arriving(comes, after)) }
+            there.animateTo(1f, MqMotion.arriving(comes, after))
         } else {
             there.animateTo(0f, MqMotion.fading(goes))
         }

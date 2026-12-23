@@ -1,4 +1,4 @@
-import { memo } from 'react';
+import { memo, useRef } from 'react';
 import { cardLines, itemLabel, progressPct, type Item } from '../api/jellyfin';
 import { useApp } from '../ctx';
 import { isMenuKey, useMenuPress } from '../press';
@@ -49,10 +49,13 @@ export function ArtMarks({ item, onPlay }: { item: Item; onPlay?: () => void }) 
   const pct = progressPct(item);
   const played = item.UserData?.Played;
   const left = item.UserData?.UnplayedItemCount;
+  // Watched while it's being looked at: then the tick springs up, rather than being there.
+  const before = useRef({ id: item.Id, played });
+  if (before.current.id !== item.Id) before.current = { id: item.Id, played };
   return (
     <>
       {played ? (
-        <span className="badge seen">
+        <span className={`badge seen ${before.current.played ? '' : 'now-on'}`}>
           <CheckIcon size={13} />
         </span>
       ) : (

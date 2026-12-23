@@ -130,14 +130,15 @@ input.switch:is(:hover, :focus) {
   position: absolute;
   top: 3px;
   left: 3px;
-  width: 20px;
+  right: 21px;
   height: 20px;
   border-radius: var(--r-full);
   background: #fff;
   box-shadow: 0 1px 3px rgba(0, 0, 0, 0.35);
+  /* Two edges, the front one first, as what glides (motion.css). */
   transition:
-    transform var(--t-spring) var(--spring),
-    width var(--t-fast) var(--ease-out);
+    left var(--t-spring) var(--lead),
+    right var(--t-spring) var(--trail);
 }
 .switch[aria-checked='true'],
 input.switch:checked,
@@ -145,14 +146,22 @@ input.switch:checked:is(:hover, :focus) {
   background-color: var(--accent);
 }
 .switch:is([aria-checked='true'], :checked)::after {
-  transform: translateX(18px);
+  left: 21px;
+  right: 3px;
+  transition-timing-function: var(--trail), var(--lead);
 }
 /* The knob leans the way it's about to go. */
 .switch:active::after {
-  width: 23px;
+  right: 18px;
 }
 .switch:is([aria-checked='true'], :checked):active::after {
-  transform: translateX(15px);
+  left: 18px;
+  right: 3px;
+}
+@media (prefers-reduced-motion: reduce) {
+  .switch::after {
+    transition: none;
+  }
 }
 
 /* Waiting for something. */

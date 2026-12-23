@@ -32,7 +32,7 @@ import Empty from '../components/Empty';
 import { downloadLine, formatBytes, fraction, isActive, isComing, isDownloadable, needsHelp } from '../../electron/downloadRules';
 import type { DownloadEntry, DownloadState } from '../../electron/types';
 import { findDownload, HAS_DOWNLOADS, HERE, mediaUrl, savedItem, useDownload, useDownloads } from '../downloads';
-import { useSwap } from '../motion';
+import { act, useSwap } from '../motion';
 import { isMenuKey, useMenuPress } from '../press';
 import { known, useCurrent } from '../titles';
 import { notify } from '../toast';
@@ -238,6 +238,9 @@ function Header({ item, waits: more }: { item: Saved; waits: boolean }) {
   );
 }
 
+/** The arrow of a download falls onto its line, 3 of the icon's 24 units under it. */
+const FALLS = { translate: '0 3px' };
+
 /**
  * Download (desktop app, STANDARDS §11): a round button beside Watched and Favorite. While it
  * downloads a ring fills around it; once done it's lit. Either way it opens Downloads.
@@ -258,7 +261,11 @@ function DownloadButton({ item: it, sourceId }: { item: Item; sourceId?: string 
   return (
     <button
       className={`btn glass round dl-btn ${e?.state === 'done' ? 'on' : ''}`}
-      onClick={!e || e.state === 'failed' ? start : () => place({ name: 'downloads' })}
+      onClick={(ev) => {
+        if (e && e.state !== 'failed') return place({ name: 'downloads' });
+        act(ev.currentTarget, FALLS, '.falls');
+        void start();
+      }}
       disabled={starting}
       title={label}
       aria-label={label}
@@ -316,7 +323,14 @@ function SeasonDownload({ episodes }: { episodes: Item[] }) {
     else notify(`Downloading ${episodesLabel(started)}`);
   };
   return (
-    <button className="btn glass sm" onClick={start} disabled={starting}>
+    <button
+      className="btn glass sm"
+      onClick={(e) => {
+        act(e.currentTarget, FALLS, '.falls');
+        void start();
+      }}
+      disabled={starting}
+    >
       <DownloadIcon size={16} /> Download Season
       <span className="btn-sub">{[episodesLabel(missing.length), size > 0 && formatBytes(size)].filter(Boolean).join(' · ')}</span>
     </button>

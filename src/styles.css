@@ -339,9 +339,17 @@ h2 {
   height: 100%;
   object-fit: cover;
 }
-/* The old picture stays until the new one covers it, so the page behind never shows through the change. */
+/* The old picture stays until the new one covers it, so the page behind never shows through the change. It draws in
+   by a pixel meanwhile, or the last fraction of one would show as a line along the new one's edge. */
 :root[data-art]::view-transition-old(art) {
-  animation: fade-out var(--t-press) linear var(--t-base) both;
+  animation:
+    draw-in var(--t-base) linear both,
+    fade-out var(--t-press) linear var(--t-base) both;
+}
+@keyframes draw-in {
+  to {
+    clip-path: inset(1px);
+  }
 }
 :root[data-art]::view-transition-new(art) {
   animation: fade-in var(--t-base) linear both;
@@ -363,8 +371,33 @@ h2 {
 ::view-transition-group(rows) {
   z-index: 2;
 }
+/* The new page's words follow the picture, a line at a time (src/transition.ts says for how long). They wait until a
+   poster's own title has nearly gone. */
 ::view-transition-new(body) {
-  animation: rise var(--t-slow) var(--ease-out) 0.14s both;
+  animation: none;
+}
+:root[data-lines] :is(.detail-head > *, .detail-body > :not(.detail-head), .person-head > :not(.person-photo)) {
+  animation: rise var(--t-slow) var(--ease-out) calc(var(--t-fast) + var(--nth, 0) * 0.035s) backwards;
+}
+:root[data-lines] :is(.detail-head, .person-head) {
+  & > :nth-child(2) {
+    --nth: 1;
+  }
+  & > :nth-child(3) {
+    --nth: 2;
+  }
+  & > :nth-child(4) {
+    --nth: 3;
+  }
+  & > :nth-child(5) {
+    --nth: 4;
+  }
+  & > :nth-child(n + 6) {
+    --nth: 5;
+  }
+}
+:root[data-lines] .detail-body > :not(.detail-head) {
+  --nth: 6;
 }
 /* What was written on the old one is gone before the new one's words are there. */
 :root[data-art]::view-transition-old(body),
@@ -957,7 +990,7 @@ h2 {
     color var(--t-fast) linear;
 }
 .icon-btn svg {
-  transition: transform var(--t-spring) var(--spring);
+  transition: transform var(--t-spring) var(--lively);
 }
 .icon-btn:active svg {
   transform: scale(0.86);
@@ -1088,13 +1121,30 @@ h2 {
 .btn.on.fav {
   color: var(--fav);
 }
-/* Just switched on: the icon pops. */
-.btn.pop svg {
-  animation: pop var(--t-spring) var(--spring);
+/* Just switched on: the heart beats, the tick is written. Off again, either just gives a little. */
+.btn.now-on.fav svg {
+  animation: pop var(--t-spring) var(--lively);
+}
+.btn.now-on.seen path {
+  stroke-dasharray: 1 2;
+  animation: write var(--t-slow) var(--ease-move);
+}
+.btn.now-off svg {
+  animation: give var(--t-spring) var(--spring);
 }
 @keyframes pop {
   from {
     transform: scale(0.4);
+  }
+}
+@keyframes give {
+  from {
+    transform: scale(0.8);
+  }
+}
+@keyframes write {
+  from {
+    stroke-dashoffset: 1;
   }
 }
 .btn.link {
@@ -1334,7 +1384,8 @@ div.picker {
     box-shadow: 0 14px 34px rgba(0, 0, 0, 0.5);
   }
 }
-/* Under the pointer or the keyboard's focus: Play and the actions, on a shade at the foot of the picture. */
+/* Under the pointer or the keyboard's focus: Play and the actions, on a shade at the foot of the picture. The
+   shade is there first, then one button after the other. */
 .card-hover {
   position: absolute;
   inset: 0;
@@ -1353,8 +1404,10 @@ div.picker {
   display: grid;
   place-items: center;
   border-radius: 50%;
+  scale: 0.7;
   transition:
     transform var(--t-spring) var(--spring),
+    scale var(--t-base) linear,
     background var(--t-fast) linear;
 }
 .card-hover button:active {
@@ -1379,6 +1432,9 @@ div.picker {
 :is(.card, .episode):focus-visible .card-hover {
   opacity: 1;
 }
+:is(.card, .episode):focus-visible .card-hover button {
+  scale: 1;
+}
 /* The buttons are where the line of how far along was. */
 :is(.card, .episode):focus-visible .progress:has(~ .card-hover) {
   opacity: 0;
@@ -1386,6 +1442,16 @@ div.picker {
 @media (hover: hover) {
   :is(.card, .episode):hover .card-hover {
     opacity: 1;
+  }
+  :is(.card, .episode):hover .card-hover button {
+    scale: 1;
+    transition:
+      transform var(--t-spring) var(--spring),
+      scale var(--t-spring) var(--spring) var(--t-gap),
+      background var(--t-fast) linear;
+  }
+  :is(.card, .episode):hover .card-hover .card-more {
+    transition-delay: 0s, var(--t-press), 0s;
   }
   :is(.card, .episode):hover .progress:has(~ .card-hover) {
     opacity: 0;
@@ -1425,6 +1491,9 @@ div.picker {
 }
 .badge.seen {
   padding: 0;
+}
+.badge.now-on {
+  animation: pop var(--t-spring) var(--lively);
 }
 .progress {
   position: absolute;
@@ -1597,10 +1666,24 @@ div.picker {
   transform: scale(0.92);
   transition-duration: var(--t-press);
 }
+/* An arrow leans the way it takes you, as See All's does. */
+.row-arrow svg,
+.nav-back svg {
+  transition:
+    translate var(--t-base) var(--ease-out),
+    transform var(--t-spring) var(--lively);
+}
 @media (hover: hover) {
   .row-wrap:hover .row-arrow.on {
     opacity: 1;
     visibility: visible;
+  }
+  .row-arrow.right:hover svg {
+    translate: 2px 0;
+  }
+  .row-arrow.left:hover svg,
+  .nav-back:not(.none):hover svg {
+    translate: -2px 0;
   }
 }
 
@@ -2890,17 +2973,6 @@ input.switch:focus:not(:focus-visible) {
   gap: var(--sp-1);
   border-radius: var(--r-full);
 }
-/* --n tabs, --i the one you're in (TabBar.tsx). As wide as one button; moved a button and a gap at a time. */
-.tabbar-pill {
-  position: absolute;
-  inset: var(--inset) auto var(--inset) var(--inset);
-  width: calc((100% - 2 * var(--inset) - (var(--n) - 1) * var(--sp-1)) / var(--n));
-  border-radius: var(--r-full);
-  background: var(--fill-2);
-  transform: translateX(calc(var(--i) * (100% + var(--sp-1))));
-  transition: transform var(--t-spring) var(--spring);
-  pointer-events: none;
-}
 .tabbar button {
   position: relative;
   flex: 1 1 0;
@@ -2924,7 +2996,7 @@ input.switch:focus:not(:focus-visible) {
   white-space: nowrap;
 }
 .tabbar button svg {
-  transition: transform var(--t-spring) var(--spring);
+  transition: transform var(--t-spring) var(--lively);
 }
 .tabbar button:active svg {
   transform: scale(0.88);
@@ -3403,8 +3475,18 @@ input.switch:focus:not(:focus-visible) {
   .detail-pic,
   .login-glow,
   .login-card.shake,
-  .btn.pop svg {
+  .btn:is(.now-on, .now-off) :is(svg, path) {
     animation: none;
+  }
+  .badge.now-on {
+    animation: none;
+  }
+  .card-hover button {
+    scale: none !important;
+  }
+  .row-arrow svg,
+  .nav-back svg {
+    translate: none !important;
   }
   .btn,
   .chip,
@@ -3420,10 +3502,8 @@ input.switch:focus:not(:focus-visible) {
   .tabbar button svg {
     transform: none !important;
   }
-  .tabbar-pill,
   .hero-dots span,
-  .nav-back,
-  input.switch::after {
+  .nav-back {
     transition-property: opacity, background, color;
   }
   /* Between screens: one fades into the other. */

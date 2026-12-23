@@ -38,10 +38,10 @@ data class Frame(val width: Dp, val height: Dp, val edges: Edges = Edges(), val 
     val headTop = (if (phone && upright) 6.dp else edge) + edges.top
     val below = headTop + MqSize.ctlH
 
-    /** There's room in the top line for a note, between the title and the buttons. */
-    val roomy = !phone && width >= 720.dp
+    /** There's room in the top line for a note, between the title and the buttons. Under this the title has it all. */
+    val roomy = !phone && width >= 1024.dp
 
-    val barWidth = (width - 2 * (edge + max(edges.left, edges.right))).coerceIn(164.dp, 560.dp)
+    val barWidth = (width - 2 * (edge + max(edges.left, edges.right))).coerceIn(164.dp, 640.dp)
     val barBottom = edge + edges.bottom
 
     /** How far up from the window's bottom the bar reaches. */
@@ -58,20 +58,28 @@ data class Frame(val width: Dp, val height: Dp, val edges: Edges = Edges(), val 
     val promptEnd = edge + edges.right
     val promptBottom = barTop + if (phone) 8.dp else 16.dp
 
-    /** With room beside the bar the sheet goes there: it covers less of the picture. */
-    private val besideBar = width >= 1440.dp
-    val sheetWidth = if (upright) barWidth else min(360.dp * min(text, 1.3f), width - 2 * edge - edges.left - edges.right)
-    val sheetBottom = if (short || upright || besideBar) barBottom else barTop + 12.dp
+    /** The sheet stands on the bar and is as wide; held upright it has the bar's place, and on a phone's side it's beside the picture. */
+    val sheetWidth = if (short) min(360.dp * min(text, 1.3f), width - 2 * edge - edges.left - edges.right) else barWidth
+    val sheetBottom = if (short || upright) barBottom else barTop + 8.dp
 
-    /** One height for every tab, so they stay where they are. Upright it's what the [picture] leaves. */
-    fun sheetHeight(picture: Dp): Dp {
+    /** There's room in it for two columns side by side. */
+    val sheetWide = sheetWidth >= 580.dp * text
+
+    /**
+     * The sheet is as tall as what's in it, up to this: upright what the [picture] leaves, over the bar what leaves the
+     * top line and two lines of subtitles their room. Beside the picture it can have the whole height.
+     */
+    fun sheetMost(picture: Dp): Dp {
         val all = height - headTop - barBottom
         return when {
             short -> all
             upright -> min(620.dp, all - MqSize.ctlH - 16.dp - if (up(picture) > 0.dp) picture else height * 0.4f).coerceAtLeast(all * 0.5f)
-            else -> min(560.dp, all - MqSize.ctlH - 12.dp - if (besideBar) 0.dp else BAR)
+            else -> min(560.dp, all - BAR - MqSize.ctlH - 16.dp - height * 0.14f)
         }
     }
+
+    /** What the statistics have beside the sheet: nothing in a window under 1280, where they wait until it's closed. */
+    val roomBeside = if (width >= 1280.dp && !short && !upright) min(480.dp, (width - sheetWidth) / 2 - headStart - 12.dp) else 0.dp
 
     /** How far up a [picture] this high goes for the sheet: to right under the top line. */
     fun up(picture: Dp): Dp = if (upright) ((height - picture) / 2 - below - 8.dp).coerceAtLeast(0.dp) else 0.dp

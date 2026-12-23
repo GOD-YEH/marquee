@@ -1,4 +1,4 @@
-import { Fragment, useCallback, useEffect, useRef, useState } from 'react';
+import { Fragment, useCallback, useEffect, useLayoutEffect, useRef, useState, type CSSProperties } from 'react';
 import type { OverlayState } from '../../electron/types';
 import SettingsPanel, { type Tab } from './SettingsPanel';
 import Timeline, { type Scrub } from './Timeline';
@@ -24,7 +24,7 @@ import {
   SubtitlesIcon,
 } from '../components/Icons';
 import { useBackCloses } from '../back';
-import { useExit, useHeld } from '../motion';
+import { act, enter, useExit, useHeld } from '../motion';
 import { IN_PAGE_PLAYER, IS_MAC_APP, IS_WEB } from '../platform';
 import { actionFor, comboLabel, comboOf, FIXED_KEYS, HELD, playerKeys, type PlayerAction } from '../../electron/keys';
 import '../shared.css';
@@ -58,9 +58,9 @@ const ADD_UP_MS = 900;
 const WAIT_MS = 300;
 /** How long the parts that leave take to (overlay.css). */
 const LEAVE_MS = 160;
-/** How far into the bar's fade the subtitles come back down, and into the sheet's. */
+/** How far into the bar's fade the subtitles come back down, and into the sheet's or an offer's. */
 const LOWER_AFTER_MS = 240;
-const LOWER_AFTER_SHEET_MS = 120;
+const LOWER_TO_BAR_AFTER_MS = 120;
 
 /** A short note over the video. `side`: beside the finger that double-tapped there, else at the top. */
 interface Note {
@@ -106,6 +106,25 @@ export default function PlayerOverlay() {
     return window.marquee.overlay.onState(setS);
   }, []);
 
+  // The picture first, then the title, then the bar. The Mac keeps this page for the next video, which starts afresh.
+  const [opened, setOpened] = useState(0);
+  useEffect(
+    () =>
+      window.marquee.overlay.onOpened(() => {
+        setPanel(null);
+        setNote(null);
+        setOpened((n) => n + 1);
+      }),
+    [],
+  );
+  const here = !!s;
+  useLayoutEffect(() => {
+    if (!here) return;
+    const still = stateRef.current?.glass; // mpv's glass can't follow
+    enter(rootRef.current?.querySelector('.ov-head'), still ? 'none' : '0 -8px', 120);
+    enter(rootRef.current?.querySelector('.ov-dock'), still ? 'none' : '0 12px', 180);
+  }, [here, opened]);
+
   useGlassSync(rootRef, !!s && (!!s.glass || NATIVE_GLASS));
 
   const poke = useCallback(() => {
@@ -148,6 +167,7 @@ export default function PlayerOverlay() {
   const seekBy = useCallback(
     (by: number, side?: Note['side']) => {
       cmd({ type: 'seek-rel', by });
+      act(rootRef.current?.querySelector(by < 0 ? '.back10' : '.forward10'), { rotate: by < 0 ? '-50deg' : '50deg' }, '.turns');
       const k = seeks.current;
       const now = Date.now();
       k.total = now - k.at < ADD_UP_MS && Math.sign(k.total) === Math.sign(by) ? k.total + by : by;
@@ -335,7 +355,7 @@ export default function PlayerOverlay() {
   const [tall, setTall] = useState(0);
   const sheetTall = useRef(0);
   const onTall = useCallback((px: number) => setTall((sheetTall.current = px)), []);
-  const wasOver = useRef(false);
+  const stoodOn = useRef({ sheet: false, offer: false });
   useEffect(() => {
     const apply = () => {
       const bar = rootRef.current?.querySelector<HTMLElement>(overSheet ? '.sheet:not(.leaving)' : '.bar');
@@ -356,9 +376,10 @@ export default function PlayerOverlay() {
         top: visible && head ? of(restsAt(head).top + head.offsetHeight + 8) : 0,
       });
     };
-    // Down again only once the bar, or the sheet, has almost faded, or they'd fall through it.
-    const after = !visible ? LOWER_AFTER_MS : wasOver.current && !overSheet ? LOWER_AFTER_SHEET_MS : 0;
-    wasOver.current = overSheet;
+    // Down again only once the bar, the sheet or the offer has almost faded, or they'd fall through it.
+    const { sheet, offer } = stoodOn.current;
+    const after = !visible ? LOWER_AFTER_MS : !overSheet && (sheet || (offer && !asking)) ? LOWER_TO_BAR_AFTER_MS : 0;
+    stoodOn.current = { sheet: overSheet, offer: !!asking };
     const wait = after ? window.setTimeout(apply, after) : undefined;
     if (!after) apply();
     window.addEventListener('resize', apply);
@@ -388,7 +409,7 @@ export default function PlayerOverlay() {
   const vol = s.muted ? 0 : Math.min(100, s.volume);
 
   const options = (
-    <button className={`ib ${panel && panel !== 'subtitles' ? 'on' : ''}`} onClick={() => openPanel(panel && panel !== 'subtitles' ? null : lastTab)} title="Audio & Video" aria-expanded={!!panel && panel !== 'subtitles'}>
+    <button className={`ib gear ${panel && panel !== 'subtitles' ? 'on' : ''}`} onClick={() => openPanel(panel && panel !== 'subtitles' ? null : lastTab)} title="Audio & Video" aria-expanded={!!panel && panel !== 'subtitles'}>
       <GearIcon size={ICON} />
     </button>
   );
@@ -545,22 +566,32 @@ export default function PlayerOverlay() {
                 )}
               </div>
               <div className="bar-center">
-                <button className="ib" onClick={() => cmd({ type: 'chapter', by: -1 })} title={hasChapters ? 'Previous Chapter' : 'Restart'}>
+                <button
+                  className="ib"
+                  onClick={(e) => {
+                    act(e.currentTarget, { translate: '-4px 0' });
+                    cmd({ type: 'chapter', by: -1 });
+                  }}
+                  title={hasChapters ? 'Previous Chapter' : 'Restart'}
+                >
                   <PreviousIcon size={ICON} />
                 </button>
-                <button className="ib" onClick={() => seekBy(-10)} title={tip('Back 10 s', 'back')}>
+                <button className="ib back10" onClick={() => seekBy(-10)} title={tip('Back 10 s', 'back')}>
                   <Back10Icon size={24} />
                 </button>
                 <button className="ib lg" onClick={() => cmd({ type: 'toggle-pause' })} title={tip(s.paused ? 'Play' : 'Pause', 'play-pause')}>
                   <Swap on={s.paused} a={<PauseIcon size={30} />} b={<PlayIcon size={30} />} />
                 </button>
-                <button className="ib" onClick={() => seekBy(10)} title={tip('Forward 10 s', 'forward')}>
+                <button className="ib forward10" onClick={() => seekBy(10)} title={tip('Forward 10 s', 'forward')}>
                   <Forward10Icon size={24} />
                 </button>
                 <button
                   className="ib"
                   disabled={!s.hasNext && !hasChapters}
-                  onClick={() => (s.hasNext ? cmd({ type: 'next' }) : cmd({ type: 'chapter', by: 1 }))}
+                  onClick={(e) => {
+                    act(e.currentTarget, { translate: '4px 0' });
+                    cmd(s.hasNext ? { type: 'next' } : { type: 'chapter', by: 1 });
+                  }}
                   title={s.hasNext ? tip('Next Episode', 'next') : 'Next Chapter'}
                 >
                   <NextIcon size={ICON} />
@@ -599,8 +630,13 @@ export default function PlayerOverlay() {
 
       {osd.shown && (
         <div key={osd.shown.side ?? 'top'} className={`g solid ov-osd ${osd.shown.side ?? ''} ${osd.leaving ? 'leaving' : ''}`} role="status">
-          {osd.shown.side && (osd.shown.side === 'left' ? <Back10Icon size={28} /> : <Forward10Icon size={28} />)}
-          <span key={osd.shown.id}>{osd.shown.text}</span>
+          {osd.shown.side && (
+            // A new one for every tap, so it turns each time.
+            <span key={osd.shown.id} className="osd-icon" style={{ '--turn': osd.shown.side === 'left' ? '-50deg' : '50deg' } as CSSProperties}>
+              {osd.shown.side === 'left' ? <Back10Icon size={28} /> : <Forward10Icon size={28} />}
+            </span>
+          )}
+          <span>{osd.shown.text}</span>
         </div>
       )}
     </div>

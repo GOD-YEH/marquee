@@ -131,6 +131,14 @@ const api = {
         ipcRenderer.off('overlay:key', fn);
       };
     },
+    /** macOS controls window: the player opened again. The page has been kept since the last time. */
+    onOpened: (cb: () => void) => {
+      const fn = () => cb();
+      ipcRenderer.on('overlay:opened', fn);
+      return () => {
+        ipcRenderer.off('overlay:opened', fn);
+      };
+    },
     /** macOS controls window: the window is on its way into full screen or out of it, by the green button or the menu. */
     onTurning: (cb: () => void) => {
       const fn = () => cb();

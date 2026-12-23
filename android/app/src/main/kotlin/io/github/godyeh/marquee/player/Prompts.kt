@@ -1,6 +1,8 @@
 package io.github.godyeh.marquee.player
 
+import android.os.Build
 import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.LinearEasing
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.tween
@@ -32,8 +34,8 @@ import androidx.compose.material3.LocalTextStyle
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.ReadOnlyComposable
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.ReadOnlyComposable
 import androidx.compose.runtime.State
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
@@ -41,8 +43,10 @@ import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
+import androidx.compose.runtime.withFrameNanos
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.blur
 import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
@@ -112,19 +116,29 @@ import kotlinx.coroutines.delay
 
 /**
  * The title's artwork, from Play until the video's first picture, which it fades into. [card] is the
- * picture a card showed a moment ago: it's in memory, so it stands in until the wide one has come.
+ * picture a card showed a moment ago: it's in memory, so it stands in until the wide one has come. Out of
+ * focus, because it has its title in it, and letters this large would flash by; where Android can't do that
+ * (before 12) it's black until then.
+ * As the player opens the artwork grows into it from 96 %, over black: a window that grew would show the
+ * page behind as a bright frame around it.
  */
 @Composable
 internal fun OpeningArt(backdrop: String?, card: String?, visible: Boolean, modifier: Modifier = Modifier) {
     val there by animateFloatAsState(if (visible) 1f else 0f, MqMotion.fading(MqMotion.slow), label = "artwork")
     val art = rememberLast(if (visible && (backdrop != null || card != null)) (backdrop to card) else null)
+    val reduced = LocalReducedMotion.current
+    val entered = remember { Animatable(if (reduced) 1f else 0.96f) }
+    LaunchedEffect(entered) {
+        // The window begins to fade in once it has drawn something.
+        repeat(2) { withFrameNanos { } }
+        entered.animateTo(1f, MqMotion.arriving())
+    }
     if (there == 0f || art == null) return
     var grown by remember(art.second) { mutableFloatStateOf(1f) }
-    val reduced = LocalReducedMotion.current
     if (!reduced) LaunchedEffect(art.second) { drift(1f, 1.05f, 14_000, MqMotion.easeOut) { grown = it } }
     Box(modifier.fillMaxSize().graphicsLayer { alpha = there }.background(Color.Black).clearAndSetSemantics {}) {
-        Box(Modifier.fillMaxSize().graphicsLayer { scaleX = grown; scaleY = grown }) {
-            SeenPicture(art.second?.let { Art(it) }, Modifier.fillMaxSize())
+        Box(Modifier.fillMaxSize().graphicsLayer { scaleX = grown * entered.value; scaleY = scaleX }) {
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) SeenPicture(art.second?.let { Art(it) }, Modifier.fillMaxSize().blur(48.dp))
             art.first?.let { url ->
                 val context = LocalPlatformContext.current
                 AsyncImage(remember(url, context) { pictureRequest(context, url, whole = true) }, null, contentScale = ContentScale.Crop, modifier = Modifier.fillMaxSize())
@@ -324,7 +338,8 @@ internal fun BoxScope.Notes(model: PlayerModel, frame: Frame, taken: Dp, aside: 
                     Modifier.solidGlass(MqShape.box, Over.note).padding(horizontal = 18.dp, vertical = 14.dp).semantics(mergeDescendants = true) { liveRegion = LiveRegionMode.Polite },
                     Arrangement.spacedBy(4.dp), Alignment.CenterHorizontally,
                 ) {
-                    Icon(painterResource(if (side < 0) R.drawable.ic_back_10 else R.drawable.ic_forward_10), contentDescription = null, tint = Over.text, modifier = Modifier.size(28.dp))
+                    // It turns for every tap.
+                    JumpSign(side, last?.id?.toInt() ?: 0, 28.dp, already = false)
                     Text(last?.text.orEmpty(), color = Over.text, fontSize = MqType.xs, fontWeight = FontWeight.SemiBold, style = Digits, maxLines = 1, softWrap = false)
                 }
             }
@@ -335,9 +350,9 @@ internal fun BoxScope.Notes(model: PlayerModel, frame: Frame, taken: Dp, aside: 
 private val SIDES = listOf(-1, 1)
 private const val NOTE_MS = 1_100L
 
-/** Facts about the playback under the top line, as a table: each is "Name: value". */
+/** Facts about the playback under the top line, as a table: each is "Name: value". [room] is how wide it can be there. */
 @Composable
-internal fun BoxScope.Statistics(facts: List<String>?, frame: Frame) {
+internal fun BoxScope.Statistics(facts: List<String>?, frame: Frame, room: Dp) {
     val lines = rememberLast(facts) ?: return
     val down = if (frame.short) 2.dp else 5.dp
     // Notes come first under a phone's top line.
@@ -352,7 +367,7 @@ internal fun BoxScope.Statistics(facts: List<String>?, frame: Frame) {
                     Text(if (at < 0) line else line.substring(at + 2), color = Over.text, style = look)
                 }
             },
-            Modifier.widthIn(max = 480.dp).solidGlass(MqShape.box, Over.note).padding(horizontal = if (frame.short) 16.dp else 20.dp, vertical = if (frame.short) 10.dp else 14.dp),
+            Modifier.widthIn(max = minOf(480.dp, room)).solidGlass(MqShape.box, Over.note).padding(horizontal = if (frame.short) 16.dp else 20.dp, vertical = if (frame.short) 10.dp else 14.dp),
         ) { cells, limits ->
             val names = cells.filterIndexed { i, _ -> i % 2 == 0 }.map { it.measure(Constraints()) }
             val left = names.maxOf { it.width } + 16.dp.roundToPx()

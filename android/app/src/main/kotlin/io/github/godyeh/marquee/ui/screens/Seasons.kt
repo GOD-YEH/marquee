@@ -118,32 +118,33 @@ internal fun rememberSeasons(show: Item, first: String?): SeasonsState {
     return SeasonsState(seasons, chosen, { picked = it }, load, mine ?: last[0]?.second?.takeIf { stale }, stale, come, dim)
 }
 
-internal fun LazyListScope.seasons(s: SeasonsState, quiet: Boolean) {
+/** [rest]: how what's under the page's head comes in with it. */
+internal fun LazyListScope.seasons(s: SeasonsState, quiet: Boolean, rest: Modifier) {
     val list = s.seasons.data
     val failed = s.seasons.error
     if (list == null) {
         item("seasons") {
-            if (failed == null) SkeletonSeasons()
-            else if (!quiet) Box(Modifier.padding(horizontal = LocalMqLayout.current.pad)) { ErrorBox("Couldn’t load the seasons", failed, s.seasons::reload) }
+            if (failed == null) Box(rest) { SkeletonSeasons() }
+            else if (!quiet) Box(rest.padding(horizontal = LocalMqLayout.current.pad)) { ErrorBox("Couldn’t load the seasons", failed, s.seasons::reload) }
         }
         return
     }
     if (s.chosen == null) {
-        item("seasons") { EmptyState("No episodes yet", text = "Episodes added to this show on the server show up here.") }
+        item("seasons") { Box(rest) { EmptyState("No episodes yet", text = "Episodes added to this show on the server show up here.") } }
         return
     }
     val episodes = s.episodes
-    item("seasons") { SeasonHead(list, s.chosen, s.choose) { if (episodes != null) SeasonDownload(episodes, s) } }
+    item("seasons") { Box(rest) { SeasonHead(list, s.chosen, s.choose) { if (episodes != null) SeasonDownload(episodes, s) } } }
     if (episodes == null) {
         item("episodes") {
             val e = s.load.error
-            if (e == null) Column(Modifier.padding(horizontal = LocalMqLayout.current.pad)) { SkeletonEpisodes() }
-            else if (!quiet) Box(Modifier.padding(horizontal = LocalMqLayout.current.pad)) { ErrorBox("Couldn’t load the episodes", e, s.load::reload) }
+            if (e == null) Column(rest.padding(horizontal = LocalMqLayout.current.pad)) { SkeletonEpisodes() }
+            else if (!quiet) Box(rest.padding(horizontal = LocalMqLayout.current.pad)) { ErrorBox("Couldn’t load the episodes", e, s.load::reload) }
         }
     } else {
-        if (episodes.isEmpty()) item("no episodes") { EmptyState("No episodes yet", text = "Episodes added to this season on the server show up here.") }
+        if (episodes.isEmpty()) item("no episodes") { Box(rest) { EmptyState("No episodes yet", text = "Episodes added to this season on the server show up here.") } }
         items(episodes, key = { "ep-" + it.id }, contentType = { "episode" }) { ep ->
-            Box(Modifier.arriving(s.come).graphicsLayer { alpha = s.dim.value }) { EpisodeRow(ep) }
+            Box(rest.arriving(s.come).graphicsLayer { alpha = s.dim.value }) { EpisodeRow(ep) }
         }
     }
     item("after seasons") { Spacer(Modifier.height(if (LocalMqLayout.current.compact) MqSpace.sp10 else MqSpace.sp12)) }

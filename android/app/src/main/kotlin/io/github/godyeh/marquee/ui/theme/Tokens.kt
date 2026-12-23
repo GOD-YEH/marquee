@@ -203,6 +203,15 @@ object MqMotion {
     /** Response 0.34 s, 3 % past the mark and back. */
     fun <T> spring(visibilityThreshold: T? = null): FiniteAnimationSpec<T> = springSpec(dampingRatio = 0.745f, stiffness = 341f, visibilityThreshold)
 
+    /** The front edge of what glides to another place: response 0.26 s, never past its mark. */
+    fun <T> lead(visibilityThreshold: T? = null): FiniteAnimationSpec<T> = springSpec(dampingRatio = 1f, stiffness = 584f, visibilityThreshold)
+
+    /** Its back edge, which follows: response 0.4 s, 3 % past the mark and back. */
+    fun <T> trail(visibilityThreshold: T? = null): FiniteAnimationSpec<T> = springSpec(dampingRatio = 0.745f, stiffness = 247f, visibilityThreshold)
+
+    /** Small icons, and nothing bigger: response 0.3 s, 16 % past the mark and back. */
+    fun <T> lively(visibilityThreshold: T? = null): FiniteAnimationSpec<T> = springSpec(dampingRatio = 0.5f, stiffness = 439f, visibilityThreshold)
+
     fun <T> arriving(ms: Int = slow, delay: Int = 0): FiniteAnimationSpec<T> = tween(ms, delay, easeOut)
     fun <T> leaving(ms: Int = fast): FiniteAnimationSpec<T> = tween(ms, 0, easeIn)
     fun <T> moving(ms: Int = slow, delay: Int = 0): FiniteAnimationSpec<T> = tween(ms, delay, easeMove)

@@ -1232,8 +1232,15 @@ class PlayerModel(app: Application) : AndroidViewModel(app) {
     private var burst = 0
     private var burstAt = 0L
 
+    /** Counts the jumps back and forward, for the arrows that turn with them: whichever way one was asked for. */
+    var jumpsBack by mutableIntStateOf(0)
+        private set
+    var jumpsOn by mutableIntStateOf(0)
+        private set
+
     /** Seeks one after another in the same direction add up in what's said: "Forward 30 s". */
     fun seekBy(seconds: Int, side: Int = 0) {
+        if (seconds < 0) jumpsBack++ else jumpsOn++
         val t = SystemClock.elapsedRealtime()
         burst = if (t - burstAt < BURST_MS && burst.sign == seconds.sign) burst + seconds else seconds
         burstAt = t

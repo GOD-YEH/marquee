@@ -37,6 +37,7 @@ import io.github.godyeh.marquee.core.formatDate
 import io.github.godyeh.marquee.ui.Flight
 import io.github.godyeh.marquee.ui.LocalApp
 import io.github.godyeh.marquee.ui.LocalJf
+import io.github.godyeh.marquee.ui.REST
 import io.github.godyeh.marquee.ui.Routes
 import io.github.godyeh.marquee.ui.arriving
 import io.github.godyeh.marquee.ui.components.Artwork
@@ -53,6 +54,7 @@ import io.github.godyeh.marquee.ui.components.gridColumns
 import io.github.godyeh.marquee.ui.components.gridGap
 import io.github.godyeh.marquee.ui.components.gridRowGap
 import io.github.godyeh.marquee.ui.flies
+import io.github.godyeh.marquee.ui.follows
 import io.github.godyeh.marquee.ui.rememberArrival
 import io.github.godyeh.marquee.ui.rememberFlight
 import io.github.godyeh.marquee.ui.rememberLoad
@@ -91,7 +93,7 @@ fun PersonScreen(id: String, title: String) {
     BoxWithConstraints(Modifier.fillMaxSize()) {
         val gap = gridGap()
         val titles = remember(credits.data) { credits.data.orEmpty().distinctBy { it.id } }
-        val words = Modifier.graphicsLayer { alpha = flight.body }
+        val rest = Modifier.follows(flight, REST)
         LazyVerticalGrid(
             columns = GridCells.Fixed(gridColumns(maxWidth - layout.pad * 2, layout.posterW, gap)),
             state = grid,
@@ -105,18 +107,18 @@ fun PersonScreen(id: String, title: String) {
             whole("section") {
                 Text(
                     "In Your Library", style = MaterialTheme.typography.headlineMedium, color = MqColor.text,
-                    modifier = words.padding(bottom = MqSpace.sp4).semantics { heading() },
+                    modifier = rest.padding(bottom = MqSpace.sp4).semantics { heading() },
                 )
             }
             if (credits.data == null) {
                 whole("waiting") {
                     val e = credits.error
-                    if (e != null) ErrorBox("Couldn’t load $title’s titles", e, credits::reload) else SkeletonGrid(words, rows = 2)
+                    if (e != null) ErrorBox("Couldn’t load $title’s titles", e, credits::reload) else SkeletonGrid(rest, rows = 2)
                 }
             } else if (titles.isEmpty()) {
                 whole("empty") { EmptyState("Not in your library", text = "None of the movies or shows with $title are in your library.") }
             }
-            items(titles, key = { it.id }, contentType = { "card" }) { ItemCard(it, words.fillMaxWidth().arriving(come).padding(bottom = gridRowGap())) }
+            items(titles, key = { it.id }, contentType = { "card" }) { ItemCard(it, rest.fillMaxWidth().arriving(come).padding(bottom = gridRowGap())) }
         }
     }
 }
@@ -127,7 +129,6 @@ private fun PersonHead(id: String, name: String, p: Item?, loading: Boolean, fli
     val jf = LocalJf.current
     val layout = LocalMqLayout.current
     val body = MaterialTheme.typography.bodyLarge.copy(lineHeight = 1.55.em)
-    val words = Modifier.graphicsLayer { alpha = flight.body }
     val more = @Composable { m: Modifier ->
         val overview = p?.overview
         when {
@@ -149,14 +150,14 @@ private fun PersonHead(id: String, name: String, p: Item?, loading: Boolean, fli
                     Spacer(Modifier.fillMaxSize().graphicsLayer { alpha = flight.progress }.artEdge(MqShape.art))
                 }
             }
-            Column(words.weight(1f)) {
+            Column(Modifier.weight(1f)) {
                 val style = MaterialTheme.typography.displayMedium
-                Text(name, style = if (layout.compact) style.copy(fontSize = MqType.phoneTitle) else style, color = MqColor.text, modifier = Modifier.semantics { heading() })
-                Text(p?.let(::life).orEmpty(), style = MaterialTheme.typography.bodyMedium, color = MqColor.muted, minLines = 1, modifier = Modifier.padding(top = MqSpace.sp1))
-                Box(Modifier.padding(top = if (layout.compact) MqSpace.sp3 else MqSpace.sp4).height(MqSize.ctlH)) { if (p != null) FavoriteButton(app.titles.current(p)) }
-                if (!layout.compact) more(Modifier.widthIn(max = 680.dp))
+                Text(name, style = if (layout.compact) style.copy(fontSize = MqType.phoneTitle) else style, color = MqColor.text, modifier = Modifier.follows(flight, 0).semantics { heading() })
+                Text(p?.let(::life).orEmpty(), style = MaterialTheme.typography.bodyMedium, color = MqColor.muted, minLines = 1, modifier = Modifier.follows(flight, 1).padding(top = MqSpace.sp1))
+                Box(Modifier.follows(flight, 2).padding(top = if (layout.compact) MqSpace.sp3 else MqSpace.sp4).height(MqSize.ctlH)) { if (p != null) FavoriteButton(app.titles.current(p)) }
+                if (!layout.compact) more(Modifier.follows(flight, 3).widthIn(max = 680.dp))
             }
         }
-        if (layout.compact) more(words)
+        if (layout.compact) more(Modifier.follows(flight, 3))
     }
 }

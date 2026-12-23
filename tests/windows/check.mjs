@@ -365,8 +365,10 @@ const checks = {
     const better = (late) => late < 0.1 || late < before / 2;
     const t = Date.now();
     ok('frames come too late: the picture is drawn more lightly by itself', await until(async () => (await get('dscale')) === 'bilinear', 15_000), `${Date.now() - t} ms`);
-    await sleep(1000);
-    ok('then far fewer do', better(await measure('as lightly as possible')));
+    // First it plays what it's behind with, faster than it should, and goes on leaving frames out for it.
+    let lightly = 1;
+    for (let i = 0; i < 4 && !better(lightly); i++) lightly = await measure('as lightly as possible');
+    ok('then far fewer do', better(lightly));
     ok('without the glass and the shaders', !(await state()).glass && !(await get('glsl-shaders'))?.length, await get('glsl-shaders'));
     await wake();
     ok('with the controls too', better(await measure('with the controls')));

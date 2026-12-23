@@ -63,7 +63,7 @@ export const ChevronsIcon = ({ size }: P) => (
 );
 export const CheckIcon = ({ size }: P) => (
   <svg {...base(size)} strokeWidth={3}>
-    <path d="M20 6 9 17l-5-5" />
+    <path pathLength={1} d="m4 12 5 5L20 6" />
   </svg>
 );
 export const HeartIcon = ({ size, filled }: P & { filled?: boolean }) => (
@@ -90,7 +90,8 @@ export const CloseIcon = ({ size }: P) => (
 /** An arrow down onto a line (Android's ic_download). */
 export const DownloadIcon = ({ size }: P) => (
   <svg {...base(size)}>
-    <path d="M12 3v12M7 10l5 5 5-5M5 21h14" />
+    <path className="falls" d="M12 3v12M7 10l5 5 5-5" />
+    <path d="M5 21h14" />
   </svg>
 );
 /** A tick over a line: saved on this computer (Android's ic_downloaded). */
@@ -195,26 +196,26 @@ export const NextIcon = ({ size = 20 }: P) => (
     <path d="M5 5.7v12.6a1 1 0 0 0 1.55.84l9.3-6.3a1 1 0 0 0 0-1.66l-9.3-6.3A1 1 0 0 0 5 5.7zM18.8 4.6a1.2 1.2 0 0 0-1.2 1.2v12.4a1.2 1.2 0 0 0 2.4 0V5.8a1.2 1.2 0 0 0-1.2-1.2z" />
   </svg>
 );
-/** A turn back with the seconds in it. */
+/** A turn back with the seconds in it. The arrow turns (overlay.css), the seconds stay upright. */
 export const Back10Icon = ({ size }: P) => (
   <svg {...base(size)}>
-    <path d="M3.4 13.2a8.6 8.6 0 1 0 8.6-8.6H8.6M11.4 1.8 8.6 4.6l2.8 2.8" />
+    <path className="turns" d="M3.4 13.2a8.6 8.6 0 1 0 8.6-8.6H8.6M11.4 1.8 8.6 4.6l2.8 2.8" />
     <path strokeWidth={1.7} d="M8.4 11.3l1.5-1v6.2M12.7 12.1a1.75 1.75 0 0 1 3.5 0v2.6a1.75 1.75 0 0 1-3.5 0z" />
   </svg>
 );
 export const Forward10Icon = ({ size }: P) => (
   <svg {...base(size)}>
-    <path d="M20.6 13.2A8.6 8.6 0 1 1 12 4.6h3.4M12.6 1.8l2.8 2.8-2.8 2.8" />
+    <path className="turns" d="M20.6 13.2A8.6 8.6 0 1 1 12 4.6h3.4M12.6 1.8l2.8 2.8-2.8 2.8" />
     <path strokeWidth={1.7} d="M8.4 11.3l1.5-1v6.2M12.7 12.1a1.75 1.75 0 0 1 3.5 0v2.6a1.75 1.75 0 0 1-3.5 0z" />
   </svg>
 );
-/** How loud: 0 is muted, 3 is loud. */
+/** How loud: 0 is muted, 3 is loud. The waves come and go one by one (overlay.css). */
 export const SpeakerIcon = ({ size, level }: P & { level: 0 | 1 | 2 | 3 }) => (
   <svg {...base(size)}>
     <path d="M11.3 5.3 7.5 8.6H4.6a1.2 1.2 0 0 0-1.2 1.2v4.4a1.2 1.2 0 0 0 1.2 1.2h2.9l3.8 3.3a.7.7 0 0 0 1.2-.5V5.8a.7.7 0 0 0-1.2-.5z" />
-    {level === 0 && <path d="m16 9.7 4.6 4.6M20.6 9.7 16 14.3" />}
-    {level > 1 && <path d="M15.7 9.3a3.8 3.8 0 0 1 0 5.4" />}
-    {level > 2 && <path d="M18.3 6.7a7.5 7.5 0 0 1 0 10.6" />}
+    <path className={level === 0 ? 'wave' : 'wave off'} d="m16 9.7 4.6 4.6M20.6 9.7 16 14.3" />
+    <path className={level > 1 ? 'wave' : 'wave off'} d="M15.7 9.3a3.8 3.8 0 0 1 0 5.4" />
+    <path className={level > 2 ? 'wave' : 'wave off'} d="M18.3 6.7a7.5 7.5 0 0 1 0 10.6" />
   </svg>
 );
 export const SubtitlesIcon = ({ size }: P) => (

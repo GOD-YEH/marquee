@@ -5,7 +5,7 @@ export const reducedMotion = () => typeof matchMedia === 'function' && matchMedi
 
 /** A length (in milliseconds) or a curve from motion.css, for animations started from here. */
 export function motionToken(name: `--t-${string}`): number;
-export function motionToken(name: `--ease-${string}`): string;
+export function motionToken(name: `--ease-${string}` | '--lively'): string;
 export function motionToken(name: string) {
   const v = getComputedStyle(document.documentElement).getPropertyValue(name).trim();
   return name.startsWith('--t-') ? parseFloat(v) * 1000 : v;
@@ -112,6 +112,34 @@ export function useRoom(ref: RefObject<HTMLElement | null>, what: string) {
   }, [ref, what]);
 }
 
+/**
+ * An icon acts out what it does: it goes the way it sends you (`to`, a turn or a few pixels) and springs back.
+ * `part` is the part of it that does, when not all of it.
+ */
+export function act(button: Element | null | undefined, to: { rotate: string } | { translate: string }, part = 'svg') {
+  const icon = button?.querySelector(part);
+  if (!icon?.animate || reducedMotion()) return;
+  const rest = 'rotate' in to ? { rotate: '0deg' } : { translate: '0 0' };
+  icon.animate(
+    [
+      { ...rest, easing: motionToken('--ease-out') },
+      { ...to, offset: 0.2, easing: motionToken('--lively') },
+      rest,
+    ] as Keyframe[],
+    { duration: motionToken('--t-slow') + motionToken('--t-base') },
+  );
+}
+
+/** Something that comes after what it belongs to: it fades in once that's nearly there (`after`, in milliseconds), and moves in from `from`. */
+export function enter(el: Element | null | undefined, from: string, after: number) {
+  el?.animate?.([{ opacity: 0, ...(reducedMotion() ? {} : { translate: from }) }, {}], {
+    duration: motionToken('--t-slow'),
+    delay: after,
+    easing: motionToken('--ease-out'),
+    fill: 'backwards',
+  });
+}
+
 /** Whether `on` has been true for `ms` now: for a spinner that shouldn't flash up over every short wait. */
 export function useHeld(on: boolean, ms: number) {
   const [held, setHeld] = useState(false);
@@ -125,8 +153,9 @@ export function useHeld(on: boolean, ms: number) {
 
 /**
  * One highlight for a row of choices (tabs, a segmented control) that glides to the chosen one,
- * rather than each choice drawing its own. Put it first in the row (position: relative); the chosen
- * child has the class "on". `on` is the choice, so it knows when to move.
+ * rather than each choice drawing its own, and stretches on the way (motion.css). Put it first in the
+ * row (position: relative); the chosen child has the class "on". `on` is the choice, so it knows when
+ * to move.
  */
 export function Glide({ on, className = '' }: { on: unknown; className?: string }) {
   const ref = useRef<HTMLSpanElement>(null);
@@ -143,10 +172,12 @@ export function Glide({ on, className = '' }: { on: unknown; className?: string 
         return;
       }
       if (!glide) pill.style.transition = 'none';
+      pill.classList.toggle('back', el.offsetLeft < pill.offsetLeft);
       pill.style.opacity = '1';
-      pill.style.width = `${el.offsetWidth}px`;
+      pill.style.left = `${el.offsetLeft}px`;
+      pill.style.right = `calc(100% - ${el.offsetLeft + el.offsetWidth}px)`;
+      pill.style.top = `${el.offsetTop}px`;
       pill.style.height = `${el.offsetHeight}px`;
-      pill.style.transform = `translate(${el.offsetLeft}px, ${el.offsetTop}px)`;
       if (!glide) {
         void pill.offsetWidth; // take effect before transitions come back
         pill.style.transition = '';

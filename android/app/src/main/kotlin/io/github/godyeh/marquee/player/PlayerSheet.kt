@@ -1,8 +1,11 @@
 package io.github.godyeh.marquee.player
 
 import androidx.compose.animation.AnimatedContent
+import androidx.compose.animation.SizeTransform
 import androidx.compose.animation.animateColorAsState
+import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.snap
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.animation.slideInHorizontally
@@ -21,7 +24,6 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ColumnScope
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxHeight
-import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
@@ -39,12 +41,16 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.Icon
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateMapOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
+import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -57,11 +63,12 @@ import androidx.compose.ui.graphics.BlendMode
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.CompositingStrategy
-import androidx.compose.ui.graphics.TransformOrigin
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.layout.layout
+import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.res.painterResource
@@ -82,6 +89,7 @@ import androidx.compose.ui.unit.DpOffset
 import androidx.compose.ui.unit.TextUnit
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.em
+import androidx.compose.ui.util.lerp
 import io.github.godyeh.marquee.R
 import io.github.godyeh.marquee.core.MediaStream
 import io.github.godyeh.marquee.core.PictureMode
@@ -105,6 +113,7 @@ import io.github.godyeh.marquee.ui.theme.MqColor
 import io.github.godyeh.marquee.ui.theme.MqMotion
 import io.github.godyeh.marquee.ui.theme.MqShape
 import io.github.godyeh.marquee.ui.theme.MqSize
+import io.github.godyeh.marquee.ui.theme.MqSpace
 import io.github.godyeh.marquee.ui.theme.MqType
 import io.github.godyeh.marquee.ui.theme.textScale
 import kotlin.math.abs
@@ -113,47 +122,55 @@ import kotlin.math.roundToInt
 enum class SheetTab(val label: String) { Subtitles("Subtitles"), Audio("Audio"), Video("Video") }
 
 /**
- * Subtitles, sound and picture (§8), the same sheet as the desktop's and the web's (src/overlay/SettingsPanel.tsx):
- * in the bar's place under the [picture] on a device held upright, beside it on a phone held sideways, and
- * over the bar's end on a tablet.
+ * Subtitles, sound and picture (§8), the same sheet as the desktop's and the web's (src/overlay/SettingsPanel.tsx).
+ * It stands on the bar, whose buttons open it: as wide as that, as tall as what's in it, and with its tabs at its
+ * foot, so they stay under the finger. On a device held upright it has the bar's place under the [picture], and
+ * on a phone held sideways it's beside it. [onTall] is told how tall it is, or is about to be.
  */
 @Composable
-internal fun BoxScope.PlayerSheet(model: PlayerModel, frame: Frame, picture: Dp) {
+internal fun BoxScope.PlayerSheet(model: PlayerModel, frame: Frame, picture: Dp, onTall: (Dp) -> Unit) {
     val tab = rememberLast(model.sheet) ?: SheetTab.Subtitles
+    val beside = frame.short
+    val still = LocalReducedMotion.current
     Floats(
         model.sheet != null,
-        if (frame.upright) Modifier.align(Alignment.BottomCenter).padding(bottom = frame.sheetBottom)
-        else Modifier.align(Alignment.BottomEnd).padding(end = frame.promptEnd, bottom = frame.sheetBottom),
-        // It grows out of the buttons that open it.
-        from = DpOffset(0.dp, 10.dp), scale = 0.96f,
-        origin = if (frame.upright) TransformOrigin(0.5f, 1f) else if (frame.short) TransformOrigin(1f, 0.5f) else TransformOrigin(0.2f, 1f),
+        if (beside) Modifier.align(Alignment.BottomEnd).padding(end = frame.promptEnd, bottom = frame.sheetBottom)
+        else Modifier.align(Alignment.BottomCenter).padding(bottom = frame.sheetBottom),
+        // Beside the picture it comes in from its side. On the bar it comes up from its foot. Either way a moment
+        // after the subtitles have begun to make room.
+        from = if (beside) DpOffset(28.dp, 0.dp) else DpOffset.Zero, comes = if (beside) MqMotion.slow else MqMotion.fast, after = MqMotion.gap,
     ) {
+        val risen = remember { Animatable(if (beside || still) 1f else 0f) }
+        LaunchedEffect(risen) { risen.animateTo(1f, MqMotion.arriving(delay = MqMotion.gap)) }
+        val density = LocalDensity.current
+        val pages = remember { mutableStateMapOf<SheetTab, Int>() }
+        pages[tab]?.let { px -> SideEffect { onTall(with(density) { px.toDp() } + FOOT) } }
         Column(
             Modifier
-                .size(frame.sheetWidth, frame.sheetHeight(picture))
+                .width(frame.sheetWidth)
+                .heightIn(max = frame.sheetMost(picture))
                 .solidGlass(MqShape.sheet, MqColor.glassOver, high = true)
                 .pokes(model)
                 // A tap on the glass isn't one on the picture.
-                .pointerInput(Unit) { detectTapGestures { } },
+                .pointerInput(Unit) { detectTapGestures { } }
+                .standsUp(FOOT + 6.dp) { risen.value },
         ) {
-            // 6 inside a corner of 28 leaves 22, a control's own.
-            Row(Modifier.fillMaxWidth().padding(start = 6.dp, top = 6.dp, end = 6.dp), Arrangement.spacedBy(6.dp)) {
-                Segmented("Settings for", SheetTab.entries.map { it to it.label }, tab, { model.openSheet(it) }, Modifier.weight(1f), stretch = true, size = MqType.sm)
-                PlayerButton(R.drawable.ic_close, "Close", { model.openSheet(null) }, Modifier.size(MqSize.ctlH), iconSize = 20.dp, rest = MqColor.fill)
-            }
-            val slide = with(LocalDensity.current) { if (LocalReducedMotion.current) 0 else 18.dp.roundToPx() }
+            val slide = with(density) { if (still) 0 else 18.dp.roundToPx() }
             AnimatedContent(
                 tab,
-                Modifier.weight(1f),
+                Modifier.weight(1f, fill = false),
                 transitionSpec = {
-                    // Each page comes in from its side, once the words of the one before are gone.
+                    // Each page comes in from its side, once the words of the one before are gone. The sheet's edge goes to
+                    // where the new one needs it and uncovers what's in it, which stays where it is. On its way up it
+                    // lets the subtitles go first.
                     val side = if (targetState.ordinal > initialState.ordinal) slide else -slide
                     (fadeIn(MqMotion.arriving(MqMotion.base, MqMotion.gap)) + slideInHorizontally(MqMotion.arriving(MqMotion.base, MqMotion.gap)) { side }) togetherWith
-                        fadeOut(MqMotion.fading(MqMotion.press)) using null
+                        fadeOut(MqMotion.fading(MqMotion.press)) using SizeTransform(clip = true) { from, to -> if (still) snap() else MqMotion.arriving(delay = if (to.height > from.height) MqMotion.gap else 0) }
                 },
+                contentAlignment = Alignment.BottomCenter,
                 label = "page",
             ) { page ->
-                Column(Modifier.fillMaxSize().softEnds(10.dp, 16.dp).verticalScroll(rememberScrollState()).padding(start = SIDE - OUT, end = SIDE - OUT, top = 10.dp, bottom = 16.dp)) {
+                Page(frame.sheetWide, Modifier.onSizeChanged { pages[page] = it.height }) {
                     when (page) {
                         SheetTab.Subtitles -> SubtitlesPage(model)
                         SheetTab.Audio -> AudioPage(model)
@@ -161,49 +178,94 @@ internal fun BoxScope.PlayerSheet(model: PlayerModel, frame: Frame, picture: Dp)
                     }
                 }
             }
+            // 6 inside a corner of 28 leaves 22, a control's own.
+            Row(Modifier.fillMaxWidth().padding(start = 6.dp, end = 6.dp, bottom = 6.dp), Arrangement.spacedBy(6.dp)) {
+                Segmented("Settings for", SheetTab.entries.map { it to it.label }, tab, { model.openSheet(it) }, Modifier.weight(1f), stretch = true, size = MqType.sm)
+                PlayerButton(R.drawable.ic_close, "Close", { model.openSheet(null) }, Modifier.size(MqSize.ctlH), iconSize = 20.dp, rest = MqColor.fill)
+            }
         }
     }
 }
+
+/** The tabs and the space under them. */
+private val FOOT = MqSize.ctlH + 6.dp
 
 /** From the sheet's edge to its words, and how much further out what you press in a list reaches. */
 private val SIDE = 20.dp
 private val OUT = 12.dp
 
-/** What scrolls out at the [top] and the [bottom] goes softly. */
-private fun Modifier.softEnds(top: Dp, bottom: Dp): Modifier =
+/** Stands on its foot: [part] of the way up from its [least] height it's cut off there, and what's in it stays where it is. */
+private fun Modifier.standsUp(least: Dp, part: () -> Float): Modifier = layout { m, c ->
+    val p = m.measure(c)
+    val height = lerp(least.roundToPx(), p.height, part()).coerceAtMost(p.height)
+    layout(p.width, height) { p.place(0, height - p.height) }
+}
+
+/** What scrolls out goes softly at both [ends]. */
+private fun Modifier.softEnds(ends: Dp): Modifier =
     graphicsLayer { compositingStrategy = CompositingStrategy.Offscreen }.drawWithContent {
         drawContent()
-        drawRect(
-            Brush.verticalGradient(0f to Color.Transparent, top.toPx() / size.height to Color.Black, 1f - bottom.toPx() / size.height to Color.Black, 1f to Color.Transparent),
-            blendMode = BlendMode.DstIn,
-        )
+        val soft = ends.toPx() / size.height
+        drawRect(Brush.verticalGradient(0f to Color.Transparent, soft to Color.Black, 1f - soft to Color.Black, 1f to Color.Transparent), blendMode = BlendMode.DstIn)
     }
 
 // ---- Pages
+
+/** What to choose from, and how it should be: two columns side by side where the sheet is [wide], else one under the other. */
+@Composable
+private fun Page(wide: Boolean, modifier: Modifier, content: @Composable () -> Unit) {
+    CompositionLocalProvider(LocalWide provides wide) {
+        Box(modifier.fillMaxWidth().softEnds(12.dp).verticalScroll(rememberScrollState()).padding(horizontal = SIDE - OUT, vertical = 12.dp)) { content() }
+    }
+}
+
+private val LocalWide = staticCompositionLocalOf { false }
+
+@Composable
+private fun Columns(first: @Composable ColumnScope.() -> Unit, second: @Composable ColumnScope.() -> Unit) {
+    if (LocalWide.current) {
+        // 36 from words to words, of which a row's own ends are 12 on either side.
+        Row(Modifier.fillMaxWidth(), Arrangement.spacedBy(36.dp - OUT * 2)) {
+            Column(Modifier.weight(1f), content = first)
+            Column(Modifier.weight(1f), content = second)
+        }
+    } else {
+        Column(Modifier.fillMaxWidth(), Arrangement.spacedBy(MqSpace.sp3)) {
+            Column(content = first)
+            Column(content = second)
+        }
+    }
+}
 
 @Composable
 private fun SubtitlesPage(model: PlayerModel) {
     val s = model.subtitleStyle
     val set = model::styleSubtitles
     val plain = SubtitleStyle()
-    TrackList(model.subtitleList, model.subtitleIndex, off = true) { model.setSubtitle(it) }
-    lookOf(model.subtitleList.firstOrNull { it.index == model.subtitleIndex })?.let { Hint(it) }
-    val text = s.copy(size = plain.size, bold = plain.bold, italic = plain.italic)
-    Section("Text", { set(text) }.takeIf { text != s }) {
-        SliderRow("Size", s.size.toFloat(), 50f..200f, 5f, { "${it.roundToInt()}%" }, { set(s.copy(size = it.roundToInt())) }, plain.size.toFloat())
-        SwitchRow("Bold", s.bold) { set(s.copy(bold = it)) }
-        SwitchRow("Italic", s.italic) { set(s.copy(italic = it)) }
-    }
-    val style = s.copy(color = plain.color, background = plain.background, outline = plain.outline, shadow = plain.shadow, position = plain.position)
-    Section("Style", { set(style) }.takeIf { style != s }) {
-        SettingRow("Color") { Swatches(s.color) { set(s.copy(color = it)) } }
-        SettingRow("Background") { Segmented("Background", SubtitleBackground.entries.map { it to it.name }, s.background, { set(s.copy(background = it)) }) }
-        SliderRow("Outline", s.outline, 0f..5f, 0.5f, ::offOr, { set(s.copy(outline = it)) }, plain.outline)
-        SliderRow("Shadow", s.shadow, 0f..4f, 0.5f, ::offOr, { set(s.copy(shadow = it)) }, plain.shadow)
-        SliderRow("Position", s.position.toFloat(), 50f..100f, 1f, { if (it >= 100f) "Bottom" else "${100 - it.roundToInt()}% up" }, { set(s.copy(position = it.roundToInt())) }, plain.position.toFloat())
-    }
-    Section("Timing", { model.delaySubtitles(0) }.takeIf { model.subtitleDelay != 0 }) {
-        SettingRow("Delay") { Stepper("delay", delayLabel(model.subtitleDelay)) { model.delaySubtitles(model.subtitleDelay + it) } }
+    Columns({
+        TrackList(model.subtitleList, model.subtitleIndex, off = true) { model.setSubtitle(it) }
+        lookOf(model.subtitleList.firstOrNull { it.index == model.subtitleIndex })?.let { Hint(it) }
+        val moved = s.position != plain.position || model.subtitleDelay != 0
+        Section("Position and Timing", { set(s.copy(position = plain.position)); model.delaySubtitles(0) }.takeIf { moved }) {
+            SliderRow("Position", s.position.toFloat(), 50f..100f, 1f, { if (it >= 100f) "Bottom" else "${100 - it.roundToInt()}% up" }, { set(s.copy(position = it.roundToInt())) }, plain.position.toFloat())
+            SettingRow("Delay") { Stepper("delay", delayLabel(model.subtitleDelay)) { model.delaySubtitles(model.subtitleDelay + it) } }
+        }
+    }) {
+        val text = s.copy(size = plain.size, bold = plain.bold, italic = plain.italic)
+        Section("Text", { set(text) }.takeIf { text != s }, first = true) {
+            SliderRow("Size", s.size.toFloat(), 50f..200f, 5f, { "${it.roundToInt()}%" }, { set(s.copy(size = it.roundToInt())) }, plain.size.toFloat())
+            Row(horizontalArrangement = Arrangement.spacedBy(MqSpace.sp8)) {
+                SwitchRow("Bold", s.bold, Modifier.weight(1f)) { set(s.copy(bold = it)) }
+                SwitchRow("Italic", s.italic, Modifier.weight(1f)) { set(s.copy(italic = it)) }
+            }
+        }
+        val style = s.copy(color = plain.color, background = plain.background, outline = plain.outline, shadow = plain.shadow)
+        Section("Style", { set(style) }.takeIf { style != s }) {
+            SettingRow("Color") { Swatches(s.color) { set(s.copy(color = it)) } }
+            SettingRow("Background") { Segmented("Background", SubtitleBackground.entries.map { it to it.name }, s.background, { set(s.copy(background = it)) }) }
+            SliderRow("Outline", s.outline, 0f..5f, 0.5f, ::offOr, { set(s.copy(outline = it)) }, plain.outline)
+            SliderRow("Shadow", s.shadow, 0f..4f, 0.5f, ::offOr, { set(s.copy(shadow = it)) }, plain.shadow)
+        }
     }
 }
 
@@ -222,9 +284,10 @@ private fun lookOf(s: MediaStream?): String? {
 }
 
 @Composable
-private fun AudioPage(model: PlayerModel) {
+private fun AudioPage(model: PlayerModel) = Columns({
     if (model.audioList.isEmpty()) Hint("This video has no sound") else TrackList(model.audioList, model.audioIndex, off = false) { model.setAudio(it) }
-    Section("Speed", { model.changeSpeed(1f) }.takeIf { model.speed != 1f }) {
+}) {
+    Section("Speed", { model.changeSpeed(1f) }.takeIf { model.speed != 1f }, first = true) {
         Segmented("Speed", SPEEDS, model.speed, { model.changeSpeed(it) }, Modifier.fillMaxWidth(), stretch = true)
     }
 }
@@ -232,28 +295,22 @@ private fun AudioPage(model: PlayerModel) {
 private val SPEEDS = listOf(0.5f to "0.5×", 0.75f to "0.75×", 1f to "1×", 1.25f to "1.25×", 1.5f to "1.5×", 2f to "2×")
 
 @Composable
-private fun VideoPage(model: PlayerModel) {
+private fun VideoPage(model: PlayerModel) = Columns({
     Section("Picture", { model.choosePictureMode(PictureMode.Standard) }.takeIf { model.pictureMode != PictureMode.Standard }, first = true) {
-        SettingRow("Mode") { Segmented("Picture mode", PictureMode.entries.map { it to it.label }, model.pictureMode, { model.choosePictureMode(it) }) }
+        Segmented("Picture mode", PictureMode.entries.map { it to it.label }, model.pictureMode, { model.choosePictureMode(it) }, Modifier.fillMaxWidth(), stretch = true)
     }
-    Hint(
-        when {
-            model.pictureModeBlocked -> "HDR video is shown as it is."
-            model.pictureMode == PictureMode.Vivid -> "Richer color."
-            model.pictureMode == PictureMode.Cinema -> "Deeper shadows and midtones, like a TV’s movie mode."
-            else -> "The video as it was made."
-        },
-    )
-    Section("Playback") { SwitchRow("Statistics", model.stats != null) { model.toggleStats() } }
+    // A finger can't rest on it to ask, as a pointer can.
+    if (model.pictureModeBlocked) Hint("HDR video is shown as it is.")
+}) {
+    Section("Playback", first = true) { SwitchRow("Statistics", model.stats != null) { model.toggleStats() } }
 }
 
 // ---- Building blocks
 
-/** [onReset] when there's something to reset. */
+/** A group of settings under a quiet heading. [first]: there's nothing over it. [onReset] when there's something to reset. */
 @Composable
 private fun Section(title: String, onReset: (() -> Unit)? = null, first: Boolean = false, content: @Composable ColumnScope.() -> Unit) {
-    if (!first) Box(Modifier.padding(start = OUT, end = OUT, top = 10.dp).fillMaxWidth().height(1.dp).background(MqColor.line))
-    Row(Modifier.fillMaxWidth().padding(start = OUT, top = if (first) 0.dp else 6.dp).heightIn(min = 32.dp), Arrangement.SpaceBetween, Alignment.CenterVertically) {
+    Row(Modifier.fillMaxWidth().padding(start = OUT, top = if (first) 0.dp else MqSpace.sp3).heightIn(min = 32.dp), Arrangement.SpaceBetween, Alignment.CenterVertically) {
         Text(title, color = Over.muted, fontSize = MqType.xs, fontWeight = FontWeight.SemiBold, modifier = Modifier.semantics { heading() })
         val reset = rememberLast(onReset)
         val there by animateFloatAsState(if (onReset != null) 1f else 0f, MqMotion.fading(), label = "reset")
@@ -297,11 +354,11 @@ private fun SettingRow(label: String, modifier: Modifier = Modifier, content: @C
 
 /** The whole line is what's tapped. */
 @Composable
-private fun SwitchRow(label: String, on: Boolean, onChange: (Boolean) -> Unit) {
+private fun SwitchRow(label: String, on: Boolean, modifier: Modifier = Modifier, onChange: (Boolean) -> Unit) {
     val source = remember { MutableInteractionSource() }
     val pressed by source.collectIsHeldAsState()
     val focused by source.collectIsFocusedAsState()
-    SettingRow(label, Modifier.toggleable(on, source, indication = null, role = Role.Switch, onValueChange = onChange)) {
+    SettingRow(label, modifier.toggleable(on, source, indication = null, role = Role.Switch, onValueChange = onChange)) {
         MqSwitch(on, pressed, Modifier.focusRing(focused, MqShape.full))
     }
 }
@@ -467,7 +524,7 @@ private fun TrackList(tracks: List<MediaStream>, chosen: Int?, off: Boolean, onP
         if (i > 3) scroll.scrollTo(with(density) { (MqSize.ctlH * (i - 2)).roundToPx() })
     }
     // A part of the next one shows there's more.
-    Column(Modifier.fillMaxWidth().heightIn(max = MqSize.ctlH * 5.6f).clip(RoundedCornerShape(MqSize.ctlH / 2)).verticalScroll(scroll).selectableGroup()) {
+    Column(Modifier.fillMaxWidth().heightIn(max = MqSize.ctlH * 4.6f).clip(RoundedCornerShape(MqSize.ctlH / 2)).verticalScroll(scroll).selectableGroup()) {
         if (off) TrackRow("Off", "", chosen == null || tracks.none { it.index == chosen }) { onPick(-1) }
         tracks.forEachIndexed { i, t ->
             val (main, extra) = trackName(t, i + 1)

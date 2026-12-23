@@ -66,12 +66,12 @@ private val MIN_FONT = 16.dp
  * [low] is where the picture ends in a window much taller than it, in px from the bottom: the lines stay
  * with it, also when it has moved [up]. [clear] is how far up from the bottom the controls or a prompt
  * reach, in px, and [under] how far down from the top the title does. The sheet beside the picture has
- * [taken] this much of the right side, so they move [aside].
+ * [taken] this much of the right side, so they're in the middle of the rest.
  * What moves is read only while placing the lines, so they aren't laid out again for every step of it.
  */
 @OptIn(UnstableApi::class)
 @Composable
-fun SubtitleLayer(cues: List<Cue>, style: SubtitleStyle, low: () -> Float, clear: () -> Float, under: () -> Float, up: () -> Dp, aside: () -> Dp, taken: Dp, small: Boolean, modifier: Modifier = Modifier) {
+fun SubtitleLayer(cues: List<Cue>, style: SubtitleStyle, low: () -> Float, clear: () -> Float, under: () -> Float, up: () -> Dp, taken: Dp, small: Boolean, modifier: Modifier = Modifier) {
     val lines = remember(cues) { linesOf(cues) }
     if (lines.isEmpty()) return
     BoxWithConstraints(modifier.fillMaxSize().clearAndSetSemantics {}) {
@@ -82,12 +82,12 @@ fun SubtitleLayer(cues: List<Cue>, style: SubtitleStyle, low: () -> Float, clear
         val margin = unit * MARGIN
         for ((spot, text) in lines) {
             val place = when (spot) {
-                SubtitleSpot.Top -> Modifier.align(Alignment.TopCenter).offset { IntOffset(-aside().roundToPx(), maxOf(margin.toPx() + low() - up().toPx(), under()).roundToInt()) }
-                SubtitleSpot.Middle -> Modifier.align(Alignment.Center).offset { IntOffset(-aside().roundToPx(), -up().roundToPx()) }
+                SubtitleSpot.Top -> Modifier.align(Alignment.TopCenter).offset { IntOffset(-taken.roundToPx() / 2, maxOf(margin.toPx() + low() - up().toPx(), under()).roundToInt()) }
+                SubtitleSpot.Middle -> Modifier.align(Alignment.Center).offset { IntOffset(-taken.roundToPx() / 2, -up().roundToPx()) }
                 SubtitleSpot.Bottom -> Modifier.align(Alignment.BottomCenter).offset {
                     // Up from the bottom by the Position setting, and further only as much as it takes to clear what's there.
                     val own = margin.toPx() + low() + (height.toPx() - 2 * low()) * (100 - style.position.coerceIn(0, 100)) / 100 + up().toPx()
-                    IntOffset(-aside().roundToPx(), -maxOf(own, clear()).roundToInt())
+                    IntOffset(-taken.roundToPx() / 2, -maxOf(own, clear()).roundToInt())
                 }
             }
             Lines(text, style, unit, (maxWidth - taken) * 0.9f, small, place)

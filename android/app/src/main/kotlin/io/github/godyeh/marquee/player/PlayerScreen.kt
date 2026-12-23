@@ -7,6 +7,7 @@ import android.view.ViewGroup
 import android.view.accessibility.AccessibilityManager
 import androidx.activity.compose.BackHandler
 import androidx.annotation.OptIn
+import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.animate
 import androidx.compose.animation.core.animateDpAsState
 import androidx.compose.animation.core.animateFloatAsState
@@ -128,39 +129,55 @@ fun PlayerScreen(model: PlayerModel, levels: Levels, inPip: Boolean, settled: Bo
         // dragged, and so does what's offered.
         val lines = animateFloatAsState(if (rememberHeld(scrubbing, 150)) 0f else 1f, MqMotion.fading(), label = "lines")
 
-        // Nothing covers the picture while something about it is chosen: held upright it goes up to the top line, with
-        // its lines, and the sheet has the rest. A picture that fills the window can't, so there the lines go over the sheet.
+        // Nothing covers the picture's words while something about them is chosen: they stand on the sheet's upper edge
+        // and go with it. Held upright the whole picture goes up to the top line, with its lines, and the sheet has the
+        // rest; one that fills the window can't.
         val picture = if (model.fit && model.shape > 0) minOf(maxHeight, maxWidth / model.shape) else maxHeight
-        val moving = if (LocalReducedMotion.current) snap<Dp>() else MqMotion.moving()
-        val up = animateDpAsState(if (open) frame.up(picture) else 0.dp, moving, label = "up")
-        val lift = subtitleLift(frame, dock, promptSize.value.takeIf { asking != null }, if (open && frame.upright) frame.sheetHeight(picture) else 0.dp)
+        val still = LocalReducedMotion.current
+        val moving = if (still) snap<Dp>() else MqMotion.moving()
+        // As the sheet's edge does, which pushes it; and back once that has let go.
+        val pushed = if (still) snap<Dp>() else MqMotion.arriving(delay = if (open) 0 else MqMotion.press)
+        var tall by remember { mutableStateOf(0.dp) }
+        val up = animateDpAsState(if (open) frame.up(picture) else 0.dp, pushed, label = "up")
+        val bar = dock && !(open && frame.sheetHidesBar)
+        val beside = open && frame.short
+        val lift = subtitleLift(frame, bar, promptSize.value.takeIf { asking != null }, if (open && !beside) tall else 0.dp, unseen = beside)
         // The ones at the top of the picture go under the title.
         val under = clearBy(if (controls) frame.below + 8.dp else 0.dp)
 
         Picture(model, zoom, lift, up, lines, hidden = hidePicture)
         // A phone held sideways: the sheet's share of the picture. The lines stay beside it, and so do the notes.
-        val taken = if (open && frame.short) frame.sheetWidth + 24.dp + edges.right else 0.dp
+        val taken = if (beside) frame.sheetWidth + 24.dp + edges.right else 0.dp
         val aside = animateDpAsState(taken / 2, moving, label = "aside")
+        // Lines that wrap differently there don't slide: they go, and come back where they belong.
+        val there = remember { Animatable(1f) }
+        var left by remember { mutableStateOf(taken) }
+        LaunchedEffect(taken) {
+            if (left != taken) there.animateTo(0f, MqMotion.fading(MqMotion.press))
+            left = taken
+            there.animateTo(1f, MqMotion.fading())
+        }
         // Far more black under the picture than a film's own bars (a window held upright): the lines stay
         // with the picture there, as the styled ones do, and don't go to the bottom of the window.
         val black = if (model.shape > 0) (maxHeight - maxWidth / model.shape) / 2 else 0.dp
         val low = with(LocalDensity.current) { if (black > maxHeight * TALL) black.toPx() else 0f }
-        SubtitleLayer(model.cues, model.subtitleStyle, { low * (1 - zoom.at) }, { lift.value }, { under.value }, { up.value }, { aside.value }, taken, small = bare, Modifier.graphicsLayer { alpha = lines.value })
+        SubtitleLayer(model.cues, model.subtitleStyle, { low * (1 - zoom.at) }, { lift.value }, { under.value }, { up.value }, left, small = bare, Modifier.graphicsLayer { alpha = lines.value * there.value })
         OpeningArt(model.backdrop, model.card, visible = !model.pictured && !closing)
         if (bare) return@BoxWithConstraints
 
         // Over the controls while they fade away, so a tap then is one on the picture.
         Touch(model, frame, levels, scrub, zoom, controls, Modifier.zIndex(if (controls) 0f else 1f).focusRequester(focus.picture).focusable())
-        Controls(model, frame, controls, dock && !(open && frame.sheetHidesBar), scrub, focus, onPip)
+        Controls(model, frame, controls, bar, scrub, focus, onPip)
         focus.Follow(controls, asking != null, model.sheet != null, model.error != null)
 
         Box(Modifier.fillMaxSize().zIndex(2f).onFocusChanged { focus.onOthers = it.hasFocus }) {
-            // The middle of the picture, wherever it is now.
-            val middle = Modifier.offset { IntOffset(-aside.value.roundToPx(), -up.value.roundToPx()) }
+            // The middle of the picture, wherever it is now, or of what the sheet leaves of it.
+            val over = animateDpAsState(if (!open || frame.short) 0.dp else if (frame.up(picture) > 0.dp) frame.up(picture) else (frame.sheetBottom + tall) / 2, pushed, label = "middle")
+            val middle = Modifier.offset { IntOffset(-aside.value.roundToPx(), -over.value.roundToPx()) }
             Waiting(busy && here && model.error == null, if (model.reconnecting) "Reconnecting…" else null, middle)
             Prompt(model, asking, frame, Modifier.graphicsLayer { alpha = lines.value }) { promptSize.value = it }
-            Statistics(model.stats.takeIf { here }, frame)
-            if (here) PlayerSheet(model, frame, picture)
+            Statistics(model.stats.takeIf { here && (!open || frame.roomBeside > 0.dp) }, frame, if (open) frame.roomBeside else Dp.Infinity)
+            if (here) PlayerSheet(model, frame, picture) { tall = it }
             Notes(model, frame, taken, aside, middle)
             PlayerError(model.error.takeIf { here }, onRetry = { model.retry() }, onClose = { model.stop() })
         }
@@ -252,8 +269,11 @@ internal fun Modifier.pokes(model: PlayerModel): Modifier = pointerInput(model) 
 
 @Composable
 private fun Controls(model: PlayerModel, frame: Frame, shown: Boolean, dock: Boolean, scrub: MutableState<Long?>, focus: PlayerFocus, onPip: (() -> Unit)?) {
+    // As it opens the title comes first, and the bar follows. It gives its place to the sheet quickly.
+    val opened = remember { booleanArrayOf(false) }
     val top = rememberEntrance(shown)
-    val low = rememberEntrance(dock)
+    val low = rememberEntrance(dock, if (opened[0]) 0 else MqMotion.gap, if (shown) MqMotion.fast else MqMotion.slow)
+    SideEffect { if (dock) opened[0] = true }
     if (top.gone && low.gone) return
     Box(Modifier.fillMaxSize().zIndex(0.5f).onFocusChanged { focus.onControls = it.hasFocus }) {
         if (!top.gone) {
@@ -326,9 +346,9 @@ private class Entrance(val alpha: State<Float>, val away: State<Float>, private 
 }
 
 @Composable
-private fun rememberEntrance(shown: Boolean): Entrance {
-    val alpha = animateFloatAsState(if (shown) 1f else 0f, if (shown) MqMotion.arriving(MqMotion.base) else MqMotion.fading(MqMotion.slow), label = "controls")
-    val away = animateFloatAsState(if (shown) 0f else 1f, if (shown) MqMotion.arriving() else MqMotion.leaving(MqMotion.slow), label = "place")
+private fun rememberEntrance(shown: Boolean, after: Int = 0, goes: Int = MqMotion.slow): Entrance {
+    val alpha = animateFloatAsState(if (shown) 1f else 0f, if (shown) MqMotion.arriving(MqMotion.base, after) else MqMotion.fading(goes), label = "controls")
+    val away = animateFloatAsState(if (shown) 0f else 1f, if (shown) MqMotion.arriving(delay = after) else MqMotion.leaving(goes), label = "place")
     return Entrance(alpha, away, shown)
 }
 
@@ -348,24 +368,32 @@ private fun Modifier.comes(e: Entrance, from: Dp): Modifier {
 /**
  * How far up from the bottom the subtitles have to be, in px: over the controls while they show, and
  * then over what's offered (Skip, Up Next, this large) too, where that reaches in to where the lines
- * are; or over the [sheet] in the bar's place, this high. With the controls gone there's room for them under it.
+ * are; or over the [sheet], this high. With the controls gone there's room for them under it.
  */
 @Composable
-private fun subtitleLift(frame: Frame, dock: Boolean, prompt: IntSize?, sheet: Dp): State<Float> {
+private fun subtitleLift(frame: Frame, dock: Boolean, prompt: IntSize?, sheet: Dp, unseen: Boolean): State<Float> {
     val offered = with(LocalDensity.current) {
         if (dock && prompt != null && frame.width - frame.promptEnd - prompt.width.toDp() < frame.width * 0.78f) frame.promptBottom + prompt.height.toDp() else 0.dp
     }
     val reach = maxOf(if (sheet > 0.dp) frame.sheetBottom + sheet else if (dock) frame.barTop else 0.dp, offered)
-    return clearBy(if (reach > 0.dp) reach + 12.dp else 0.dp)
+    return clearBy(if (reach > 0.dp) reach + 12.dp else 0.dp, rides = sheet > 0.dp, unseen)
 }
 
-/** So far in from the window's edge the lines are clear of what's there, in px. Back only once that has almost faded, or they'd pass through it. */
+/**
+ * So far in from the window's edge the lines are clear of what's there, in px. Back only once that has almost faded,
+ * or they'd pass through it; at once when it's still there and only gets smaller ([rides] on the sheet's edge), and
+ * in one step while they're [unseen], on their way beside it.
+ */
 @Composable
-private fun clearBy(reach: Dp): State<Float> {
+private fun clearBy(reach: Dp, rides: Boolean = false, unseen: Boolean = false): State<Float> {
     val to = with(LocalDensity.current) { reach.toPx() }
-    val after = if (to == 0f) MqMotion.base else 0
-    return animateFloatAsState(to, if (LocalReducedMotion.current) snap(after) else MqMotion.arriving(delay = after), label = "clear")
+    val last = remember { floatArrayOf(to) }
+    val after = remember(to) { (if (to == 0f) MqMotion.base else if (to < last[0] && !rides) BACK_AFTER_MS else 0).also { last[0] = to } }
+    return animateFloatAsState(to, if (unseen) snap(MqMotion.press) else if (LocalReducedMotion.current) snap(after) else MqMotion.arriving(delay = after), label = "clear")
 }
+
+/** How far into the fade of the sheet, or of an offer, the lines come back down to the bar. */
+private const val BACK_AFTER_MS = 120
 
 /**
  * ExoPlayer's picture, with the subtitles that aren't plain text over it: libass draws the styled

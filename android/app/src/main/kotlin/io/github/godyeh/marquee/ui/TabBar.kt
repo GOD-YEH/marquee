@@ -164,7 +164,7 @@ private fun TabItem(tab: Tab, size: TextUnit, selected: Boolean, onClick: () -> 
     val reduced = LocalReducedMotion.current
     val small by animateFloatAsState(
         if (pressed && !reduced) 0.88f else 1f,
-        if (pressed) MqMotion.arriving(MqMotion.press) else MqMotion.spring(),
+        if (pressed) MqMotion.arriving(MqMotion.press) else MqMotion.lively(),
         label = "tab press",
     )
     val tint by animateColorAsState(if (selected) MqColor.text else MqColor.muted, MqMotion.fading(), label = "tab tint")

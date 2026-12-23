@@ -69,6 +69,7 @@ import io.github.godyeh.marquee.ui.away
 import io.github.godyeh.marquee.ui.collectIsHeldAsState
 import io.github.godyeh.marquee.ui.makesRoom
 import io.github.godyeh.marquee.ui.rememberArtSpot
+import io.github.godyeh.marquee.ui.rememberPop
 import io.github.godyeh.marquee.ui.theme.LocalMqLayout
 import io.github.godyeh.marquee.ui.theme.LocalReducedMotion
 import io.github.godyeh.marquee.ui.theme.MqColor
@@ -89,9 +90,10 @@ fun ArtMarks(item: Item, modifier: Modifier = Modifier) {
         val left = item.userData?.unplayedItemCount ?: 0
         if (item.played || left > 0) {
             val height = 24.dp * textScale()
+            val pop = rememberPop(item.id, item.played)
             // Nearly opaque: a blur behind each of these would make long lists stutter.
             Box(
-                Modifier.align(Alignment.TopEnd).padding(MqSpace.sp2).height(height).widthIn(min = height).clip(MqShape.full).background(MqColor.badge).padding(horizontal = if (item.played) 0.dp else 7.dp),
+                Modifier.align(Alignment.TopEnd).padding(MqSpace.sp2).graphicsLayer { scaleX = pop.value; scaleY = pop.value }.height(height).widthIn(min = height).clip(MqShape.full).background(MqColor.badge).padding(horizontal = if (item.played) 0.dp else 7.dp),
                 contentAlignment = Alignment.Center,
             ) {
                 if (item.played) Icon(painterResource(R.drawable.ic_check), contentDescription = null, tint = Color.White, modifier = Modifier.size(14.dp * textScale()))
