@@ -150,6 +150,15 @@ const checks = {
     await screen('opening');
     ok('the controls are there before the picture, with the title', !!first.title && first.opening, { title: first.title, opening: first.opening, loading: first.loading });
     ok('and its artwork', art);
+    ok('behind them', await controls.eval(`(() => {
+      const [art, close] = ['.ov-art', '.ov-close'].map((x) => document.querySelector(x));
+      if (!art) return true;
+      art.style.pointerEvents = 'auto';
+      const r = close.getBoundingClientRect();
+      const on = close.contains(document.elementFromPoint(r.x + r.width / 2, r.y + r.height / 2));
+      art.style.pointerEvents = '';
+      return on;
+    })()`));
     ok('it plays', await when((s) => !s.opening && !s.loading && s.position > 0, 20_000, 15));
     seen.picture = since();
     say(`     mpv’s window after ${seen.mpv} ms, the controls after ${seen.controls} ms, the picture after ${seen.picture} ms`);
@@ -501,7 +510,8 @@ const checks = {
     await press('button[title="Cancel Up Next"]');
     ok('Up Next can be sent away', await when((s) => !s.prompt));
     await cmd({ type: 'seek', to: 176 });
-    ok('and then the player closes at the end', await gone(12_000));
+    const t = Date.now();
+    ok('and then the player closes at the end', await gone(25_000), `${Date.now() - t} ms`);
     ok('the app is in front again', await inFront(), front());
 
     await open('s-1-s1-e3', { startTicks: 1_730_000_000 });

@@ -124,6 +124,10 @@ html.overlay-mode body {
 .ov-art.on {
   opacity: 1;
 }
+/* On Windows it's among the controls themselves, and behind them. */
+.ov > .ov-art {
+  z-index: 0;
+}
 /* Here already: it comes with the player rather than after it. */
 .ov-art.had.on {
   transition: none;

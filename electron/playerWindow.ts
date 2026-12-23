@@ -32,8 +32,9 @@ export class PlayerWindows {
   private lastBounds = '';
   /** Keys pressed in mpv's window while the controls are still loading, until they can take them. */
   private early?: string[];
-  /** The controls have been drawn, so they can be shown. */
-  private drawn?: Promise<void>;
+  /** The controls have been drawn and take keys, so they can be shown. */
+  private ready?: Promise<unknown>;
+  private heard?: () => void;
 
   constructor(private preload: string, private appId: string, private loadRenderer: (w: BrowserWindow, hash: string) => void) {}
 
@@ -61,7 +62,7 @@ export class PlayerWindows {
     });
     this.overlay = overlay;
     this.early = [];
-    this.drawn = new Promise((done) => overlay.once('ready-to-show', () => done()));
+    this.ready = Promise.all([new Promise<void>((done) => overlay.once('ready-to-show', () => done())), new Promise<void>((done) => (this.heard = done))]);
     this.loadRenderer(overlay, 'overlay');
     overlay.on('closed', () => {
       if (this.overlay === overlay) this.overlay = undefined;
@@ -92,7 +93,7 @@ export class PlayerWindows {
     // Follow mpv's window (move / resize / fullscreen). Cheap: one Win32 call per tick.
     this.sync();
     this.syncTimer = setInterval(() => this.sync(), 16);
-    void this.drawn!
+    void this.ready!
       .then(() => Promise.race([repainted(overlay), sleep(250)]))
       .then(() => {
         if (this.overlay !== overlay || this.mpvHwnd !== hwnd) return;
@@ -136,6 +137,7 @@ export class PlayerWindows {
   listening() {
     const keys = this.early ?? [];
     this.early = undefined;
+    this.heard?.();
     for (const k of keys) this.send('overlay:key', k);
   }
 
@@ -147,6 +149,6 @@ export class PlayerWindows {
     if (isWindow(this.mpvHwnd)) hideWindow(this.mpvHwnd);
     this.mpvHwnd = 0;
     if (this.isOpen) this.overlay!.destroy();
-    this.overlay = this.early = this.drawn = undefined;
+    this.overlay = this.early = this.ready = this.heard = undefined;
   }
 }
