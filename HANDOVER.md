@@ -2,13 +2,13 @@
 
 Where Marquee stands right now, for whoever picks it up next: you, or a Claude Code session on the other computer. Work moves between a Mac and a Windows PC, and this file is how each side knows what the other did. Read it first; update it before you stop (see [Keeping this file current](#keeping-this-file-current)).
 
-**Last updated:** 2026-12-23, on the Mac. 0.7.0, a full pass over all four apps, is released and installed on the Mac. Next: the [Windows checks](#check-on-windows), which need the PC, then the next release in [Ideas for next](#ideas-for-next).
+**Last updated:** 2026-12-23, on the Mac. 0.7.0, a full pass over all four apps, is released and installed on the Mac. Next: the next release in [Ideas for next](#ideas-for-next), and the few [Windows checks](#check-on-windows) that need a real PC whenever there is one.
 
 ## Where things stand
 
 | App | Released | Tested |
 |---|---|---|
-| **Windows** (Electron + mpv) | v0.7.0: installer and portable exe | **Nothing has run on Windows since v0.2.0.** The screens and rules are the Mac's and the web's, tested there; mpv, its window and the installer are only type-checked and built. See [Check on Windows](#check-on-windows) |
+| **Windows** (Electron + mpv) | v0.7.0: installer and portable exe | On GitHub's Windows machine with the real mpv, real keys and a real mouse: about 120 scripted checks of the player, downloads, lost connections and quitting, the installer, and the released 0.6.2 updating itself (`tests/windows`). That machine has no graphics card and no sound, so **hardware decoding, HDR, real sound and how smooth the glass is still need a PC**. See [Check on Windows](#check-on-windows) |
 | **Mac** (Electron + the web player) | Not a download: built and installed from the repo with `npm run mac` | In a test copy on macOS 26 against the fake server: every screen, the player and its Liquid Glass, switching sound inside a file, styled subtitles in the Mac's own fonts, downloads through every kind of interruption (server gone, file replaced, quit, crash, drive pulled out), offline playing, quitting during a video, updating from 0.6.2 with its sign-in, settings and downloads |
 | **Web** | v0.7.0: `Marquee-Web-0.7.0.zip` | In Chromium against the fake server, at desktop size and as a phone upright and sideways: about 170 scripted checks of the pages and the player, thirteen kinds of file with picture and sound, lost connections. **Firefox and Safari have only been thought through, not run** |
 | **Android** | v0.7.0 (versionCode 10): APK and AAB, signed with Marquee's key | On the emulator (Android 17, phone and tablet sizes), debug and release builds against the fake server: every screen, gesture and key, formats the phone can't play, downloads through every kind of interruption, picture in picture, updating itself from 0.6.2 and on again. **Not on a real phone, and not on Android 13 or older** (no such system image on the Mac), where downloads run in a service of their own (`DownloadService.kt`) |
@@ -55,6 +55,18 @@ Things that cost time to find out.
 - `scrollbar-gutter: stable` keeps the bar's width even under `overflow: hidden`, and nothing is painted there: the player hides it while it covers the page.
 - A promise kept with `x ??= start()` is cleared with `.finally` on the outside, never inside `start`: it may finish before it's been kept.
 
+**mpv and Windows**
+
+- mpv fetches http with libcurl unless told not to: it tries five times without a pause and ignores `network-timeout`. With `curl-enabled=no` FFmpeg does it, and `reconnect…` and `network-timeout` work.
+- With `keep-open` a video that ends stays open. `eof-reached` turns true only once both picture and sound are at their end, and a lost connection looks just like the end: `onEnd` in `electron/playback.ts` compares the place with the length.
+- A property is only reported when it differs from what was last reported, looked at once per round of mpv's loop. A quick pause and play in between is never heard of, so `askPaused` asks.
+- When mpv ends by itself its pipe closes first, without a `shutdown` event, and the process is gone up to half a second later.
+- Every shader in `glsl-shaders` costs a copy of every frame, even when its `//!WHEN` leaves it out. On a slow computer only taking it off the list helps.
+- mpv draws subtitles after our shaders, so the glass can't blur them. The sheet is denser at its lower end for that.
+- Lines added at the end of `mpv.conf` land in its last profile. Put them at the top.
+- Windows hands the media keys to mpv's own media session as well as to the window in front.
+- PowerShell splits `-c.name=value` at the dot unless it's in quotes.
+
 **Browsers**
 
 - A browser plays the first sound track in a file it can decode, and leaves out the ones it can't without an error (AC-3, DTS, TrueHD: silence). `audioTracks`, to pick another, exists in the Mac app (the Blink feature `AudioVideoTracks`) and in Safari only.
@@ -84,41 +96,17 @@ Things that cost time to find out.
 
 ## Check on Windows
 
-Only the PC can confirm these. Delete a line once it's checked. Start with 1 to 4: if those hold, most of the rest will.
+`tests/windows` plays through the real app on GitHub's Windows machine for every pull request (see [Testing tricks](#testing-tricks)). What it can't tell, because that machine has no graphics card, no sound, no trackpad and no touch screen, needs a PC. Delete a line once it's checked.
 
-*Starting*
-
-1. **The app opens signed in**, from an installed 0.6.2 updating itself to 0.7.0, with its settings and downloads. If the window is blank, look at `serveApp` in `electron/main.ts`.
-2. **Playing.** A film opens at once with its artwork over mpv's window until the first picture, then plays; pause, seek, sound, subtitles and closing work, and Continue Watching has the new place a moment later. The fake server refuses old sign-in ways as Jellyfin 12 does: no `refused old sign-in method` in its log.
-3. **The controls over mpv:** the frosted glass is there after they've been hidden for a while and with the wider bar; they stay while the mouse rests on them; the spinner turns while loading; clicking a button leaves no ring around it, and Tab shows one.
-4. **Installer and icon** (`npm run dist`): the installer, Start menu, taskbar and the portable exe; the `notices` folder beside the app; the window buttons in line with the header, whose icons are new.
-
-*The player*
-
-5. Starting two videos quickly, and closing one while it loads: one player, never two, and nothing left running.
-6. Volume remembered between videos. Full screen kept into the next episode; Esc closes the sheet, then leaves full screen, then closes the player.
-7. **Quitting or closing the window during a video** saves the place (up to 2 s in the background). Opening Marquee again meanwhile starts it afresh. Installing an update during a video does both.
-8. Subtitles lift above the bar and the Up Next card only as far as needed, hide while the timeline is dragged, and come down after the bar starts to fade. Files added after the start (`sub-add`) are in the list.
-9. **Every kind of skip** (the fake server's Harbor Lights has all five), each as a button and by itself; the Up Next card with its countdown and Cancel; the last chapter; chapter jumps naming the chapter.
-10. A and S name the track they switch to, with Atmos, DTS-HD and SDH where they apply. Longer notes stay longer.
-11. **Custom keys** (Settings > Player Keys; mpv reads them from `userData/input.conf`): all the default ones, then a changed one. The mouse wheel, a double click, media keys.
-12. Try Again on the note after a video that couldn't be played (`/mock?junk=m-4&fail=/Videos/`).
-13. Pinching on a trackpad fills and fits the picture. On a touch screen, taps, drags and pinches over mpv.
-14. **Picture modes:** Vivid richer at once, Cinema darker in the midtones, Standard as before, the glass working in each; HDR titles (`m-1`, `m-3`) unchanged. No Mode row means mpv didn't load `marquee-colour.glsl`: set `MARQUEE_MPV_LOG` to a file and look for shader errors.
-
-*Downloads*
-
-15. A film and a season (`MOCK_REAL_SIZES=1 MOCK_DOWNLOAD_KBPS=300`): a folder for each title with its subtitles and artwork, names with `:` or `?` made safe, progress on the taskbar button, Show in Explorer, Change Folder….
-16. Playing one from the file (Statistics shows a path), with its subtitles, also with the server stopped; the next downloaded episode after it; Skip Intro without the server; the place sent once the server is back.
-17. Pause, Resume, Remove, also of the file that's playing. Quitting halfway and carrying on. A drive that's unplugged and comes back; a folder on a network share.
-
-*The rest*
-
-18. **The server goes away:** the app appears within about 4 seconds of starting, requests end after 30, and everything loads by itself once the server is back.
-19. Update checks: again 15 minutes after a failed one, in whole sentences, and no note at the bottom while Settings is open.
-20. The slim scroll bar beside full-width artwork, and its handle.
-21. Dropping a link or a file on the window does nothing.
-22. The handover reminder: in a Claude Code session on the repo folder, change a file and stop without touching this one. It should be asked for. Node must be on PATH.
+1. **Smoothness.** A 4K film with the controls and the sheet open, in full screen too. Started from a terminal, the app says "drawn more lightly" there when mpv can't keep up; on a normal graphics card it shouldn't.
+2. **Hardware decoding** (Statistics: "Decoded by") for H.264, HEVC and AV1, and **HDR titles** on an HDR screen and an ordinary one.
+3. **Sound:** Atmos, DTS and TrueHD through the speakers that are there, and a change of device while playing.
+4. **Picture modes:** Vivid richer at once, Cinema darker in the midtones, Standard as before, and HDR titles unchanged.
+5. **A screen at 125 % or 150 %**, two screens with different scaling, and the player moved from one to the other: the controls stay over the picture.
+6. **Fingers and trackpad:** taps, drags and pinches over the picture; a pinch on the trackpad fills and fits.
+7. **Downloads:** a drive that's unplugged and comes back, a folder on a network share, names with `:` or `?`, progress on the taskbar button, Show in Explorer.
+8. **Real media keys** on a keyboard or headset, also with Marquee in the background, and Windows' own media panel.
+9. The handover reminder: in a Claude Code session on the repo folder, change a file and stop without touching this one. It should be asked for. Node must be on PATH.
 
 ## Running it on Windows
 
@@ -148,6 +136,13 @@ npm run dev         # second terminal: the desktop app with hot reload
 - **A server that goes away:** put a small TCP relay in front of it (Node's `net`), and close it and its connections to cut the server off, or leave them open without passing anything on to make it hang.
 
 **Unit tests:** `npm test` bundles each `tests/*.test.ts` with esbuild and runs Node's test runner; `npm test -- names fetch` runs some. `tests/support/electron.ts` stands in for Electron, `tests/support/server.ts` is a small server that can break off halfway. Android's are in `android/core/src/test`.
+
+**Windows without a PC:** `tests/windows/check.mjs` starts the app with the real mpv against the fake server and works it with real keys and a real mouse; `tests/windows/update.mjs` installs the last release, lets it update itself to this version and uninstalls it. They run on GitHub (`.github/workflows/windows.yml`) for every pull request and every push to a `check/…` branch, about 5 and 8 minutes.
+
+- Each job leaves its report, the app's and mpv's logs and pictures of the screen for 7 days: `gh run download <run> --dir <folder>`.
+- One group on a PC: `node tests/windows/check.mjs player keys`, after `npm run fetch-mpv` and `npm run build`. It takes over the mouse and keyboard.
+- `MARQUEE_MPV_LOG=<file>` makes mpv write its own log.
+- `npm test -- playback` tests the engine anywhere, with a stand-in that answers as mpv does (`tests/support/mpv.mjs`).
 
 **The desktop app**
 

@@ -48,4 +48,6 @@ test('mpv’s names for them', () => {
   assert.match(conf, /^ESC script-message marquee-key "Escape"$/m);
   assert.doesNotMatch(conf, /^m script-message/m);
   assert.match(conf, /^KP_ENTER script-message marquee-key "Enter"$/m);
+  assert.match(conf, /^RIGHT repeatable script-message marquee-key "ArrowRight"$/m, 'goes on while it’s held');
+  assert.match(conf, /^SPACE script-message/m, 'counts once');
 });

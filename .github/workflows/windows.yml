@@ -3,6 +3,8 @@ name: Windows
 # Runs the real app with the real mpv on a Windows machine, against the fake server, with real keys and
 # mouse (tests/windows/check.mjs). Its pictures of the screen are in the run's "check-windows" files.
 on:
+  pull_request:
+    paths-ignore: ['android/**', '.github/workflows/android.yml']
   push:
     branches: ['check/**']
   workflow_dispatch:
@@ -18,7 +20,7 @@ jobs:
       fail-fast: false
       matrix:
         # Side by side, each on a machine of its own.
-        checks: ['player keys mouse', 'media', 'starting skipping', 'connection', 'offline pages quitting', 'drawing']
+        checks: ['player keys mouse', 'starting skipping', 'connection', 'offline pages quitting', 'drawing']
     steps:
       - uses: actions/checkout@v4
 

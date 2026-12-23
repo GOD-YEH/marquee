@@ -11,7 +11,7 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import {
-  appGone, closeWindow, controlsWindow, errors, front, key, line, mock, mouse, mpv, mpvWindows, OUT, page, pipes, PROFILE, screen, SERVER, sleep, startApp, startLine, startServer,
+  appGone, closeWindow, controlsWindow, errors, front, hold, key, line, mock, mouse, mpv, mpvWindows, OUT, page, pipes, PROFILE, screen, SERVER, sleep, startApp, startLine, startServer,
   stopAll, told, until, windows,
 } from './app.mjs';
 
@@ -72,7 +72,8 @@ async function close() {
 async function moving(ms = 900) {
   const a = (await state()).position;
   await sleep(ms);
-  return (await state()).position - a > ms / 3000;
+  // A machine without a graphics card can need a moment more, right after the start above all.
+  return until(async () => (await state()).position - a > ms / 3000, 3 * ms);
 }
 /** Where something in the controls is on the screen (its centre). */
 async function at(selector) {
@@ -229,10 +230,30 @@ const checks = {
     await screen('statistics');
     await key('i');
     ok('and hides them', await controls.until(`!document.querySelector('.ov-stats')`, 2000));
-    await key('MediaPlayPause');
-    ok('the keyboard’s Play key pauses', await when((s) => s.paused));
-    await key('MediaPlayPause');
-    ok('and goes on', await when((s) => !s.paused));
+    // Windows hands this key to mpv as well as to the controls, sometimes a little later.
+    const once = [];
+    for (const held of [30, 60, 120, 250, 30, 60, 120, 250]) {
+      const was = (await state()).paused;
+      await key('MediaPlayPause', held);
+      await sleep(700);
+      once.push((await state()).paused !== was);
+    }
+    ok('the keyboard’s Play key pauses and goes on, once for each press', once.every(Boolean), once);
+    ok('and the video plays', await when((s) => !s.paused));
+    const m = await mpv();
+    let pauses = 0;
+    await m.watch('pause', () => pauses++);
+    await sleep(200);
+    pauses = 0;
+    await hold('Space', 1200);
+    ok('holding Space down pauses once', (await when((s) => s.paused)) && pauses === 1, pauses);
+    await key('Space');
+    await when((s) => !s.paused);
+    const from = (await state()).position;
+    await hold('ArrowLeft', 900);
+    await sleep(500);
+    ok('holding an arrow keeps going', from - (await state()).position > 25, (await state()).position - from);
+    m.close();
     await key('f');
     ok('F goes full screen', await when((s) => s.fullscreen));
     await sleep(900);
@@ -270,66 +291,33 @@ const checks = {
       say(`     ${what}: ${late} of ${Math.round(frames)} frames late; processors ${Math.round((100 * (after[0] - cpu[0])) / (after[1] - cpu[1]))} % busy; drawing takes ${ms(passes.reduce((n, p) => n + p.avg, 0))} ms${passes.length ? ` (${passes.filter((p) => p.avg > 500_000).map((p) => `${p.desc} ${ms(p.avg)}`).join(', ')})` : ''}`);
       return late / frames;
     };
-    if ((await measure('as well as mpv can')) < 0.3) return say('     This computer keeps up, so there’s nothing more to see here.');
+    const before = await measure('as well as mpv can');
+    if (before < 0.3) return say('     This computer keeps up, so there’s nothing more to see here.');
+    // In a window Windows itself needs these processors to put the screen together, some machines' more than others'.
+    const better = (late) => late < 0.1 || late < before / 2;
     const t = Date.now();
     ok('frames come too late: the picture is drawn more lightly by itself', await until(async () => (await get('dscale')) === 'bilinear', 15_000), `${Date.now() - t} ms`);
     await sleep(1000);
-    ok('then it keeps up', (await measure('as lightly as possible')) < 0.1);
+    ok('then far fewer do', better(await measure('as lightly as possible')));
+    ok('without the glass and the shaders', !(await state()).glass && !(await get('glsl-shaders'))?.length, await get('glsl-shaders'));
     await wake();
-    ok('with the controls’ glass too', (await measure('with the controls')) < 0.1);
+    ok('with the controls too', better(await measure('with the controls')));
     await wake();
     await press('button[title="Audio & video"]');
     await sleep(600);
-    ok('and the sheet’s', (await measure('with the sheet')) < 0.1);
+    ok('and the sheet', better(await measure('with the sheet')));
     await screen('drawing-sheet');
     await key('Escape');
     await key('f');
     await sleep(4500);
-    ok('and in full screen', (await measure('in full screen')) < 0.1);
+    ok('in full screen it keeps up', (await measure('in full screen')) < 0.1);
     await wake();
     ok('with the controls there', (await measure('in full screen with the controls')) < 0.1);
-    for (const [k, v] of [['scale', 'lanczos'], ['dscale', 'hermite'], ['dither', 'fruit'], ['correct-downscaling', 'yes'], ['linear-downscaling', 'yes'], ['sigmoid-upscaling', 'yes']]) await m.command('set_property', k, v);
-    await sleep(1000);
-    await measure('in full screen, more lightly');
     m.close();
     await close();
     await open('m-3');
     m = await mpv();
     ok('the next video starts that way', (await get('dscale')) === 'bilinear');
-    m.close();
-    await close();
-  },
-
-  async media() {
-    // What a press of the keyboard's Play key does, by how long it's held: with the controls taking the
-    // key themselves, and leaving it to Windows, which hands it to mpv.
-    await open('m-2');
-    await sleep(1500);
-    const m = await mpv();
-    let from = 0;
-    let seen = [];
-    await m.watch('pause', (v) => seen.push(`${Date.now() - from} ${v ? 'paused' : 'plays'}`));
-    await controls.eval(`(window.keys = [], ['keydown', 'keyup'].forEach((n) => addEventListener(n, (e) => { if (e.key !== 'MediaPlayPause') return; window.keys.push([Date.now(), n]); if (window.leave) e.stopImmediatePropagation(); }, true)), true)`);
-    for (const leave of [false, true]) {
-      await controls.eval(`(window.leave = ${leave}, true)`);
-      const once = [];
-      for (const held of [30, 60, 120, 250, 30, 60, 120, 250]) {
-        const was = await m.get('pause');
-        seen = [];
-        from = Date.now();
-        await key('MediaPlayPause', held);
-        await sleep(900);
-        const now = await m.get('pause');
-        once.push(now !== was);
-        say(`     held ${held}: ${was ? 'paused' : 'playing'} → ${now ? 'paused' : 'playing'}; mpv: ${seen.join(', ') || 'nothing'}; page: ${(await controls.eval('window.keys.splice(0)')).map(([at, n]) => `${at - from} ${n}`).join(', ')}; shown ${(await state()).paused ? 'paused' : 'playing'}`);
-      }
-      ok(leave ? 'left to Windows, every press counts once' : 'taken by the controls, every press counts once', once.every(Boolean), once);
-    }
-    await m.command('set_property', 'pause', false);
-    const [ch, title] = [await m.get('chapter'), (await state()).title];
-    await key('MediaTrackNext');
-    await sleep(900);
-    say(`     the Next key: chapter ${ch} → ${await m.get('chapter')}; ${title} → ${(await state()).title}`);
     m.close();
     await close();
   },

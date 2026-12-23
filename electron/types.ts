@@ -343,7 +343,8 @@ export interface GlassLayout {
 }
 
 export type OverlayCommand =
-  | { type: 'toggle-pause' }
+  /** `mediaKey`: from the keyboard's Play key, which Windows hands to mpv as well. */
+  | { type: 'toggle-pause'; mediaKey?: boolean }
   | { type: 'seek'; to: number }
   | { type: 'seek-rel'; by: number }
   | { type: 'chapter'; by: 1 | -1 }

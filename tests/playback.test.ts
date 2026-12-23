@@ -330,6 +330,34 @@ describe('the Windows player', { skip: process.platform === 'win32', concurrency
     assert.deepEqual(server.reports.slice(1).map((r) => r.EventName), ['Pause', 'Unpause', 'Pause', 'Unpause']);
   });
 
+  test('a press of the keyboard’s Play key counts once, whoever Windows gives it to', async (t) => {
+    const server = await jellyfin(t);
+    const p = player(t, server);
+    await p.play('m');
+    const page = () => p.playback.command({ type: 'toggle-pause', mediaKey: true });
+    const windows = () => (p.playback as any).mpv.command('cycle', 'pause');
+    const all = () => new Promise((r) => setTimeout(r, 350));
+    let paused = false;
+    const said = async (how: string) => {
+      paused = !paused;
+      await all();
+      assert.equal(p.state.paused, paused, how);
+      assert.equal(await (p.playback as any).mpv.get('pause'), paused, how);
+    };
+    page();
+    await windows();
+    await said('the controls first, then mpv');
+    await windows();
+    await until(() => !p.state.paused);
+    page();
+    await said('mpv first, then the controls');
+    page();
+    await said('only the controls: another player has Windows’ ear');
+    await windows();
+    await said('only mpv: Marquee is in the background');
+    assert.deepEqual(server.reports.slice(1).map((r) => r.EventName), ['Pause', 'Unpause', 'Pause', 'Unpause']);
+  });
+
   test('the sound it starts with isn’t taken for the person’s choice; one picked is', async (t) => {
     const server = await jellyfin(t);
     const p = player(t, server);

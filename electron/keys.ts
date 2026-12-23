@@ -46,6 +46,9 @@ export const PLAYER_ACTIONS: readonly { id: PlayerAction; label: string; keys: r
   { id: 'close', label: 'Close the player', keys: ['Backspace', 'q'] },
 ];
 
+/** Actions that go on for as long as their key is held. The others count once for each press. */
+export const HELD: ReadonlySet<PlayerAction> = new Set<PlayerAction>(['back', 'forward', 'back-long', 'forward-long', 'volume-up', 'volume-down', 'sub-delay-less', 'sub-delay-more']);
+
 /** Keys that always do the same thing and can't be reassigned: Esc steps back out, media keys play. */
 export const FIXED_KEYS = ['Escape', 'MediaPlayPause'];
 
@@ -155,10 +158,13 @@ export function mpvKey(combo: string): string | null {
  */
 export function mpvInputConf(custom?: KeyMap): string {
   const lines = ['# Written by Marquee from Settings > Player Keys. Changes here are overwritten.'];
-  const combos = new Set([...Object.values(playerKeys(custom)).flat(), ...FIXED_KEYS]);
+  const keys = playerKeys(custom);
+  const combos = new Set([...Object.values(keys).flat(), ...FIXED_KEYS]);
   for (const combo of combos) {
     const k = mpvKey(combo);
-    if (k) lines.push(`${k} script-message marquee-key ${JSON.stringify(combo)}`);
+    // mpv takes a message once for each press unless told that it may repeat.
+    const held = HELD.has(actionFor(combo, keys)!) ? 'repeatable ' : '';
+    if (k) lines.push(`${k} ${held}script-message marquee-key ${JSON.stringify(combo)}`);
   }
   if (combos.has('Enter')) lines.push('KP_ENTER script-message marquee-key "Enter"');
   lines.push('MBTN_LEFT_DBL cycle fullscreen');

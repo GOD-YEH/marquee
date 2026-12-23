@@ -279,6 +279,7 @@ Same controls and behaviour on every client; only the engine differs (mpv on Win
 
 - They stay clear of the controls: while the bar shows they're above it, and above Skip and Up Next where those reach into the middle of the picture, only as far up as needed. They come down 240 ms after the bar starts to fade, so they never fall through it. While the timeline is dragged they step aside, since its preview is right where they are.
 - They stay with the picture: in a tall window they're drawn over it, not in the black below.
+- Behind the sheet they never run through its words. mpv draws them after the glass, so on Windows the sheet is denser at its lower end while subtitles are on.
 - Lines at the same time and place never overlap: they're stacked into one block (two languages from one file, for example), the larger text on top.
 - Styled ones (ASS, SSA) are drawn by libass everywhere, with their own colours, positions and fonts: those in the file first, then this device's (the web may not ask for them), then Marquee's stand-in. Letters no font has turn the track into plain subtitles rather than boxes. Size and delay apply to them; the other style settings don't, and the sheet says so.
 - The style (size, bold, italic, colour, background, outline, shadow, position) is one set of choices for every video.
@@ -309,7 +310,11 @@ Same controls and behaviour on every client; only the engine differs (mpv on Win
 
 **Up Next** comes up with credits that run to the end, else for the last 30 s: the next episode's picture and name, and a cross to stay with this one. With "Play the next episode when one ends" on it counts down to it. Skip and Up Next have one fixed place, 16 above where the bar sits at the right, whether or not the bar shows.
 
-**Progress** reports to Jellyfin on start, every 10 s, pause, seek and stop, so resume points match across clients. Quitting or closing the window during a video saves the place first (2 s at most).
+**Statistics** (I): one box under the title, a fact per line, the same lines and words in every player: how it plays, picture, size on screen, what decodes it, sound, what's loaded ahead, dropped frames, picture mode and upscaling. It stays for the next episode.
+
+**Slow graphics (Windows):** when more than a fifth of the frames come too late for three seconds, mpv draws more lightly (`marquee-lighter`, then `marquee-lightest` in `mpv.conf`) until Marquee quits. At the lightest our shaders are taken out, picture modes that are on excepted, and the controls use their plain material instead of glass.
+
+**Progress** reports to Jellyfin on start, every 10 s, pause, seek and stop, so resume points match across clients. A report the server doesn't answer is given up after 10 s, so the ones behind it get through. Quitting or closing the window during a video saves the place first (2 s at most).
 
 **Remembered:** volume, always; per-show audio and subtitle choices, for the show's other episodes; speed until the player closes.
 
@@ -360,6 +365,7 @@ One design in two languages: `electron/{downloads,downloadRules,fileFetch,saveFi
 
 Electron 45, React 18, TypeScript, Vite. On Windows mpv plays everything directly and the player UI is a transparent overlay window (tied to mpv's through Windows APIs); on the Mac the web version's in-page player plays (below). Custom title bar (macOS traffic lights at 20,25; Windows/Linux caption overlay 64 high). Window remembers position, size and maximised state. Release builds have no reload or devtools shortcuts.
 
+- **Windows player** (`electron/playback.ts`, `playerWindow.ts`, `win32.ts`): each player has an mpv of its own, let go when the video is closed. The controls' page loads while mpv starts, and goes over the picture once mpv's window is there. mpv's window has a dark title bar and Marquee's icon, and shares the app's taskbar button. The app is dark whatever the computer's own look, its menus, tooltips and dialogs too.
 - **Mac player controls on macOS 26 and later** (`electron/macControls.ts`, `electron/macGlass.ts`): the real Liquid Glass (NSGlassEffectView) sits in the main window over the video, and the controls are drawn in a transparent child window above it, the same size as the main window's content and moved with it. They can't share one window: since Electron 35 a window draws all its web pages into one layer at the bottom, so a native view anywhere in the window lands above every page. The controls window takes the keyboard but hands "main window" back to the video window (`makeMainWindow`), so the traffic lights keep their colour; its top 40 px let clicks through (`setIgnoreMouseEvents` with `forward`) to the traffic lights and the drag strip below. Menu commands that act on "the window" (Close Window, Minimize, Zoom, Toggle Full Screen) go to the main window when the controls are in front. Anything that touches the controls window checks it still exists: quitting closes it before the page stops sending.
 - **Permissions:** the page may use full screen and this computer's fonts (`local-fonts`, for styled subtitles) and nothing else (`limitPermissions` in `electron/main.ts`).
 - **Downloads:** the main process fetches, so it carries on while the page changes. The folder is Settings › Downloads, by default `Marquee` in the system's Movies (Mac) or Videos (Windows) folder; Change Folder… checks that it can be written to, and what's already downloaded stays where it is. Titles are named as a media library would name them ("Show - S1 E2 - Episode", "Movie (Year)", made safe for Windows). A folder on a drive that's been unplugged counts as away, not as gone, and is found again by itself. The Dock or taskbar icon shows progress, and the computer stays awake while a file comes down. The list is `downloads.json` in the app's data folder; one that can't be read is kept beside it as `.unreadable`.
@@ -393,8 +399,8 @@ Electron 45, React 18, TypeScript, Vite. On Windows mpv plays everything directl
 
 - TypeScript strict on desktop and web; Kotlin with explicit nullability on Android.
 - **Before every push:** `npm run typecheck`, `npm test`, `npx vite build`, `node scripts/build-electron.mjs` and `npm run web:build` pass (Android: `./gradlew lint test assembleDebug`).
-- **Tests:** rules that don't need a window (names, times, tracks, skipping, downloads, requests) have unit tests: `tests/*.test.ts` for what the desktop and web share, `android/core/src/test` for Android's counterparts. A rule that exists in both gets the same cases in both. What needs a screen is checked against the fake server (HANDOVER, Testing tricks).
-- **CI:** GitHub Actions runs these checks on pull requests and on pushes to main: `.github/workflows/ci.yml` for desktop and web, `.github/workflows/android.yml` for changes under `android/`.
+- **Tests:** rules that don't need a window (names, times, tracks, skipping, downloads, requests) have unit tests: `tests/*.test.ts` for what the desktop and web share, `android/core/src/test` for Android's counterparts. A rule that exists in both gets the same cases in both. What needs a screen is checked against the fake server (HANDOVER, Testing tricks); the Windows player and installer by `tests/windows`, on a real Windows machine.
+- **CI:** GitHub Actions runs these checks on pull requests and on pushes to main: `.github/workflows/ci.yml` for desktop and web, `.github/workflows/windows.yml` for the app on Windows, `.github/workflows/android.yml` for changes under `android/`.
 - The desktop page's content security policy (`vite.config.ts`) names Marquee's own schemes (`marquee-thumbs:`, `marquee-media:`) wherever they're used: `*` doesn't cover a custom scheme, and a missing one fails quietly ("Failed to fetch", or a video that won't load).
 - No raw colours or sizes outside token files. New async UI ships with its loading, empty and error states.
 - One shared API layer per client for Jellyfin; error objects carry `status` so 401 can route to sign-in.

@@ -9,7 +9,7 @@ import { I, Ico, Swap } from './icons';
 import { useBackCloses } from '../back';
 import { useExit, useHeld } from '../motion';
 import { IN_PAGE_PLAYER, IS_MAC_APP, IS_WEB } from '../platform';
-import { actionFor, comboLabel, comboOf, playerKeys, type PlayerAction } from '../../electron/keys';
+import { actionFor, comboLabel, comboOf, FIXED_KEYS, HELD, playerKeys, type PlayerAction } from '../../electron/keys';
 import '../motion.css';
 import './overlay.css';
 
@@ -181,18 +181,19 @@ export default function PlayerOverlay() {
     [flash, seekBy],
   );
 
-  /** Handles a key combo (electron/keys.ts). Returns whether it did something. */
+  /** Handles a key combo (electron/keys.ts). Returns whether it's one of the player's. `held`: it comes from a key that's still down. */
   const handleKey = useCallback(
-    (combo: string): boolean => {
+    (combo: string, held = false): boolean => {
       poke();
-      if (combo === 'MediaPlayPause') return (cmd({ type: 'toggle-pause' }), true);
+      const action = actionFor(combo, keysRef.current);
+      if (held && !(action && HELD.has(action))) return !!action || FIXED_KEYS.includes(combo);
+      if (combo === 'MediaPlayPause') return (cmd({ type: 'toggle-pause', mediaKey: true }), true);
       if (combo === 'Escape') {
         if (panelRef.current) setPanel(null);
         else if (stateRef.current?.fullscreen) cmd({ type: 'fullscreen' });
         else cmd({ type: 'stop' });
         return true;
       }
-      const action = actionFor(combo, keysRef.current);
       if (!action) return false;
       run(action);
       return true;
@@ -206,7 +207,7 @@ export default function PlayerOverlay() {
       const el = e.target as HTMLElement | null;
       if (el?.tagName === 'INPUT' && (el as HTMLInputElement).type !== 'range' && (el as HTMLInputElement).type !== 'checkbox') return;
       const combo = comboOf(e);
-      if (combo && handleKey(combo)) e.preventDefault();
+      if (combo && handleKey(combo, e.repeat)) e.preventDefault();
     };
     window.addEventListener('keydown', onKey);
     const off = window.marquee.overlay.onKey((k) => handleKey(k));

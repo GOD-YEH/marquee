@@ -39,6 +39,8 @@ A full pass over all four apps: every screen and the player reworked, one set of
 - **Styled subtitles (ASS)** move out of the way of the controls on the web and the Mac, and turn into plain ones when no font has their letters, instead of showing boxes.
 - **Updates look after themselves.** On Android a new version waits for Wi-Fi and then downloads by itself. A check that fails is tried again after 15 minutes instead of 6 hours, on Windows too.
 - **The Mac app stays open when you close its window**, as Mac apps do, and its menus have the usual commands.
+- **The Windows player suits the computer it's on.** When the graphics can't keep up, the picture is drawn more lightly by itself until Marquee quits, and at the lightest the controls use a plain dark material instead of glass. The glass and the picture modes cost nothing while they aren't on screen.
+- **The Windows player looks like part of Marquee:** a dark title bar, Marquee's icon, one button on the taskbar for the app and its player, dark tooltips and dialogs, and playback statistics in the same box as on the web instead of mpv's own text over the title.
 - **Everything reads better with large text** on Android, up to twice the usual size.
 
 ### Fixed
@@ -60,6 +62,17 @@ A full pass over all four apps: every screen and the player reworked, one set of
 - **Nothing plays after a show's last special.** It used to start the show again from its first episode.
 - **On Android,** Back stops the sound at once, the brightness gesture starts from the screen's own brightness, and a swipe in from the edge isn't taken for a tap.
 - **The video fills its window** on a Mac that always shows scroll bars, instead of leaving a strip at the side.
+
+*The player on Windows*
+
+- **A video started right after closing another one plays.** The old one ending used to take the new one with it.
+- **A connection that drops** no longer starts the next episode or closes the player. What's loaded plays on, and then the video goes on from the same place.
+- **The controls are there at once**, and what you press before the picture comes counts: pausing, moving through the video and every key.
+- **The keyboard's Play and Stop keys and the window's own close button** do what they say. Stop used to leave an empty window behind.
+- **A slow double click** goes full screen without leaving the video paused.
+- **The volume is remembered**, also after quitting.
+- **If mpv ends unexpectedly**, Marquee says so and saves your place, instead of the window just disappearing.
+- **Subtitles behind the settings sheet** no longer run through its words.
 
 *Downloads*
 

@@ -66,6 +66,9 @@ const PICTURE = '~~/shaders/marquee-colour.glsl';
 /** Too slow: this share of the frames came too late to be shown, this many checks in a row. */
 export const TOO_SLOW = { ms: 1_500, share: 0.2, times: 2 };
 
+/** How long mpv has to act on the keyboard's Play key before Marquee does. */
+const PLAY_KEY_MS = 250;
+
 const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
 
 export class Playback {
@@ -778,6 +781,7 @@ export class Playback {
         this.subLift = Math.max(0, Math.min(60, c.pct));
         return this.applySubPos();
       case 'toggle-pause':
+        if (c.mediaKey && this.ready) return void this.playKey();
         this.setPaused(!this.state.paused);
         if (this.ready) void this.tellPaused(mpv!, this.state.paused);
         return;
@@ -893,7 +897,23 @@ export class Playback {
   private async askPaused() {
     const { mpv, pauses } = this;
     const paused = await mpv!.get<boolean>('pause').catch(() => undefined);
-    if (paused !== undefined && this.mpv === mpv && this.pauses === pauses && this.ready) this.setPaused(paused);
+    if (paused === undefined || this.mpv !== mpv || this.pauses !== pauses || !this.ready || paused === this.state.paused) return;
+    this.pausedItself = Date.now();
+    this.setPaused(paused);
+  }
+  /** When mpv last paused or went on by itself: Windows told it to. */
+  private pausedItself = 0;
+  /**
+   * The keyboard's Play key. Windows hands it to mpv's media session as well as to the window in front, up
+   * to 70 ms later. If both acted on it, a press could count twice. So mpv's word stands, and the key is
+   * ours only when nothing comes of it there (another player has Windows' ear, or there's no session yet).
+   */
+  private async playKey() {
+    const { mpv } = this;
+    const pressed = Date.now();
+    if (pressed - this.pausedItself < PLAY_KEY_MS) return;
+    await sleep(PLAY_KEY_MS);
+    if (this.pausedItself < pressed && this.mpv === mpv) this.command({ type: 'toggle-pause' });
   }
 
   /** The statistics box, refreshed every second while it's shown. It stays for the next episode. */
