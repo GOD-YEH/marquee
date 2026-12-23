@@ -25,7 +25,6 @@ the Android app and the web version.
 | electron-updater and the packages it uses (Windows) | MIT, ISC, Blue Oak 1.0.0, Python-2.0 | https://github.com/electron-userland/electron-builder |
 | koffi (desktop) | MIT | https://github.com/Koromix/koffi |
 | React, React DOM | MIT | https://github.com/facebook/react |
-| Fluent System Icons | MIT, © Microsoft Corporation | https://github.com/microsoft/fluentui-system-icons |
 | hls.js (web version and Mac app) | Apache-2.0 | https://github.com/video-dev/hls.js |
 | JASSUB, which draws styled subtitles (web version and Mac app) | MIT | https://github.com/ThaUnknown/jassub |
 | Inside JASSUB, compiled to WebAssembly: libass, FreeType, HarfBuzz, FriBidi, libunibreak, Brotli | ISC (libass); FreeType License; MIT-style (HarfBuzz, Brotli); LGPL-2.1-or-later (FriBidi); zlib (libunibreak) | https://github.com/libass/libass; build scripts and the exact sources: https://github.com/ThaUnknown/jassub |
