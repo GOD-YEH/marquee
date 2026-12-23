@@ -81,3 +81,31 @@ export function transition(step: Step, update: () => void, art?: { from?: Elemen
   t.finished.then(done, done);
   t.updateCallbackDone.catch((e) => console.error(e));
 }
+
+// While a change is being played the browser shows pictures of the two screens, and a press would land on
+// nothing. So a press ends the change and goes to what is really there. The second half of a double-click
+// doesn't: it was meant for the screen that has just gone.
+let last: { x: number; y: number; at: number } | undefined;
+let ended = false;
+addEventListener(
+  'pointerdown',
+  (e) => {
+    const twice = last && e.timeStamp - last.at < 500 && Math.hypot(e.clientX - last.x, e.clientY - last.y) < 24;
+    last = { x: e.clientX, y: e.clientY, at: e.timeStamp };
+    ended = !!running && !twice;
+    if (ended) running?.skipTransition();
+  },
+  true,
+);
+addEventListener(
+  'click',
+  (e) => {
+    // With a mouse the press itself was still on nothing, so the click is too.
+    const there = ended && e.target === root ? document.elementFromPoint(e.clientX, e.clientY) : null;
+    ended = false;
+    if (!there || there === root) return;
+    e.stopImmediatePropagation();
+    there.dispatchEvent(new MouseEvent('click', { bubbles: true, cancelable: true, view: window, detail: 1, clientX: e.clientX, clientY: e.clientY }));
+  },
+  true,
+);

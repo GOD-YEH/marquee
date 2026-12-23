@@ -11,8 +11,8 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import {
-  appGone, closeWindow, controlsWindow, errors, front, hold, key, line, mock, mouse, mpv, mpvWindows, OUT, page, pipes, PROFILE, screen, SERVER, sleep, startApp, startLine, startServer,
-  stopAll, told, until, windows,
+  appGone, appWindow, closeWindow, controlsWindow, errors, front, hold, key, line, mock, mouse, mpv, mpvWindows, OUT, page, pageAt, pipes, PROFILE, screen, SERVER, sleep, startApp, startLine,
+  startServer, stopAll, told, under, until,
 } from './app.mjs';
 
 const lines = [];
@@ -95,10 +95,20 @@ async function wake() {
   await controls.until(`!!document.querySelector('.ov.show')`, 2000);
   await sleep(350);
 }
-/** Goes to a place in the app by its button in the header. */
+/** The header's buttons that can be pressed now (Back can't on Home), each with its middle on the screen. */
+async function header() {
+  const o = pageAt(appWindow());
+  const all = await app.eval(`[...document.querySelectorAll('.nav button')].filter((b) => b.offsetWidth && !b.disabled).map((b) => { const r = b.getBoundingClientRect(); return { name: (b.title || b.ariaLabel || b.innerText).trim(), on: b.ariaCurrent === 'page', x: r.x + r.width / 2, y: r.y + r.height / 2, left: r.x, right: r.right }; })`);
+  return all.map((b) => ({ ...b, x: o.x + b.x, y: o.y + b.y, left: o.x + b.left, right: o.x + b.right }));
+}
+/** Goes to a place in the app by its button in the header, with the mouse: the header also moves the window, and only
+    a real press shows which of the two it does. */
 async function go(name) {
-  const there = await app.eval(`(() => { const b = [...document.querySelectorAll('.nav button, .nav a')].find((x) => (x.innerText + ' ' + x.title + ' ' + x.ariaLabel).includes(${JSON.stringify(name)})); b?.click(); return !!b; })()`);
-  if (!there) throw new Error(`There’s no ${name} in the header.`);
+  const find = async () => (await header()).find((b) => b.name.startsWith(name));
+  const b = await find();
+  if (!b) throw new Error(`There’s no ${name} in the header.`);
+  await mouse.click(b.x, b.y);
+  ok(`${name} in the header opens`, await until(async () => (await find())?.on, 3000));
   await sleep(1600);
 }
 async function signIn() {
@@ -125,7 +135,7 @@ const checks = {
     app = await startApp();
     ok('the app opens on the sign-in page', await app.until(`!!document.querySelector('.login input')`, 20_000), `${Date.now() - t} ms`);
     await sleep(900);
-    const w = windows().find((x) => x.title === 'Marquee');
+    const w = appWindow();
     ok('its window is in front', w && front().hwnd === w.hwnd, front());
     await screen('sign-in');
     ok('it signs in', await signIn());
@@ -661,6 +671,11 @@ const checks = {
   },
 
   async pages() {
+    const buttons = await header();
+    const dead = buttons.filter((b) => under(appWindow(), b.x, b.y) !== 1);
+    ok('every button in the header takes a press', buttons.length > 6 && !dead.length, dead.map((b) => b.name));
+    const gaps = buttons.slice(1).map((b, i) => [buttons[i].right, b.left]).sort((a, b) => b[1] - b[0] - (a[1] - a[0]));
+    ok('and the space between them moves the window', under(appWindow(), (gaps[0][0] + gaps[0][1]) / 2, buttons[0].y) === 2);
     await app.eval('window.scrollTo(0, 500)');
     await sleep(900);
     await screen('home-further-down');
@@ -685,8 +700,7 @@ const checks = {
   async quitting() {
     await open('m-6', { startTicks: 700_000_000 });
     await when((s) => s.position > 71);
-    const w = windows().find((x) => x.title === 'Marquee' && !x.owner);
-    closeWindow(w);
+    closeWindow(appWindow());
     ok('closing the app during a video quits it', await until(() => appGone(), 6000));
     ok('mpv goes with it', await gone(2000));
     const left = execFileSync('tasklist', ['/FI', 'IMAGENAME eq mpv.exe', '/NH']).toString();

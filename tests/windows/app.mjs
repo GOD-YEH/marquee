@@ -195,12 +195,15 @@ export async function mpv(ms = 15_000) {
 
 const user32 = koffi.load('user32.dll');
 koffi.struct('RECT', { left: 'int32', top: 'int32', right: 'int32', bottom: 'int32' });
+koffi.struct('POINT', { x: 'int32', y: 'int32' });
 const win = {
   next: user32.func('intptr __stdcall FindWindowExW(intptr parent, intptr after, str16 cls, str16 title)'),
   pid: user32.func('uint32 __stdcall GetWindowThreadProcessId(intptr hwnd, _Out_ uint32 *pid)'),
   cls: user32.func('int __stdcall GetClassNameW(intptr hwnd, void *text, int max)'),
   title: user32.func('int __stdcall GetWindowTextW(intptr hwnd, void *text, int max)'),
   rect: user32.func('bool __stdcall GetWindowRect(intptr hwnd, _Out_ RECT *rect)'),
+  inside: user32.func('bool __stdcall ClientToScreen(intptr hwnd, _Inout_ POINT *point)'),
+  ask: user32.func('intptr __stdcall SendMessageW(intptr hwnd, uint32 msg, uintptr w, intptr l)'),
   visible: user32.func('bool __stdcall IsWindowVisible(intptr hwnd)'),
   related: user32.func('intptr __stdcall GetWindow(intptr hwnd, uint32 which)'),
   front: user32.func('intptr __stdcall GetForegroundWindow()'),
@@ -232,6 +235,16 @@ export const controlsWindow = () => {
   const m = mpvWindows()[0];
   return m && windows().find((w) => w.owner === m.hwnd);
 };
+/** The app's own window. Its title says which page is open: "Movies · Marquee". */
+export const appWindow = () => windows().find((w) => w.cls.startsWith('Chrome_WidgetWin') && /(^| · )Marquee$/.test(w.title) && !w.owner);
+/** Where the page starts on the screen (the window's own edges are around it). */
+export const pageAt = (w) => {
+  const p = { x: 0, y: 0 };
+  win.inside(w.hwnd, p);
+  return p;
+};
+/** What Windows does with the mouse there: 1 gives it to the page, 2 moves the window, others size it. */
+export const under = (w, x, y) => Number(win.ask(w.hwnd, 0x0084, 0, (Math.round(y) << 16) | (Math.round(x) & 0xffff)));
 export const front = () => look(Number(win.front()));
 /** Closes a window as its close button does. */
 export const closeWindow = (w) => win.post(w.hwnd, 0x0010, 0, 0);
