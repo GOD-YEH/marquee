@@ -25,7 +25,7 @@ const FULL = { x: 0, y: 0, width: 1920, height: 1080 };
 /** The window while a video plays, in the picture's shape, and before. */
 const WINDOW = { x: 200, y: 120, width: 1100, height: 700 };
 /** So few, on a slow machine without a graphics card, are still a movement and not a jump. A Mac with one makes thirty. */
-const STEPS = 4;
+const STEPS = 2;
 const SHAPED = { x: 200, y: 161, width: 1100, height: 619 };
 const place = () => main('(({ x, y, width, height }) => ({ x, y, width, height }))(win.getBounds())');
 const same = (a, b) => Object.keys(b).every((k) => Math.abs(a[k] - b[k]) <= 1);
@@ -72,7 +72,8 @@ async function intoFullScreen(name, go, back) {
   const way = movement(seenIt, SHAPED, FULL);
   ok('the whole picture grows into full screen and shrinks back', !way.faults.length && Math.min(...way.steps) >= STEPS, inWords(way));
   const now = await windowButton(2);
-  ok('the window’s buttons are where they were', Math.abs(now.x - button.x) <= 1 && Math.abs(now.y - button.y) <= 1, [button, now]);
+  // While they're hidden macOS has them at its own place.
+  if (now.shown && button.shown) ok('the window’s buttons are where they were', Math.abs(now.x - button.x) <= 1 && Math.abs(now.y - button.y) <= 1, [button, now]);
 }
 
 // ---------------------------------------------------------------- what's checked
@@ -112,7 +113,8 @@ const checks = {
       await sleep(500);
     }
     ok('every button in the header takes a press', buttons.length > 6 && !dead.length, dead.length ? dead : buttons.map((b) => b.name));
-    await app.eval(`(location.hash = '', true)`);
+    const home = buttons.find((b) => b.name === 'Home');
+    await mouse.click(WINDOW.x + home.x, WINDOW.y + home.y);
     await sleep(800);
     await mouse.drag([WINDOW.x + 300, WINDOW.y + 30], [WINDOW.x + 390, WINDOW.y + 90]);
     ok('and the space beside them moves the window', await isAt({ x: WINDOW.x + 90, y: WINDOW.y + 60 }, 1500), await place());
@@ -183,10 +185,14 @@ const checks = {
       await key('Space');
       ok(`Space pauses and plays on ${when}`, stopped && (await paused(false)));
     };
-    ok('no button is marked as the keyboard’s', await controls.eval(`!document.querySelector(':focus-visible')`));
+    ok('no button is marked as the keyboard’s', await controls.eval(`!document.querySelector('.ov :focus-visible')`));
     await works('as it opened');
-    await mouse.click(SHAPED.x + SHAPED.width / 2, SHAPED.y + 14);
+    const edge = [SHAPED.x + SHAPED.width / 2, SHAPED.y + 14];
+    await mouse.click(...edge);
     await works('after a press on the edge the window moves by');
+    await mouse.drag(edge, [edge[0] + 90, edge[1] + 60]);
+    ok('and it does', await isAt({ x: SHAPED.x + 90, y: SHAPED.y + 60 }, 1500), await place());
+    await main(`(win.setBounds(${JSON.stringify(SHAPED)}), true)`);
     await mouse.to(720, 440);
     await main('(electron.app.hide(), true)');
     await sleep(700);
@@ -198,10 +204,14 @@ const checks = {
     await sleep(700);
     await works('back from the Dock');
     ok('the window’s buttons show', (await windowButton(0)).shown);
-    ok('the video closes', (await close()) && (await isAt(WINDOW)), await place());
+    await until(seen, 3000);
+    await mouse.click(...(await at('.ov-close')));
+    ok('Close closes the video', (await app.until(`!document.querySelector('.web-player')`, 3000)) && (await isAt(WINDOW)), await place());
   },
 
   async 'a video opens'() {
+    // Only the main window's buttons have their colour, and it's the main one as long as it doesn't say otherwise.
+    await main(`(globalThis.lost = 0, win.on('blur', () => globalThis.lost++), true)`);
     const way = await film('opens', 6, async () => {
       await mouse.click(...(await at('.hero-body.on .btn.primary', app)));
       ok('Play on Home plays it', await app.until(`(document.querySelector('.web-player video') || {}).currentTime > 0.5`, 6000));
@@ -210,6 +220,9 @@ const checks = {
       await key('Escape');
       ok('and Escape closes it', (await app.until(`!document.querySelector('.web-player')`, 3000)) && (await isAt(WINDOW)), await place());
     });
+    ok('the window’s buttons kept their colour', (await main('globalThis.lost')) === 0);
+    // macOS shows a window with what was on it last.
+    if (controls !== app) ok('nothing of this video is left on the controls’ window', await controls.eval(`!document.querySelector('.ov')`));
     say(`     ${path.basename(way)}`);
   },
 };

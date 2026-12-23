@@ -19,26 +19,41 @@
 // the page with CSS glass.
 import { app, BrowserWindow, systemPreferences, type Rectangle, type WebContents } from 'electron';
 import { comboOf } from './keys';
-import { MacGlass, makeMainWindow, takeKeyboard } from './macGlass';
+import { MacGlass } from './macGlass';
+import { nsWindow, objc } from './objc';
 import type { GlassLayout, OverlayCommand, OverlayState } from './types';
 
 /** How long macOS may take into full screen or out of it. Should it not say that it gave up, the controls are back then. */
 const TURN_MS = 3000;
 /** The longest the bar waits for the window to take the picture's shape: a slow server takes its time to say what that is. */
 const SETTLE_MS = 500;
-/** The longest the controls stay out of sight until their page has drawn them. */
-const DRAWN_MS = 500;
+/** How long the controls' window stays once its page draws nothing: that's surely on it by then. */
+const EMPTIED_MS = 100;
+/** The longest it waits for that. */
+const EMPTY_MS = 1000;
+
+const NO_GLASS: GlassLayout = { dpr: 1, rects: [], wide: 0, high: 0 };
+
+/**
+ * AppKit makes the window with the keyboard the main one too, if it can be, and only the main window's close, minimise
+ * and zoom buttons have their colour. From here on a window without a minimise button can't, as a panel can't: the
+ * controls take the keyboard, and the video's window stays the main one.
+ */
+export const keepMainWindow = () => objc()?.replace('ElectronNSWindow', 'canBecomeMainWindow', 'NSWindow', 'isMiniaturizable', 'B@:');
+
+/** Gives a window the keyboard, without bringing Marquee to the front. */
+const takeKeyboard = (w: BrowserWindow) => objc()?.later(nsWindow(w), 'makeKeyWindow');
+const hasKeyboard = (w: BrowserWindow) => !!objc()?.is(nsWindow(w), 'isKeyWindow');
 
 export class MacControls {
   private child: BrowserWindow | null = null;
   private glass: MacGlass;
   private state: OverlayState | null = null;
   /** Where the controls last said their glass is; they only say so when it changes. */
-  private layout: GlassLayout = { dpr: 1, rects: [], wide: 0, high: 0 };
+  private layout = NO_GLASS;
   private shown = false;
-  /** The window still has the last video's controls on it: macOS shows it with those until its page has drawn. */
-  private stale = false;
-  private staleTimer?: NodeJS.Timeout;
+  /** Between two videos: the window goes once there's nothing on it. */
+  private goneTimer?: NodeJS.Timeout;
   private passing = false;
   /** The window is on its way into full screen or out of it. */
   turning = false;
@@ -69,17 +84,14 @@ export class MacControls {
     const away = [...listen(true, 'WillEnter', 'WillExit'), ...listen(false, 'DidFailToEnter', 'DidFailToExit')];
     win.webContents.on('before-input-event', (e, input) => this.typed(e, input));
     // Back from being hidden, the controls window has the keyboard but nothing in it does.
-    app.on('did-become-active', () => {
-      const c = this.live();
-      if (c && this.shown && c.isFocused()) c.webContents.focus();
-    });
+    app.on('did-become-active', () => this.shown && this.page?.focus());
     win.on('close', () => (this.closing = true));
     app.on('before-quit', () => (this.closing = true));
     win.on('closed', () => {
       for (const id of away) systemPreferences.unsubscribeLocalNotification(id);
       clearTimeout(this.turnTimer);
       clearTimeout(this.settleTimer);
-      clearTimeout(this.staleTimer);
+      clearTimeout(this.goneTimer);
       this.glass.dispose();
       if (this.child && !this.child.isDestroyed()) this.child.destroy();
       this.child = null;
@@ -132,9 +144,6 @@ export class MacControls {
       e.preventDefault();
       this.win.close();
     });
-    // It takes clicks and keys, but the video window stays the main one, so its close, minimise and
-    // zoom buttons keep their colour (Electron's focus event means "became the main window").
-    child.on('focus', () => makeMainWindow(this.win));
     // The controls stopped (a crash): open them again, or the video would have none.
     child.webContents.on('render-process-gone', (_e, details) => {
       if (details.reason !== 'clean-exit' && !child.isDestroyed() && !this.closing) child.webContents.reload();
@@ -146,14 +155,14 @@ export class MacControls {
 
   private fit() {
     const c = this.live();
-    if (!c || this.win.isDestroyed()) return;
+    if (!c || !this.shown || this.win.isDestroyed()) return;
     c.setBounds(this.there ?? this.win.getContentBounds());
     this.glass.place();
   }
 
   /** Whether the controls are to be seen now. */
   private get seen() {
-    return this.shown && !this.turning && !this.stale;
+    return this.shown && !this.turning;
   }
 
   /** Glass where the controls say theirs is, or none while they're away. */
@@ -195,43 +204,44 @@ export class MacControls {
     else take();
   }
 
-  /** The player opened or closed in the main page. */
+  /**
+   * The player opened or closed in the main page. The window is kept from one video to the next, and macOS shows it with
+   * what was on it last. So as a video closes it's out of sight at once, and gone only when its page has drawn nothing.
+   */
   setActive(on: boolean) {
     if (on === this.shown || this.win.isDestroyed()) return;
     this.shown = on;
-    this.stale = on;
+    this.state = null;
+    this.layout = NO_GLASS;
     clearTimeout(this.settleTimer);
-    clearTimeout(this.staleTimer);
+    clearTimeout(this.goneTimer);
     this.settling = on;
-    this.passThrough(false);
-    if (on) {
+    this.page?.send('overlay:active', on);
+    const child = this.live() ?? (on ? this.create() : null);
+    this.look();
+    // Until it's gone, clicks are the page's under it.
+    this.passing = !on;
+    child?.setIgnoreMouseEvents(!on);
+    if (!on) {
+      this.goneTimer = setTimeout(() => this.live()?.hide(), EMPTY_MS);
+      this.win.focus();
+      this.win.webContents.focus();
+    } else if (child) {
       this.settleIn(SETTLE_MS);
-      if (this.state) this.setState(this.state);
-      this.page?.send('overlay:opened');
-      this.staleTimer = setTimeout(() => this.drawn(), DRAWN_MS);
-      const child = this.live() ?? this.create();
       this.fit();
-      this.look();
       // The page has the keyboard before the window shows. macOS gives it to the first button of a window nobody in has it,
       // as if by Tab: Close had a ring around it, the controls never went, and Space closed the video.
       child.webContents.focus();
       child.showInactive();
       child.webContents.focus();
-      takeKeyboard(child, this.win);
-    } else {
-      this.live()?.hide();
-      this.look();
-      this.win.focus();
-      this.win.webContents.focus();
     }
   }
 
-  /** The page has drawn this video's controls: they aren't there yet, and come in one after the other. */
-  drawn() {
-    clearTimeout(this.staleTimer);
-    if (!this.stale) return;
-    this.stale = false;
-    this.look();
+  /** The page has nothing on it any more. */
+  emptied() {
+    if (this.shown) return;
+    clearTimeout(this.goneTimer);
+    this.goneTimer = setTimeout(() => this.live()?.hide(), EMPTIED_MS);
   }
 
   /**
@@ -241,10 +251,10 @@ export class MacControls {
    */
   passThrough(on: boolean) {
     const c = this.live();
-    if (!c || on === this.passing) return;
+    if (!c || !this.shown || on === this.passing) return;
     this.passing = on;
     c.setIgnoreMouseEvents(on, { forward: true });
-    if (!on && this.shown && !c.isFocused()) takeKeyboard(c, this.win);
+    if (!on && !hasKeyboard(c)) takeKeyboard(c);
   }
 
   /**
@@ -258,7 +268,6 @@ export class MacControls {
     if (!combo) return;
     e.preventDefault();
     if (!input.isAutoRepeat) c.webContents.send('overlay:key', combo);
-    takeKeyboard(c, this.win);
     c.webContents.focus();
   }
 

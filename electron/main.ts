@@ -15,7 +15,7 @@ import { withChoice, type AudioChoice, type SubChoice } from './tracks';
 import { mpvInputConf } from './keys';
 import { glide, NEARLY_THERE_MS, restingBounds } from './glide';
 import { saveFile } from './saveFile';
-import { MacControls } from './macControls';
+import { keepMainWindow, MacControls } from './macControls';
 import { MacFullScreen, moveIntoFullScreen } from './macFullScreen';
 import { inShape, within } from './place';
 import { glassAvailable } from './macGlass';
@@ -532,7 +532,10 @@ function recoverFromCrashes(w: BrowserWindow) {
 
 function createWindow() {
   const saved = savedBounds();
-  if (process.platform === 'darwin') moveIntoFullScreen();
+  if (process.platform === 'darwin') {
+    moveIntoFullScreen();
+    keepMainWindow();
+  }
   win = new BrowserWindow({
     ...(saved ? { x: saved.x, y: saved.y, width: saved.width, height: saved.height } : firstSize()),
     minWidth: MIN_W,
@@ -714,7 +717,7 @@ ipcMain.handle('overlay:get-state', (e) => (macControls?.owns(e.sender) ? macCon
 ipcMain.on('overlay:listening', (e) => !macControls?.owns(e.sender) && playerWindows.listening());
 ipcMain.on('overlay:cmd', (e, c: OverlayCommand) => (macControls?.owns(e.sender) ? macControls.command(c) : playback.command(c)));
 ipcMain.on('overlay:glass', (e, layout: GlassLayout) => (macControls?.owns(e.sender) ? macControls.setGlass(layout) : playback.setGlass(layout)));
-ipcMain.on('overlay:drawn', (e) => macControls?.owns(e.sender) && macControls.drawn());
+ipcMain.on('overlay:emptied', (e) => macControls?.owns(e.sender) && macControls.emptied());
 ipcMain.on('overlay:pass-through', (e, on: boolean) => macControls?.owns(e.sender) && macControls.passThrough(!!on));
 // Mac app: the page's player reports to the controls view, and asks for fullscreen (a page can't
 // itself, as the click that asked was in the controls view).

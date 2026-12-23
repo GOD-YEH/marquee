@@ -141,16 +141,16 @@ const api = {
         ipcRenderer.off('overlay:key', fn);
       };
     },
-    /** macOS controls window: the player opened again. The page has been kept since the last time. */
-    onOpened: (cb: () => void) => {
-      const fn = () => cb();
-      ipcRenderer.on('overlay:opened', fn);
+    /** macOS controls window: the player opened (true) or closed. The page is kept from one video to the next. */
+    onActive: (cb: (on: boolean) => void) => {
+      const fn = (_: unknown, on: boolean) => cb(on);
+      ipcRenderer.on('overlay:active', fn);
       return () => {
-        ipcRenderer.off('overlay:opened', fn);
+        ipcRenderer.off('overlay:active', fn);
       };
     },
-    /** macOS controls window: what's on it is this video's now. */
-    drawn: () => ipcRenderer.send('overlay:drawn'),
+    /** macOS controls window: there's nothing on it any more. */
+    emptied: () => ipcRenderer.send('overlay:emptied'),
     /** macOS: the window is about to go into full screen or out of it ('aside': the controls have a moment to fade), or on its way ('gone'). */
     onTurning: (cb: (how: 'aside' | 'gone') => void) => {
       const fn = (_: unknown, how: 'aside' | 'gone') => cb(how);

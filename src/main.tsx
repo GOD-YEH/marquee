@@ -12,15 +12,19 @@ if (isOverlay && window.marqueeNative && !window.marquee) window.marquee = windo
 // Window buttons sit top-left on macOS and top-right elsewhere; the header makes room on the matching side.
 document.documentElement.classList.toggle('platform-mac', /Mac OS X|Macintosh/.test(navigator.userAgent));
 
-/** The controls in a window of their own. The Mac keeps it for the next video, which starts afresh, and shows it once that's drawn. */
+/**
+ * The controls in a window of their own. The Mac keeps that window from one video to the next, and shows it with what was
+ * on it last: so there's nothing on it in between, and every video has fresh controls.
+ */
 function ControlsWindow({ of: Controls }: { of: ComponentType }) {
-  const [video, setVideo] = useState(0);
-  useEffect(() => window.marquee.overlay.onOpened(() => setVideo((n) => n + 1)), []);
+  const [{ on, video }, set] = useState({ on: true, video: 0 });
+  useEffect(() => window.marquee.overlay.onActive((on) => set((last) => ({ on, video: last.video + 1 }))), []);
   useEffect(() => {
-    let raf = requestAnimationFrame(() => (raf = requestAnimationFrame(() => window.marquee.overlay.drawn())));
+    if (on) return;
+    let raf = requestAnimationFrame(() => (raf = requestAnimationFrame(() => window.marquee.overlay.emptied())));
     return () => cancelAnimationFrame(raf);
-  }, [video]);
-  return <Controls key={video} />;
+  }, [on]);
+  return on && <Controls key={video} />;
 }
 
 const root = createRoot(document.getElementById('root')!);

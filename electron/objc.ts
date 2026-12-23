@@ -35,20 +35,24 @@ function bind() {
   const cls: (name: string) => Ptr = lib.func('objc_getClass', 'void *', ['str']);
   const sel: (name: string) => Ptr = lib.func('sel_registerName', 'void *', ['str']);
   const addMethod = lib.func('class_addMethod', 'bool', ['void *', 'void *', 'void *', 'str']);
+  const replaceMethod = lib.func('class_replaceMethod', 'void *', ['void *', 'void *', 'void *', 'str']);
   const implementation = lib.func('class_getMethodImplementation', 'void *', ['void *', 'void *']);
 
   const id: (obj: Ptr, sel: Ptr) => Ptr = msg('void *', []);
   const with1: (obj: Ptr, sel: Ptr, a: Ptr) => Ptr = msg('void *', ['void *']);
   const send: (obj: Ptr, sel: Ptr) => void = msg('void', []);
   const setObj: (obj: Ptr, sel: Ptr, v: Ptr) => void = msg('void', ['void *']);
+  const yes: (obj: Ptr, sel: Ptr) => boolean = msg('bool', []);
   const answers: (obj: Ptr, sel: Ptr, name: Ptr) => boolean = msg('bool', ['void *']);
   const argument: (obj: Ptr, sel: Ptr, value: Buffer, at: number) => void = msg('void', ['void *', 'int64']);
   const perform: (obj: Ptr, sel: Ptr, what: Ptr, arg: Ptr, wait: boolean) => void = msg('void', ['void *', 'void *', 'bool']);
+  const performAfter: (obj: Ptr, sel: Ptr, what: Ptr, arg: Ptr, seconds: number, modes: Ptr) => void = msg('void', ['void *', 'void *', 'double', 'void *']);
   const ofString: (cls: Ptr, sel: Ptr, s: string) => Ptr = msg('void *', ['str']);
   const ofDouble: (cls: Ptr, sel: Ptr, n: number) => Ptr = msg('void *', ['double']);
   const ofRect: (cls: Ptr, sel: Ptr, r: NSRect) => Ptr = msg('void *', [Rect]);
   const ofPoint: (cls: Ptr, sel: Ptr, p: { x: number; y: number }) => Ptr = msg('void *', [Point]);
 
+  const string = (s: string) => ofString(cls('NSString'), sel('stringWithUTF8String:'), s);
   const list = (items: Ptr[]) => {
     const all = id(cls('NSMutableArray'), sel('array'));
     for (const x of items) setObj(all, sel('addObject:'), x);
@@ -66,8 +70,12 @@ function bind() {
     send(call, sel('retainArguments'));
     return call;
   };
-  const later = (obj: Ptr, name: string, ...args: Buffer[]) =>
-    perform(prepared(obj, name, ...args), sel('performSelectorOnMainThread:withObject:waitUntilDone:'), sel('invoke'), null, false);
+  /** Has AppKit make a prepared call from its own loop, after so many seconds. */
+  const made = (call: Ptr, after: number) =>
+    after
+      ? performAfter(call, sel('performSelector:withObject:afterDelay:inModes:'), sel('invoke'), null, after, list([string('kCFRunLoopCommonModes')]))
+      : perform(call, sel('performSelectorOnMainThread:withObject:waitUntilDone:'), sel('invoke'), null, false);
+  const later = (obj: Ptr, name: string, ...args: Buffer[]) => made(prepared(obj, name, ...args), 0);
 
   return {
     cls,
@@ -81,6 +89,8 @@ function bind() {
     double: msg('double', []) as (obj: Ptr, sel: Ptr) => number,
     /** What a method that takes a number gives. */
     nth: msg('void *', ['int64']) as (obj: Ptr, sel: Ptr, n: number) => Ptr,
+    /** What it says to a question. */
+    is: (obj: Ptr, name: string) => yes(obj, sel(name)),
     /** Whether it has a method of that name: for what's only there from some macOS on. */
     has: ((obj: Ptr, name: string) => answers(obj, sel('respondsToSelector:'), sel(name))) as (obj: Ptr, name: string) => boolean,
     setRect: msg('void', [Rect]) as (obj: Ptr, sel: Ptr, r: NSRect) => void,
@@ -92,7 +102,7 @@ function bind() {
     rgba: msg('void *', ['double', 'double', 'double', 'double']) as (cls: Ptr, sel: Ptr, r: number, g: number, b: number, a: number) => Ptr,
 
     // What AppKit takes instead of a string, a number, a rectangle, a point and a list.
-    string: (s: string) => ofString(cls('NSString'), sel('stringWithUTF8String:'), s),
+    string,
     number: (n: number) => ofDouble(cls('NSNumber'), sel('numberWithDouble:'), n),
     rectangle: (r: NSRect) => ofRect(cls('NSValue'), sel('valueWithRect:'), r),
     point: (x: number, y: number) => ofPoint(cls('NSValue'), sel('valueWithPoint:'), { x, y }),
@@ -106,12 +116,12 @@ function bind() {
     /**
      * The same for several calls, made in one go, without AppKit's loop in between: what they change is on the screen at
      * once, together with what the page draws for it. (A window's new size is on its way as soon as it's set, and takes
-     * along what has been changed by then: it's best the last.)
+     * along what has been changed by then: it's best the last.) `ms`: not at once, but after that long.
      */
-    together(...calls: [obj: Ptr, name: string, ...args: Buffer[]][]) {
+    together(calls: [obj: Ptr, name: string, ...args: Buffer[]][], ms = 0) {
       const transaction = cls('CATransaction');
       const all = [prepared(transaction, 'begin'), ...calls.map((c) => prepared(...c)), prepared(transaction, 'commit'), prepared(transaction, 'flush')];
-      later(list(all), 'makeObjectsPerformSelector:', ptrBytes(sel('invoke')));
+      made(prepared(list(all), 'makeObjectsPerformSelector:', ptrBytes(sel('invoke'))), ms / 1000);
     },
 
     /**
@@ -131,12 +141,16 @@ function bind() {
       const of = cls(className);
       return !!of && !!addMethod(of, sel(as), implementation(cls(from), sel(name)), types);
     },
+    /** To `name` the objects of a class answer what `from` answers to `other`, in place of their own answer. */
+    replace(className: string, name: string, from: string, other: string, types: string) {
+      const of = cls(className);
+      if (of) replaceMethod(of, sel(name), implementation(cls(from), sel(other)), types);
+    },
   };
 }
 
 let runtime: ReturnType<typeof bind> | null | undefined;
 
-/** The Objective-C runtime, or null on other systems. */
 /** SkyLight is what AppKit itself puts windows on the screen with. It isn't public, so it may not be there one day. */
 function holding() {
   const none = { hold: () => undefined, release: () => undefined };
@@ -150,6 +164,7 @@ function holding() {
   }
 }
 
+/** The Objective-C runtime, or null on other systems. */
 export function objc() {
   if (runtime !== undefined) return runtime;
   runtime = null;

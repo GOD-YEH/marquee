@@ -90,14 +90,9 @@ function Player({ engine, controls, leaving }: { engine: WebPlayer; controls: bo
       <Artwork s={state} from={from} />
       <Subtitles engine={engine} video={videoRef} props={state.props} />
       <AssSubtitles engine={engine} video={videoRef} delay={Number(state.props['sub-delay']) || 0} />
-      {controls ? (
-        <PlayerOverlay />
-      ) : (
-        <>
-          <div className="wp-top" />
-          <div className="wp-drag" />
-        </>
-      )}
+      {!controls && <div className="wp-top" />}
+      {IS_MAC_APP && !state.fullscreen && <div className="wp-drag" />}
+      {controls && <PlayerOverlay />}
     </div>
   );
 }

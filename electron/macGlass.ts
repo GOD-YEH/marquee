@@ -19,21 +19,6 @@ let available: boolean | undefined;
 export const glassAvailable = () => (available ??= !!objc()?.cls('NSGlassEffectView'));
 
 /**
- * Makes `win` the main window again, leaving the keyboard where it is. While a video plays, the
- * player's controls window (macControls.ts) takes the keyboard, and AppKit makes the key window the
- * main one too, which greys out the video window's close, minimise and zoom buttons. The key window
- * and the main window can be different ones (as with a panel), so the video window gets main back.
- */
-export function makeMainWindow(win: BrowserWindow) {
-  if (!win.isDestroyed()) objc()?.later(nsWindow(win), 'makeMainWindow');
-}
-
-/** The same with `child` taking the keyboard, in one go: the buttons would turn grey for a moment. */
-export function takeKeyboard(child: BrowserWindow, win: BrowserWindow) {
-  if (!child.isDestroyed() && !win.isDestroyed()) objc()?.together([nsWindow(child), 'makeKeyWindow'], [nsWindow(win), 'makeMainWindow']);
-}
-
-/**
  * How each kind of glass looks, following Apple's advice for media apps:
  * - Buttons and the control bar: clear glass (NSGlassEffectViewStyle 1), which barely blurs the
  *   video, dimmed a little so white icons stay readable over bright scenes.

@@ -29,6 +29,8 @@ const TOGGLE = 'marqueeToggleFullScreen:';
 const ASKED_MS = 3000;
 /** The longest AppKit waits for the page, which may be busy, or gone. */
 const DRAWN_MS = 400;
+/** A frame, and a little: the screen may be in the middle of one as it's told to hold still. */
+const HELD_MS = 25;
 
 const all = new Set<MacFullScreen>();
 const of = (window: Ptr) => [...all].find((m) => same(m.window, window));
@@ -163,12 +165,15 @@ export class MacFullScreen {
     return this.ready === look;
   }
 
-  /** Makes these calls at once, and has the screen show nothing of it before the page has been drawn `width` wide. */
+  /**
+   * Makes these calls in one go, and has the screen show nothing of it before the page has been drawn `width` wide. They
+   * wait for the frame the screen is at: made during it they'd still get into that one, and it's the one that stays.
+   */
   private unseen(width: number, ...calls: Call[]): Promise<unknown> {
     const r = objc()!;
     const drawn = this.drawn(width);
     r.hold();
-    r.together(...calls);
+    r.together(calls, HELD_MS);
     return drawn.finally(() => r.release());
   }
 
@@ -226,7 +231,7 @@ export class MacFullScreen {
     clearTimeout(this.timer);
     this.goes(to);
     if (!look) return this.step(to, ms);
-    this.last = () => r.together(...this.moves(false), this.sized(frame), this.larger(false));
+    this.last = () => r.together([...this.moves(false), this.sized(frame), this.larger(false)]);
     r.later(...this.shows(look, wholly(to), ms));
     setTimeout(() => this.arrived(), ms);
   }
@@ -245,7 +250,7 @@ export class MacFullScreen {
     }
     // The window takes its place under the picture, in one go with the page's drawing for it.
     this.last = () => void this.unseen(to.width, ...this.moves(false), this.sized(flipped(to)), this.larger(false));
-    r.together(...this.moves(true), windowed, this.larger(true), this.shows(wholly(from), look, ms * MOVES));
+    r.together([...this.moves(true), windowed, this.larger(true), this.shows(wholly(from), look, ms * MOVES)]);
     this.finishIn(ms * MOVES);
   }
 

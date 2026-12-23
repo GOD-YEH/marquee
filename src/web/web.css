@@ -64,13 +64,16 @@
   opacity: 1;
   transition: opacity var(--t-base) var(--ease-out);
 }
-/* Mac app: the window drags by the player's top edge. The controls' window lets clicks on that strip
-   through to this page (electron/macControls.ts); the window buttons sit on it too. */
+/* Mac app: the window drags by the player's top edge, where nothing's to be pressed. From macOS 26 on the controls'
+   window lets clicks on that strip through to this page (electron/macControls.ts); the window buttons sit on it too. */
 .web-player .wp-drag {
   position: absolute;
   inset: 0 0 auto;
   height: 64px;
   -webkit-app-region: drag;
+}
+.wp-drag ~ .ov .g {
+  -webkit-app-region: no-drag;
 }
 /* On a device held upright the open sheet has the lower part of the screen: the picture moves up to the top
    line, and its lines with it (usePictureRoom in PlayerHost.tsx). The sheet's edge pushes it, so it goes as

@@ -45,7 +45,7 @@ One look for all four apps: calmer, with the pictures first.
 - In full screen on the Mac, the shade behind the title goes into the corners of the screen. Its own were rounded.
 - As a second video opens on the Mac, the title and control bar of the one before no longer flash up over the page, nor does the loading ring show from the start, or the window's three buttons blink.
 - The Mac's window goes back to the size it had before full screen, and its three buttons to their place.
-- Before macOS 26, the full screen key and button work after the window's green button too. They did nothing then.
+- Before macOS 26, the full screen key and button work after the window's green button too, and the player's top edge moves the window. Neither did.
 - With upscaling on, the picture no longer stutters while the window changes size, nor flashes up a moment that has passed, on the web and the Mac.
 - The first window fits a small screen, and one that was left on a larger screen fits the one that's there, on the Mac and Windows.
 - When a video opens on the Mac, the window takes the picture's shape right away and the control bar comes in after it. The controls used to be there first and move along with the window.
