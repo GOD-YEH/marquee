@@ -11,13 +11,13 @@
 // A video is the same picture in both sizes: the page is drawn once, and scaled. Any other page is laid out anew on the
 // way, for one size after the other (follows). Chromium gives it the window's size, but goes by the page's own view, so
 // that gets another. A larger page is there before the edge that uncovers it, a smaller one after the edge that covers
-// it, so there's never an empty strip beside it. Where the page takes too long for that, it's laid out once, for the whole
-// screen, before anything moves.
+// it, so there's never an empty strip beside it. Where the page takes too long for that, as it does without a graphics
+// card, it's laid out once, for the whole screen, before anything moves.
 //
 // A window has its new size at once, and the page in it a moment later: until then it would show in a corner of the
 // larger window, as small as before, or cut off by the smaller one. So the screen stays as it is until the page has been
 // drawn (unseen), and AppKit waits for that too, which is why toggleFullScreen: is answered here as well.
-import { screen, systemPreferences, type BrowserWindow, type Rectangle } from 'electron';
+import { app, screen, systemPreferences, type BrowserWindow, type Rectangle } from 'electron';
 import { along, between, halt, restingBounds } from './glide';
 import { boolBytes, doubleBytes, longBytes, nsWindow, objc, ptrBytes, rectBytes, same, type NSRect, type Ptr } from './objc';
 import { cornerOf, shownAs, type Shown } from './place';
@@ -44,6 +44,8 @@ const SLOW_MS = 120;
 const all = new Set<MacFullScreen>();
 const of = (window: Ptr) => [...all].find((m) => same(m.window, window));
 const calm = () => systemPreferences.getAnimationSettings().prefersReducedMotion;
+/** Pages are drawn by a graphics card. A Mac in a virtual machine may have none, and there a larger page takes longer. */
+const quick = () => app.getGPUFeatureStatus().gpu_compositing === 'enabled';
 
 let answering = false;
 /** The windows made from here on answer AppKit: it may look at what one answers only as it's made. */
@@ -331,7 +333,7 @@ export class MacFullScreen {
     const ratio = this.tell.picture();
     const scaled = ratio ? shownAs(frame, full, ratio) : null;
     const shown = scaled ?? cornerOf(frame, full);
-    return { ...shown, corner: this.corner / shown.scale, page: scaled || this.takes > SLOW_MS ? undefined : frame };
+    return { ...shown, corner: this.corner / shown.scale, page: scaled || this.takes > SLOW_MS || !quick() ? undefined : frame };
   }
 
   /** The page's own size, in the upper left corner of a window as large as `full`. */

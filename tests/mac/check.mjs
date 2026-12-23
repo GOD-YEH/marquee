@@ -83,6 +83,8 @@ const checks = {
     app = await startMac();
     await app.until(`!!document.querySelector('.login input')`, 20_000);
     await sleep(1500);
+    // Without a graphics card the app takes another way into full screen (electron/macFullScreen.ts).
+    say(`Pages are drawn by a graphics card: ${await main('electron.app.getGPUFeatureStatus().gpu_compositing')}`);
     await main(`(win.setBounds(${JSON.stringify(WINDOW)}), true)`);
     await app.eval(`(() => { const f = document.querySelector('.login input'); f.focus(); f.select(); })()`);
     await app.type(SERVER);
@@ -171,8 +173,7 @@ const checks = {
       ok('and back, to its place', (await isFull(false)) && (await isAt(WINDOW)), await place());
     };
     say(`     ${path.basename(await film('home', 6, thereAndBack))}`);
-    // Twice more with the page all green, so that a strip without it would show: over Home, which takes a Mac without a
-    // graphics card too long to be laid out on the way, and with nothing else there, which doesn't.
+    // Twice more with the page all green, so that a strip without it would show: over Home, and with nothing else there.
     for (const [name, rest] of [['filled', 'block'], ['plain', 'none']]) {
       await app.eval(`(() => {
         const cover = document.createElement('div');
