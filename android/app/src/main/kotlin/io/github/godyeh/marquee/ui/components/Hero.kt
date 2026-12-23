@@ -83,6 +83,7 @@ import io.github.godyeh.marquee.ui.artSpot
 import io.github.godyeh.marquee.ui.drift
 import io.github.godyeh.marquee.ui.fade
 import io.github.godyeh.marquee.ui.rememberArtSpot
+import io.github.godyeh.marquee.ui.screens.bottomInset
 import io.github.godyeh.marquee.ui.screens.windowHeight
 import io.github.godyeh.marquee.ui.theme.LocalMqLayout
 import io.github.godyeh.marquee.ui.theme.LocalReducedMotion
@@ -194,12 +195,13 @@ private class Picks(private val scope: CoroutineScope, private val place: Mutabl
     }
 }
 
-/** How high the picks are: most of the screen, and never so high that their buttons are off it. */
+/** How high the picks are: what's left of the screen once the first row under them is there whole, within limits. */
 @Composable
 fun heroHeight(): Dp {
     val layout = LocalMqLayout.current
     val h = windowHeight()
-    return if (layout.compact) minOf(h * 0.72f, layout.width * 1.5f).coerceAtLeast(420.dp) else minOf(h * 0.84f, layout.width * 0.56f).coerceAtLeast(minOf(460.dp, h))
+    val left = (h - bottomInset() - landRowHeight() - (if (layout.compact) MqSpace.sp4 else MqSpace.sp6)) / (1f - heroFoot())
+    return if (layout.compact) minOf(left, layout.width * 1.5f).coerceAtLeast(420.dp) else minOf(left, h * 0.84f, layout.width * 0.56f).coerceAtLeast(minOf(460.dp, h))
 }
 
 /** How far up the page's rows start into the picks, where their shade has turned into the page. */

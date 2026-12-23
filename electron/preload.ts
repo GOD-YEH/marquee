@@ -126,6 +126,7 @@ const api = {
     onKey: (cb: (key: string) => void) => {
       const fn = (_: unknown, k: string) => cb(k);
       ipcRenderer.on('overlay:key', fn);
+      ipcRenderer.send('overlay:listening'); // to what was pressed before, too
       return () => {
         ipcRenderer.off('overlay:key', fn);
       };

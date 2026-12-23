@@ -226,6 +226,10 @@ fun LinkedName(onOpen: () -> Unit, modifier: Modifier = Modifier, chevron: Dp = 
     }
 }
 
+/** How high a row of landscape cards is, from its heading to the words under the pictures. */
+@Composable
+fun landRowHeight(): Dp = (28.dp + MqSize.cardMeta) * textScale() + MqSpace.sp3 + LocalMqLayout.current.landW * 9 / 16
+
 /** Row (§4): heading plus a horizontal scroller. Nothing when there are no titles. [here] is the id of the one whose page this is. */
 @Composable
 fun CardRow(

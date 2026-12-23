@@ -15,6 +15,7 @@ One look for all four apps: calmer, with the pictures first.
 ### Changed
 
 - **Pictures go to every edge** of the window, brighter than before, and are shaded only where words sit on them. A title's page takes on a little of its artwork's colour.
+- **Home opens with its first row whole.** The picture at the top leaves it the room it needs, names included, on every phone, tablet and window. The row used to be cut off at the bottom.
 - **What stays on screen floats** as one kind of rounded glass: the groups in the header, the bar at the bottom of a phone, menus and notes. The bar across the top is gone, and pages fade out behind it.
 - **The Android app has the same look and parts** as the Mac, Windows and web: the glass, the lists, the switches, the season tabs, the cards and the player. On a phone held upright the player's controls fit in one row, and tablets show Home's picture the way a computer does.
 - **A title's page** has its facts on one line, and Resume shows how far you are. An episode's page has the rest of its season under it. Watched and Favorite are the same round buttons everywhere, on people too.

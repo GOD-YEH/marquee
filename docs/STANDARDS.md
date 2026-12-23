@@ -100,7 +100,7 @@ Page side padding `pad` = clamp(24, 4vw, 64), 20 on phones. Everything on a page
 | `inset` | 4 | From a pill to its capsule's edge: 36 + 2 × 4 = 44 |
 | `nav-h` | 64, phones 56 and the status bar | The header's line |
 | `tabbar-h` | 64 | The phone's tab bar. `tabbar-space` is what it takes at the end of a page, with 8 above and below it |
-| `hero-h` | the greater of min(460, 100vh) and min(84vh, 56vw); phones max(420, min(72vh, 150vw)) | Home's picks |
+| `hero-h` | What's left of the window once the first row under it is there whole, down to the captions (phones: over the tab bar). At most 84vh and 56vw, phones 150vw; at least min(460, 100vh), phones 420 | Home's picks |
 | `detail-h` | the greater of min(600, 100vh) and min(88vh, 60vw); phones clamp(300, 104vw, 56vh) | The picture on a title's page |
 | `card-meta-h` | 48 | The name and the line under a card's picture. The long lists count on it. |
 | `poster-w` | clamp(140, 11.5vw, 200), phones clamp(100, 27vw, 150) | Poster cards (2:3) |

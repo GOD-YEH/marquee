@@ -10,9 +10,11 @@
   /* The bar plus the gaps around it and the phone's home indicator: room left at the bottom of a page. */
   --tabbar-space: calc(var(--tabbar-h) + 2 * var(--sp-2) + env(safe-area-inset-bottom));
   --pad: clamp(24px, 4vw, 64px);
-  --hero-h: max(min(460px, 100vh), min(84vh, 56vw)); /* the picture at the top of Home and of a title's page */
   --poster-w: clamp(140px, 11.5vw, 200px);
   --land-w: clamp(240px, 19vw, 340px);
+  --land-row-h: calc(var(--land-w) * 9 / 16 + 88px); /* a row of them: its heading, the pictures and what's under those */
+  /* The picture at the top of Home leaves room for the first row under it, which starts a little way up into it (.rows). */
+  --hero-h: max(min(460px, 100vh), min((100vh - var(--land-row-h) - var(--sp-6)) / 0.91, 84vh, 56vw));
   --card-meta-h: 48px; /* the name and the line under a card's picture (components/Grid.tsx counts on it) */
 }
 
@@ -2942,7 +2944,7 @@ input.switch:focus:not(:focus-visible) {
 @media (max-width: 719px) {
   :root {
     --pad: 20px;
-    --hero-h: max(420px, min(72vh, 150vw));
+    --hero-h: max(420px, min((100svh - var(--tabbar-space) - var(--land-row-h) - var(--sp-4)) / 0.95, 150vw));
     --poster-w: clamp(100px, 27vw, 150px);
     --land-w: clamp(220px, 72vw, 300px);
     --nav-h: calc(56px + env(safe-area-inset-top));
