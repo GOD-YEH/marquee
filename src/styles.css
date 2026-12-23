@@ -2976,6 +2976,14 @@ input.switch:focus:not(:focus-visible) {
   }
   .nav-tools {
     padding: 0;
+    transition:
+      opacity var(--t-fast) linear,
+      visibility var(--t-fast);
+  }
+  /* The gear has nothing left to do there. */
+  .nav.at-settings .nav-tools {
+    opacity: 0;
+    visibility: hidden;
   }
   .nav-tools .icon-btn {
     width: var(--ctl-h);

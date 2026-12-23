@@ -77,7 +77,7 @@ private fun Account() {
     val s = jf.session
     val me = rememberLoad("me", refresh = 0) { jf.me() }.data ?: PublicUser(id = s.userId, name = s.userName)
     MqGroup("Account") {
-        GroupRow(s.userName, sub = listOfNotNull(s.serverName, s.server).joinToString(" · "), before = { Avatar(s.server, me, size = MqSize.ctlH) }) {
+        GroupRow(s.userName, facts = listOf(s.serverName, s.server), before = { Avatar(s.server, me, size = MqSize.ctlH) }) {
             MqButton("Sign Out", { app.signOut() }, small = true)
         }
     }

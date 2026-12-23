@@ -75,7 +75,7 @@ private val DOT = 18.dp
  * 1h 52m · Drama, Mystery". Empty ones are left out, and a line that wraps never starts or ends with a dot.
  */
 @Composable
-fun Facts(of: List<Fact?>, modifier: Modifier = Modifier, color: Color = MqColor.text2, size: TextUnit = MqType.sm) {
+fun Facts(of: List<Fact?>, modifier: Modifier = Modifier, color: Color = MqColor.text2, size: TextUnit = MqType.sm, weight: FontWeight = FontWeight.Medium) {
     val facts = of.filterNotNull().filter { it.text.isNotEmpty() }
     if (facts.isEmpty()) return
     FlowRow(
@@ -93,7 +93,7 @@ fun Facts(of: List<Fact?>, modifier: Modifier = Modifier, color: Color = MqColor
                     Icon(painterResource(R.drawable.ic_star), contentDescription = null, tint = MqColor.accent, modifier = Modifier.size(14.dp * textScale()))
                     Spacer(Modifier.width(5.dp))
                 }
-                Text(f.text, color = if (f.star) MqColor.text else color, fontSize = size, fontWeight = if (f.star) FontWeight.SemiBold else FontWeight.Medium, lineHeight = 1.57.em)
+                Text(f.text, color = if (f.star) MqColor.text else color, fontSize = size, fontWeight = if (f.star) FontWeight.SemiBold else weight, lineHeight = 1.57.em)
             }
         }
     }

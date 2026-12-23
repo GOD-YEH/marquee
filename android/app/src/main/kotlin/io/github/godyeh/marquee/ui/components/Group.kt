@@ -95,6 +95,7 @@ fun GroupRow(
     label: String,
     modifier: Modifier = Modifier,
     sub: String? = null,
+    facts: List<String?>? = null,
     subColor: Color = MqColor.muted,
     height: Dp = 56.dp,
     onClick: (() -> Unit)? = null,
@@ -112,7 +113,7 @@ fun GroupRow(
         horizontalArrangement = Arrangement.spacedBy(MqSpace.sp4),
     ) {
         before?.invoke()
-        RowWords(label, sub, subColor, Modifier.weight(1f))
+        RowWords(label, sub, facts, subColor, Modifier.weight(1f))
         control?.invoke()
     }
 }
@@ -131,17 +132,19 @@ fun MqSwitchRow(label: String, checked: Boolean, onChange: (Boolean) -> Unit, mo
             .padding(start = MqSpace.sp5, end = MqSpace.sp4, top = 10.dp, bottom = 10.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
-        RowWords(label, sub, MqColor.muted, Modifier.weight(1f))
+        RowWords(label, sub, null, MqColor.muted, Modifier.weight(1f))
         Spacer(Modifier.width(MqSpace.sp4))
         MqSwitch(checked, pressed)
     }
 }
 
 @Composable
-private fun RowWords(label: String, sub: String?, subColor: Color, modifier: Modifier) {
+private fun RowWords(label: String, sub: String?, facts: List<String?>?, subColor: Color, modifier: Modifier) {
     Column(modifier, verticalArrangement = Arrangement.spacedBy(2.dp)) {
         Text(label, color = MqColor.text, fontSize = MqType.md, fontWeight = FontWeight.Medium)
         if (sub != null) Text(sub, color = subColor, style = MaterialTheme.typography.bodySmall)
+        // Each of them stays whole: a server's address isn't broken off in the middle.
+        if (facts != null) Facts(facts.map { it?.let(::Fact) }, color = subColor, size = MaterialTheme.typography.bodySmall.fontSize, weight = FontWeight.Normal)
     }
 }
 

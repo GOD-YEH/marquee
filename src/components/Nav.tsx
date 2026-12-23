@@ -72,6 +72,7 @@ export default function Nav({ stack }: { stack: Route[] }) {
         solid && 'solid',
         named && 'named',
         top.name === 'home' && 'at-home',
+        here.name === 'settings' && 'at-settings',
         (top.name === 'home' || top.name === 'detail') && 'over-art',
         // On a phone Back is there once you're past a tab's own page, and has just come at the first one.
         past > 0 && 'past-tab',
