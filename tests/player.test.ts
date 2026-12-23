@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { blankState, carryOn, chapterAt, chapterFrom, followsOn, isHdr, previewOf, ReportQueue, titles, trickplayFor } from '../electron/playerInfo';
+import { blankState, carryOn, chapterAt, chapterFrom, followsOn, isHdr, previewOf, ReportQueue, shapeOf, titles, trickplayFor } from '../electron/playerInfo';
 
 const TICKS = 10_000_000;
 
@@ -37,6 +37,15 @@ test('HDR', () => {
   assert.equal(isHdr(video({ VideoRange: 'Unknown', VideoRangeType: 'Unknown' })), false);
   assert.equal(isHdr(video({})), false);
   assert.equal(isHdr(undefined), false);
+});
+
+test('the picture’s size before the file is open, where the server’s numbers are the picture’s', () => {
+  const video = (o: object) => ({ MediaStreams: [{ Type: 'Audio' }, { Type: 'Video', Width: 1920, Height: 804, ...o }] });
+  assert.deepEqual(shapeOf(video({})), { width: 1920, height: 804 });
+  assert.equal(shapeOf(video({ IsAnamorphic: true })), null);
+  assert.equal(shapeOf(video({ Rotation: -90 })), null);
+  assert.equal(shapeOf(video({ Height: undefined })), null);
+  assert.equal(shapeOf(undefined), null);
 });
 
 test('after the last special there’s nothing', () => {

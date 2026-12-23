@@ -1,5 +1,6 @@
-import { useEffect, useMemo, useRef, useState } from 'react';
+import { useMemo, useRef, useState } from 'react';
 import {
+  codecOf,
   episodeLabel,
   formatDate,
   formatRuntime,
@@ -18,19 +19,24 @@ import { pickAudio, pickSub, type TrackMemory } from '../../electron/tracks';
 import Img from '../components/Img';
 import Logo from '../components/Logo';
 import { ArtMarks, imageWidth, onActivateKey } from '../components/Card';
+import Clamp from '../components/Clamp';
 import ErrorBox from '../components/ErrorBox';
+import Facts, { Marks, seasonsLabel, stars } from '../components/Facts';
+import { FavoriteButton, WatchedButton } from '../components/MarkButtons';
+import Picker from '../components/Picker';
 import { SkeletonDetail, SkeletonEpisodes, SkeletonPeople, SkeletonRow } from '../components/Skeleton';
-import Row, { Scroller } from '../components/Row';
-import { CheckIcon, DownloadedIcon, DownloadIcon, HeartIcon, PlayIcon, RestartIcon, StarIcon } from '../components/Icons';
+import Row, { RowHead, Scroller } from '../components/Row';
+import Tabs from '../components/Tabs';
+import { CheckIcon, ChevronRight, DownloadedIcon, DownloadIcon, PlayIcon, RestartIcon } from '../components/Icons';
 import Empty from '../components/Empty';
 import { downloadLine, formatBytes, fraction, isActive, isComing, isDownloadable, needsHelp } from '../../electron/downloadRules';
 import type { DownloadEntry, DownloadState } from '../../electron/types';
 import { findDownload, HAS_DOWNLOADS, HERE, mediaUrl, savedItem, useDownload, useDownloads } from '../downloads';
-import { useMarks } from '../marks';
-import { Glide, reducedMotion, useSwap } from '../motion';
+import { act, useSwap } from '../motion';
 import { isMenuKey, useMenuPress } from '../press';
 import { known, useCurrent } from '../titles';
 import { notify } from '../toast';
+import { useTone } from '../tone';
 
 /** A title opened from its download, without the server. */
 type Saved = Item & { offline?: boolean };
@@ -43,7 +49,7 @@ const inProgress = (it: Item) => !!carryOn(it);
  * overview, ready to play), and the rest (tracks, cast, file details) fills in where it belongs.
  */
 export default function Detail({ id, seasonId }: { id: string; seasonId?: string }) {
-  const { jf } = useApp();
+  const { jf, changed } = useApp();
   const refreshKey = useRefreshWhenShown();
   const [before] = useState(() => known(id));
   const item = useAsync<Saved>(
@@ -63,7 +69,7 @@ export default function Detail({ id, seasonId }: { id: string; seasonId?: string
   if (item.error)
     return (
       <div className="page">
-        <ErrorBox title="Couldn’t load this title." detail={item.error} onRetry={item.reload} />
+        <ErrorBox whole title="Couldn’t load this title" detail={item.error} onRetry={item.reload} />
       </div>
     );
   if (!it) return <SkeletonDetail />;
@@ -73,11 +79,13 @@ export default function Detail({ id, seasonId }: { id: string; seasonId?: string
     <div className="detail">
       <Backdrop item={it} />
       <div className="detail-body">
-        <Header item={it} whole={whole} />
-        {!whole && item.failed && <ErrorBox title="Couldn’t load everything about this title." detail={item.failed} onRetry={item.reload} />}
-        {it.Type === 'Series' && <Seasons series={it} initialSeason={seasonId} />}
+        <Header item={it} waits={!whole && item.loading} />
+        {/* One message for the whole page, and one button that tries all of it again. */}
+        {!whole && item.failed && <ErrorBox title="Couldn’t load everything about this title" detail={item.failed} onRetry={changed} />}
+        {it.Type === 'Series' && <Seasons series={it} initialSeason={seasonId} quiet={!whole} />}
+        {it.Type === 'Episode' && !it.offline && <SameSeason episode={it} />}
         {!it.offline && (whole ? <Cast people={it.People ?? []} /> : item.loading && <SkeletonPeople />)}
-        {!it.offline && (it.Type === 'Movie' || it.Type === 'Series') && <Similar id={it.Id} />}
+        {!it.offline && (it.Type === 'Movie' || it.Type === 'Series') && <Similar id={it.Id} quiet={!whole} />}
       </div>
     </div>
   );
@@ -88,18 +96,21 @@ function Backdrop({ item }: { item: Saved }) {
   const download = useDownload(item.Id);
   // Without the server, a download's own artwork.
   const saved = item.offline ? download : undefined;
-  const wide = saved ? saved.art && { src: mediaUrl(saved, saved.art) } : jf.backdrop(item);
+  const server = jf.backdrop(item);
+  const wide = saved ? saved.art && { src: mediaUrl(saved, saved.art) } : server;
   // A home video or a title without a backdrop: its own picture, softened to sit behind text.
-  const art = wide || (item.offline ? undefined : jf.landscape(item, 640));
+  const own = jf.landscape(item, 640);
+  const art = wide || (item.offline ? undefined : own);
+  useTone((server ?? own)?.hash);
   return (
     <div className="detail-bg" data-art-target aria-hidden="true">
-      {art && <Img art={art} alt="" fallback="" wide className={wide ? '' : 'soft'} />}
-      <div className="detail-bg-shade" />
+      <div className="detail-pic">{art && <Img art={art} alt="" fallback="" wide className={wide ? '' : 'soft'} />}</div>
+      <div className="detail-shade" />
     </div>
   );
 }
 
-function Header({ item, whole }: { item: Saved; whole: boolean }) {
+function Header({ item, waits: more }: { item: Saved; waits: boolean }) {
   const { jf, play, go } = useApp();
   const live = useCurrent(item);
   // Offline, where it was left on this computer is newer than what the server last said.
@@ -114,171 +125,121 @@ function Header({ item, whole }: { item: Saved; whole: boolean }) {
     [it.Id, it.SeriesId],
   );
   const tracks = useTracks(source, memory.data);
-  const pct = progressPct(it);
-  const resume = video && inProgress(it);
 
   // For a show, Play plays the episode it's up to, and says which.
   const refreshKey = useRefreshWhenShown();
   const next = useAsync(() => (it.Type === 'Series' ? jf.nextEpisode(it.Id) : Promise.resolve(undefined)), [jf, it.Id, refreshKey, it.UserData?.Played]).data;
-  const going = !!next && inProgress(next);
+  /** What the Play button plays, and whether that's from where it was left. */
+  const plays = it.Type === 'Series' ? next : it;
+  const resume = !!plays && inProgress(plays);
 
   const opts = { mediaSourceId: source?.Id, audioIndex: tracks.audio, subtitleIndex: tracks.sub, remember: tracks.touched };
-  const badges = mediaBadges(source);
   // Room for what's still on its way, so nothing moves when it comes.
-  const waits = video && !whole;
+  const waits = video && more;
+  const badges = mediaBadges(source);
+  const rated = it.OfficialRating;
+  const marks = badges.length || waits ? [rated, ...badges].filter((x) => !!x) as string[] : [];
+  const aired = it.Type === 'Episode' && it.PremiereDate ? formatDate(it.PremiereDate) : it.ProductionYear && yearSpan(it);
 
   return (
     <div className="detail-head">
       {it.Type === 'Episode' && it.SeriesName && (
-        <button className="crumb" onClick={() => go({ name: 'detail', id: it.SeriesId!, seasonId: it.SeasonId })}>
-          {it.SeriesName}
+        <button className="crumb row-link" onClick={() => go({ name: 'detail', id: it.SeriesId!, seasonId: it.SeasonId })}>
+          {it.SeriesName} <ChevronRight size={18} />
         </button>
       )}
-      <Logo src={it.Type === 'Episode' || it.offline ? undefined : jf.logo(it)} name={it.Name} className="detail-title" />
-      <div className="meta-line">
-        {it.Type === 'Episode' && <span>{episodeLabel(it)}</span>}
-        {it.CommunityRating ? (
-          <span className="rating">
-            <StarIcon /> {it.CommunityRating.toFixed(1)}
-          </span>
-        ) : null}
-        {it.CriticRating ? <span className="critic">{it.CriticRating}% critics</span> : null}
-        {it.Type === 'Episode' && it.PremiereDate ? <span>{formatDate(it.PremiereDate)}</span> : it.ProductionYear && <span>{yearSpan(it)}</span>}
-        {it.OfficialRating && <span className="pill">{it.OfficialRating}</span>}
-        {it.RunTimeTicks && it.Type !== 'Series' ? <span>{formatRuntime(it.RunTimeTicks)}</span> : null}
-        {it.Type === 'Series' && it.ChildCount ? <span>{it.ChildCount === 1 ? '1 Season' : `${it.ChildCount} Seasons`}</span> : null}
-        {it.Genres?.slice(0, 3).map((g) => <span key={g}>{g}</span>)}
-      </div>
-      {(badges.length > 0 || waits) && (
-        <div className="badges">
-          {badges.map((b) => (
-            <span key={b} className="qbadge">
-              {b}
-            </span>
-          ))}
-          {waits && !badges.length && [40, 44, 56].map((w) => <span key={w} className="qbadge skel" style={{ width: w }} />)}
+      <Logo src={it.Type === 'Episode' || it.offline ? undefined : jf.logo(it)} name={it.Name} />
+      <Facts
+        of={{
+          episode: it.Type === 'Episode' && episodeLabel(it),
+          stars: stars(it),
+          critics: it.CriticRating && `${it.CriticRating}% critics`,
+          year: aired,
+          length: it.Type !== 'Series' && formatRuntime(it.RunTimeTicks),
+          seasons: seasonsLabel(it),
+          genres: it.Genres?.slice(0, 3).join(', '),
+          rated: !marks.length && rated,
+        }}
+      />
+      <Marks of={marks} waits={waits && !badges.length} />
+      {(it.Taglines?.[0] || it.Overview) && (
+        <div className="words">
+          {it.Taglines?.[0] && <p className="tagline">{it.Taglines[0]}</p>}
+          {it.Overview && <Clamp text={it.Overview} lines={4} />}
         </div>
       )}
-      {it.Taglines?.[0] && <p className="tagline">{it.Taglines[0]}</p>}
-      {it.Overview && <p className="overview">{it.Overview}</p>}
 
       <div className="btns">
-        {it.Type === 'Series' ? (
-          <button className="btn primary" onClick={() => play(next || it)}>
-            <PlayIcon size={18} /> {next ? `${going ? 'Resume' : 'Play'} ${episodeLabel(next)}` : 'Play'}
-            {going && <span className="btn-sub">{remaining(next)}</span>}
-          </button>
-        ) : (
-          <button className="btn primary" onClick={() => play(it, opts)}>
-            <PlayIcon size={18} /> {resume ? 'Resume' : 'Play'}
-            {resume && <span className="btn-sub">{remaining(it)}</span>}
+        <button className="btn primary" onClick={() => (it.Type === 'Series' ? play(next || it) : play(it, opts))}>
+          <PlayIcon size={18} /> {resume ? 'Resume' : 'Play'}
+          {it.Type === 'Series' && next && ` ${episodeLabel(next)}`}
+          {resume && (
+            <>
+              <span className="btn-bar" aria-hidden="true">
+                <i style={{ width: `${progressPct(plays)}%` }} />
+              </span>
+              <span className="btn-sub">{remaining(plays)}</span>
+            </>
+          )}
+        </button>
+        {video && resume && (
+          <button className="btn glass round" onClick={() => play(it, { ...opts, fromStart: true })} title="Play from Start" aria-label="Play from Start">
+            <RestartIcon size={18} />
           </button>
         )}
-        {resume && (
-          <button className="btn glass" onClick={() => play(it, { ...opts, fromStart: true })}>
-            <RestartIcon size={18} /> Start Over
-          </button>
-        )}
-        <Marks item={it} />
+        <WatchedButton item={it} />
+        <FavoriteButton item={it} />
         {video && <DownloadButton item={it} sourceId={source?.Id} />}
       </div>
       {video && <DownloadStatus itemId={it.Id} />}
-      {video && pct > 0 && (
-        <div className="progress wide">
-          <div style={{ width: `${pct}%` }} />
-        </div>
-      )}
 
       {video && (source || waits) && (
         <div className="pickers">
           {sources.length > 1 && (
-            <label>
-              <span>Version</span>
-              <select value={source!.Id} onChange={(e) => setSrcId(e.target.value)}>
-                {sources.map((s) => (
-                  <option key={s.Id} value={s.Id}>
-                    {s.Name || s.Container}
-                  </option>
-                ))}
-              </select>
-            </label>
+            <Picker named label="Version" value={source!.Id} onChange={setSrcId} choices={sources.map((s) => ({ value: s.Id, label: s.Name || s.Container || 'File' }))} />
           )}
-          {(tracks.audioList.length > 0 || !source) && (
-            <label>
-              <span>Audio</span>
-              {source ? (
-                <select value={tracks.audio ?? ''} onChange={(e) => tracks.setAudio(Number(e.target.value))}>
-                  {tracks.audioList.map((a, i) => (
-                    <option key={a.Index} value={a.Index}>
-                      {trackLine(streamTrack(a), i + 1)}
-                    </option>
-                  ))}
-                </select>
-              ) : (
-                <div className="skel skel-field" />
+          {source ? (
+            <>
+              {tracks.audioList.length > 0 && (
+                <Picker
+                  named
+                  label="Audio"
+                  value={tracks.audio ?? tracks.audioList[0].Index}
+                  onChange={tracks.setAudio}
+                  choices={tracks.audioList.map((a, i) => ({ value: a.Index, label: trackLine(streamTrack(a), i + 1) }))}
+                />
               )}
-            </label>
+              <Picker
+                named
+                label="Subtitles"
+                value={tracks.sub ?? -1}
+                onChange={tracks.setSub}
+                choices={[{ value: -1, label: 'Off' }, ...tracks.subList.map((s, i) => ({ value: s.Index, label: trackLine(streamTrack(s), i + 1) }))]}
+              />
+              {source.Size ? (
+                <div className="file-info">
+                  <span className="picker-label">File</span>
+                  <span className="picker-value">{fileInfo(source)}</span>
+                </div>
+              ) : null}
+            </>
+          ) : (
+            // Room for them, so nothing moves when they're here.
+            ['Audio', 'Subtitles', 'File'].map((label) => (
+              <div key={label} className={label === 'File' ? 'file-info' : 'picker'} aria-hidden="true">
+                <span className="picker-label">{label}</span>
+                <span className="picker-value skel skel-line" />
+              </div>
+            ))
           )}
-          <label>
-            <span>Subtitles</span>
-            {source ? (
-              <select value={tracks.sub ?? -1} onChange={(e) => tracks.setSub(Number(e.target.value))}>
-                <option value={-1}>Off</option>
-                {tracks.subList.map((s, i) => (
-                  <option key={s.Index} value={s.Index}>
-                    {trackLine(streamTrack(s), i + 1)}
-                  </option>
-                ))}
-              </select>
-            ) : (
-              <div className="skel skel-field" />
-            )}
-          </label>
-          {source?.Size ? <span className="muted file-info">{fileInfo(source)}</span> : null}
         </div>
       )}
     </div>
   );
 }
 
-/** Watched and Favorite, as round buttons that answer at once. */
-function Marks({ item }: { item: Item }) {
-  const { played, favorite, togglePlayed, toggleFavorite } = useMarks(item);
-  // The icon pops when it's switched on here, not when the page opens with it on.
-  const [popped, setPopped] = useState('');
-  const watch = played ? 'Mark as Unwatched' : 'Mark as Watched';
-  const heart = favorite ? 'Remove from Favorites' : 'Add to Favorites';
-  return (
-    <>
-      <button
-        className={`btn glass round ${played ? 'on' : ''} ${popped === 'played' && played ? 'pop' : ''}`}
-        onAnimationEnd={() => setPopped('')}
-        onClick={() => {
-          setPopped('played');
-          void togglePlayed();
-        }}
-        title={watch}
-        aria-label={watch}
-        aria-pressed={played}
-      >
-        <CheckIcon size={18} />
-      </button>
-      <button
-        className={`btn glass round ${favorite ? 'on fav' : ''} ${popped === 'favorite' && favorite ? 'pop' : ''}`}
-        onAnimationEnd={() => setPopped('')}
-        onClick={() => {
-          setPopped('favorite');
-          void toggleFavorite();
-        }}
-        title={heart}
-        aria-label={heart}
-        aria-pressed={favorite}
-      >
-        <HeartIcon size={18} filled={favorite} />
-      </button>
-    </>
-  );
-}
+/** The arrow of a download falls onto its line, 3 of the icon's 24 units under it. */
+const FALLS = { translate: '0 3px' };
 
 /**
  * Download (desktop app, STANDARDS §11): a round button beside Watched and Favorite. While it
@@ -300,7 +261,11 @@ function DownloadButton({ item: it, sourceId }: { item: Item; sourceId?: string 
   return (
     <button
       className={`btn glass round dl-btn ${e?.state === 'done' ? 'on' : ''}`}
-      onClick={!e || e.state === 'failed' ? start : () => place({ name: 'downloads' })}
+      onClick={(ev) => {
+        if (e && e.state !== 'failed') return place({ name: 'downloads' });
+        act(ev.currentTarget, FALLS, '.falls');
+        void start();
+      }}
       disabled={starting}
       title={label}
       aria-label={label}
@@ -341,9 +306,7 @@ function SeasonDownload({ episodes }: { episodes: Item[] }) {
   const paused = states.filter((state) => state === 'paused').length;
   if (!missing.length)
     return (
-      <div className="season-download muted small">
-        {going ? `Downloading ${episodesLabel(going)}` : paused ? `${episodesLabel(paused)} paused` : `This season is on ${HERE}`}
-      </div>
+      <div className="season-saved">{going ? `Downloading ${episodesLabel(going)}` : paused ? `${episodesLabel(paused)} paused` : `This season is on ${HERE}`}</div>
     );
   const size = missing.reduce((n, ep) => n + (ep.MediaSources?.[0]?.Size || 0), 0);
   const start = async () => {
@@ -360,12 +323,17 @@ function SeasonDownload({ episodes }: { episodes: Item[] }) {
     else notify(`Downloading ${episodesLabel(started)}`);
   };
   return (
-    <div className="season-download">
-      <button className="btn glass sm" onClick={start} disabled={starting}>
-        <DownloadIcon size={16} /> Download Season
-        <span className="btn-sub">{[episodesLabel(missing.length), size > 0 && formatBytes(size)].filter(Boolean).join(' · ')}</span>
-      </button>
-    </div>
+    <button
+      className="btn glass sm"
+      onClick={(e) => {
+        act(e.currentTarget, FALLS, '.falls');
+        void start();
+      }}
+      disabled={starting}
+    >
+      <DownloadIcon size={16} /> Download Season
+      <span className="btn-sub">{[episodesLabel(missing.length), size > 0 && formatBytes(size)].filter(Boolean).join(' · ')}</span>
+    </button>
   );
 }
 
@@ -377,7 +345,7 @@ function yearSpan(it: Item) {
 
 function fileInfo(s: MediaSource) {
   const mbps = s.Bitrate ? `${(s.Bitrate / 1e6).toFixed(1)} Mbps` : '';
-  return [s.Container?.toUpperCase(), s.Size ? formatBytes(s.Size) : '', mbps].filter(Boolean).join(' · ');
+  return [s.Container?.toUpperCase(), codecOf(s), s.Size ? formatBytes(s.Size) : '', mbps].filter(Boolean).join(' · ');
 }
 
 function useTracks(source?: MediaSource, memory?: TrackMemory | null) {
@@ -401,12 +369,11 @@ function useTracks(source?: MediaSource, memory?: TrackMemory | null) {
   };
 }
 
-function Seasons({ series, initialSeason }: { series: Item; initialSeason?: string }) {
+function Seasons({ series, initialSeason, quiet }: { series: Item; initialSeason?: string; quiet: boolean }) {
   const { jf } = useApp();
   const refreshKey = useRefreshWhenShown();
   const seasons = useAsync(() => jf.seasons(series.Id).then((r) => r.Items), [jf, series.Id, refreshKey]);
   const [chosen, setChosen] = useState<string | undefined>(initialSeason);
-  const tabs = useRef<HTMLDivElement>(null);
   const list = seasons.data ?? [];
   // To start with, the first season with something left to watch (Specials only when that's all there is).
   const regular = list.filter((s) => s.IndexNumber !== 0);
@@ -414,22 +381,11 @@ function Seasons({ series, initialSeason }: { series: Item; initialSeason?: stri
   if (!start && list.length) setStart((regular.find((s) => !s.UserData?.Played) || regular[0] || list[0]).Id);
   const sel = list.some((s) => s.Id === chosen) ? chosen : start;
 
-  // Many seasons: keep the chosen one in sight.
-  const placed = useRef(false);
-  useEffect(() => {
-    const row = tabs.current;
-    const el = row?.querySelector<HTMLElement>('.on');
-    if (!row || !el) return;
-    row.scrollTo({ left: el.offsetLeft - (row.clientWidth - el.offsetWidth) / 2, behavior: placed.current && !reducedMotion() ? 'smooth' : 'auto' });
-    placed.current = true;
-  }, [sel, list.length]);
-
-  if (seasons.error) return <ErrorBox title="Couldn’t load the seasons." detail={seasons.error} onRetry={seasons.reload} />;
+  if (seasons.error) return quiet ? null : <ErrorBox title="Couldn’t load the seasons" detail={seasons.error} onRetry={seasons.reload} />;
   if (!seasons.data)
     return (
       <section className="seasons" aria-hidden="true">
-        <div className="season-tabs">
-          <div className="skel skel-tab" />
+        <div className="seasons-head">
           <div className="skel skel-tab" />
         </div>
         <div className="episodes">
@@ -438,15 +394,54 @@ function Seasons({ series, initialSeason }: { series: Item; initialSeason?: stri
       </section>
     );
   if (!sel) return <Empty title="No episodes yet" text="Episodes added to this show on the server show up here." />;
+  return <Season series={series} list={list} sel={sel} onPick={setChosen} />;
+}
+
+/** The seasons to choose from, and the chosen one's episodes. */
+function Season({ series, list, sel, onPick }: { series: Item; list: Item[]; sel: string; onPick: (id: string) => void }) {
+  const { jf } = useApp();
+  const refreshKey = useRefreshWhenShown();
+  /** The seasons looked at so far, so going back to one shows it at once. */
+  const had = useRef(new Map<string, Item[]>());
+  const eps = useAsync(
+    () =>
+      jf.episodes(series.Id, sel).then((r) => {
+        had.current.set(sel, r.Items);
+        return { season: sel, items: r.Items };
+      }),
+    [jf, series.Id, sel, refreshKey],
+  );
+  // While another season is on its way, the one you came from stays, dimmed.
+  const mine = eps.data?.season === sel ? eps.data.items : had.current.get(sel);
+  const items = mine ?? eps.data?.items;
+  const failed = !mine && !eps.loading ? eps.failed : undefined;
+  const rows = useRef<HTMLDivElement>(null);
+  useSwap(rows, items && (mine ? sel : eps.data?.season));
   return (
     <section className="seasons">
-      <div className="season-tabs" ref={tabs}>
-        <Glide on={sel} className="tab-glide" />
-        {list.map((s) => (
-          <SeasonTab key={s.Id} season={s} on={s.Id === sel} onPick={() => setChosen(s.Id)} />
-        ))}
+      <div className="seasons-head">
+        {list.length > 1 ? (
+          <Tabs label="Seasons" on={sel} count={list.length}>
+            {list.map((s) => (
+              <SeasonTab key={s.Id} season={s} on={s.Id === sel} onPick={() => onPick(s.Id)} />
+            ))}
+          </Tabs>
+        ) : (
+          <h2>{list[0].Name}</h2>
+        )}
+        {mine && <SeasonDownload episodes={mine} />}
       </div>
-      <Episodes seriesId={series.Id} seasonId={sel} />
+      {failed ? (
+        <ErrorBox title="Couldn’t load the episodes" detail={failed} onRetry={eps.reload} />
+      ) : (
+        <div ref={rows} className={`episodes waits ${mine || !items ? '' : 'stale'}`}>
+          {!items && <SkeletonEpisodes />}
+          {items?.length === 0 && <Empty title="No episodes yet" text="Episodes added to this season on the server show up here." />}
+          {items?.map((ep) => (
+            <EpisodeRow key={ep.Id} episode={ep} />
+          ))}
+        </div>
+      )}
     </section>
   );
 }
@@ -456,45 +451,34 @@ function SeasonTab({ season, on, onPick }: { season: Item; on: boolean; onPick: 
   return (
     <button className={on ? 'on' : ''} aria-pressed={on} onClick={onPick}>
       {season.Name}
-      {UserData?.Played && <CheckIcon size={12} />}
+      {UserData?.Played && <CheckIcon size={13} />}
     </button>
   );
 }
 
-function Episodes({ seriesId, seasonId }: { seriesId: string; seasonId: string }) {
+/** The rest of an episode's season, with it in its place among them. */
+function SameSeason({ episode: { Id, SeriesId, SeasonId, SeasonName } }: { episode: Item }) {
   const { jf } = useApp();
   const refreshKey = useRefreshWhenShown();
-  /** The seasons looked at so far, so going back to one shows it at once. */
-  const had = useRef(new Map<string, Item[]>());
   const eps = useAsync(
-    () =>
-      jf.episodes(seriesId, seasonId).then((r) => {
-        had.current.set(seasonId, r.Items);
-        return { season: seasonId, items: r.Items };
-      }),
-    [jf, seriesId, seasonId, refreshKey],
+    () => (SeriesId && SeasonId ? jf.episodes(SeriesId, SeasonId).then((r) => r.Items) : Promise.resolve([])),
+    [jf, SeriesId, SeasonId, refreshKey],
   );
-  // While another season is on its way, the one you came from stays, dimmed.
-  const mine = eps.data?.season === seasonId ? eps.data.items : had.current.get(seasonId);
-  const items = mine ?? eps.data?.items;
-  const failed = !mine && !eps.loading ? eps.failed : undefined;
-  const list = useRef<HTMLDivElement>(null);
-  useSwap(list, items && (mine ? seasonId : eps.data?.season));
-  if (failed) return <ErrorBox title="Couldn’t load the episodes." detail={failed} onRetry={eps.reload} />;
-  if (!items)
-    return (
-      <div className="episodes">
-        <SkeletonEpisodes />
-      </div>
-    );
+  const title = SeasonName ? `More from ${SeasonName}` : 'More Episodes';
+  if (eps.error || !SeasonId) return null;
+  if (!eps.data) return <SkeletonRow title={title} variant="landscape" />;
+  if (eps.data.length < 2) return null;
   return (
-    <div ref={list} className={`episodes waits ${mine ? '' : 'stale'}`}>
-      {!items.length && <Empty title="No episodes yet" text="Episodes added to this season on the server show up here." />}
-      <SeasonDownload episodes={items} />
-      {items.map((ep) => (
-        <EpisodeRow key={ep.Id} episode={ep} />
-      ))}
-    </div>
+    <Row
+      title={title}
+      items={eps.data}
+      variant="landscape"
+      now={Id}
+      lines={(ep) => ({
+        title: [ep.IndexNumber, ep.Name].filter((x) => x != null).join('. '),
+        sub: [formatRuntime(ep.RunTimeTicks), remaining(ep)].filter(Boolean).join(' · '),
+      })}
+    />
   );
 }
 
@@ -541,7 +525,7 @@ function EpisodeRow({ episode }: { episode: Item }) {
           {ep.IndexNumber != null && <span className="ep-num">{ep.IndexNumber}</span>}
           {ep.Name}
         </div>
-        <div className="episode-meta muted small">
+        <div className="episode-meta">
           {[
             formatRuntime(ep.RunTimeTicks),
             formatDate(ep.PremiereDate),
@@ -584,10 +568,8 @@ function Cast({ people }: { people: Person[] }) {
   if (!cast.length) return null;
   return (
     <section className={`row ${arrive}`}>
-      <div className="row-head">
-        <h2>Cast &amp; Crew</h2>
-      </div>
-      <Scroller className="people" count={cast.length}>
+      <RowHead title="Cast & Crew" />
+      <Scroller className="people" ids={cast.map((c) => c.person.Id)}>
         {cast.map(({ person: p, part }) => (
           <button
             key={p.Id}
@@ -607,9 +589,9 @@ function Cast({ people }: { people: Person[] }) {
   );
 }
 
-function Similar({ id }: { id: string }) {
+function Similar({ id, quiet }: { id: string; quiet: boolean }) {
   const { jf } = useApp();
   const sim = useAsync(() => jf.similar(id).then((r) => r.Items), [jf, id]);
-  if (sim.error) return <ErrorBox title="Couldn’t load more like this." detail={sim.error} onRetry={sim.reload} />;
+  if (sim.error) return quiet ? null : <ErrorBox title="Couldn’t load more like this" detail={sim.error} onRetry={sim.reload} />;
   return sim.data ? <Row title="More Like This" items={sim.data} /> : <SkeletonRow title="More Like This" />;
 }

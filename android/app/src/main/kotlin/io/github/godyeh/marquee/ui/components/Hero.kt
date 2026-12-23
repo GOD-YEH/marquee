@@ -1,12 +1,12 @@
 package io.github.godyeh.marquee.ui.components
 
+import androidx.compose.animation.EnterExitState
 import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.LinearEasing
 import androidx.compose.animation.core.animateDpAsState
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.Canvas
-import androidx.compose.foundation.background
 import androidx.compose.foundation.gestures.awaitEachGesture
 import androidx.compose.foundation.gestures.awaitFirstDown
 import androidx.compose.foundation.gestures.detectHorizontalDragGestures
@@ -17,6 +17,7 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
@@ -29,6 +30,7 @@ import androidx.compose.foundation.selection.selectableGroup
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.MutableIntState
 import androidx.compose.runtime.SideEffect
@@ -48,29 +50,30 @@ import androidx.compose.ui.BiasAlignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.clipToBounds
+import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.graphics.Shadow
+import androidx.compose.ui.graphics.drawscope.scale
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.input.pointer.PointerEventPass
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.platform.LocalViewConfiguration
+import androidx.compose.ui.platform.ViewConfiguration
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.isTraversalGroup
 import androidx.compose.ui.semantics.paneTitle
 import androidx.compose.ui.semantics.semantics
-import androidx.compose.ui.text.TextStyle
-import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
+import androidx.compose.ui.unit.DpSize
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.em
-import androidx.compose.ui.unit.sp
 import coil3.SingletonImageLoader
 import coil3.compose.LocalPlatformContext
 import io.github.godyeh.marquee.R
@@ -78,17 +81,28 @@ import io.github.godyeh.marquee.core.Item
 import io.github.godyeh.marquee.ui.ArtSpot
 import io.github.godyeh.marquee.ui.LocalJf
 import io.github.godyeh.marquee.ui.LocalNav
+import io.github.godyeh.marquee.ui.LocalPage
+import io.github.godyeh.marquee.ui.LocalScreen
+import io.github.godyeh.marquee.ui.Says
+import io.github.godyeh.marquee.ui.Telling
 import io.github.godyeh.marquee.ui.artSpot
-import io.github.godyeh.marquee.ui.rememberArtSpot
-import io.github.godyeh.marquee.ui.screens.windowHeight
-import io.github.godyeh.marquee.ui.theme.LocalMqLayout
 import io.github.godyeh.marquee.ui.drift
+import io.github.godyeh.marquee.ui.fade
+import io.github.godyeh.marquee.ui.onBanner
+import io.github.godyeh.marquee.ui.pagePicture
+import io.github.godyeh.marquee.ui.rememberArtSpot
+import io.github.godyeh.marquee.ui.screens.bottomInset
+import io.github.godyeh.marquee.ui.screens.windowHeight
+import io.github.godyeh.marquee.ui.tells
+import io.github.godyeh.marquee.ui.theme.LocalMqLayout
 import io.github.godyeh.marquee.ui.theme.LocalReducedMotion
 import io.github.godyeh.marquee.ui.theme.MqColor
 import io.github.godyeh.marquee.ui.theme.MqMotion
 import io.github.godyeh.marquee.ui.theme.MqShape
+import io.github.godyeh.marquee.ui.theme.MqSize
 import io.github.godyeh.marquee.ui.theme.MqSpace
-import io.github.godyeh.marquee.ui.theme.MqType
+import kotlin.math.abs
+import kotlin.math.roundToInt
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.async
@@ -97,8 +111,6 @@ import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withTimeoutOrNull
-import kotlin.math.abs
-import kotlin.math.roundToInt
 
 /** How long each pick stays, and how long the fade from one to the next takes. */
 private const val STAY_MS = 9_000
@@ -120,11 +132,40 @@ private const val LOAD_MS = 2_500L
 /** How far a finger goes sideways to turn to the next one. */
 private val SWIPE = 48.dp
 
+/** How wide a title's name and what it's about are at the most, here and on its page, so their lines break at the same words. */
+val WordsWidth = 600.dp
+
+/** How many lines of what it's about there are here. */
+internal const val PICK_LINES = 3
+
 /** The part of a wide picture that shows where it doesn't fit: a little above the middle, where faces are. */
 val BannerCrop = BiasAlignment(0f, -0.6f)
 
-/** Keeps text on artwork readable where the shade is thin. */
-internal fun TextStyle.overArt(blur: Float = 30f, alpha: Float = 0.5f) = copy(shadow = Shadow(Color.Black.copy(alpha = alpha), Offset(0f, 2f), blur))
+/**
+ * The shade on the picture at the top of Home and of a title's page: from below into the page and, where the
+ * words are beside the picture rather than under it, from the lower left. The rest of it keeps its own light.
+ */
+@Composable
+fun Modifier.topShade(): Modifier {
+    val page = LocalPage.current
+    val compact = LocalMqLayout.current.compact
+    return drawBehind {
+        val c = page.value
+        if (compact) {
+            drawRect(fade(c, 0.22f to 0f, 0.42f to 0.22f, 0.72f to 0.78f, 0.99f to 1f, 1f to 1f, endY = size.height))
+            return@drawBehind
+        }
+        // An ellipse as wide and as high as the picture, round its lower left corner.
+        scale(1f, size.height / size.width, Offset(0f, size.height)) {
+            val side = Brush.radialGradient(
+                0f to c.copy(alpha = 0.9f), 0.26f to c.copy(alpha = 0.74f), 0.48f to c.copy(alpha = 0.36f), 0.7f to c.copy(alpha = 0f),
+                center = Offset(0f, size.height), radius = size.width * 1.05f,
+            )
+            drawRect(side, Offset(0f, size.height - size.width), Size(size.width, size.width))
+        }
+        drawRect(fade(c, 0.48f to 0f, 0.68f to 0.32f, 0.88f to 0.82f, 1f to 1f, endY = size.height))
+    }
+}
 
 /** Which pick is showing, and the turning from one to the next. */
 @Stable
@@ -162,19 +203,28 @@ private class Picks(private val scope: CoroutineScope, private val place: Mutabl
     fun settled() {
         old = null
     }
+
+    /** Leaves the one that's showing where it is, also when the next is being loaded. */
+    fun stay() {
+        turning?.cancel()
+    }
 }
 
-/** How high the picks are: most of the screen, and never so high that their buttons are off it. */
+/** How high the picks are: what's left of the screen once the first row under them is there whole, within limits. */
 @Composable
 fun heroHeight(): Dp {
     val layout = LocalMqLayout.current
     val h = windowHeight()
-    return if (layout.compact) minOf(h * 0.72f, layout.width * 1.5f).coerceAtLeast(420.dp) else minOf(h * 0.82f, layout.width * 0.56f).coerceAtLeast(minOf(460.dp, h))
+    val left = (h - bottomInset() - landRowHeight() - (if (layout.compact) MqSpace.sp4 else MqSpace.sp6)) / (1f - heroFoot())
+    return if (layout.compact) minOf(left, layout.width * 1.5f).coerceAtLeast(420.dp) else minOf(left, h * 0.84f, layout.width * 0.56f).coerceAtLeast(minOf(460.dp, h))
 }
 
 /** How far up the page's rows start into the picks, where their shade has turned into the page. */
 @Composable
-fun heroOverlap(): Dp = heroHeight() * if (LocalMqLayout.current.compact) 0.055f else 0.097f
+fun heroOverlap(): Dp = heroHeight() * heroFoot()
+
+@Composable
+private fun heroFoot() = if (LocalMqLayout.current.compact) 0.05f else 0.09f
 
 /**
  * The picks at the top of Home (components/Hero.tsx), each for 9 seconds. The lit dot fills up as the
@@ -186,6 +236,7 @@ fun Hero(items: List<Item>, height: Dp, scrolled: () -> Float, modifier: Modifie
     val nav = LocalNav.current
     val compact = LocalMqLayout.current.compact
     val pad = LocalMqLayout.current.pad
+    val layoutWidth = LocalMqLayout.current.width
     val reduced = LocalReducedMotion.current
     val density = LocalDensity.current
     val scope = rememberCoroutineScope()
@@ -198,9 +249,12 @@ fun Hero(items: List<Item>, height: Dp, scrolled: () -> Float, modifier: Modifie
     var touched by remember { mutableStateOf(false) }
     val heightPx = with(density) { height.toPx() }
     val away by remember(heightPx) { derivedStateOf { scrolled() > 0.7f * heightPx } }
+    // A title opened from here comes back to the pick it was on, so that doesn't change while the page goes.
+    val leaving = LocalScreen.current?.transition?.targetState == EnterExitState.PostExit
 
-    LaunchedEffect(now.id, touched, away, reduced, n) {
-        if (n < 2 || reduced || touched || away) return@LaunchedEffect
+    LaunchedEffect(leaving) { if (leaving) picks.stay() }
+    LaunchedEffect(now.id, touched, away, leaving, reduced, n) {
+        if (n < 2 || reduced || touched || away || leaving) return@LaunchedEffect
         drift(picks.time, 1f, ((1f - picks.time) * STAY_MS).roundToInt()) { picks.time = it }
         picks.to(picks.at + 1)
     }
@@ -219,7 +273,7 @@ fun Hero(items: List<Item>, height: Dp, scrolled: () -> Float, modifier: Modifie
     }
 
     val shown = listOfNotNull(picks.old, now)
-    val spot = remember { arrayOfNulls<ArtSpot>(1) }
+    val spots = remember { HashMap<String, ArtSpot>() }
     val far = with(density) { windowHeight().toPx() } * 0.9f
     Box(
         modifier
@@ -258,37 +312,29 @@ fun Hero(items: List<Item>, height: Dp, scrolled: () -> Float, modifier: Modifie
                 alpha = 1f - 0.65f * (s / far).coerceIn(0f, 1f)
             },
         ) {
-            shown.forEach { x -> key(x.id) { HeroPicture(x, first = !picks.turned, away = away, onSpot = { if (x.id == now.id) spot[0] = it }) } }
+            shown.forEach { x -> key(x.id) { HeroPicture(x, first = !picks.turned, away = away, onSpot = { spots[x.id] = it }) } }
         }
-        Box(Modifier.matchParentSize().background(if (compact) PhoneShade else WideShade))
-        if (!compact) Box(Modifier.matchParentSize().background(SideShade))
+        Spacer(Modifier.matchParentSize().topShade())
         shown.forEach { x ->
             key(x.id) {
                 HeroWords(
-                    x, on = x.id == now.id, first = !picks.turned, onOpen = { nav.open(x, spot[0]) },
+                    x, on = x.id == now.id, first = !picks.turned, spot = { spots[x.id] },
                     modifier = Modifier
                         .align(Alignment.BottomStart)
-                        .padding(start = pad, end = pad, bottom = if (compact) height * 0.1f + (if (n > 1) 40.dp else 0.dp) else height * 0.14f)
-                        .widthIn(max = if (compact) Dp.Infinity else 600.dp),
+                        .padding(start = pad, end = pad, bottom = if (compact) height * 0.09f + (if (n > 1) MqSpace.sp10 else 0.dp) else height * 0.14f)
+                        .widthIn(max = if (compact) Dp.Infinity else minOf(WordsWidth, layoutWidth * 0.5f)),
                 )
             }
         }
         if (n > 1) {
             Dots(
                 picks, reduced,
-                if (compact) Modifier.align(Alignment.BottomStart).padding(start = pad - DOT_PAD, bottom = height * 0.1f - 4.dp)
-                else Modifier.align(Alignment.BottomEnd).padding(end = pad - DOT_PAD, bottom = height * 0.15f - 4.dp),
+                (if (compact) Modifier.align(Alignment.BottomStart).padding(start = pad - DOT_PAD, bottom = height * 0.09f).height(MqSpace.sp8)
+                else Modifier.align(Alignment.BottomEnd).padding(end = pad - DOT_PAD, bottom = height * 0.14f).height(MqSize.ctlH)).onBanner(nav.carries),
             )
         }
     }
 }
-
-/** The shade under the words, from below into the page, and on wide screens from the side too. */
-private val PhoneShade = Brush.verticalGradient(
-    0f to Color.Transparent, 0.32f to MqColor.bg.copy(alpha = 0.1f), 0.66f to MqColor.bg.copy(alpha = 0.72f), 0.98f to MqColor.bg, 1f to MqColor.bg,
-)
-private val WideShade = Brush.verticalGradient(0.4f to Color.Transparent, 0.7f to MqColor.bg.copy(alpha = 0.6f), 1f to MqColor.bg)
-private val SideShade = Brush.horizontalGradient(0f to MqColor.bg.copy(alpha = 0.85f), 0.45f to MqColor.bg.copy(alpha = 0.35f), 0.7f to Color.Transparent)
 
 @Composable
 private fun rememberPickLoader(): suspend (Item) -> Unit {
@@ -313,18 +359,18 @@ private fun HeroPicture(it: Item, first: Boolean, away: Boolean, onSpot: (ArtSpo
     }
     val jf = LocalJf.current
     val art = remember(jf, it) { jf.backdrop(it) }
-    val spot = rememberArtSpot(it.id, art, corner = 0.dp, banner = true) { zoom }
+    val spot = rememberArtSpot(it.id, art, corner = 0.dp, banner = true, foot = heroFoot()) { zoom }
     SideEffect { onSpot(spot) }
     Box(Modifier.fillMaxSize().artSpot(spot, LocalNav.current.carries).graphicsLayer { alpha = shown.value; clip = true }) {
         Artwork(
-            art, Modifier.fillMaxSize().graphicsLayer { scaleX = zoom; scaleY = zoom },
+            art, Modifier.fillMaxSize().graphicsLayer { scaleX = zoom; scaleY = zoom }.pagePicture(art?.url),
             shape = null, wide = true, alignment = BannerCrop, whole = true,
         )
     }
 }
 
 @Composable
-private fun HeroWords(it: Item, on: Boolean, first: Boolean, onOpen: () -> Unit, modifier: Modifier) {
+private fun HeroWords(it: Item, on: Boolean, first: Boolean, spot: () -> ArtSpot?, modifier: Modifier) {
     val nav = LocalNav.current
     val jf = LocalJf.current
     val layout = LocalMqLayout.current
@@ -336,41 +382,33 @@ private fun HeroWords(it: Item, on: Boolean, first: Boolean, onOpen: () -> Unit,
         alpha = p
         translationY = (1f - p) * 12.dp.toPx()
     }
+    // Its page says the same, so all but More Info goes along there.
+    val telling = remember(nav, it.id) { Telling(nav.carries, spot) }
     Column(modifier.graphicsLayer { alpha = here }.then(if (on) Modifier else Modifier.clearAndSetSemantics {})) {
-        val h = windowHeight()
-        TitleLogo(
-            it.name, remember(jf, it) { jf.logo(it) }, heroTitle(),
-            maxWidth = if (layout.compact) layout.width * 0.7f else minOf(460.dp, layout.width * 0.4f),
-            maxHeight = if (layout.compact) 120.dp else minOf(160.dp, h * 0.2f),
-            modifier = Modifier.line(0),
-        )
-        Spacer(Modifier.height(if (layout.compact) MqSpace.sp3 else MqSpace.sp4))
-        MetaLine(it, Modifier.line(1))
-        it.overview?.let { o ->
-            Text(
-                o, color = MqColor.text2, style = MaterialTheme.typography.bodyLarge.copy(lineHeight = 1.55.em).overArt(12f, 0.6f),
-                maxLines = 3, overflow = TextOverflow.Ellipsis, modifier = Modifier.padding(top = MqSpace.sp3).line(2),
-            )
-        }
-        Row(Modifier.padding(top = if (layout.compact) 18.dp else 22.dp).line(3), horizontalArrangement = Arrangement.spacedBy(MqSpace.sp3)) {
-            MqButton("Play", { nav.play(it) }, kind = ButtonKind.Primary, icon = R.drawable.ic_play)
-            MqButton("More Info", onOpen)
+        TitleLogo(it.name, remember(jf, it) { jf.logo(it) }, Modifier.line(0).tells(telling, Says.NAME))
+        Facts(bannerFacts(it), Modifier.line(1).tells(telling, Says.FACTS), telling = telling)
+        it.overview?.let { o -> PickOverview(o, Modifier.padding(top = MqSpace.sp3).line(2).tells(telling, Says.ABOUT)) }
+        Row(Modifier.padding(top = if (layout.compact) MqSpace.sp5 else MqSpace.sp6).line(3), horizontalArrangement = Arrangement.spacedBy(MqSpace.sp3)) {
+            MqButton("Play", { nav.play(it) }, Modifier.tells(telling, Says.PLAY), kind = ButtonKind.Primary, icon = R.drawable.ic_play)
+            MqButton("More Info", { nav.open(it, spot()) }, Modifier.onBanner(nav.carries))
         }
     }
 }
 
+/** What a pick is about, as wide as there's room for: its page has it as wide. */
 @Composable
-private fun heroTitle(): TextStyle {
-    val layout = LocalMqLayout.current
-    val size = if (layout.compact) MqType.xl3 else (layout.width.value * 0.046f).coerceIn(36f, 64f).sp
-    return MaterialTheme.typography.displayLarge.copy(fontSize = size, lineHeight = 1.05.em, fontWeight = FontWeight.ExtraBold).overArt()
+internal fun PickOverview(text: String, modifier: Modifier = Modifier) {
+    Text(
+        text, color = MqColor.text2, style = MaterialTheme.typography.bodyLarge.copy(lineHeight = 1.55.em),
+        maxLines = PICK_LINES, overflow = TextOverflow.Ellipsis, modifier = modifier.fillMaxWidth(),
+    )
 }
 
-private val DOT_PAD = 6.dp
+private val DOT_PAD = 4.dp
 
 /** One dot for each pick; the lit one is wider, and fills as its time runs. */
 @Composable
-private fun Dots(picks: Picks, reduced: Boolean, modifier: Modifier) {
+private fun Dots(picks: Picks, reduced: Boolean, modifier: Modifier) = RealTargets {
     Row(modifier.selectableGroup()) {
         picks.items.forEachIndexed { i, x ->
             val on = i == picks.at
@@ -379,7 +417,7 @@ private fun Dots(picks: Picks, reduced: Boolean, modifier: Modifier) {
             val focused by source.collectIsFocusedAsState()
             Box(
                 Modifier
-                    .height(40.dp)
+                    .fillMaxHeight()
                     .focusRing(focused, MqShape.full)
                     .clip(MqShape.full)
                     .selectable(on, interactionSource = source, indication = null, role = Role.Tab) { picks.to(i) }
@@ -389,7 +427,7 @@ private fun Dots(picks: Picks, reduced: Boolean, modifier: Modifier) {
             ) {
                 Canvas(Modifier.width(width).height(8.dp)) {
                     val round = CornerRadius(size.height / 2)
-                    drawRoundRect(Color.White.copy(alpha = 0.35f), cornerRadius = round)
+                    drawRoundRect(Color.White.copy(alpha = 0.4f), cornerRadius = round)
                     if (on) {
                         val filled = if (reduced) 1f else picks.time
                         drawRoundRect(Color.White, size = Size((size.width * filled).coerceAtLeast(size.height), size.height), cornerRadius = round)
@@ -400,21 +438,34 @@ private fun Dots(picks: Picks, reduced: Boolean, modifier: Modifier) {
     }
 }
 
+/**
+ * Small targets in a row, as wide as they look. Android makes each 48 dp wide and lets the next one cut it off, so a
+ * screen reader would name the one beside the finger.
+ */
+@Composable
+private fun RealTargets(content: @Composable () -> Unit) {
+    val usual = LocalViewConfiguration.current
+    val real = remember(usual) { object : ViewConfiguration by usual { override val minimumTouchTargetSize = DpSize.Zero } }
+    CompositionLocalProvider(LocalViewConfiguration provides real, content = content)
+}
+
 /** The room the picks will take, while they're on their way. */
 @Composable
 fun SkeletonHero(height: Dp) {
     val layout = LocalMqLayout.current
     Box(Modifier.fillMaxWidth().height(height).clearAndSetSemantics {}) {
         Column(
-            Modifier.align(Alignment.BottomStart).padding(horizontal = layout.pad).padding(bottom = height * 0.14f).widthIn(max = 600.dp),
+            Modifier.align(Alignment.BottomStart).padding(horizontal = layout.pad)
+                .padding(bottom = if (layout.compact) height * 0.09f + MqSpace.sp10 else height * 0.14f)
+                .widthIn(max = if (layout.compact) Dp.Infinity else minOf(WordsWidth, layout.width * 0.5f)),
             verticalArrangement = Arrangement.spacedBy(MqSpace.sp3),
         ) {
-            SkeletonBox(Modifier.fillMaxWidth(0.7f).height(44.dp))
+            SkeletonBox(Modifier.widthIn(max = 420.dp).fillMaxWidth(0.7f).height(44.dp))
             SkeletonBox(Modifier.width(260.dp).height(12.dp))
             SkeletonBox(Modifier.padding(top = MqSpace.sp2).fillMaxWidth(0.9f).height(12.dp))
             SkeletonBox(Modifier.fillMaxWidth(0.7f).height(12.dp))
-            Row(Modifier.padding(top = MqSpace.sp4), horizontalArrangement = Arrangement.spacedBy(MqSpace.sp3)) {
-                repeat(2) { SkeletonBox(Modifier.size(width = 130.dp, height = 44.dp), MqShape.full) }
+            Row(Modifier.padding(top = MqSpace.sp2), horizontalArrangement = Arrangement.spacedBy(MqSpace.sp3)) {
+                repeat(2) { SkeletonBox(Modifier.size(width = 120.dp, height = 44.dp), MqShape.full) }
             }
         }
     }

@@ -254,6 +254,8 @@ export interface OverlayState {
   loading: boolean;
   /** From Play until the video's first picture. The artwork (`backdrop`) shows meanwhile. */
   opening?: boolean;
+  /** macOS: the window is about to take the picture's shape, or on its way there. The bar stands on its lower edge, so it waits. */
+  settling?: boolean;
   title: string;
   subtitle?: string;
   position: number;
@@ -340,6 +342,9 @@ export interface GlassRect {
 export interface GlassLayout {
   dpr: number;
   rects: GlassRect[];
+  /** The page's size then (CSS pixels): its window may have another by now. */
+  wide: number;
+  high: number;
 }
 
 export type OverlayCommand =
@@ -348,8 +353,11 @@ export type OverlayCommand =
   | { type: 'seek'; to: number }
   | { type: 'seek-rel'; by: number }
   | { type: 'chapter'; by: 1 | -1 }
-  /** Raise subtitles by this % of the window height (so they clear the visible controls). */
-  | { type: 'sub-lift'; pct: number }
+  /** Raise subtitles by this % of the window height (so they clear the visible controls), and keep the ones at the top
+      of the picture `top` % below the window's, under the title. mpv only moves the ones at the bottom. */
+  | { type: 'sub-lift'; pct: number; top?: number }
+  /** Mac app: the shade behind the title shows, or it doesn't. It's drawn in the page under the controls' window. */
+  | { type: 'shade'; on: boolean }
   /** Take the subtitles off the picture for a moment: the timeline's preview shows another one over them. */
   | { type: 'sub-hide'; on: boolean }
   | { type: 'volume'; value: number }

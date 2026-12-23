@@ -22,6 +22,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.em
 import io.github.godyeh.marquee.core.CastMember
 import io.github.godyeh.marquee.core.initials
 import io.github.godyeh.marquee.ui.LocalJf
@@ -43,7 +44,7 @@ private fun PeopleRow(content: androidx.compose.foundation.lazy.LazyListScope.()
         Spacer(Modifier.height(MqSpace.sp3))
         LazyRow(
             contentPadding = PaddingValues(horizontal = layout.pad), userScrollEnabled = scrolls,
-            horizontalArrangement = Arrangement.spacedBy(if (layout.compact) MqSpace.sp3 else MqSpace.sp5), content = content,
+            horizontalArrangement = Arrangement.spacedBy(if (layout.compact) MqSpace.sp4 else MqSpace.sp6), content = content,
         )
     }
 }
@@ -52,11 +53,11 @@ private fun PeopleRow(content: androidx.compose.foundation.lazy.LazyListScope.()
 @Composable
 fun CastRow(cast: List<CastMember>) {
     val compact = LocalMqLayout.current.compact
-    PeopleRow({ items(cast, key = { it.person.id }) { PersonTile(it, if (compact) 96 else 120, if (compact) 84 else 104) } })
+    PeopleRow({ items(cast, key = { it.person.id }) { PersonTile(it, if (compact) 84 else 104) } })
 }
 
 @Composable
-private fun PersonTile(who: CastMember, width: Int, photo: Int) {
+private fun PersonTile(who: CastMember, photo: Int) {
     val nav = LocalNav.current
     val jf = LocalJf.current
     val p = who.person
@@ -65,8 +66,9 @@ private fun PersonTile(who: CastMember, width: Int, photo: Int) {
     Pressable(
         onClick = { nav.go(Routes.person(p.id, p.name), spot) },
         label = listOf(p.name, who.part).filter { it.isNotEmpty() }.joinToString(", "),
-        shape = MqShape.md,
-        modifier = Modifier.width(width.dp),
+        shape = MqShape.box,
+        clips = false,
+        modifier = Modifier.width(photo.dp),
     ) {
         Column(Modifier.fillMaxWidth().clearAndSetSemantics {}, horizontalAlignment = Alignment.CenterHorizontally) {
             Artwork(
@@ -75,7 +77,7 @@ private fun PersonTile(who: CastMember, width: Int, photo: Int) {
             )
             Text(
                 p.name, color = MqColor.text, fontSize = MqType.xs, fontWeight = FontWeight.SemiBold, textAlign = TextAlign.Center,
-                maxLines = 2, overflow = TextOverflow.Ellipsis, modifier = Modifier.padding(top = if (photo < 100) MqSpace.sp2 else MqSpace.sp3),
+                maxLines = 2, overflow = TextOverflow.Ellipsis, lineHeight = 1.35.em, modifier = Modifier.padding(top = if (photo < 100) MqSpace.sp2 else MqSpace.sp3),
             )
             if (who.part.isNotEmpty()) {
                 Text(who.part, color = MqColor.muted, fontSize = MqType.xs2, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.padding(top = 2.dp))
@@ -89,7 +91,7 @@ fun SkeletonPeople() {
     val compact = LocalMqLayout.current.compact
     PeopleRow({
         items(if (compact) 5 else 9) {
-            Column(Modifier.width(if (compact) 96.dp else 120.dp), horizontalAlignment = Alignment.CenterHorizontally) {
+            Column(Modifier.width(if (compact) 84.dp else 104.dp), horizontalAlignment = Alignment.CenterHorizontally) {
                 SkeletonBox(Modifier.size(if (compact) 84.dp else 104.dp), MqShape.full)
                 Spacer(Modifier.height(MqSpace.sp3))
                 SkeletonBox(Modifier.width(72.dp).height(12.dp))

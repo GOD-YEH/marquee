@@ -1,25 +1,30 @@
 /* ==========================================================================
-   Web version only. The app's screens use src/styles.css as on desktop; this
-   file places the browser player and its subtitles (docs/STANDARDS.md §9).
+   The player in the page: a browser's, and the Mac app's. The pages use styles.css
+   and the controls overlay/overlay.css, as everywhere; this places the video and its
+   subtitles (docs/STANDARDS.md §8).
    ========================================================================== */
 
 .web-player {
   position: fixed;
   inset: 0;
-  /* As wide as the window from the start, the scroll bar's place included. */
-  right: calc(-1 * var(--bar, 0px));
   z-index: 1000;
   background: #000;
+  /* Until it's full size the page would show around it as a bright frame. */
+  box-shadow: 0 0 0 4vmax #000;
   overflow: hidden;
-  outline: none;
   /* Opening grows the player in from just under full size as it fades in (STANDARDS §2.6). Not
      kept once it ends: a transform would become the frame for the controls' fixed-position parts. */
   animation: player-in var(--t-slow) var(--ease-out) backwards;
 }
+/* It has the keyboard from the start; a ring round the whole window would say nothing. */
+.web-player:focus-visible {
+  outline: none;
+}
 /* Closing fades it away over the app (PlayerHost keeps it a moment for this), with the picture it
-   stopped on (.web-still). The controls go at once: there's nothing left for them to control. */
+   stopped on (.web-still). It keeps its size: the page behind would show as a bright frame around it.
+   The controls go at once: there's nothing left for them to control. */
 .web-player.leaving {
-  animation: player-out var(--t-base) var(--ease-in) forwards;
+  animation: fade-out var(--t-base) var(--ease-in) forwards;
   pointer-events: none;
 }
 .web-player.leaving .ov {
@@ -31,27 +36,65 @@
     transform: scale(0.96);
   }
 }
-@keyframes player-out {
-  to {
-    opacity: 0;
-    transform: scale(0.98);
-  }
-}
 /* In the Mac app the controls are drawn natively over the page and don't scale with it, so the
    player only fades there. */
-.web-player.native-controls {
+.web-player.native-controls:not(.leaving) {
   animation-name: fade-in;
 }
-.web-player.native-controls.leaving {
-  animation-name: fade-out;
+/* The page's header, and a phone's tab bar, are where these come: they wait until those have gone. */
+.web-player:not(.leaving) :is(.ov-head, .ov-dock) {
+  animation: fade-in var(--t-base) var(--ease-out) var(--t-fast) backwards;
 }
-/* Mac app: the window drags by the player's top edge. The controls' window lets clicks on that strip
-   through to this page (electron/macControls.ts); the window buttons sit on it too. */
+/* With the page's own picture in it (fromPage.ts) it only fades too, and sooner: that picture is there from the start. */
+.web-player.from-page:not(.leaving) {
+  animation: fade-in var(--t-base) linear backwards;
+}
+/* Mac app: the shade behind the title (.ov-top elsewhere), which comes and goes with the controls in the window over this one. */
+.web-player .wp-top {
+  position: absolute;
+  z-index: 3;
+  inset: 0 0 auto;
+  height: calc(clamp(20px, 3.2vmin, 40px) + var(--ctl-h) + 88px);
+  background: var(--head-shade);
+  opacity: 0;
+  pointer-events: none;
+  transition: opacity var(--t-slow) linear;
+}
+.web-player[data-shade] .wp-top {
+  opacity: 1;
+  transition: opacity var(--t-base) var(--ease-out);
+}
+/* Mac app: the window drags by the player's top edge, where nothing's to be pressed. From macOS 26 on the controls'
+   window lets clicks on that strip through to this page (electron/macControls.ts); the window buttons sit on it too. */
 .web-player .wp-drag {
   position: absolute;
   inset: 0 0 auto;
-  height: 40px;
+  height: 64px;
   -webkit-app-region: drag;
+}
+.wp-drag ~ .ov .g {
+  -webkit-app-region: no-drag;
+}
+/* On a device held upright the open sheet has the lower part of the screen: the picture moves up to the top
+   line, and its lines with it (usePictureRoom in PlayerHost.tsx). The sheet's edge pushes it, so it goes as
+   that does (useGrow in SettingsPanel.tsx), and it comes back once the sheet has let go. */
+.web-player {
+  --pushed: translate var(--t-slow) var(--ease-out) var(--t-press);
+}
+.web-player .web-video {
+  transition: var(--pushed);
+}
+/* It comes over the video and goes from it (FADE_MS in upscaler.ts). */
+.web-player .web-upscale {
+  transition:
+    var(--pushed),
+    opacity var(--t-fast) linear;
+}
+@media (max-width: 599px), (pointer: coarse) and (orientation: portrait) {
+  .web-player:has(.ov.sheeted) :is(.web-video, .web-upscale, .web-still, .web-subs, canvas.JASSUB) {
+    translate: 0 calc(-1 * var(--up, 0px));
+    transition-delay: 0s;
+  }
 }
 .web-video {
   position: absolute;
@@ -75,7 +118,7 @@
   visibility: hidden;
 }
 /* The last picture, held while its stream is replaced and as the player fades away (player.ts,
-   holdPicture). The artwork (.ov-art, z-index 2) comes over it. */
+   holdPicture). The artwork (.ov-art) comes over it. */
 .web-still {
   position: absolute;
   inset: 0;
@@ -84,18 +127,26 @@
   z-index: 1;
   pointer-events: none;
   opacity: 0;
-  transition: opacity var(--t-base) linear;
+  transition:
+    opacity var(--t-base) linear,
+    var(--pushed);
 }
 .web-still.on {
   opacity: 1;
-  transition: none;
+  transition: var(--pushed);
 }
 .web-player canvas.JASSUB,
 .web-subs {
+  z-index: 2;
+}
+/* Over the lines as well: the first one comes with the film's picture, not before it. */
+.web-player > .ov-art {
   z-index: 3;
 }
 .web-player canvas.JASSUB {
-  transition: opacity var(--t-fast) linear;
+  transition:
+    opacity var(--t-fast) linear,
+    var(--pushed);
 }
 /* While the timeline is dragged, its preview of another moment is right where the lines are. */
 .web-player[data-scrubbing] :is(.web-subs, canvas.JASSUB) {
@@ -105,18 +156,16 @@
   z-index: 4;
 }
 
-/* No mpv underneath to blur the video, so the browser blurs it behind the controls. */
-.web-player .ov {
-  --tint: rgba(28, 28, 32, 0.5);
-}
-.web-player .g:not(.solid) {
-  -webkit-backdrop-filter: blur(24px) saturate(1.4);
-  backdrop-filter: blur(24px) saturate(1.4);
-}
-/* Browsers without backdrop-filter get the desktop's near-solid fallback. */
-@supports not ((backdrop-filter: blur(1px)) or (-webkit-backdrop-filter: blur(1px))) {
+/* The browser blurs the video behind the controls, as it does the pages behind the header. One that can't
+   keeps the near-solid glass overlay.css starts from. */
+@supports (backdrop-filter: blur(1px)) or (-webkit-backdrop-filter: blur(1px)) {
   .web-player .ov {
-    --tint: rgba(28, 28, 32, 0.86);
+    --tint: rgba(30, 31, 37, 0.5);
+    --tint-sheet: rgba(30, 31, 37, 0.64);
+  }
+  .web-player .g:not(.solid) {
+    -webkit-backdrop-filter: var(--glass-blur);
+    backdrop-filter: var(--glass-blur);
   }
 }
 
@@ -130,17 +179,39 @@
   gap: 0.1em;
   text-align: center;
   pointer-events: none;
+  /* As the sheet's edge under them (useGrow in SettingsPanel.tsx). */
   transition:
     bottom var(--t-slow) var(--ease-out),
-    left var(--t-base) var(--ease-move),
-    right var(--t-base) var(--ease-move),
+    top var(--t-slow) var(--ease-out),
+    left 0s var(--t-press),
+    right 0s var(--t-press),
+    var(--pushed),
     opacity var(--t-fast) linear;
 }
-/* A phone on its side: the lines stay beside the sheet, so a style can be judged while it's chosen. */
+/* A phone on its side: the lines stay beside the sheet (its 360 and the 12 around it). They wrap differently there,
+   so they don't slide: they go, and come back where they belong. */
 @media (pointer: coarse) and (max-height: 480px) {
-  .web-player:has(.sheet:not(.leaving)) .web-subs {
+  .web-subs {
+    animation: words-back var(--t-slow) linear;
+  }
+  .web-player:has(.ov.sheeted) .web-subs {
     left: calc(16px + env(safe-area-inset-left, 0px));
-    right: calc(372px + env(safe-area-inset-right, 0px));
+    right: calc(384px + env(safe-area-inset-right, 0px));
+    transition-duration: 0s;
+    transition-delay: var(--t-press);
+    animation-name: words-aside;
+  }
+}
+@keyframes words-aside {
+  26%,
+  34% {
+    opacity: 0;
+  }
+}
+@keyframes words-back {
+  26%,
+  34% {
+    opacity: 0;
   }
 }
 .web-sub-line {
@@ -155,26 +226,19 @@ html.player-open,
 html.player-open body {
   overflow: hidden;
 }
-/* Nothing is ever painted in the place kept for a scroll bar (--bar). It's the player's as soon as the
-   page behind is out of sight, which then keeps its width and so its layout (PlayerHost.tsx). */
-html.player-covers {
-  scrollbar-gutter: auto;
-}
-html.player-covers body {
-  padding-right: var(--bar);
-}
-html.player-covers .web-player {
-  right: 0;
+/* All of the page is behind the player (PlayerHost.tsx). It keeps its layout and its place. */
+html.player-covers #root {
+  visibility: hidden;
 }
 
 @media (prefers-reduced-motion: reduce) {
-  .web-player {
+  .web-player:not(.leaving) {
     animation-name: fade-in;
   }
-  .web-player.leaving {
-    animation-name: fade-out;
-  }
-  .web-subs {
+  .web-player :is(.web-video, .web-upscale, .web-still, .web-subs, canvas.JASSUB) {
     transition: none;
+  }
+  .web-player .web-upscale {
+    transition: opacity var(--t-fast) linear;
   }
 }

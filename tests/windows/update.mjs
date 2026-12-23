@@ -10,7 +10,7 @@ import { execFileSync } from 'node:child_process';
 import fs from 'node:fs';
 import http from 'node:http';
 import path from 'node:path';
-import { appGone, appWindow, closeWindow, controlsWindow, errors, key, mpvWindows, OUT, page, pipes, ROOT, screen, SERVER, sleep, startApp, startLine, startServer, stopAll, until } from './app.mjs';
+import { appGone, appWindow, begin, closeWindow, controlsWindow, errors, finish, key, mpvWindows, ok, page, pipes, ROOT, say, screen, SERVER, sleep, startApp, startLine, startServer, stopAll, until } from './app.mjs';
 
 if (!process.env.CI) {
   console.error('This installs Marquee on this computer and removes it again, with its settings. Set CI=1 if that’s what you want.');
@@ -21,17 +21,6 @@ const NEW = /^version: (.+)$/m.exec(fs.readFileSync(path.join(BUILT, 'latest.yml
 const last = path.resolve(process.argv[2] ?? 'last');
 const setup = path.join(last, fs.readdirSync(last).find((f) => /^Marquee-Setup-.*\.exe$/.test(f)));
 
-let failed = 0;
-const lines = [];
-function say(text) {
-  lines.push(text);
-  console.log(text);
-}
-function ok(what, value, more) {
-  if (!value) failed++;
-  say(`${value ? 'ok  ' : 'FAIL'} ${what}${more === undefined || more === '' ? '' : `  · ${typeof more === 'string' ? more : JSON.stringify(more)}`}`);
-  return value;
-}
 const installed = () => ['marquee', 'Marquee'].map((n) => path.join(process.env.LOCALAPPDATA, 'Programs', n, 'Marquee.exe')).find((f) => fs.existsSync(f));
 const versionOf = (exe) => execFileSync('powershell.exe', ['-NoProfile', '-Command', `(Get-Item '${exe}').VersionInfo.ProductVersion`]).toString().trim().replace(/\.0$/, (m, i, s) => (s.split('.').length > 3 ? '' : m));
 const took = async (run) => {
@@ -40,8 +29,7 @@ const took = async (run) => {
   return `${((Date.now() - t) / 1000).toFixed(0)} s`;
 };
 
-fs.rmSync(OUT, { recursive: true, force: true });
-fs.mkdirSync(OUT, { recursive: true });
+begin();
 let feed;
 try {
   await startServer();
@@ -139,6 +127,4 @@ try {
   feed?.close();
   await stopAll();
 }
-say(`\n${failed ? `${failed} failed` : 'All fine'}`);
-fs.writeFileSync(path.join(OUT, 'report.txt'), lines.join('\n'));
-process.exit(failed ? 1 : 0);
+finish();

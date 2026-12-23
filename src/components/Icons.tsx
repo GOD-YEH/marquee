@@ -1,4 +1,5 @@
-// Small inline SVG icon set (stroke icons, currentColor).
+// Small inline SVG icon set (stroke icons, currentColor). Each is drawn about 18 of its 24 units wide, so
+// they look the same size side by side.
 type P = { size?: number };
 const base = (size = 20) => ({
   width: size,
@@ -16,10 +17,9 @@ export const PlayIcon = ({ size = 20 }: P) => (
     <path d="M7 4.5v15a1 1 0 0 0 1.53.85l12-7.5a1 1 0 0 0 0-1.7l-12-7.5A1 1 0 0 0 7 4.5z" />
   </svg>
 );
-/** The player's (Fluent), as Android's ic_pause. */
 export const PauseIcon = ({ size = 20 }: P) => (
   <svg width={size} height={size} viewBox="0 0 24 24" fill="currentColor">
-    <path d="M5.75 3C4.78 3 4 3.78 4 4.75v14.5c0 .97.78 1.75 1.75 1.75h3.5c.96 0 1.75-.78 1.75-1.75V4.75C11 3.78 10.2 3 9.25 3zm9 0C13.78 3 13 3.78 13 4.75v14.5c0 .97.78 1.75 1.75 1.75h3.5c.96 0 1.75-.78 1.75-1.75V4.75C20 3.78 19.2 3 18.25 3z" />
+    <path d="M6.3 4h2.9a1.3 1.3 0 0 1 1.3 1.3v13.4a1.3 1.3 0 0 1-1.3 1.3H6.3A1.3 1.3 0 0 1 5 18.7V5.3A1.3 1.3 0 0 1 6.3 4zm8.5 0h2.9A1.3 1.3 0 0 1 19 5.3v13.4a1.3 1.3 0 0 1-1.3 1.3h-2.9a1.3 1.3 0 0 1-1.3-1.3V5.3A1.3 1.3 0 0 1 14.8 4z" />
   </svg>
 );
 export const HomeIcon = ({ size }: P) => (
@@ -34,14 +34,14 @@ export const LibrariesIcon = ({ size }: P) => (
 );
 export const SearchIcon = ({ size }: P) => (
   <svg {...base(size)}>
-    <circle cx="11" cy="11" r="7" />
-    <path d="m20 20-3.5-3.5" />
+    <circle cx="10.8" cy="10.8" r="7.1" />
+    <path d="m20.4 20.4-4.5-4.5" />
   </svg>
 );
 export const GearIcon = ({ size }: P) => (
   <svg {...base(size)}>
-    <circle cx="12" cy="12" r="3" />
-    <path d="M19.4 15a1.7 1.7 0 0 0 .3 1.8l.1.1a2 2 0 1 1-2.8 2.8l-.1-.1a1.7 1.7 0 0 0-1.8-.3 1.7 1.7 0 0 0-1 1.5V21a2 2 0 1 1-4 0v-.1a1.7 1.7 0 0 0-1.1-1.5 1.7 1.7 0 0 0-1.8.3l-.1.1a2 2 0 1 1-2.8-2.8l.1-.1a1.7 1.7 0 0 0 .3-1.8 1.7 1.7 0 0 0-1.5-1H3a2 2 0 1 1 0-4h.1a1.7 1.7 0 0 0 1.5-1.1 1.7 1.7 0 0 0-.3-1.8l-.1-.1a2 2 0 1 1 2.8-2.8l.1.1a1.7 1.7 0 0 0 1.8.3H9a1.7 1.7 0 0 0 1-1.5V3a2 2 0 1 1 4 0v.1a1.7 1.7 0 0 0 1 1.5 1.7 1.7 0 0 0 1.8-.3l.1-.1a2 2 0 1 1 2.8 2.8l-.1.1a1.7 1.7 0 0 0-.3 1.8V9a1.7 1.7 0 0 0 1.5 1H21a2 2 0 1 1 0 4h-.1a1.7 1.7 0 0 0-1.5 1z" />
+    <circle cx="12" cy="12" r="2.7" />
+    <path d="M18.36 14.58a1.46 1.46 0 0 0 .26 1.55l.09 .09a1.72 1.72 0 1 1 -2.41 2.41l-.09 -.09a1.46 1.46 0 0 0 -1.55 -.26 1.46 1.46 0 0 0 -.86 1.29V19.74a1.72 1.72 0 1 1 -3.44 0v-.09a1.46 1.46 0 0 0 -.95 -1.29 1.46 1.46 0 0 0 -1.55 .26l-.09 .09a1.72 1.72 0 1 1 -2.41 -2.41l.09 -.09a1.46 1.46 0 0 0 .26 -1.55 1.46 1.46 0 0 0 -1.29 -.86H4.26a1.72 1.72 0 1 1 0 -3.44h.09a1.46 1.46 0 0 0 1.29 -.95 1.46 1.46 0 0 0 -.26 -1.55l-.09 -.09a1.72 1.72 0 1 1 2.41 -2.41l.09 .09a1.46 1.46 0 0 0 1.55 .26H9.42a1.46 1.46 0 0 0 .86 -1.29V4.26a1.72 1.72 0 1 1 3.44 0v.09a1.46 1.46 0 0 0 .86 1.29 1.46 1.46 0 0 0 1.55 -.26l.09 -.09a1.72 1.72 0 1 1 2.41 2.41l-.09 .09a1.46 1.46 0 0 0 -.26 1.55V9.42a1.46 1.46 0 0 0 1.29 .86H19.74a1.72 1.72 0 1 1 0 3.44h-.09a1.46 1.46 0 0 0 -1.29 .86z" />
   </svg>
 );
 export const BackIcon = ({ size }: P) => (
@@ -55,14 +55,20 @@ export const ChevronRight = ({ size }: P) => (
   </svg>
 );
 export const ChevronLeft = BackIcon;
+/** One of several (components/Picker.tsx). */
+export const ChevronsIcon = ({ size }: P) => (
+  <svg {...base(size)}>
+    <path d="m8 10 4-4 4 4M8 14l4 4 4-4" />
+  </svg>
+);
 export const CheckIcon = ({ size }: P) => (
   <svg {...base(size)} strokeWidth={3}>
-    <path d="M20 6 9 17l-5-5" />
+    <path pathLength={1} d="m4 12 5 5L20 6" />
   </svg>
 );
 export const HeartIcon = ({ size, filled }: P & { filled?: boolean }) => (
   <svg {...base(size)} fill={filled ? 'currentColor' : 'none'}>
-    <path d="M20.8 4.6a5.5 5.5 0 0 0-7.8 0L12 5.7l-1-1.1a5.5 5.5 0 0 0-7.8 7.8l1 1.1L12 21l7.8-7.5 1-1.1a5.5 5.5 0 0 0 0-7.8z" />
+    <path d="M12 20.2 4.6 12.9a4.9 4.9 0 0 1 0-6.9 4.9 4.9 0 0 1 6.9 0l.5.5.5-.5a4.9 4.9 0 0 1 6.9 6.9z" />
   </svg>
 );
 export const RestartIcon = ({ size }: P) => (
@@ -84,7 +90,8 @@ export const CloseIcon = ({ size }: P) => (
 /** An arrow down onto a line (Android's ic_download). */
 export const DownloadIcon = ({ size }: P) => (
   <svg {...base(size)}>
-    <path d="M12 3v12M7 10l5 5 5-5M5 21h14" />
+    <path className="falls" d="M12 3v12M7 10l5 5 5-5" />
+    <path d="M5 21h14" />
   </svg>
 );
 /** A tick over a line: saved on this computer (Android's ic_downloaded). */
@@ -121,6 +128,11 @@ export const PlusIcon = ({ size }: P) => (
     <path d="M12 5v14M5 12h14" />
   </svg>
 );
+export const MinusIcon = ({ size }: P) => (
+  <svg {...base(size)}>
+    <path d="M5 12h14" />
+  </svg>
+);
 export const ShuffleIcon = ({ size }: P) => (
   <svg {...base(size)}>
     <path d="M3 7h3.5c2 0 3.2 1 4.2 2.6l2.6 4.8c1 1.6 2.2 2.6 4.2 2.6H21M3 17h3.5c1.5 0 2.6-.6 3.4-1.6M13.9 8.8c.8-1.1 2-1.8 3.6-1.8H21M18 4l3 3-3 3M18 14l3 3-3 3" />
@@ -150,5 +162,88 @@ export const MoreIcon = ({ size }: P) => (
     <circle cx="5" cy="12" r="1.8" />
     <circle cx="12" cy="12" r="1.8" />
     <circle cx="19" cy="12" r="1.8" />
+  </svg>
+);
+/** The order things are in. */
+export const SortIcon = ({ size }: P) => (
+  <svg {...base(size)}>
+    <path d="M4 7h16M4 12h10.5M4 17h5" />
+  </svg>
+);
+/** Something didn't work. */
+export const AlertIcon = ({ size }: P) => (
+  <svg {...base(size)}>
+    <circle cx="12" cy="12" r="9" />
+    <path d="M12 7.5v5M12 16.2v.1" />
+  </svg>
+);
+/** Opens somewhere else: in the browser. */
+export const OutIcon = ({ size }: P) => (
+  <svg {...base(size)}>
+    <path d="M8 6h10v10M18 6 6.5 17.5" />
+  </svg>
+);
+
+/* ---------- The player's ---------- */
+/** To the chapter before, or the start. */
+export const PreviousIcon = ({ size = 20 }: P) => (
+  <svg width={size} height={size} viewBox="0 0 24 24" fill="currentColor">
+    <path d="M19 5.7v12.6a1 1 0 0 1-1.55.84l-9.3-6.3a1 1 0 0 1 0-1.66l9.3-6.3A1 1 0 0 1 19 5.7zM5.2 4.6a1.2 1.2 0 0 1 1.2 1.2v12.4a1.2 1.2 0 0 1-2.4 0V5.8a1.2 1.2 0 0 1 1.2-1.2z" />
+  </svg>
+);
+export const NextIcon = ({ size = 20 }: P) => (
+  <svg width={size} height={size} viewBox="0 0 24 24" fill="currentColor">
+    <path d="M5 5.7v12.6a1 1 0 0 0 1.55.84l9.3-6.3a1 1 0 0 0 0-1.66l-9.3-6.3A1 1 0 0 0 5 5.7zM18.8 4.6a1.2 1.2 0 0 0-1.2 1.2v12.4a1.2 1.2 0 0 0 2.4 0V5.8a1.2 1.2 0 0 0-1.2-1.2z" />
+  </svg>
+);
+/** A turn back with the seconds in it. The arrow turns (overlay.css), the seconds stay upright. */
+export const Back10Icon = ({ size }: P) => (
+  <svg {...base(size)}>
+    <path className="turns" d="M3.4 13.2a8.6 8.6 0 1 0 8.6-8.6H8.6M11.4 1.8 8.6 4.6l2.8 2.8" />
+    <path strokeWidth={1.7} d="M8.4 11.3l1.5-1v6.2M12.7 12.1a1.75 1.75 0 0 1 3.5 0v2.6a1.75 1.75 0 0 1-3.5 0z" />
+  </svg>
+);
+export const Forward10Icon = ({ size }: P) => (
+  <svg {...base(size)}>
+    <path className="turns" d="M20.6 13.2A8.6 8.6 0 1 1 12 4.6h3.4M12.6 1.8l2.8 2.8-2.8 2.8" />
+    <path strokeWidth={1.7} d="M8.4 11.3l1.5-1v6.2M12.7 12.1a1.75 1.75 0 0 1 3.5 0v2.6a1.75 1.75 0 0 1-3.5 0z" />
+  </svg>
+);
+/** How loud: 0 is muted, 3 is loud. The waves come and go one by one (overlay.css). */
+export const SpeakerIcon = ({ size, level }: P & { level: 0 | 1 | 2 | 3 }) => (
+  <svg {...base(size)}>
+    <path d="M11.3 5.3 7.5 8.6H4.6a1.2 1.2 0 0 0-1.2 1.2v4.4a1.2 1.2 0 0 0 1.2 1.2h2.9l3.8 3.3a.7.7 0 0 0 1.2-.5V5.8a.7.7 0 0 0-1.2-.5z" />
+    <path className={level === 0 ? 'wave' : 'wave off'} d="m16 9.7 4.6 4.6M20.6 9.7 16 14.3" />
+    <path className={level > 1 ? 'wave' : 'wave off'} d="M15.7 9.3a3.8 3.8 0 0 1 0 5.4" />
+    <path className={level > 2 ? 'wave' : 'wave off'} d="M18.3 6.7a7.5 7.5 0 0 1 0 10.6" />
+  </svg>
+);
+export const SubtitlesIcon = ({ size }: P) => (
+  <svg {...base(size)}>
+    <rect x="3" y="5" width="18" height="14" rx="3.5" />
+    <path d="M7 11.4h2.2M12.6 11.4H17M7 15h4.4M14.8 15H17" />
+  </svg>
+);
+/** The picture out to every edge, and back to all of it. */
+export const FillIcon = ({ size }: P) => (
+  <svg {...base(size)}>
+    <rect x="3" y="5.5" width="18" height="13" rx="3.2" />
+    <path d="M7 12h10M9.2 9.8 7 12l2.2 2.2M14.8 9.8 17 12l-2.2 2.2" />
+  </svg>
+);
+export const FitIcon = ({ size }: P) => (
+  <svg {...base(size)}>
+    <rect x="3" y="5.5" width="18" height="13" rx="3.2" />
+    <path d="M6.4 12H10M8.2 9.8l2.2 2.2-2.2 2.2M17.6 12H14M15.8 9.8 13.6 12l2.2 2.2" />
+  </svg>
+);
+export const FullscreenIcon = ({ size }: P) => (
+  <svg {...base(size)}>
+    <path d="M8.2 4H5.6A1.6 1.6 0 0 0 4 5.6v2.6M15.8 4h2.6A1.6 1.6 0 0 1 20 5.6v2.6M4 15.8v2.6A1.6 1.6 0 0 0 5.6 20h2.6M20 15.8v2.6a1.6 1.6 0 0 1-1.6 1.6h-2.6" />
+  </svg>
+);
+export const ExitFullscreenIcon = ({ size }: P) => (
+  <svg {...base(size)}>
+    <path d="M8.6 4v3a1.6 1.6 0 0 1-1.6 1.6H4M15.4 4v3A1.6 1.6 0 0 0 17 8.6h3M4 15.4h3A1.6 1.6 0 0 1 8.6 17v3M20 15.4h-3a1.6 1.6 0 0 0-1.6 1.6v3" />
   </svg>
 );

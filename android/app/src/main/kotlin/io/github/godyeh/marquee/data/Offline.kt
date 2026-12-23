@@ -34,6 +34,10 @@ class Connection(context: Context) {
     var offline by mutableStateOf(false)
         private set
 
+    /** The phone is on a network. When it is and the app is offline all the same, it's the server that's away. */
+    var network by mutableStateOf(true)
+        private set
+
     /** Goes up each time the server comes back: pictures that didn't come are tried again. */
     var returns by mutableIntStateOf(0)
         private set
@@ -53,9 +57,20 @@ class Connection(context: Context) {
 
     init {
         runCatching {
-            context.getSystemService(ConnectivityManager::class.java).registerDefaultNetworkCallback(object : ConnectivityManager.NetworkCallback() {
+            val cm = context.getSystemService(ConnectivityManager::class.java)
+            // Without one there's no need to ask the server first.
+            network = cm.activeNetwork != null
+            offline = !network
+            cm.registerDefaultNetworkCallback(object : ConnectivityManager.NetworkCallback() {
                 override fun onAvailable(network: Network) {
-                    main.post { if (offline) back.tryEmit(Unit) }
+                    main.post {
+                        this@Connection.network = true
+                        if (offline) back.tryEmit(Unit)
+                    }
+                }
+
+                override fun onLost(network: Network) {
+                    main.post { this@Connection.network = false }
                 }
             })
         }

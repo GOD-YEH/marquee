@@ -1,17 +1,9 @@
 package io.github.godyeh.marquee.update
 
-import androidx.compose.animation.AnimatedVisibility
-import androidx.compose.foundation.background
-import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.Arrangement
-import androidx.compose.foundation.layout.Box
-import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.widthIn
-import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
@@ -20,23 +12,26 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.clip
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.semantics.LiveRegionMode
 import androidx.compose.ui.semantics.liveRegion
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import io.github.godyeh.marquee.core.formatBytes
 import io.github.godyeh.marquee.graph
-import io.github.godyeh.marquee.ui.FloatShadow
-import io.github.godyeh.marquee.ui.arrive
+import io.github.godyeh.marquee.ui.Floats
 import io.github.godyeh.marquee.ui.components.ButtonKind
 import io.github.godyeh.marquee.ui.components.MqButton
-import io.github.godyeh.marquee.ui.leave
+import io.github.godyeh.marquee.ui.glassy
 import io.github.godyeh.marquee.ui.rememberLast
 import io.github.godyeh.marquee.ui.theme.LocalMqLayout
 import io.github.godyeh.marquee.ui.theme.MqColor
+import io.github.godyeh.marquee.ui.theme.MqMotion
+import io.github.godyeh.marquee.ui.theme.MqShape
+import io.github.godyeh.marquee.ui.theme.MqSize
 import io.github.godyeh.marquee.ui.theme.MqSpace
+import io.github.godyeh.marquee.ui.theme.MqType
 
 /** One line for Settings, worded like the desktop's (`src/components/UpdateBanner.tsx`). */
 fun updateText(s: UpdateState): String = when (s) {
@@ -56,7 +51,7 @@ private data class News(val version: String, val ready: Boolean, val busy: Boole
 
 /**
  * A note at the bottom once a new version is ready to install, or out (on mobile data), like the
- * desktop's update note: Update, or Not Now until the next version. On a phone its buttons are under it.
+ * desktop's update note: Update, or Not Now until the next version. On a phone it's as wide as the tab bar.
  * It keeps [quiet] in Settings, which says the same.
  */
 @Composable
@@ -71,39 +66,27 @@ fun UpdateNote(quiet: Boolean, modifier: Modifier = Modifier) {
         else -> null
     }?.takeIf { it.version != notNow && !quiet }
     val said = rememberLast(news)
-    AnimatedVisibility(visible = news != null, modifier = modifier, enter = arrive(), exit = leave(), label = "update note") {
-        if (said == null) return@AnimatedVisibility
+    Floats(news != null, modifier, comes = MqMotion.slow) {
+        if (said == null) return@Floats
         val compact = LocalMqLayout.current.compact
-        // Concentric with the small buttons inside: their radius (18) plus the padding around them (12).
-        val shape = RoundedCornerShape(30.dp)
-        val text = @Composable { m: Modifier ->
+        Row(
+            Modifier
+                .padding(start = MqSpace.sp4, end = MqSpace.sp4, bottom = if (compact) MqSpace.sp2 else MqSpace.sp6)
+                .widthIn(max = if (compact) 520.dp else 560.dp)
+                .glassy(MqShape.box, thick = true)
+                .semantics { liveRegion = LiveRegionMode.Polite }
+                // Its buttons sit 4 dp inside it, like every capsule's.
+                .padding(start = MqSpace.sp5, end = MqSize.inset, top = MqSize.inset, bottom = MqSize.inset),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(MqSpace.sp1),
+        ) {
             Text(
-                if (said.ready) "Marquee ${said.version} is ready to install." else "Marquee ${said.version} is out.",
-                color = MqColor.text, style = MaterialTheme.typography.bodyMedium, modifier = m,
+                if (said.ready) "Marquee ${said.version} is ready" else "Marquee ${said.version} is out",
+                color = MqColor.text, fontSize = MqType.sm, fontWeight = FontWeight.Medium,
+                modifier = Modifier.weight(1f, fill = compact).padding(end = MqSpace.sp2),
             )
-        }
-        val buttons = @Composable {
+            MqButton("Not Now", { notNow = said.version }, small = true)
             MqButton(if (said.ready) "Update" else "Download", { if (said.ready) updater.install() else updater.downloadNow() }, kind = ButtonKind.Primary, small = true, busy = said.busy)
-            MqButton("Not Now", { notNow = said.version }, kind = ButtonKind.Link, small = true)
-        }
-        Box(Modifier.padding(start = MqSpace.sp4, end = MqSpace.sp4, bottom = if (compact) 0.dp else MqSpace.sp6).widthIn(max = 560.dp)) {
-            FloatShadow(shape)
-            val frame = Modifier.clip(shape).background(MqColor.float).border(1.dp, MqColor.line, shape).semantics { liveRegion = LiveRegionMode.Polite }
-            if (compact) {
-                Column(frame.fillMaxWidth().padding(start = MqSpace.sp5, end = MqSpace.sp5, top = MqSpace.sp4, bottom = 6.dp)) {
-                    text(Modifier)
-                    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(MqSpace.sp4)) { buttons() }
-                }
-            } else {
-                Row(
-                    frame.padding(start = MqSpace.sp5, end = MqSpace.sp5, top = 6.dp, bottom = 6.dp),
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(MqSpace.sp4),
-                ) {
-                    text(Modifier.weight(1f, fill = false))
-                    buttons()
-                }
-            }
         }
     }
 }

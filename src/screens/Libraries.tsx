@@ -14,7 +14,7 @@ export default function Libraries() {
         <h1>Libraries</h1>
       </div>
       {views.status === 'loading' && <SkeletonTiles />}
-      {views.status === 'error' && <ErrorBox title="Couldn’t load your libraries." detail={views.error} onRetry={views.reload} />}
+      {views.status === 'error' && <ErrorBox whole title="Couldn’t load your libraries" detail={views.error} onRetry={views.reload} />}
       {views.status === 'ready' &&
         (views.items.length ? (
           <LibraryTiles libs={views.items} />

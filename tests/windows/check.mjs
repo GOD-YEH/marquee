@@ -11,21 +11,9 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import {
-  appGone, appWindow, closeWindow, controlsWindow, errors, front, hold, key, line, mock, mouse, mpv, mpvWindows, OUT, page, pageAt, pipes, PROFILE, screen, SERVER, sleep, startApp, startLine,
-  startServer, stopAll, told, under, until,
+  appGone, appWindow, begin, closeWindow, controlsWindow, errors, finish, front, hold, key, line, mock, mouse, mpv, mpvWindows, ok, OUT, page, pageAt, pipes, PROFILE, say, screen, SERVER, sleep,
+  startApp, startLine, startServer, stopAll, told, under, until,
 } from './app.mjs';
-
-const lines = [];
-let failed = 0;
-function say(text) {
-  lines.push(text);
-  console.log(text);
-}
-function ok(what, value, more) {
-  if (!value) failed++;
-  say(`${value ? 'ok  ' : 'FAIL'} ${what}${more === undefined || more === '' ? '' : `  · ${typeof more === 'string' ? more : JSON.stringify(more)}`}`);
-  return value;
-}
 
 // ---------------------------------------------------------------- the app and its player
 
@@ -184,16 +172,26 @@ const checks = {
     ok('they cover the picture', over && over.width <= video.width && over.width > video.width - 40 && over.height > video.height - 80, { video: [video.x, video.y, video.width, video.height], over: over && [over.x, over.y, over.width, over.height] });
     const m = await mpv();
     say(`     drawn by ${await m.get('current-vo')} on ${await m.get('current-gpu-context').catch(() => '?')}, decoded by ${(await m.get('hwdec-current').catch(() => '')) || 'the processor'}, sound by ${await m.get('current-ao').catch(() => 'nothing')}, ${await m.get('frame-drop-count')} frames dropped`);
-    m.close();
+    // With a long line showing, which the sheet mustn't lie over: mpv draws it on top of everything.
+    await cmd({ type: 'sid', id: s.tracks.find((x) => x.type === 'sub').id });
+    await cmd({ type: 'seek', to: 51.5 });
+    await sleep(800);
+    await cmd({ type: 'toggle-pause' });
     await wake();
-    await press('button[title="Audio & video"]');
-    const tabs = (await controls.until(`(() => { const b = [...document.querySelectorAll('.ov .sheet-head .seg button')].map((x) => x.innerText); return b.length && b; })()`, 2000)) ?? [];
+    await press('button[title="Audio & Video"]');
+    const tabs = (await controls.until(`(() => { const b = [...document.querySelectorAll('.ov .sheet-foot .seg button')].map((x) => x.innerText); return b.length && b; })()`, 2000)) ?? [];
+    const places = [];
     for (const tab of tabs) {
-      await controls.eval(`[...document.querySelectorAll('.ov .sheet-head .seg button')].find((x) => x.innerText === ${JSON.stringify(tab)}).click()`);
+      await controls.eval(`[...document.querySelectorAll('.ov .sheet-foot .seg button')].find((x) => x.innerText === ${JSON.stringify(tab)}).click()`);
       await sleep(700);
       await screen(`options-${tab.toLowerCase().replace(/\W+/g, '-')}`);
+      const at = await controls.eval(`(() => { const [s, b] = ['.sheet', '.bar'].map((x) => document.querySelector(x).getBoundingClientRect()); return { gap: b.top - s.bottom, wider: s.width - b.width, top: (s.top / innerHeight) * 100 }; })()`);
+      places.push({ tab, ...at, lines: await m.get('sub-pos') });
     }
+    m.close();
     ok('there’s a sheet of options', tabs.length > 1, tabs);
+    ok('it stands on the bar, as wide as that', places.every((x) => near(x.gap, 8, 1) && near(x.wider, 0, 1)), places);
+    ok('and the subtitles stand on it', places.every((x) => x.lines < x.top && x.lines > x.top - 4), places);
     await key('Escape');
     await sleep(500);
     const t1 = Date.now();
@@ -249,7 +247,7 @@ const checks = {
     await key('x');
     ok('X moves the subtitles', await when((s) => s.props['sub-delay'] === 0.1));
     await key('i');
-    const stats = await controls.until(`(() => { const b = document.querySelector('.ov-stats'); return b && [...b.children].map((x) => x.innerText); })()`, 3000);
+    const stats = await controls.until(`(() => { const b = document.querySelector('.ov-stats'); return b && [...b.querySelectorAll('dt')].map((x) => x.innerText + ': ' + x.nextElementSibling.innerText); })()`, 3000);
     ok('I shows the statistics', stats?.length > 6, stats);
     await wake();
     await screen('statistics');
@@ -286,6 +284,13 @@ const checks = {
     ok('over the whole screen, controls too', video.x === 0 && video.y === 0 && over.width === video.width && over.height === video.height, [video.width, video.height, over.width, over.height]);
     await wake();
     await screen('full-screen');
+    ok('and they’re back', await controls.until(`!!document.querySelector('.ov.show:not(.turning)') && getComputedStyle(document.querySelector('.ov-dock')).opacity === '1'`, 2000));
+    ok('with no ring around anything', !(await controls.eval(`!!document.querySelector(':focus-visible')`)));
+    await press('button[title="Subtitles"]');
+    await sleep(900);
+    await screen('full-screen-options');
+    await key('Escape');
+    await sleep(300);
     await key('Escape');
     ok('Esc leaves full screen first', (await when((s) => !s.fullscreen)) && mpvWindows().length === 1);
     await sleep(700);
@@ -344,17 +349,20 @@ const checks = {
     };
     const before = await measure('as well as mpv can');
     if (before < 0.3) return say('     This computer keeps up, so there’s nothing more to see here.');
-    // In a window Windows itself needs these processors to put the screen together, some machines' more than others'.
+    // In a window, and with the controls over the picture, Windows itself needs these processors to put the screen
+    // together, some machines' more than others'.
     const better = (late) => late < 0.1 || late < before / 2;
     const t = Date.now();
     ok('frames come too late: the picture is drawn more lightly by itself', await until(async () => (await get('dscale')) === 'bilinear', 15_000), `${Date.now() - t} ms`);
-    await sleep(1000);
-    ok('then far fewer do', better(await measure('as lightly as possible')));
+    // First it plays what it's behind with, faster than it should, and goes on leaving frames out for it.
+    let lightly = 1;
+    for (let i = 0; i < 4 && !better(lightly); i++) lightly = await measure('as lightly as possible');
+    ok('then far fewer do', better(lightly));
     ok('without the glass and the shaders', !(await state()).glass && !(await get('glsl-shaders'))?.length, await get('glsl-shaders'));
     await wake();
     ok('with the controls too', better(await measure('with the controls')));
     await wake();
-    await press('button[title="Audio & video"]');
+    await press('button[title="Audio & Video"]');
     await sleep(600);
     ok('and the sheet', better(await measure('with the sheet')));
     await screen('drawing-sheet');
@@ -363,7 +371,7 @@ const checks = {
     await sleep(4500);
     ok('in full screen it keeps up', (await measure('in full screen')) < 0.1);
     await wake();
-    ok('with the controls there', (await measure('in full screen with the controls')) < 0.1);
+    ok('with the controls there too', better(await measure('in full screen with the controls')));
     m.close();
     await close();
     await open('m-3');
@@ -474,10 +482,15 @@ const checks = {
     ok('the app is in front again', await inFront(), front());
 
     await ask('m-2', { startTicks: 300_000_000 });
+    // The controls are slowed down, so that they surely aren't up yet, and asked how it's going before they listen.
+    controls = await page((url) => url.includes('#overlay'), 5000);
+    await controls.send('Emulation.setCPUThrottlingRate', { rate: 20 });
     await until(() => front()?.cls === 'mpv', 10_000, 5);
     await sleep(50); // Windows puts mpv's window in front a few milliseconds before mpv takes its keys
     const alone = !controlsWindow();
     await key('Space');
+    await until(() => state().catch(() => undefined), 5000, 5);
+    await controls.send('Emulation.setCPUThrottlingRate', { rate: 1 });
     await plays('m-2');
     const counted = await when((s) => s.paused, 2000);
     ok('a key pressed before the controls are up counts', counted, alone ? 'before them' : 'they were up by then');
@@ -651,7 +664,7 @@ const checks = {
     const streams = told(/stream +item=s-2/).length;
     await open('s-2-s1-e1', { startTicks: 1_000_000_000 });
     ok('a downloaded one plays without the server', near((await state()).position, 100, 5), (await state()).position);
-    ok('with its subtitles', (await state()).tracks.filter((x) => x.type === 'sub').length === 3, (await state()).tracks.map((x) => x.src));
+    ok('with its subtitles', await when((s) => s.tracks.filter((x) => x.type === 'sub').length === 3, 5000), (await state()).tracks.map((x) => x.src)); // mpv adds them one by one
     ok('and the next one is known', await when((s) => s.hasNext, 35_000));
     await sleep(400);
     await screen('offline');
@@ -718,8 +731,7 @@ const checks = {
 // ---------------------------------------------------------------- running them
 
 const only = process.argv.slice(2);
-fs.rmSync(OUT, { recursive: true, force: true });
-fs.mkdirSync(OUT, { recursive: true });
+begin();
 fs.mkdirSync(path.join(PROFILE, 'saved'));
 fs.writeFileSync(path.join(PROFILE, 'settings.json'), JSON.stringify({ downloadFolder: path.join(PROFILE, 'saved') }));
 const names = only.length ? ['sign-in', ...only] : Object.keys(checks);
@@ -749,6 +761,4 @@ try {
   await sleep(500);
   await stopAll();
 }
-say(`\n${failed ? `${failed} failed` : 'All fine'}`);
-fs.writeFileSync(path.join(OUT, 'report.txt'), lines.join('\n'));
-process.exit(failed ? 1 : 0);
+finish();

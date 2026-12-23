@@ -9,6 +9,8 @@ import { learn } from '../titles';
 export type { Session };
 
 export interface UserData {
+  /** How much of it has been watched: for a show, of its episodes. */
+  PlayedPercentage?: number;
   PlaybackPositionTicks?: number;
   Played?: boolean;
   IsFavorite?: boolean;
@@ -55,6 +57,7 @@ export interface Person {
   Role?: string;
   Type?: string;
   PrimaryImageTag?: string;
+  ImageBlurHashes?: Item['ImageBlurHashes'];
 }
 
 export interface Item {
@@ -333,6 +336,11 @@ export class Jellyfin {
     return request(this.s.server, '/Sessions/Logout', this.s.token, { method: 'POST' }).catch(() => undefined);
   }
 
+  /** Who's signed in, with their picture. */
+  me() {
+    return this.get<PublicUser>('/Users/Me');
+  }
+
   views() {
     return this.get<ItemsResult>('/UserViews', { userId: this.s.userId });
   }
@@ -419,6 +427,8 @@ export class Jellyfin {
     const asked = performance.now();
     const it = await this.get<Item>(`/Items/${id}`, { userId: this.s.userId, fields: ITEM_FIELDS });
     learn([it], asked, true);
+    // Its cast, as far as this says: enough for a person's page to open with their photo.
+    learn((it.People ?? []).map(asItem), asked);
     return it;
   }
 
@@ -517,9 +527,18 @@ export class Jellyfin {
   }
 
   personImage(p: Person, w = 240) {
-    return this.art(undefined, p.Id, 'Primary', p.PrimaryImageTag, w);
+    return this.primary(asItem(p), w);
   }
 }
+
+/** Someone in a title's cast, as the item they are. */
+const asItem = (p: Person): Item => ({
+  Id: p.Id,
+  Name: p.Name,
+  Type: 'Person',
+  ImageTags: p.PrimaryImageTag ? { Primary: p.PrimaryImageTag } : undefined,
+  ImageBlurHashes: p.ImageBlurHashes,
+});
 
 /** How wide a picture that fills the window is asked for: one of a few sizes, so the server keeps few copies. */
 const SCREEN_W = (() => {
@@ -610,6 +629,12 @@ export function itemLabel(it: Item) {
   return show ? `${show} · ${it.Name}` : it.Name;
 }
 
+/** How its picture is coded, for the line about the file: "HEVC". */
+export function codecOf(src?: MediaSource) {
+  const codec = src?.MediaStreams?.find((s) => s.Type === 'Video')?.Codec;
+  return codec ? codecName(codec) : '';
+}
+
 /** Quality badges (4K, HDR, Dolby Vision, Atmos, 5.1 ...) for a media source. */
 export function mediaBadges(src?: MediaSource): string[] {
   if (!src?.MediaStreams) return [];
@@ -625,7 +650,6 @@ export function mediaBadges(src?: MediaSource): string[] {
   if (range.includes('DOVI')) out.push('Dolby Vision');
   else if (range.includes('HDR10PLUS')) out.push('HDR10+');
   else if (range.includes('HDR') || range.includes('HLG') || range.includes('PQ')) out.push('HDR');
-  if (v?.Codec) out.push(codecName(v.Codec));
   const a = src.MediaStreams.find((s) => s.Type === 'Audio' && (s.IsDefault ?? true)) || src.MediaStreams.find((s) => s.Type === 'Audio');
   if (a) {
     const t = `${a.DisplayTitle || ''} ${a.Profile || ''}`.toLowerCase();

@@ -46,6 +46,13 @@ export function blurPixels(hash: string, w: number, h: number): Uint8ClampedArra
   return out;
 }
 
+/** The picture's average colour, or undefined without a (valid) hash. */
+export function blurColour(hash?: string): [number, number, number] | undefined {
+  if (!hash || hash.length < 6 || [...hash].some((c) => !DIGITS.includes(c))) return undefined;
+  const v = read(hash.slice(2, 6));
+  return v > 0xffffff ? undefined : [v >> 16, (v >> 8) & 255, v & 255];
+}
+
 const drawn = new Map<string, string | undefined>();
 
 /** The blurred picture as a CSS background, or undefined without a (valid) hash. */

@@ -8,13 +8,11 @@ import {
   quickConnectEnabled,
   quickConnectLogin,
   quickConnectStart,
-  userImage,
   type PublicUser,
   type Session,
 } from '../api/jellyfin';
-import { imageWidth } from '../components/Card';
+import Avatar from '../components/Avatar';
 import { BackIcon, EyeIcon, UserIcon } from '../components/Icons';
-import Img from '../components/Img';
 import { IS_WEB } from '../platform';
 import { transition } from '../transition';
 
@@ -215,7 +213,7 @@ export default function Login({ onLogin, relogin }: { onLogin: (s: Session) => v
     <div className="login">
       <div className="login-glow" />
       <div className={`login-card ${shake ? 'shake' : ''}`} onAnimationEnd={(e) => e.target === e.currentTarget && setShake(false)}>
-        <div className="login-frame" />
+        <div className="login-frame glassy thick" />
         <div className="brand big">
           <span className="brand-dot" />
           Marquee
@@ -270,7 +268,7 @@ export default function Login({ onLogin, relogin }: { onLogin: (s: Session) => v
                 }
               >
                 <span className="avatar">
-                  <UserIcon size={30} />
+                  <UserIcon size={32} />
                 </span>
                 <span>Someone Else</span>
               </button>
@@ -372,15 +370,5 @@ function Go({ busy, disabled, label }: { busy: boolean; disabled: boolean; label
       <span>{label}</span>
       {busy && <div className="spinner small dark" role="status" aria-label={`${label}…`} />}
     </button>
-  );
-}
-
-/** Someone's picture, or their first letter. */
-function Avatar({ server, user, busy }: { server: string; user: PublicUser; busy?: boolean }) {
-  return (
-    <span className="avatar" aria-hidden="true">
-      <Img art={userImage(server, user, imageWidth(84))} alt="" fallback={user.Name.slice(0, 1).toUpperCase()} />
-      {busy && <span className="spinner" />}
-    </span>
   );
 }

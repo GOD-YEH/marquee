@@ -1,0 +1,55 @@
+name: Mac
+
+# Runs the real Mac app against the fake server (tests/mac): on macOS 26, with the system's own glass, and on the one
+# before it, where the player's controls are part of the page.
+on:
+  pull_request:
+    paths-ignore: ['android/**', '.github/workflows/android.yml']
+  push:
+    branches: ['check-mac/**']
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  app:
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [macos-26, macos-15]
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+
+      - run: npm ci
+      - run: npx vite build
+      - run: node scripts/build-electron.mjs
+
+      # For the fake server's sample video, and the streams it converts.
+      - run: which ffmpeg || HOMEBREW_NO_AUTO_UPDATE=1 brew install ffmpeg
+      - uses: actions/cache@v4
+        with:
+          path: .mock-media
+          key: media-mac-${{ hashFiles('scripts/mock-jellyfin.mjs') }}
+
+      # They ask for less movement, and come with a colourful desktop.
+      - run: |
+          defaults write com.apple.universalaccess reduceMotion -bool false
+          defaults write com.apple.Accessibility ReduceMotionEnabled -int 0
+          osascript -e 'tell application "System Events" to set picture of every desktop to "/System/Library/Desktop Pictures/Solid Colors/Teal.png"'
+
+      - run: node tests/mac/check.mjs
+
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: check-${{ matrix.os }}
+          path: check-mac/
+          retention-days: 7

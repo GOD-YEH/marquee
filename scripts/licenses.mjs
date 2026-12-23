@@ -32,11 +32,10 @@ OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 SOFTWARE.`;
 
 /** The packages whose code ends up in the apps besides `dependencies`; the other devDependencies only build them. */
-const BUNDLED = ['electron', 'hls.js', 'jassub', '@fluentui/svg-icons'];
+const BUNDLED = ['electron', 'hls.js', 'jassub'];
 /** Packages that come without a license file. */
 const WITHOUT_FILE = {
   'lazy-val': mit('Copyright (c) Vladimir Krivosheev'),
-  '@fluentui/svg-icons': mit('Copyright (c) 2020 Microsoft Corporation'),
 };
 
 /** A package and everything it brings along. */

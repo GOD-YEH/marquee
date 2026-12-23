@@ -1,12 +1,14 @@
-import { useLayoutEffect, useRef, useState } from 'react';
+import { useLayoutEffect, useMemo, useRef, useState } from 'react';
 import type { Art } from '../api/jellyfin';
 import { blurBackground } from '../blurhash';
+import { arrived, standIn } from '../pictures';
 import { doubt, useOnBack } from '../reach';
 
 /**
- * A picture. Until it's here a soft version of it stands in (src/blurhash.ts), and it sharpens into
- * place; one that's already here is simply there. Without one, or when it can't be loaded, it says
- * what it would show.
+ * A picture. Until it's here the same one at another size stands in for it (src/pictures.ts), or a soft
+ * version of it (src/blurhash.ts), and it sharpens into place; one that's already here is simply there.
+ * Without one, or when it can't be loaded, it says what it would show; one with nothing to say (behind a
+ * page's words) stays soft.
  */
 export default function Img({
   art,
@@ -27,14 +29,19 @@ export default function Img({
   const [failed, setFailed] = useState<string>();
   const [ready, setReady] = useState<{ src?: string; faded?: boolean }>({});
   const src = art?.src;
+  // The same one for as long as this is on its way: once it's here, it is the best there is itself.
+  const other = useMemo(() => src && standIn(src), [src]);
 
   useLayoutEffect(() => {
     const el = ref.current;
-    if (el?.complete && el.naturalWidth) setReady({ src });
+    if (!src || !el?.complete || !el.naturalWidth) return;
+    arrived(src, el.naturalWidth);
+    setReady({ src });
   }, [src]);
 
   useOnBack(!!failed, () => setFailed(undefined));
 
+  if (src && failed === src && fallback === '' && art.hash) return <div className={`img ${className}`} style={{ backgroundImage: blurBackground(art.hash, wide) }} />;
   if (!src || failed === src)
     return (
       <div className={`img placeholder ${className}`} role="img" aria-label={alt}>
@@ -42,7 +49,7 @@ export default function Img({
       </div>
     );
   const here = ready.src === src;
-  const soft = here && !ready.faded ? undefined : blurBackground(art.hash, wide);
+  const soft = here && !ready.faded ? undefined : other ? `url(${JSON.stringify(other)})` : blurBackground(art.hash, wide);
   return (
     <div className={`img ${className}`} style={soft ? { backgroundImage: soft } : undefined}>
       <img
@@ -54,7 +61,10 @@ export default function Img({
         loading="lazy"
         decoding="async"
         draggable={false}
-        onLoad={() => setReady((r) => (r.src === src ? r : { src, faded: true }))}
+        onLoad={(e) => {
+          arrived(src, e.currentTarget.naturalWidth);
+          setReady((r) => (r.src === src ? r : { src, faded: true }));
+        }}
         onError={() => {
           setFailed(src);
           doubt();

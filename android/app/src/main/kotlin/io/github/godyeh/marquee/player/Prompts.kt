@@ -1,25 +1,18 @@
 package io.github.godyeh.marquee.player
 
-import androidx.compose.animation.AnimatedContent
+import android.os.Build
 import androidx.compose.animation.AnimatedVisibility
-import androidx.compose.animation.SizeTransform
+import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.LinearEasing
-import androidx.compose.animation.core.animateDpAsState
-import androidx.compose.animation.core.animateFloat
 import androidx.compose.animation.core.animateFloatAsState
-import androidx.compose.animation.core.infiniteRepeatable
-import androidx.compose.animation.core.rememberInfiniteTransition
-import androidx.compose.animation.core.snap
 import androidx.compose.animation.core.tween
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
-import androidx.compose.animation.scaleIn
-import androidx.compose.animation.slideInHorizontally
-import androidx.compose.animation.slideInVertically
-import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.Canvas
+import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.interaction.collectIsFocusedAsState
 import androidx.compose.foundation.layout.Arrangement
@@ -29,28 +22,33 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
-import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Icon
+import androidx.compose.material3.LocalTextStyle
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.ReadOnlyComposable
+import androidx.compose.runtime.State
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
+import androidx.compose.runtime.withFrameNanos
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.blur
 import androidx.compose.ui.draw.drawBehind
-import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Brush
@@ -59,10 +57,11 @@ import androidx.compose.ui.graphics.Shadow
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.layout.Layout
 import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.LocalAccessibilityManager
-import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.semantics.LiveRegionMode
 import androidx.compose.ui.semantics.Role
@@ -71,13 +70,15 @@ import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.liveRegion
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.TextStyle
-import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.Constraints
 import androidx.compose.ui.unit.Dp
+import androidx.compose.ui.unit.DpOffset
 import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.IntSize
+import androidx.compose.ui.unit.coerceAtLeast
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.em
 import androidx.compose.ui.unit.sp
@@ -88,67 +89,69 @@ import io.github.godyeh.marquee.core.Art
 import io.github.godyeh.marquee.core.SegmentAction
 import io.github.godyeh.marquee.core.episodeLabel
 import io.github.godyeh.marquee.core.formatClock
-import io.github.godyeh.marquee.ui.FloatShadow
+import io.github.godyeh.marquee.ui.Floats
+import io.github.godyeh.marquee.ui.OnPage
 import io.github.godyeh.marquee.ui.collectIsHeldAsState
+import io.github.godyeh.marquee.ui.comesFrom
 import io.github.godyeh.marquee.ui.components.Artwork
 import io.github.godyeh.marquee.ui.components.ButtonKind
 import io.github.godyeh.marquee.ui.components.MqButton
+import io.github.godyeh.marquee.ui.components.MqSpinner
 import io.github.godyeh.marquee.ui.components.SeenPicture
 import io.github.godyeh.marquee.ui.components.focusRing
 import io.github.godyeh.marquee.ui.components.pictureRequest
 import io.github.godyeh.marquee.ui.components.pressScale
+import io.github.godyeh.marquee.ui.components.rememberSeen
 import io.github.godyeh.marquee.ui.drift
+import io.github.godyeh.marquee.ui.fades
 import io.github.godyeh.marquee.ui.rememberHeld
 import io.github.godyeh.marquee.ui.rememberLast
+import io.github.godyeh.marquee.ui.solidGlass
 import io.github.godyeh.marquee.ui.theme.LocalReducedMotion
+import io.github.godyeh.marquee.ui.theme.MqColor
 import io.github.godyeh.marquee.ui.theme.MqMotion
 import io.github.godyeh.marquee.ui.theme.MqShape
+import io.github.godyeh.marquee.ui.theme.MqSize
 import io.github.godyeh.marquee.ui.theme.MqType
+import io.github.godyeh.marquee.ui.theme.even
 import kotlin.math.ceil
 import kotlinx.coroutines.delay
-
-/** A glass capsule with a word on it: Close, Skip Intro. */
-@Composable
-internal fun GlassButton(text: String, onClick: () -> Unit, modifier: Modifier = Modifier, icon: Int? = null) {
-    val source = remember { MutableInteractionSource() }
-    val pressed by source.collectIsHeldAsState()
-    val focused by source.collectIsFocusedAsState()
-    val scale = pressScale(pressed, 0.96f)
-    // It looks 40 high; a finger has 48.
-    Box(
-        modifier.height(48.dp).clickable(source, indication = null, role = Role.Button, onClick = onClick),
-        contentAlignment = Alignment.Center,
-    ) {
-        Box(Modifier.graphicsLayer { scaleX = scale; scaleY = scale }.focusRing(focused, MqShape.full, Over.text)) {
-            FloatShadow(MqShape.full, y = 12, radius = 36, alpha = 0.26f)
-            Row(
-                Modifier.glass(MqShape.full).height(40.dp).padding(start = if (icon != null) 14.dp else 20.dp, end = if (icon != null) 18.dp else 20.dp),
-                Arrangement.spacedBy(6.dp), Alignment.CenterVertically,
-            ) {
-                if (icon != null) Icon(painterResource(icon), contentDescription = null, tint = Over.text, modifier = Modifier.size(14.dp))
-                Text(text, color = Over.text, fontSize = if (icon != null) MqType.Overlay.xs else MqType.Overlay.sm, fontWeight = FontWeight.SemiBold, maxLines = 1)
-            }
-        }
-    }
-}
 
 // ---- Artwork while a video opens
 
 /**
  * The title's artwork, from Play until the video's first picture, which it fades into. [card] is the
- * picture a card showed a moment ago: it's in memory, so it stands in until the wide one has come.
+ * picture a card showed a moment ago: it's in memory, so it stands in until the wide one has come. Out of
+ * focus, because it has its title in it, and letters this large would flash by; where Android can't do that
+ * (before 12) it's black until then.
+ * As the player opens the artwork grows into it from 96 %, over black: a window that grew would show the
+ * page behind as a bright frame around it. A picture that was [onPage] already stays where it is while the page
+ * around it goes, and then goes to its place, unless the phone turns ([settled]): the turn fades the one into the other.
  */
 @Composable
-internal fun OpeningArt(backdrop: String?, card: String?, visible: Boolean, modifier: Modifier = Modifier) {
+internal fun OpeningArt(backdrop: String?, card: String?, onPage: OnPage?, settled: Boolean, visible: Boolean, modifier: Modifier = Modifier) {
     val there by animateFloatAsState(if (visible) 1f else 0f, MqMotion.fading(MqMotion.slow), label = "artwork")
     val art = rememberLast(if (visible && (backdrop != null || card != null)) (backdrop to card) else null)
+    val reduced = LocalReducedMotion.current
+    val seen = rememberSeen(art?.first?.takeIf { onPage != null && !reduced }?.let { Art(it) })
+    val way = remember { Animatable(if (seen != null) 0f else 1f) }
+    LaunchedEffect(settled) { if (settled) way.animateTo(1f, MqMotion.settling()) }
+    val entered = remember { Animatable(if (reduced || seen != null) 1f else 0.96f) }
+    LaunchedEffect(entered) {
+        // The window begins to fade in once it has drawn something.
+        repeat(2) { withFrameNanos { } }
+        entered.animateTo(1f, MqMotion.arriving())
+    }
     if (there == 0f || art == null) return
     var grown by remember(art.second) { mutableFloatStateOf(1f) }
-    val reduced = LocalReducedMotion.current
     if (!reduced) LaunchedEffect(art.second) { drift(1f, 1.05f, 14_000, MqMotion.easeOut) { grown = it } }
     Box(modifier.fillMaxSize().graphicsLayer { alpha = there }.background(Color.Black).clearAndSetSemantics {}) {
-        Box(Modifier.fillMaxSize().graphicsLayer { scaleX = grown; scaleY = grown }) {
-            SeenPicture(art.second?.let { Art(it) }, Modifier.fillMaxSize())
+        Box(Modifier.fillMaxSize().graphicsLayer { scaleX = grown * entered.value; scaleY = scaleX }) {
+            if (seen != null && onPage != null) {
+                Image(seen, null, Modifier.fillMaxSize().comesFrom(onPage, seen.width.toFloat() / seen.height) { way.value }, contentScale = ContentScale.FillBounds)
+                return@Box
+            }
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) SeenPicture(art.second?.let { Art(it) }, Modifier.fillMaxSize().blur(48.dp))
             art.first?.let { url ->
                 val context = LocalPlatformContext.current
                 AsyncImage(remember(url, context) { pictureRequest(context, url, whole = true) }, null, contentScale = ContentScale.Crop, modifier = Modifier.fillMaxSize())
@@ -167,11 +170,11 @@ private val ArtShade = Brush.verticalGradient(
 
 // ---- Waiting
 
-/** A spinner in the middle, once waiting has lasted a moment, with [status] under it when it's about more than loading. */
+/** A spinner in the middle of the picture, once waiting has lasted a moment, with [status] under it when it's about more than loading. */
 @Composable
-internal fun BoxScope.Waiting(waiting: Boolean, status: String?) {
+internal fun BoxScope.Waiting(waiting: Boolean, status: String?, modifier: Modifier) {
     val shown = rememberHeld(waiting)
-    AnimatedVisibility(shown, Modifier.align(Alignment.Center), enter = fadeIn(MqMotion.fading(MqMotion.base)), exit = fadeOut(MqMotion.fading()), label = "waiting") {
+    AnimatedVisibility(shown, modifier.align(Alignment.Center), enter = fadeIn(MqMotion.fading(MqMotion.base)), exit = fadeOut(MqMotion.fading()), label = "waiting") {
         Box(
             Modifier.semantics {
                 contentDescription = status ?: "Loading"
@@ -179,20 +182,14 @@ internal fun BoxScope.Waiting(waiting: Boolean, status: String?) {
             },
             contentAlignment = Alignment.Center,
         ) {
-            val turn by rememberInfiniteTransition(label = "spinner").animateFloat(0f, 360f, infiniteRepeatable(tween(800, easing = LinearEasing)), label = "turn")
-            Canvas(Modifier.size(38.dp)) {
-                val w = 3.dp.toPx()
-                val ring = Size(size.width - w, size.height - w)
-                drawArc(Color.White.copy(alpha = 0.24f), 0f, 360f, false, Offset(w / 2, w / 2), ring, style = Stroke(w))
-                drawArc(Color.White, turn - 135f, 90f, false, Offset(w / 2, w / 2), ring, style = Stroke(w, cap = StrokeCap.Round))
-            }
+            MqSpinner(size = 40.dp, ring = Color.White.copy(alpha = 0.24f))
             // Under it, without moving it from the middle.
             val words = rememberLast(status)
             val told by animateFloatAsState(if (status != null) 1f else 0f, MqMotion.fading(MqMotion.base), label = "status")
             if (words != null) {
                 Text(
-                    words, color = Over.text, fontSize = MqType.Overlay.sm, fontWeight = FontWeight.SemiBold, style = OnVideo, maxLines = 1, softWrap = false,
-                    modifier = Modifier.offset(y = 42.dp).graphicsLayer { alpha = told }.clearAndSetSemantics {},
+                    words, color = Over.text, fontSize = MqType.sm, fontWeight = FontWeight.SemiBold, style = OnVideo, maxLines = 1, softWrap = false,
+                    modifier = Modifier.offset(y = 45.dp).fades { told }.clearAndSetSemantics {},
                 )
             }
         }
@@ -200,47 +197,66 @@ internal fun BoxScope.Waiting(waiting: Boolean, status: String?) {
 }
 
 /** Words straight on the picture have a soft shadow round them. */
-internal val OnVideo: TextStyle = TextStyle(shadow = Shadow(Color.Black.copy(alpha = 0.7f), Offset(0f, 2f), 16f))
+internal val OnVideo: TextStyle
+    @Composable @ReadOnlyComposable get() = LocalTextStyle.current.merge(shadow = Shadow(Color.Black.copy(alpha = 0.5f), Offset(0f, 2f), 24f))
 
 // ---- Skip and Up Next
 
 /** What's offered right above the control bar, in the same place whether or not the controls show (§8). */
 @Composable
-internal fun BoxScope.Prompt(model: PlayerModel, asking: SegmentAction?, frame: Frame, onSize: (IntSize) -> Unit) {
-    val slide = with(LocalDensity.current) { if (LocalReducedMotion.current) 0 else 16.dp.roundToPx() }
+internal fun BoxScope.Prompt(model: PlayerModel, asking: SegmentAction?, frame: Frame, modifier: Modifier, onSize: (IntSize) -> Unit) {
+    val shown = rememberLast(asking) ?: return
     // On its way out the card says what it did: by then the next episode has begun, with a next one of its own.
     val offered = asking == SegmentAction.Next
     val next = rememberLast(if (offered) model.next else null)
     val left = rememberLast(if (offered) model.durationMs - model.positionMs else null) ?: 0L
-    AnimatedContent(
-        asking,
-        Modifier.align(Alignment.BottomEnd).padding(end = frame.promptEnd, bottom = frame.promptBottom),
-        transitionSpec = {
-            (fadeIn(MqMotion.arriving()) + slideInHorizontally(MqMotion.arriving()) { slide }) togetherWith
-                fadeOut(MqMotion.fading()) using SizeTransform(clip = false) { _, _ -> snap() }
-        },
-        contentAlignment = Alignment.BottomEnd,
-        contentKey = { if (it is SegmentAction.Button) it.seg.key else it?.toString() },
-        label = "prompt",
-    ) { ask ->
-        when (ask) {
-            is SegmentAction.Button -> GlassButton(ask.seg.type.skip, { model.skip() }, Modifier.onSizeChanged(onSize))
-            SegmentAction.Next -> if (next != null) {
-                UpNext(
-                    title = next.name, code = episodeLabel(next), art = model.artOf(next), auto = model.playsOn, left = left,
-                    onPlay = { model.playNext() }, onCancel = { model.stay() },
-                    modifier = Modifier.widthIn(max = (frame.width - frame.promptEnd - 16.dp).coerceIn(160.dp, 372.dp)).onSizeChanged(onSize),
-                )
+    // One question after another comes in as a new one.
+    key(if (shown is SegmentAction.Button) shown.seg.key else shown.toString()) {
+        Floats(asking == shown, modifier.align(Alignment.BottomEnd).padding(end = frame.promptEnd, bottom = frame.promptBottom), from = DpOffset(16.dp, 0.dp), comes = MqMotion.slow) {
+            when (shown) {
+                is SegmentAction.Button -> SkipButton(shown.seg.type.skip, { model.skip() }, Modifier.onSizeChanged(onSize))
+                SegmentAction.Next -> if (next != null) {
+                    UpNext(
+                        title = next.name, code = episodeLabel(next), art = model.artOf(next), auto = model.playsOn, left = left,
+                        onPlay = { model.playNext() }, onCancel = { model.stay() },
+                        modifier = Modifier.width((frame.width - frame.promptEnd * 2).coerceIn(160.dp, 380.dp)).onSizeChanged(onSize),
+                    )
+                }
+                else -> Unit
             }
-            else -> Unit
         }
     }
 }
 
-/** The next episode: play it now, or stay with this one. Counts down when it's going to play by itself. */
+/** Skip Intro, Skip Credits: a glass capsule with its name on it. */
+@Composable
+private fun SkipButton(text: String, onClick: () -> Unit, modifier: Modifier) {
+    val source = remember { MutableInteractionSource() }
+    val pressed by source.collectIsHeldAsState()
+    val focused by source.collectIsFocusedAsState()
+    val scale = pressScale(pressed, 0.95f)
+    val lit by animateFloatAsState(if (pressed) 1f else 0f, MqMotion.fading(if (pressed) MqMotion.press else MqMotion.fast), label = "lit")
+    // It looks 44 high; a finger has 48.
+    val out = (MqSize.touch - MqSize.ctlH) / 2
+    Box(
+        modifier.offset(x = out, y = out).clickable(source, indication = null, role = Role.Button, onClick = onClick).padding(out)
+            .graphicsLayer { scaleX = scale; scaleY = scale }
+            .focusRing(focused, MqShape.full)
+            .solidGlass(MqShape.full, MqColor.glassOver)
+            .drawBehind { drawRect(MqColor.fill2, alpha = lit) }
+            .height(MqSize.ctlH)
+            .padding(horizontal = 22.dp),
+        contentAlignment = Alignment.Center,
+    ) { Text(text, color = Over.text, fontSize = MqType.md, fontWeight = FontWeight.SemiBold, maxLines = 1) }
+}
+
+/**
+ * The next episode: the card plays it, the cross beside it stays with this one. When it's going to play by
+ * itself, a ring around Play fills up until it does.
+ */
 @Composable
 private fun UpNext(title: String, code: String, art: Art?, auto: Boolean, left: Long, onPlay: () -> Unit, onCancel: () -> Unit, modifier: Modifier) {
-    // How long was left when the card appeared: the line under it runs from there to the end.
+    // How long was left when the card appeared: the ring runs from there to the end.
     var from by remember { mutableLongStateOf(left) }
     if (left > from) from = left
     val gone by animateFloatAsState(if (from > 0) (1f - left.toFloat() / from).coerceIn(0f, 1f) else 1f, tween(300, easing = LinearEasing), label = "gone")
@@ -248,47 +264,55 @@ private fun UpNext(title: String, code: String, art: Art?, auto: Boolean, left: 
     val pressed by source.collectIsHeldAsState()
     val focused by source.collectIsFocusedAsState()
     val scale = pressScale(pressed)
-    Box(modifier.fillMaxWidth().graphicsLayer { scaleX = scale; scaleY = scale }.focusRing(focused, MqShape.panel, Over.text)) {
-        FloatShadow(MqShape.panel, y = 12, radius = 36, alpha = 0.26f)
+    Row(
+        modifier
+            .graphicsLayer { scaleX = scale; scaleY = scale }
+            // 22: the picture's 12 and the 10 around it.
+            .solidGlass(MqShape.box, MqColor.glassOver)
+            .pointerInput(Unit) { detectTapGestures { } }
+            .padding(10.dp),
+        Arrangement.spacedBy(4.dp), Alignment.CenterVertically,
+    ) {
         Row(
             Modifier
-                .fillMaxWidth()
-                .glass(MqShape.panel)
-                .drawBehind {
-                    if (!auto) return@drawBehind
-                    val inset = 24.dp.toPx()
-                    val h = 2.dp.toPx()
-                    val room = size.width - inset * 2
-                    drawRoundRect(Color.White.copy(alpha = 0.16f), Offset(inset, size.height - h), Size(room, h), CornerRadius(h / 2))
-                    drawRoundRect(Color.White, Offset(inset, size.height - h), Size(room * gone, h), CornerRadius(h / 2))
-                }
-                .clickable(source, indication = null, onClickLabel = "Play the next episode", role = Role.Button, onClick = onPlay)
-                .padding(start = 8.dp, top = 8.dp, end = 4.dp, bottom = 8.dp),
-            Arrangement.spacedBy(12.dp), Alignment.CenterVertically,
+                .weight(1f)
+                .focusRing(focused, MqShape.art)
+                .clickable(source, indication = null, onClickLabel = "Play the next episode", role = Role.Button, onClick = onPlay),
+            Arrangement.spacedBy(14.dp), Alignment.CenterVertically,
         ) {
-            // Its left corners sit 8 inside the card's (§3); the right ones aren't nested.
-            Artwork(art, Modifier.size(120.dp, 67.5.dp), RoundedCornerShape(16.dp, 8.dp, 8.dp, 16.dp), wide = true, fallback = code)
-            Column(Modifier.weight(1f)) {
-                Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                    Text("UP NEXT", color = Over.text3, style = Heading, modifier = Modifier.semantics { contentDescription = "Up Next" })
-                    if (auto && left > 0) Text(formatClock(ceil(left / 1000.0).toLong()), color = Over.text, style = Heading.merge(Digits))
+            Box(contentAlignment = Alignment.Center) {
+                Artwork(art, Modifier.size(128.dp, 72.dp), wide = true)
+                Canvas(Modifier.size(40.dp)) {
+                    drawCircle(Color(0x9E0B0C10))
+                    if (!auto) return@Canvas
+                    val ring = Stroke(2.5.dp.toPx(), cap = StrokeCap.Round)
+                    val r = 18.5.dp.toPx()
+                    drawCircle(Color.White.copy(alpha = 0.22f), r, style = ring)
+                    drawArc(MqColor.accent, -90f, 360f * gone, false, center - Offset(r, r), Size(2 * r, 2 * r), style = ring)
                 }
-                Text(title, color = Over.text, fontSize = MqType.Overlay.md, fontWeight = FontWeight.SemiBold, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.padding(top = 2.dp, bottom = 1.dp))
-                Text(code, color = Over.text2, fontSize = MqType.Overlay.xs, maxLines = 1)
+                Icon(painterResource(R.drawable.ic_play), contentDescription = null, tint = Over.text, modifier = Modifier.size(18.dp))
             }
-            PlayerButton(R.drawable.ic_dismiss, "Cancel Up Next", onCancel, Modifier.size(48.dp), size = 36.dp, iconSize = 14.dp)
+            Column(Modifier.weight(1f), Arrangement.spacedBy(1.dp)) {
+                Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                    Text("Up Next", color = Over.muted, fontSize = MqType.xs, maxLines = 1)
+                    if (auto && left > 0) Text(formatClock(ceil(left / 1000.0).toLong()), color = Over.muted, fontSize = MqType.xs, style = Digits, maxLines = 1)
+                }
+                Text(title, color = Over.text, fontSize = MqType.md, fontWeight = FontWeight.SemiBold, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                Text(code, color = Over.muted, fontSize = MqType.xs, maxLines = 1, overflow = TextOverflow.Ellipsis)
+            }
         }
+        PlayerButton(R.drawable.ic_close, "Cancel Up Next", onCancel, Modifier.size(MqSize.ctlH), iconSize = 18.dp)
     }
 }
 
-/** The small capitals over a section or a card. */
-internal val Heading = TextStyle(fontSize = MqType.Overlay.cap, fontWeight = FontWeight.SemiBold, letterSpacing = 0.06.em)
-
 // ---- Notes, statistics, errors
 
-/** A word about what just changed: at the top in the middle, or where the finger is for a double tap. */
+/**
+ * A word about what just changed: in the middle of the top line, or under it where the names need that; or
+ * where the finger is for a double tap. The sheet beside the picture has [taken] some of the right side.
+ */
 @Composable
-internal fun BoxScope.Notes(model: PlayerModel, frame: Frame, beside: Dp) {
+internal fun BoxScope.Notes(model: PlayerModel, frame: Frame, taken: Dp, aside: State<Dp>, modifier: Modifier) {
     val note = model.note
     // As long as it takes to read (PlayerOverlay.tsx).
     val reading = NOTE_MS + ((note?.text?.length ?: 0) - 20).coerceAtLeast(0) * 60L
@@ -298,43 +322,38 @@ internal fun BoxScope.Notes(model: PlayerModel, frame: Frame, beside: Dp) {
         delay(stays)
         model.clearNote(note.id)
     }
-    val drop = with(LocalDensity.current) { if (LocalReducedMotion.current) 0 else 8.dp.roundToPx() }
     val top = rememberLast(note?.takeIf { it.side == 0 })
-    val aside = animateDpAsState(beside / 2, if (LocalReducedMotion.current) snap() else MqMotion.moving(MqMotion.base), label = "aside")
-    AnimatedVisibility(
+    Floats(
         note?.side == 0,
-        Modifier.align(Alignment.TopCenter).offset { IntOffset(-aside.value.roundToPx(), 0) }.padding(top = 22.dp + frame.edges.top),
-        enter = fadeIn(MqMotion.arriving(MqMotion.base)) + slideInVertically(MqMotion.arriving(MqMotion.base)) { -drop },
-        exit = fadeOut(MqMotion.fading()),
-        label = "note",
+        Modifier.align(Alignment.TopCenter).offset { IntOffset(-aside.value.roundToPx(), 0) }.padding(top = if (frame.roomy) frame.headTop + 4.dp else frame.below + 8.dp),
+        from = DpOffset(0.dp, (-8).dp),
     ) {
-        Text(
-            top?.text.orEmpty(), color = Over.text, fontSize = MqType.Overlay.xs, fontWeight = FontWeight.SemiBold, style = Digits, maxLines = 2, textAlign = TextAlign.Center,
-            modifier = Modifier
-                .widthIn(max = (frame.width - beside) * 0.7f)
-                .clip(RoundedCornerShape(16.dp))
-                .background(Over.solid)
-                .padding(horizontal = 16.dp, vertical = 7.dp)
+        Box(
+            Modifier
+                .widthIn(max = (frame.width - taken - frame.headStart * 2).coerceIn(160.dp, 360.dp))
+                .solidGlass(RoundedCornerShape(MqSize.ctlHSm / 2), Over.note)
+                .heightIn(min = MqSize.ctlHSm)
+                .padding(horizontal = 18.dp, vertical = 8.dp)
                 .semantics { liveRegion = LiveRegionMode.Polite },
-        )
+            contentAlignment = Alignment.Center,
+        ) { Text(top?.text.orEmpty(), color = Over.text, fontSize = MqType.xs, lineHeight = 20.sp, fontWeight = FontWeight.SemiBold, style = Digits.even(), maxLines = 3, textAlign = TextAlign.Center) }
     }
     for (side in SIDES) {
         val last = rememberLast(note?.takeIf { it.side == side })
-        AnimatedVisibility(
+        Floats(
             note?.side == side,
             // In the middle of the third that takes the taps.
-            Modifier.align(if (side < 0) Alignment.CenterStart else Alignment.CenterEnd).padding(horizontal = (frame.width * 0.17f - 60.dp).coerceAtLeast(0.dp)).size(120.dp),
-            enter = fadeIn(MqMotion.arriving(MqMotion.base)) + scaleIn(MqMotion.arriving(MqMotion.base), 0.8f),
-            exit = fadeOut(MqMotion.fading()),
-            label = "side",
+            Modifier.align(if (side < 0) Alignment.CenterStart else Alignment.CenterEnd).then(modifier).padding(horizontal = (frame.width * 0.17f - 60.dp).coerceAtLeast(0.dp)),
+            from = DpOffset.Zero, scale = 0.8f,
         ) {
-            Box(contentAlignment = Alignment.Center) {
+            Box(Modifier.size(120.dp), contentAlignment = Alignment.Center) {
                 Column(
-                    Modifier.clip(MqShape.panel).background(Over.solid).padding(horizontal = 18.dp, vertical = 14.dp).semantics(mergeDescendants = true) { liveRegion = LiveRegionMode.Polite },
+                    Modifier.solidGlass(MqShape.box, Over.note).padding(horizontal = 18.dp, vertical = 14.dp).semantics(mergeDescendants = true) { liveRegion = LiveRegionMode.Polite },
                     Arrangement.spacedBy(4.dp), Alignment.CenterHorizontally,
                 ) {
-                    Icon(painterResource(if (side < 0) R.drawable.ic_back_10 else R.drawable.ic_forward_10), contentDescription = null, tint = Over.text, modifier = Modifier.size(26.dp))
-                    Text(last?.text.orEmpty(), color = Over.text, fontSize = MqType.Overlay.xs, fontWeight = FontWeight.SemiBold, style = Digits, maxLines = 1, softWrap = false)
+                    // It turns for every tap.
+                    JumpSign(side, last?.id?.toInt() ?: 0, 28.dp, already = false)
+                    Text(last?.text.orEmpty(), color = Over.text, fontSize = MqType.xs, fontWeight = FontWeight.SemiBold, style = Digits, maxLines = 1, softWrap = false)
                 }
             }
         }
@@ -344,38 +363,58 @@ internal fun BoxScope.Notes(model: PlayerModel, frame: Frame, beside: Dp) {
 private val SIDES = listOf(-1, 1)
 private const val NOTE_MS = 1_100L
 
-/** Facts about the playback, under the title. */
+/** Facts about the playback under the top line, as a table: each is "Name: value". [room] is how wide it can be there. */
 @Composable
-internal fun Statistics(lines: List<String>, modifier: Modifier = Modifier) {
-    Text(
-        lines.joinToString("\n"), color = Over.text, fontSize = MqType.Overlay.cap, lineHeight = 18.sp, fontFamily = FontFamily.Monospace,
-        modifier = modifier.widthIn(max = 520.dp).clip(MqShape.sm).background(Over.solid).padding(horizontal = 16.dp, vertical = 12.dp),
-    )
+internal fun BoxScope.Statistics(facts: List<String>?, frame: Frame, room: Dp) {
+    val lines = rememberLast(facts) ?: return
+    val down = if (frame.short) 2.dp else 5.dp
+    // Notes come first under a phone's top line.
+    val top = frame.below + if (frame.roomy) 12.dp else MqSize.ctlHSm + 16.dp
+    val look = Digits.merge(fontSize = if (frame.short) MqType.xs2 else MqType.xs, lineHeight = 1.35.em)
+    Floats(facts != null, Modifier.align(Alignment.TopStart).padding(start = frame.headStart, top = top, end = frame.headEnd), from = DpOffset.Zero) {
+        Layout(
+            {
+                for (line in lines) {
+                    val at = line.indexOf(": ")
+                    Text(if (at < 0) "" else line.take(at), color = Over.muted, style = look, maxLines = 1)
+                    Text(if (at < 0) line else line.substring(at + 2), color = Over.text, style = look)
+                }
+            },
+            Modifier.widthIn(max = minOf(480.dp, room)).solidGlass(MqShape.box, Over.note).padding(horizontal = if (frame.short) 16.dp else 20.dp, vertical = if (frame.short) 10.dp else 14.dp),
+        ) { cells, limits ->
+            val names = cells.filterIndexed { i, _ -> i % 2 == 0 }.map { it.measure(Constraints()) }
+            val left = names.maxOf { it.width } + 16.dp.roundToPx()
+            val values = cells.filterIndexed { i, _ -> i % 2 == 1 }.map { it.measure(Constraints(maxWidth = (limits.maxWidth - left).coerceAtLeast(0))) }
+            val heights = names.zip(values) { a, b -> maxOf(a.height, b.height) }
+            val gap = down.roundToPx()
+            layout(left + values.maxOf { it.width }, heights.sum() + gap * (heights.size - 1)) {
+                var y = 0
+                for (i in heights.indices) {
+                    names[i].place(0, y)
+                    values[i].place(left, y)
+                    y += heights[i] + gap
+                }
+            }
+        }
+    }
 }
 
 /** It can't play: why, and what can be done about it. */
 @Composable
 internal fun BoxScope.PlayerError(message: String?, onRetry: () -> Unit, onClose: () -> Unit) {
     val last = rememberLast(message)
-    val rise = with(LocalDensity.current) { if (LocalReducedMotion.current) 0 else 12.dp.roundToPx() }
-    AnimatedVisibility(
-        message != null, Modifier.align(Alignment.Center),
-        enter = fadeIn(MqMotion.arriving(MqMotion.base)) + slideInVertically(MqMotion.arriving()) { rise }, exit = fadeOut(MqMotion.fading()), label = "error",
-    ) {
-        Box(Modifier.padding(16.dp).widthIn(max = 420.dp)) {
-            FloatShadow(MqShape.panel, y = 12, radius = 36, alpha = 0.4f)
-            Column(
-                Modifier.glass(MqShape.panel).padding(24.dp).semantics { liveRegion = LiveRegionMode.Assertive },
-                horizontalAlignment = Alignment.CenterHorizontally,
-            ) {
-                Text("Can’t play this", color = Over.text, style = MaterialTheme.typography.titleMedium, textAlign = TextAlign.Center)
-                Spacer(Modifier.height(6.dp))
-                Text(last.orEmpty(), color = Over.text2, style = MaterialTheme.typography.bodyMedium, textAlign = TextAlign.Center)
-                Spacer(Modifier.height(20.dp))
-                Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-                    MqButton("Close", onClose, small = true)
-                    MqButton("Try Again", onRetry, kind = ButtonKind.Primary, small = true)
-                }
+    Floats(message != null, Modifier.align(Alignment.Center).padding(16.dp), comes = MqMotion.slow) {
+        Column(
+            Modifier.widthIn(max = 420.dp).solidGlass(MqShape.sheet, MqColor.glassOver, high = true).padding(24.dp).semantics { liveRegion = LiveRegionMode.Assertive },
+            horizontalAlignment = Alignment.CenterHorizontally,
+        ) {
+            Text("Can’t Play This", color = Over.text, style = MaterialTheme.typography.titleMedium, textAlign = TextAlign.Center)
+            Spacer(Modifier.height(6.dp))
+            Text(last.orEmpty(), color = Over.text2, style = MaterialTheme.typography.bodyMedium.even(), textAlign = TextAlign.Center)
+            Spacer(Modifier.height(20.dp))
+            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                MqButton("Close", onClose)
+                MqButton("Try Again", onRetry, kind = ButtonKind.Primary)
             }
         }
     }

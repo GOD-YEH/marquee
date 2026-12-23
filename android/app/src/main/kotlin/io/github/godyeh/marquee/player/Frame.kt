@@ -1,64 +1,110 @@
 package io.github.godyeh.marquee.player
 
 import androidx.compose.ui.unit.Dp
+import androidx.compose.ui.unit.coerceAtLeast
+import androidx.compose.ui.unit.coerceAtMost
 import androidx.compose.ui.unit.coerceIn
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.max
 import androidx.compose.ui.unit.min
 import androidx.compose.ui.unit.times
+import io.github.godyeh.marquee.ui.theme.MqSize
 
 /** What a notch, or the system's bars in a split screen, take from each side of the window. */
 data class Edges(val left: Dp = 0.dp, val top: Dp = 0.dp, val right: Dp = 0.dp, val bottom: Dp = 0.dp)
 
 /**
- * Where the player's controls go in a window of this size (§8): the web player's rules for a finger
- * (src/overlay/overlay.css, "Other sizes"), with Android's 48 dp to touch wherever there's room.
+ * Where the player's controls go in a window of this size (§8), by the web player's rules for a finger
+ * (src/overlay/overlay.css): a line at the top, a bar at the bottom, and between them what comes and goes.
  * [text] is how much larger than usual the phone's text size makes the words.
  */
 data class Frame(val width: Dp, val height: Dp, val edges: Edges = Edges(), val text: Float = 1f) {
-    private val room = max(width - 32.dp - edges.left - edges.right, 160.dp)
-
-    /** A phone on its side: the controls keep low, and the sheet stands beside the picture. */
+    /** A phone on its side: the sheet stands beside the picture. */
     val short = height <= 480.dp
 
-    /** Too narrow for the buttons in one row: the play keys get a row of their own, with the others under them. */
-    val twoRows = room < if (short) 570.dp else 618.dp
+    /** Held upright the picture leaves room under it, so the sheet goes there, in the bar's place. */
+    val upright = !short && (width < 600.dp || height > width)
 
-    /** How large a button looks. */
-    val button = if (short) 40.dp else 44.dp
+    /** A phone, either way up: less room around everything. */
+    val phone = short || width < 600.dp
 
-    val dockWidth = when {
-        twoRows -> min(room, 560.dp)
-        short -> min(room, 680.dp)
-        else -> min(room, (width * 0.6f).coerceIn(650.dp, 720.dp))
+    /** From the controls to the window's edges. Upright, a phone has the bar where its pages have the tab bar. */
+    val edge = if (short) 12.dp else if (phone) 8.dp else (min(width, height) * 0.032f).coerceIn(20.dp, 40.dp)
+
+    /** The top line: Close where the pages have Back, the title, and what's about the screen. */
+    private val headSide = if (phone && upright) 16.dp else edge
+    val headStart = headSide + edges.left
+    val headEnd = headSide + edges.right
+    val headTop = (if (phone && upright) 6.dp else edge) + edges.top
+    val below = headTop + MqSize.ctlH
+
+    /** There's room in the top line for a note, between the title and the buttons. Under this the title has it all. */
+    val roomy = !phone && width >= 1024.dp
+
+    val barWidth = (width - 2 * (edge + max(edges.left, edges.right))).coerceIn(164.dp, 640.dp)
+    val barBottom = edge + edges.bottom
+
+    /** How far up from the window's bottom the bar reaches. */
+    val barTop = barBottom + BAR
+
+    /** How large a button looks (Play is [MORE] larger), and the space between two. */
+    val button = ((barWidth - 2 * BAR_SIDE - MORE) / 7).coerceIn(20.dp, MqSize.ctlH)
+    val gap = ((barWidth - 2 * BAR_SIDE - MORE - 7 * button) / 6).coerceAtMost((width * 0.012f).coerceIn(0.dp, 12.dp)).coerceAtLeast(0.dp)
+
+    /** In a sliver of a window the icons get smaller with their buttons. */
+    val icons = (button / 38.dp).coerceAtMost(1f)
+
+    /** Skip and Up Next: one place, right over the bar, whether or not it shows. */
+    val promptEnd = edge + edges.right
+    val promptBottom = barTop + if (phone) 8.dp else 16.dp
+
+    /** The sheet stands on the bar and is as wide; held upright it has the bar's place, and on a phone's side it's beside the picture. */
+    val sheetWidth = if (short) min(360.dp * min(text, 1.3f), width - 2 * edge - edges.left - edges.right) else barWidth
+    val sheetBottom = if (short || upright) barBottom else barTop + 8.dp
+
+    /** There's room in it for two columns side by side. */
+    val sheetWide = sheetWidth >= 580.dp * text
+
+    /**
+     * The sheet is as tall as what's in it, up to this: upright what the [picture] leaves, over the bar what leaves the
+     * top line and two lines of subtitles their room. Beside the picture it can have the whole height.
+     */
+    fun sheetMost(picture: Dp): Dp {
+        val all = height - headTop - barBottom
+        return when {
+            short -> all
+            upright -> min(620.dp, all - MqSize.ctlH - 16.dp - if (up(picture) > 0.dp) picture else height * 0.4f).coerceAtLeast(all * 0.5f)
+            else -> min(560.dp, all - BAR - MqSize.ctlH - 16.dp - height * 0.14f)
+        }
     }
 
-    /** The space from the dock's side to the times beside the timeline. */
-    val side = if (twoRows) 16.dp else 20.dp
+    /** What the statistics have beside the sheet: nothing in a window under 1280, where they wait until it's closed. */
+    val roomBeside = if (width >= 1280.dp && !short && !upright) min(480.dp, (width - sheetWidth) / 2 - headStart - 12.dp) else 0.dp
 
-    /** How wide a button is to a finger. */
-    val cell = if (twoRows) 48.dp else ((dockWidth - 2 * side - 50.dp) / 12).coerceIn(40.dp, 48.dp)
+    /** How far up a [picture] this high goes for the sheet: to right under the top line. */
+    fun up(picture: Dp): Dp = if (upright) ((height - picture) / 2 - below - 8.dp).coerceAtLeast(0.dp) else 0.dp
 
-    val playRow = button + if (twoRows) 16.dp else 14.dp
-    val toolRow = if (twoRows) button + 4.dp else 0.dp
+    /** With the sheet open there's no room for the bar on a phone, and none under it held upright. */
+    val sheetHidesBar = phone || upright
 
-    /** 8 above the buttons, 2 between them and the timeline's 20, and the rest under it. */
-    val dockHeight = 8.dp + playRow + toolRow + 22.dp + under
-    val dockBottom = max(if (short) 14.dp else (height * 0.08f).coerceIn(44.dp, 96.dp), edges.bottom)
+    companion object {
+        /** The bar: a row of buttons, Play the largest of them, and the timeline under it. */
+        val BAR = 96.dp
+        val BAR_PAD = 4.dp
+        val BAR_ROW = 56.dp
 
-    /** The space under the timeline. */
-    private val under get() = if (twoRows) 12.dp else 14.dp
+        /** A round button at the end of the row follows the bar's corner: 28 less its own radius. */
+        val BAR_SIDE = 6.dp
+        val MORE = 12.dp
 
-    /** The timeline takes a finger this far above and below its own 20. */
-    val timelineTouch = 44.dp
-    val timelineBottom = under - (timelineTouch - 20.dp) / 2
+        /** A finger gets the timeline from right under the buttons to the bar's edge, [LINE_LOW] more under the line than over it. */
+        val LINE = 42.dp
+        val LINE_LOW = 6.dp
 
-    /** How far up from the window's bottom the controls reach. */
-    val dockTop = dockBottom + dockHeight
-
-    val sheetWidth = min(344.dp * minOf(text, 1.4f), dockWidth)
-
-    /** Skip and Up Next: one place, whether or not the controls show. */
-    val promptEnd = edges.right + if (twoRows) 16.dp else 28.dp
-    val promptBottom = dockTop + 16.dp
+        /** The times line up with the icons over them. */
+        val LINE_SIDE = 18.dp
+    }
 }
+
+/** `min` of two numbers that aren't sizes. */
+private fun min(a: Float, b: Float) = if (a < b) a else b

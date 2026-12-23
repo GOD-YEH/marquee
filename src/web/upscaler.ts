@@ -37,6 +37,10 @@ const SHARPNESS_STOPS = 0.4;
 /** Below this enlargement the browser's own scaling looks the same, so the video is left alone. */
 const MIN_SCALE = 1.05;
 const MODES: Record<PictureMode, number> = { standard: 0, vivid: 1, cinema: 2 };
+/** A size that has been the same for this long is the one to draw for. Until then the picture there is, is stretched. */
+const SETTLED_MS = 90;
+/** How long the canvas takes to come over the <video>, or to go from it (.web-upscale in web.css). */
+const FADE_MS = 160;
 /** Linear BT.709/sRGB to linear Display P3 (same white), column by column for WebGL. */
 const SRGB_TO_P3 = [0.8224621, 0.0331941, 0.0170827, 0.177538, 0.9668058, 0.0723974, 0, 0, 0.9105199];
 const IDENTITY = [1, 0, 0, 0, 1, 0, 0, 0, 1];
@@ -243,8 +247,16 @@ export class Upscaler {
   private midSize: [number, number] = [0, 0];
   private frameHandle = 0;
   private resize: ResizeObserver;
+  /** The canvas' size on the screen that the picture is drawn for, in pixels. */
+  private size: [number, number] = [0, 0];
+  private sizedAt = 0;
+  private settle = 0;
+  /** The canvas' size where the window is going (goes). */
+  private aim: [number, number] | null = null;
   private status: UpscaleStatus = null;
   private shown = false;
+  /** The timer of a canvas that's fading from the <video>: it's drawn on until it has gone. */
+  private going = 0;
   private hasFrame = false;
   /** Whether the frame in the texture has its smaller copies, for drawing it smaller than it is. */
   private mipped = false;
@@ -273,15 +285,26 @@ export class Upscaler {
     this.fbo = gl.createFramebuffer()!;
     this.vao = gl.createVertexArray()!;
     gl.bindVertexArray(this.vao);
-    canvas.style.visibility = 'hidden';
+    this.cover(false, true);
     canvas.addEventListener('webglcontextlost', () => this.fail(), { signal: this.listeners.signal });
-    this.resize = new ResizeObserver(() => this.draw(false));
+    this.resize = new ResizeObserver(() => this.resized());
     this.resize.observe(canvas);
     this.schedule();
   }
 
   /** Draws again with the current fit and zoom (after the settings change). */
   refresh() {
+    this.draw(false);
+  }
+
+  /**
+   * The window goes to another size in one movement, and will be that large there; null once it's over. Until then the
+   * picture is only stretched: the page is to be drawn in its new size at once, and enlarging would keep the graphics
+   * card from it. Where that won't be needed any more it ends right away, not when the window gets there.
+   */
+  goes(to: { width: number; height: number } | null) {
+    const dpr = window.devicePixelRatio || 1;
+    this.aim = to && [Math.round(to.width * dpr), Math.round(to.height * dpr)];
     this.draw(false);
   }
 
@@ -297,8 +320,11 @@ export class Upscaler {
     this.dead = true;
     this.video.cancelVideoFrameCallback(this.frameHandle);
     this.resize.disconnect();
+    window.clearTimeout(this.settle);
+    this.canvas.style.scale = '';
     this.listeners.abort();
     this.setStatus(null);
+    this.cover(false, true);
     const { gl } = this;
     gl.deleteProgram(this.easu);
     gl.deleteProgram(this.rcas);
@@ -327,12 +353,30 @@ export class Upscaler {
   private setStatus(s: UpscaleStatus, shown = !!s) {
     if (shown !== this.shown) {
       this.shown = shown;
-      this.canvas.style.visibility = shown ? 'visible' : 'hidden';
+      this.cover(shown);
     }
     const same = s === this.status || (!!s && !!this.status && s.from.join() === this.status.from.join() && s.to.join() === this.status.to.join());
     if (same) return;
     this.status = s;
     this.onStatus(s);
+  }
+
+  /**
+   * The canvas over the <video>, or not. Both show the same picture, but one that's covered isn't drawn any more, and
+   * shows for a frame where it was when that began: seconds ago, once the window is back from full screen. So the canvas
+   * fades from it, and it has caught up by the time it's seen.
+   */
+  private cover(on: boolean, now = false) {
+    const { style } = this.canvas;
+    window.clearTimeout(this.going);
+    this.going = 0;
+    style.opacity = on ? '1' : '0';
+    if (on || now) style.visibility = on ? 'visible' : 'hidden';
+    else
+      this.going = window.setTimeout(() => {
+        this.going = 0;
+        style.visibility = 'hidden';
+      }, FADE_MS + 40);
   }
 
   /** Vivid draws in Display P3, where the browser can (the strongest colours of a wide-colour screen). */
@@ -356,6 +400,41 @@ export class Upscaler {
     gl.uniformMatrix3fv(gl.getUniformLocation(p, 'toOut'), false, this.useSpace(mode));
   }
 
+  /** How much the picture is enlarged on a canvas of that size. */
+  private scaleFor([cw, ch]: [number, number]) {
+    const { fit, zoom } = this.view();
+    const { videoWidth: vw, videoHeight: vh } = this.video;
+    return (fit === 'cover' ? Math.max(cw / vw, ch / vh) : Math.min(cw / vw, ch / vh)) * zoom;
+  }
+
+  private sizeNow(): [number, number] {
+    const dpr = window.devicePixelRatio || 1;
+    return [Math.round(this.canvas.clientWidth * dpr), Math.round(this.canvas.clientHeight * dpr)];
+  }
+
+  /**
+   * One new size is drawn for at once. While they keep coming (the window grows into full screen, or someone drags its
+   * corner), enlarging the picture anew for each takes longer than a frame: the one there is, is stretched to where the
+   * <video> has its own, and drawn again once the size stays.
+   */
+  private resized() {
+    const now = performance.now();
+    const again = !!this.aim || now - this.sizedAt < SETTLED_MS;
+    this.sizedAt = now;
+    window.clearTimeout(this.settle);
+    this.settle = 0;
+    if (!again || !this.shown || !this.hasFrame) return this.draw(false);
+    if (!this.aim)
+      this.settle = window.setTimeout(() => {
+        this.settle = 0;
+        this.draw(false);
+      }, SETTLED_MS);
+    // The box has its new size, and the picture in it is stretched to that: back to its own shape, then as large as it should be.
+    const [w, h] = this.sizeNow();
+    const by = this.scaleFor([w, h]) / this.scaleFor(this.size);
+    this.canvas.style.scale = `${(this.size[0] / w) * by} ${(this.size[1] / h) * by}`;
+  }
+
   /** `upload`: a new frame is showing, so read it from the video first. */
   private draw(upload: boolean) {
     if (this.dead) return;
@@ -364,18 +443,24 @@ export class Upscaler {
     if (upload) this.hasFrame = false;
     const vw = video.videoWidth;
     const vh = video.videoHeight;
-    const dpr = window.devicePixelRatio || 1;
-    const cw = Math.round(canvas.clientWidth * dpr);
-    const ch = Math.round(canvas.clientHeight * dpr);
+    if (!this.settle && !this.aim) {
+      this.size = this.sizeNow();
+      canvas.style.scale = '';
+    }
+    const [cw, ch] = this.size;
     if (!vw || !vh || !cw || !ch) return this.setStatus(null);
 
     // Where the picture goes on the canvas, as the <video> would place it.
-    const { fit, zoom, upscale, mode } = this.view();
-    const s = (fit === 'cover' ? Math.max(cw / vw, ch / vh) : Math.min(cw / vw, ch / vh)) * zoom;
+    const { upscale, mode } = this.view();
+    const s = this.scaleFor(this.size);
     const dw = Math.round(vw * s);
     const dh = Math.round(vh * s);
     const enlarge = upscale && s >= MIN_SCALE;
-    if (!enlarge && mode === 'standard') return this.setStatus(null);
+    const needed = (enlarge && (!this.aim || this.scaleFor(this.aim) >= MIN_SCALE)) || mode !== 'standard';
+    if (!needed) {
+      this.setStatus(null);
+      if (!this.going) return;
+    }
     const dx = Math.round((cw - dw) / 2);
     const dy = Math.round((ch - dh) / 2);
     // Only the part that's on screen is enlarged (Fill and zoom crop the rest).
@@ -404,7 +489,10 @@ export class Upscaler {
       canvas.width = cw;
       canvas.height = ch;
     }
-    if (!enlarge) return this.drawPlain(mode, dx, dy, dw, dh, s);
+    if (!enlarge) {
+      this.drawPlain(mode, dx, dy, dw, dh, s);
+      return needed ? this.setStatus(null, true) : undefined;
+    }
     if (this.midSize[0] !== rw || this.midSize[1] !== rh) {
       gl.bindTexture(gl.TEXTURE_2D, this.midTex);
       gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA8, rw, rh, 0, gl.RGBA, gl.UNSIGNED_BYTE, null);
@@ -468,7 +556,6 @@ export class Upscaler {
     gl.uniform1f(gl.getUniformLocation(this.copy, 'canvasH'), ch);
     this.setPicture(this.copy, mode);
     gl.drawArrays(gl.TRIANGLES, 0, 3);
-    this.setStatus(null, true);
   }
 }
 

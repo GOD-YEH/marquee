@@ -25,6 +25,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.CompositingStrategy
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.input.pointer.pointerInput
@@ -34,14 +35,15 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.em
+import io.github.godyeh.marquee.ui.glassy
 import io.github.godyeh.marquee.ui.rememberLast
 import io.github.godyeh.marquee.ui.theme.MqColor
 import io.github.godyeh.marquee.ui.theme.MqMotion
 import io.github.godyeh.marquee.ui.theme.MqShape
 import io.github.godyeh.marquee.ui.theme.MqSpace
 import io.github.godyeh.marquee.ui.theme.MqType
-import kotlinx.coroutines.delay
 import kotlin.math.roundToInt
+import kotlinx.coroutines.delay
 
 private val LETTERS = listOf("#") + ('A'..'Z').map { it.toString() }
 
@@ -50,7 +52,7 @@ private const val REST_MS = 90L
 
 /**
  * The alphabet down the side of a list sorted by title. Tap a letter, or slide along them, to go
- * there; the one you're at is lit. Screen readers go through the list itself.
+ * there; the one you're at is lit. It keeps to the page's margin. Screen readers go through the list itself.
  */
 @Composable
 fun Letters(current: String, onPick: (String) -> Unit) {
@@ -115,8 +117,8 @@ fun Letters(current: String, onPick: (String) -> Unit) {
                 LETTERS.forEach { l ->
                     Box(Modifier.weight(1f).fillMaxWidth(), contentAlignment = Alignment.Center) {
                         Text(
-                            l, color = if (l == lit) MqColor.accent else if (held != null) MqColor.muted else MqColor.dim,
-                            fontSize = MqType.xs2, fontWeight = FontWeight(650), lineHeight = 1.em, maxLines = 1,
+                            l, color = if (l == lit) MqColor.accent else if (held != null) MqColor.text2 else MqColor.dim,
+                            fontSize = MqType.xs2, fontWeight = FontWeight.SemiBold, lineHeight = 1.em, maxLines = 1,
                         )
                     }
                 }
@@ -129,9 +131,13 @@ fun Letters(current: String, onPick: (String) -> Unit) {
                         .align(Alignment.TopStart)
                         .offset { IntOffset(-(64 + 16).dp.roundToPx(), ((LETTERS.indexOf(shown) + 0.5f) / LETTERS.size * height.toPx() - 32.dp.toPx()).roundToInt()) }
                         .requiredSize(64.dp)
-                        .graphicsLayer { alpha = holding }
-                        .clip(MqShape.full)
-                        .background(MqColor.float),
+                        .graphicsLayer {
+                            compositingStrategy = CompositingStrategy.ModulateAlpha
+                            alpha = holding
+                            scaleX = 0.92f + 0.08f * holding
+                            scaleY = scaleX
+                        }
+                        .glassy(MqShape.full, thick = true),
                     contentAlignment = Alignment.Center,
                 ) {
                     Text(shown, color = MqColor.text, fontSize = MqType.xl3, fontWeight = FontWeight.Bold)

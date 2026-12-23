@@ -7,16 +7,16 @@ import { useEffect, useLayoutEffect, useRef, useState } from 'react';
 import type { OverlayState, PlayerProps } from '../../electron/types';
 import Artwork from '../overlay/Artwork';
 import PlayerOverlay from '../overlay/PlayerOverlay';
+import { restsAt } from '../overlay/bits';
 import { reducedMotion, useExit } from '../motion';
 import { NO_FONT } from './assLift';
 import type { Lifting } from './assWorker';
 import type { AssTrack, WebPlayer } from './player';
 import { IS_MAC_APP } from '../platform';
+import { onPage } from './fromPage';
 import { cuesAt, type Cue } from './vtt';
 
-/** How long opening takes (web.css, player-in). From then on nothing of the page behind shows. */
-const OPEN_MS = 380;
-/** How long closing keeps the player on screen to fade it away (web.css, player-out). */
+/** How long closing keeps the player on screen to fade it away (web.css, .web-player.leaving). */
 const LEAVE_MS = 240;
 
 /** `controls` false: the Mac app draws them in their own view over real Liquid Glass (electron/macControls.ts). */
@@ -34,6 +34,9 @@ function Player({ engine, controls, leaving }: { engine: WebPlayer; controls: bo
   const stillRef = useRef<HTMLCanvasElement>(null);
   const [state, setState] = useState<OverlayState>(() => engine.getState());
   useEffect(() => engine.onState(setState), [engine]);
+  // The page's own picture goes along, if it's the one the player opens with.
+  const [from] = useState(() => (state.opening ? onPage(state.backdrop) : undefined));
+  usePictureRoom(hostRef, videoRef, Number(state.props.panscan) > 0);
 
   useEffect(() => {
     const host = hostRef.current!;
@@ -41,15 +44,12 @@ function Player({ engine, controls, leaving }: { engine: WebPlayer; controls: bo
     const html = document.documentElement;
     const app = document.getElementById('root');
     const before = document.activeElement as HTMLElement | null;
-    // The place kept for a scroll bar is what the player lacks to be as wide as the window.
-    html.style.removeProperty('--bar');
-    html.style.setProperty('--bar', `${Math.max(0, window.innerWidth - host.offsetWidth)}px`);
     html.classList.add('player-open');
     app?.setAttribute('inert', '');
     app?.setAttribute('aria-hidden', 'true');
     host.focus();
     engine.attach(host, video, canvasRef.current ?? undefined, stillRef.current ?? undefined);
-    const onFs = () => engine.setFullscreen(!!document.fullscreenElement);
+    const onFs = () => engine.pageFullscreen();
     document.addEventListener('fullscreenchange', onFs);
     onFs();
     return () => {
@@ -62,27 +62,23 @@ function Player({ engine, controls, leaving }: { engine: WebPlayer; controls: bo
     };
   }, []);
 
-  // While it covers the page, the scroll bar's place is the player's too (web.css).
+  // Once it's all there it covers the page, which then needn't be drawn (web.css). It would be otherwise, all of it, each
+  // time the window changes its size, and the picture would have to wait for that.
   useLayoutEffect(() => {
     if (leaving) return;
-    const html = document.documentElement;
-    let at = 0;
-    const t = window.setTimeout(() => {
-      at = window.scrollY;
-      html.classList.add('player-covers');
-    }, OPEN_MS);
+    let here = true;
+    const { classList } = document.documentElement;
+    void Promise.allSettled(hostRef.current!.getAnimations().map((a) => a.finished)).then(() => here && classList.add('player-covers'));
     return () => {
-      window.clearTimeout(t);
-      if (!html.classList.contains('player-covers')) return;
-      html.classList.remove('player-covers');
-      if (window.scrollY !== at) window.scrollTo(0, at);
+      here = false;
+      classList.remove('player-covers');
     };
   }, [leaving]);
 
   return (
     <div
       ref={hostRef}
-      className={['web-player', controls ? '' : 'native-controls', leaving ? 'leaving' : ''].filter(Boolean).join(' ')}
+      className={['web-player', controls ? '' : 'native-controls', from ? 'from-page' : '', leaving ? 'leaving' : ''].filter(Boolean).join(' ')}
       role="dialog"
       aria-modal="true"
       aria-label="Video player"
@@ -91,12 +87,43 @@ function Player({ engine, controls, leaving }: { engine: WebPlayer; controls: bo
       <video ref={videoRef} className="web-video" playsInline preload="auto" />
       <canvas ref={canvasRef} className="web-upscale" aria-hidden="true" />
       <canvas ref={stillRef} className="web-still" aria-hidden="true" />
-      <Artwork s={state} />
+      <Artwork s={state} from={from} />
       <Subtitles engine={engine} video={videoRef} props={state.props} />
       <AssSubtitles engine={engine} video={videoRef} delay={Number(state.props['sub-delay']) || 0} />
-      {controls ? <PlayerOverlay /> : <div className="wp-drag" />}
+      {!controls && <div className="wp-top" />}
+      {IS_MAC_APP && !state.fullscreen && <div className="wp-drag" />}
+      {controls && <PlayerOverlay />}
     </div>
   );
+}
+
+/** Where the picture goes on a device held upright while the sheet is open: this far under the top line. */
+const UNDER_HEAD = 8;
+
+/**
+ * On a phone or tablet held upright the sheet takes the lower part of the screen, and the picture, with its lines,
+ * moves up to just under Close and the title (web.css), so a subtitle style can be judged while it's
+ * chosen. This says how far it can go (`--up`), and how much room it needs (`--picture-h`, overlay.css).
+ */
+function usePictureRoom(host: React.RefObject<HTMLElement>, video: React.RefObject<HTMLVideoElement>, fills: boolean) {
+  useEffect(() => {
+    const v = video.current!;
+    const measure = () => {
+      const [w, h] = [window.innerWidth, window.innerHeight];
+      const picture = !fills && v.videoWidth ? Math.min(h, (w * v.videoHeight) / v.videoWidth) : h;
+      const head = host.current?.querySelector<HTMLElement>('.ov-head');
+      const up = Math.max(0, (h - picture) / 2 - (head ? restsAt(head).top + head.offsetHeight : 0) - UNDER_HEAD);
+      host.current?.style.setProperty('--up', `${Math.round(up)}px`);
+      host.current?.style.setProperty('--picture-h', `${Math.round(up ? picture : h * 0.4)}px`);
+    };
+    measure();
+    window.addEventListener('resize', measure);
+    v.addEventListener('resize', measure); // the video's own size: another video, or another version of it
+    return () => {
+      window.removeEventListener('resize', measure);
+      v.removeEventListener('resize', measure);
+    };
+  }, [host, video, fills]);
 }
 
 /**
@@ -193,16 +220,20 @@ const MIN_FONT = 16;
 const MPV_MARGIN = 22;
 /** This much of the window's height black under the picture makes it a tall one (see Subtitles). */
 const TALL = 0.2;
+/** And in one that's taller than it's wide, where the picture may move up for the sheet, any more than a film's own bars. */
+const UPRIGHT = 0.08;
 
 /**
  * Draws the chosen text subtitle with the player's subtitle settings: size, font, colour,
  * bold/italic, outline, shadow, background, position and delay. Lifts above the controls while they
- * show, like mpv does on desktop. Lines the file puts at the top or in the middle go there.
+ * show, like mpv does on desktop. Lines the file puts at the top or in the middle go there, the ones
+ * at the top below the title while that shows.
  */
 function Subtitles({ engine, video, props: p }: { engine: WebPlayer; video: React.RefObject<HTMLVideoElement>; props: PlayerProps }) {
   const [shown, setShown] = useState<Cue[]>([]);
   const [view, setView] = useState({ w: window.innerWidth, h: window.innerHeight });
   const [lift, setLift] = useState(engine.subLift);
+  const [under, setUnder] = useState(engine.subTop);
   const delay = Number(p['sub-delay']) || 0;
   const delayRef = useRef(delay);
   delayRef.current = delay;
@@ -228,6 +259,7 @@ function Subtitles({ engine, video, props: p }: { engine: WebPlayer; video: Reac
     look.current = wake;
     const changed = () => {
       setLift(engine.subLift);
+      setUnder(engine.subTop);
       wake();
     };
     const off = engine.onSubtitles(changed);
@@ -264,12 +296,12 @@ function Subtitles({ engine, video, props: p }: { engine: WebPlayer; video: Reac
   // Far more black under the picture than a film's own bars (a phone held upright): the lines stay
   // with the picture there, as the styled ones do, and don't go to the bottom of the window.
   const { videoWidth = 0, videoHeight = 0 } = video.current ?? {};
-  const under = videoWidth && !(Number(p.panscan) > 0) ? (view.h - Math.min(view.h, (view.w * videoHeight) / videoWidth)) / 2 : 0;
-  const low = under > view.h * TALL ? under : 0;
+  const black = videoWidth && !(Number(p.panscan) > 0) ? (view.h - Math.min(view.h, (view.w * videoHeight) / videoWidth)) / 2 : 0;
+  const low = black > view.h * (view.h > view.w ? UPRIGHT : TALL) ? black : 0;
   // Up from there by the Position setting, and further only as much as it takes to clear the controls.
   const up = Math.max(low + ((view.h - 2 * low) * (100 - pos)) / 100, (view.h * lift) / 100);
   const places: [Cue['at'], React.CSSProperties][] = [
-    ['top', { top: low + margin }],
+    ['top', { top: Math.max(low + margin, (view.h * under) / 100) }],
     ['middle', { top: '50%', transform: 'translateY(-50%)' }],
     [undefined, { bottom: up + margin }],
   ];

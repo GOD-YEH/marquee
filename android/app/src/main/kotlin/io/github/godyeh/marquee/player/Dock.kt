@@ -3,18 +3,17 @@ package io.github.godyeh.marquee.player
 import android.graphics.Bitmap
 import androidx.annotation.DrawableRes
 import androidx.compose.animation.AnimatedContent
-import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.SizeTransform
+import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.animateDpAsState
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.snap
+import androidx.compose.animation.core.tween
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.animation.scaleIn
 import androidx.compose.animation.scaleOut
-import androidx.compose.animation.slideInVertically
 import androidx.compose.animation.togetherWith
-import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.gestures.awaitEachGesture
 import androidx.compose.foundation.gestures.awaitFirstDown
@@ -24,8 +23,8 @@ import androidx.compose.foundation.interaction.collectIsFocusedAsState
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.RowScope
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
@@ -38,7 +37,7 @@ import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
-import androidx.compose.material3.PlainTooltip
+import androidx.compose.material3.LocalTextStyle
 import androidx.compose.material3.Text
 import androidx.compose.material3.TooltipBox
 import androidx.compose.material3.TooltipDefaults
@@ -46,6 +45,7 @@ import androidx.compose.material3.rememberTooltipState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.MutableState
+import androidx.compose.runtime.ReadOnlyComposable
 import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
@@ -66,18 +66,20 @@ import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.geometry.RoundRect
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.CompositingStrategy
 import androidx.compose.ui.graphics.FilterQuality
 import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.graphics.Path
-import androidx.compose.ui.graphics.Shape
+import androidx.compose.ui.graphics.TransformOrigin
 import androidx.compose.ui.graphics.asImageBitmap
+import androidx.compose.ui.graphics.drawscope.DrawScope
 import androidx.compose.ui.graphics.drawscope.clipPath
 import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.graphics.lerp
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.layout
 import androidx.compose.ui.layout.onSizeChanged
-import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.semantics.ProgressBarRangeInfo
@@ -94,6 +96,7 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Constraints
 import androidx.compose.ui.unit.Dp
+import androidx.compose.ui.unit.DpOffset
 import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.unit.dp
@@ -109,116 +112,135 @@ import io.github.godyeh.marquee.R
 import io.github.godyeh.marquee.core.Thumbs
 import io.github.godyeh.marquee.core.chapterAt
 import io.github.godyeh.marquee.core.formatClock
-import io.github.godyeh.marquee.ui.FloatShadow
+import io.github.godyeh.marquee.ui.Acting
+import io.github.godyeh.marquee.ui.Floats
+import io.github.godyeh.marquee.ui.acts
 import io.github.godyeh.marquee.ui.collectIsHeldAsState
+import io.github.godyeh.marquee.ui.components.NameTip
 import io.github.godyeh.marquee.ui.components.focusRing
 import io.github.godyeh.marquee.ui.components.pressScale
-import io.github.godyeh.marquee.ui.glassSheen
+import io.github.godyeh.marquee.ui.rememberActing
 import io.github.godyeh.marquee.ui.rememberLast
+import io.github.godyeh.marquee.ui.solidGlass
 import io.github.godyeh.marquee.ui.theme.LocalReducedMotion
 import io.github.godyeh.marquee.ui.theme.MqColor
 import io.github.godyeh.marquee.ui.theme.MqMotion
+import io.github.godyeh.marquee.ui.theme.MqRadius
 import io.github.godyeh.marquee.ui.theme.MqShape
+import io.github.godyeh.marquee.ui.theme.MqSize
 import io.github.godyeh.marquee.ui.theme.MqType
+import kotlin.math.abs
 import kotlin.math.roundToInt
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.launch
 
-/** The player's own whites (src/overlay/overlay.css): over video they're see-through, not grey. */
+/** The player's own whites (src/overlay/overlay.css): over a picture nobody can know they're see-through, not the pages' greys. */
 internal object Over {
     val text = Color.White
-    val text2 = Color.White.copy(alpha = 0.72f)
-    val text3 = Color.White.copy(alpha = 0.48f)
-    val press = Color.White.copy(alpha = 0.2f)
+    val text2 = Color.White.copy(alpha = 0.82f)
+    val muted = Color.White.copy(alpha = 0.66f)
     val track = Color.White.copy(alpha = 0.26f)
 
-    /** Small things that come and go are nearly solid; the seek preview lies over buttons, so it's quite solid. */
-    val solid = Color(0xE01C1C20)
-
-    /** The sheet is for reading, over the picture and part of the control bar. */
-    val sheet = Color(0xFC1C1C20)
-    val preview = Color(0xFF222227)
+    /** Notes and statistics: small words, so nearly solid. */
+    val note = Color(0xE61E1F25)
     val knobShadow = Color.Black.copy(alpha = 0.3f)
 }
 
-/** A pane of glass over the video: nothing can blur behind it there, so its tint is nearly solid. */
-internal fun Modifier.glass(shape: Shape, tint: Color = MqColor.glassTint): Modifier = clip(shape).background(tint).glassSheen(shape)
-
 /** Digits of one width, so a running time doesn't jiggle. */
-internal val Digits = TextStyle(fontFeatureSettings = "tnum")
+internal val Digits: TextStyle
+    @Composable @ReadOnlyComposable get() = LocalTextStyle.current.merge(fontFeatureSettings = "tnum")
 
 /**
- * The control bar (§8), the same as the desktop's and the web's: a glass panel with the play keys in
- * the middle, sound on the left and the sheet's buttons on the right, over a thin white timeline.
+ * The control bar (§8), the same one as on a touch screen in a browser: the sheet's two buttons at its ends,
+ * the play keys between them, and the timeline right under.
  */
 @Composable
-internal fun Dock(model: PlayerModel, frame: Frame, visible: Boolean, scrub: MutableState<Long?>, playFocus: FocusRequester, onPip: (() -> Unit)?, modifier: Modifier = Modifier) {
-    Box(modifier.size(frame.dockWidth, frame.dockHeight)) {
-        FloatShadow(MqShape.panel, y = 12, radius = 36, alpha = 0.26f)
-        // A tap on the glass between the buttons isn't one on the picture.
-        Box(Modifier.matchParentSize().glass(MqShape.panel).pointerInput(Unit) { detectTapGestures { } })
-        // The outer icons line up with the times under them.
-        val out = frame.side - (frame.cell - 20.dp) / 2
-        if (frame.twoRows) {
-            Row(Modifier.fillMaxWidth().height(8.dp + frame.playRow), Arrangement.spacedBy(4.dp, Alignment.CenterHorizontally)) { PlayKeys(model, frame, playFocus) }
-            Row(Modifier.fillMaxWidth().padding(start = out, end = out, top = 8.dp + frame.playRow).height(frame.toolRow)) {
-                Sound(model, frame, 0.dp)
-                Spacer(Modifier.weight(1f))
-                Tools(model, frame, 0.dp, onPip)
-            }
-        } else {
-            Row(Modifier.fillMaxWidth().padding(horizontal = out).height(8.dp + frame.playRow)) {
-                Row(Modifier.weight(1f)) { Sound(model, frame, 8.dp) }
-                Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) { PlayKeys(model, frame, playFocus) }
-                Row(Modifier.weight(1f), Arrangement.End) { Tools(model, frame, 8.dp, onPip) }
-            }
+internal fun Dock(model: PlayerModel, frame: Frame, visible: Boolean, scrub: MutableState<Long?>, playFocus: FocusRequester, modifier: Modifier = Modifier) {
+    val subtitles = model.sheet == SheetTab.Subtitles
+    val gear = model.sheet != null && !subtitles
+    // Each button takes a finger halfway to the next one; the outer ones, and all of them upwards, as far as the bar's edge.
+    val side = Frame.BAR_SIDE - frame.gap / 2
+    // A tap on the glass between the buttons isn't one on the picture.
+    Box(modifier.size(frame.barWidth, Frame.BAR).pointerInput(Unit) { detectTapGestures { } }) {
+        // The glass is a pane behind them: around them it would cut off the timeline's preview over the bar.
+        Spacer(Modifier.matchParentSize().solidGlass(MqShape.sheet, MqColor.glassOver))
+        Row(Modifier.fillMaxWidth().height(Frame.BAR_PAD + Frame.BAR_ROW)) {
+            // It turns with its sheet.
+            val turned by animateFloatAsState(if (gear && !LocalReducedMotion.current) 90f else 0f, MqMotion.spring(), label = "gear")
+            Key(frame, R.drawable.ic_gear, "Audio & Video", on = gear, start = side, moves = Modifier.graphicsLayer { rotationZ = turned }) { model.openSheet(if (gear) null else model.gearTab) }
+            Spacer(Modifier.weight(1f))
+            PlayKeys(model, frame, playFocus)
+            Spacer(Modifier.weight(1f))
+            Key(frame, R.drawable.ic_subtitles, "Subtitles", on = subtitles, end = side) { model.openSheet(if (subtitles) null else SheetTab.Subtitles) }
         }
-        Timeline(
-            model, visible, scrub,
-            Modifier.align(Alignment.BottomCenter).padding(start = frame.side, end = frame.side, bottom = frame.timelineBottom).height(frame.timelineTouch),
-        )
+        Timeline(model, visible, scrub, Modifier.align(Alignment.BottomCenter).padding(horizontal = Frame.LINE_SIDE).height(Frame.LINE))
     }
 }
 
-/** [top] is the panel's edge above the button, which counts as the button to a finger. */
+/** Each acts out what it does (§2.6): the arrows turn, the outer two lean the way they go, and one sign gives way to the other. */
 @Composable
-private fun RowScope.Key(frame: Frame, @DrawableRes icon: Int, label: String, top: Dp, large: Boolean = false, iconSize: Dp = 20.dp, on: Boolean? = null, enabled: Boolean = true, focus: FocusRequester? = null, onClick: () -> Unit) {
+private fun PlayKeys(model: PlayerModel, frame: Frame, playFocus: FocusRequester) {
+    val chapters = model.chapters.size > 1
+    val before = rememberActing()
+    val after = rememberActing()
+    fun leans(of: Acting, way: Dp) = Modifier.acts(of, shift = DpOffset(way, 0.dp))
+    Key(frame, R.drawable.ic_previous, if (chapters) "Previous Chapter" else "Restart", moves = leans(before, (-4).dp)) { before.go(); model.chapter(false) }
+    Key(frame, R.drawable.ic_back_10, "Back 10 s", sign = { JumpSign(-1, model.jumpsBack, it) }) { model.seekBy(-10) }
+    Key(frame, if (model.paused) R.drawable.ic_play else R.drawable.ic_pause, if (model.paused) "Play" else "Pause", play = true, modifier = Modifier.focusRequester(playFocus)) { model.togglePlay() }
+    Key(frame, R.drawable.ic_forward_10, "Forward 10 s", sign = { JumpSign(1, model.jumpsOn, it) }) { model.seekBy(10) }
+    Key(frame, R.drawable.ic_next, if (model.next != null) "Next Episode" else "Next Chapter", enabled = model.next != null || chapters, moves = leans(after, 4.dp)) { after.go(); model.forwardOne() }
+}
+
+/** The arrow round a 10: it turns round its number each time [count] goes up, to the left or the right ([way]). */
+@Composable
+internal fun JumpSign(way: Int, count: Int, size: Dp, modifier: Modifier = Modifier, already: Boolean = true) {
+    val turns = rememberActing()
+    val seen = remember { intArrayOf(if (already) count else count - 1) }
+    LaunchedEffect(count) {
+        if (count != seen[0]) turns.go()
+        seen[0] = count
+    }
+    Box(modifier.size(size)) {
+        Icon(
+            painterResource(if (way < 0) R.drawable.ic_back_10_arrow else R.drawable.ic_forward_10_arrow), contentDescription = null, tint = Over.text,
+            // Its circle's own middle.
+            modifier = Modifier.fillMaxSize().acts(turns, turn = 50f * way, about = TransformOrigin(0.5f, 0.55f)),
+        )
+        Icon(painterResource(R.drawable.ic_ten), contentDescription = null, tint = Over.text, modifier = Modifier.fillMaxSize())
+    }
+}
+
+/** A button of the bar. [start] and [end] are what the bar's edge adds to where it takes a finger. */
+@Composable
+private fun Key(
+    frame: Frame,
+    @DrawableRes icon: Int,
+    label: String,
+    modifier: Modifier = Modifier,
+    on: Boolean? = null,
+    enabled: Boolean = true,
+    play: Boolean = false,
+    start: Dp = 0.dp,
+    end: Dp = 0.dp,
+    /** How its icon moves by itself. */
+    moves: Modifier = Modifier,
+    /** An arrow around a 10, drawn in this size instead of the [icon]: larger, or the number couldn't be read. */
+    sign: (@Composable (Dp) -> Unit)? = null,
+    onClick: () -> Unit,
+) {
+    val size = if (play) frame.button + Frame.MORE else frame.button
     PlayerButton(
         icon, label, onClick,
-        Modifier.fillMaxHeight().width(if (large) frame.cell + 14.dp else frame.cell).then(if (focus != null) Modifier.focusRequester(focus) else Modifier),
-        size = if (large) frame.button + 12.dp else frame.button,
-        iconSize = iconSize, on = on, enabled = enabled, top = top,
+        modifier.fillMaxHeight().width(size + frame.gap + start + end),
+        size = size, iconSize = (if (play) 30.dp else if (sign != null) 24.dp else 22.dp) * frame.icons, on = on, enabled = enabled,
+        around = PaddingValues(start = start, top = Frame.BAR_PAD, end = end), moves = moves, sign = sign,
     )
 }
 
-@Composable
-private fun RowScope.Sound(model: PlayerModel, frame: Frame, top: Dp) {
-    Key(frame, if (model.muted) R.drawable.ic_speaker_mute else R.drawable.ic_speaker_2, "Mute", top, on = model.muted) { model.toggleMute() }
-}
-
-@Composable
-private fun RowScope.PlayKeys(model: PlayerModel, frame: Frame, playFocus: FocusRequester) {
-    val chapters = model.chapters.size > 1
-    Key(frame, R.drawable.ic_previous, if (chapters) "Previous chapter" else "Restart", 8.dp) { model.chapter(false) }
-    Key(frame, R.drawable.ic_back_10, "Back 10 s", 8.dp, iconSize = 22.dp) { model.seekBy(-10) }
-    Key(frame, if (model.paused) R.drawable.ic_play else R.drawable.ic_pause, if (model.paused) "Play" else "Pause", 8.dp, large = true, iconSize = 28.dp, focus = playFocus) { model.togglePlay() }
-    Key(frame, R.drawable.ic_forward_10, "Forward 10 s", 8.dp, iconSize = 22.dp) { model.seekBy(10) }
-    Key(frame, R.drawable.ic_next, if (model.next != null) "Next episode" else "Next chapter", 8.dp, enabled = model.next != null || chapters) { model.forwardOne() }
-}
-
-@Composable
-private fun RowScope.Tools(model: PlayerModel, frame: Frame, top: Dp, onPip: (() -> Unit)?) {
-    val sheet = model.sheet
-    val gear = sheet != null && sheet != SheetTab.Subtitles
-    val subtitles = sheet == SheetTab.Subtitles
-    Key(frame, R.drawable.ic_player_settings, "Audio & video", top, on = gear) { model.openSheet(if (gear) null else model.gearTab) }
-    Key(frame, R.drawable.ic_subtitles, "Subtitles", top, on = subtitles) { model.openSheet(if (subtitles) null else SheetTab.Subtitles) }
-    Key(frame, if (model.fit) R.drawable.ic_scale_fit else R.drawable.ic_scale_fill, "Fill screen", top, on = !model.fit) { model.toggleFit() }
-    if (onPip != null) Key(frame, R.drawable.ic_pip, "Picture in picture", top, onClick = onPip)
-}
-
 /**
- * The player's round button: a white icon, lit while it's pressed or on. [modifier] is where it takes
- * a finger, [size] how large it looks there. Always named; a long press shows the name.
+ * The player's round button: a white icon, on a circle that lights up while it's pressed or on. [modifier] is
+ * where it takes a finger, [size] how large it looks there, and [around] what of that place isn't its own.
+ * Always named; a long press shows the name.
  */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -227,24 +249,27 @@ internal fun PlayerButton(
     label: String,
     onClick: () -> Unit,
     modifier: Modifier = Modifier,
-    size: Dp = 40.dp,
-    iconSize: Dp = 20.dp,
+    size: Dp = MqSize.ctlH,
+    iconSize: Dp = 22.dp,
     on: Boolean? = null,
     enabled: Boolean = true,
-    top: Dp = 0.dp,
+    /** Its circle while nothing is going on: one with a place of its own shows it. */
+    rest: Color = Color.White.copy(alpha = 0f),
+    /** On a pane of its own, over the picture. */
+    glass: Boolean = false,
+    around: PaddingValues = PaddingValues(),
+    /** How its icon moves by itself, and what's drawn in its place in the same size. */
+    moves: Modifier = Modifier,
+    sign: (@Composable (Dp) -> Unit)? = null,
 ) {
     val source = remember { MutableInteractionSource() }
     val pressed by source.collectIsHeldAsState()
     val focused by source.collectIsFocusedAsState()
-    val scale = pressScale(pressed, 0.9f)
+    val scale = pressScale(pressed, if (glass) 0.95f else 0.9f)
     val lit by animateFloatAsState(if (pressed || on == true) 1f else 0f, MqMotion.fading(if (pressed) MqMotion.press else MqMotion.fast), label = "lit")
     val there by animateFloatAsState(if (enabled) 1f else 0.32f, MqMotion.fading(), label = "enabled")
     Box(modifier, propagateMinConstraints = true) {
-        TooltipBox(
-            positionProvider = TooltipDefaults.rememberPlainTooltipPositionProvider(),
-            tooltip = { PlainTooltip(containerColor = Over.preview, contentColor = Over.text) { Text(label) } },
-            state = rememberTooltipState(),
-        ) {
+        TooltipBox(TooltipDefaults.rememberPlainTooltipPositionProvider(), { NameTip(label) }, rememberTooltipState()) {
             Box(
                 Modifier
                     .fillMaxSize()
@@ -253,30 +278,36 @@ internal fun PlayerButton(
                         contentDescription = label
                         if (on != null) stateDescription = if (on) "On" else "Off"
                     }
-                    .padding(top = top),
+                    .padding(around),
                 contentAlignment = Alignment.Center,
             ) {
                 Box(
                     Modifier
-                        .graphicsLayer { scaleX = scale; scaleY = scale; alpha = there }
-                        .focusRing(focused, MqShape.full, Over.text)
+                        .graphicsLayer {
+                            compositingStrategy = CompositingStrategy.ModulateAlpha
+                            scaleX = scale
+                            scaleY = scale
+                            alpha = there
+                        }
+                        .focusRing(focused, MqShape.full)
                         .size(size)
-                        .drawBehind { if (lit > 0f) drawCircle(Over.press, alpha = lit) },
+                        .then(if (glass) Modifier.solidGlass(MqShape.full, MqColor.glassOver) else Modifier)
+                        .drawBehind { drawCircle(lerp(rest, MqColor.fill3, lit)) },
                     contentAlignment = Alignment.Center,
-                ) { SwapIcon(icon, iconSize) }
+                ) { Box(moves) { if (sign != null) sign(iconSize) else SwapIcon(icon, iconSize) } }
             }
         }
     }
 }
 
-/** One icon turning into another: play and pause, fit and fill. */
+/** One icon turning into another (play and pause, fit and fill): the one goes, the other springs up in its place. */
 @Composable
 private fun SwapIcon(@DrawableRes icon: Int, size: Dp) {
     AnimatedContent(
         icon,
         transitionSpec = {
-            (fadeIn(MqMotion.fading()) + scaleIn(MqMotion.arriving(MqMotion.base), 0.6f)) togetherWith
-                (fadeOut(MqMotion.fading()) + scaleOut(MqMotion.arriving(MqMotion.base), 0.6f)) using SizeTransform(clip = false) { _, _ -> snap() }
+            (fadeIn(MqMotion.fading(MqMotion.press)) + scaleIn(MqMotion.lively(), 0.6f)) togetherWith
+                (fadeOut(MqMotion.fading(MqMotion.press)) + scaleOut(MqMotion.leaving(MqMotion.press), 0.6f)) using SizeTransform(clip = false) { _, _ -> snap() }
         },
         contentAlignment = Alignment.Center,
         label = "icon",
@@ -305,19 +336,33 @@ private fun Timeline(model: PlayerModel, visible: Boolean, scrub: MutableState<L
             delay(step)
         }
     }
-    LaunchedEffect(model) { snapshotFlow { model.positionMs }.collect { at.longValue = it } }
+    // Where the line ends is drawn; a jump (10 s, a chapter) glides there from where that was, so one sees which way it
+    // went and how far. Under a finger it's there already. The numbers change at once.
+    val drawn = remember { longArrayOf(model.positionMs) }
+    val rest = remember { mutableLongStateOf(0) }
+    val glide = remember { Animatable(0f) }
+    val reduced = LocalReducedMotion.current
+    LaunchedEffect(model, reduced) {
+        snapshotFlow { model.positionMs }.collect {
+            at.longValue = it
+            val left = drawn[0] - it
+            if (abs(left) < JUMP_MS || reduced) return@collect
+            rest.longValue = left
+            glide.snapTo(1f)
+            launch { glide.animateTo(0f, tween(MqMotion.base, easing = { t -> 1 - (1 - t) * (1 - t) * (1 - t) })) }
+        }
+    }
 
     val seconds by remember(model) { derivedStateOf { (scrub.value ?: at.longValue) / 1000 } }
     val held = scrub.value != null
-    val reduced = LocalReducedMotion.current
     val thick by animateDpAsState(if (held) 6.dp else 4.dp, MqMotion.arriving(MqMotion.base), label = "track")
-    val knob by animateFloatAsState(if (held && !reduced) 1.2f else 1f, MqMotion.spring(), label = "knob")
+    val knob by animateFloatAsState(if (held && !reduced) 1.25f else 1f, MqMotion.spring(), label = "knob")
     val marks = remember(model.chapters, length) {
         if (length <= 0) emptyList() else model.chapters.map { it.startPositionTicks / 10_000f / length }.filter { it > 0f && it < 1f }
     }
     ChapterTicks(model, scrub)
 
-    Row(modifier, verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+    Row(modifier, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
         Clock(formatClock(seconds), TextAlign.Start)
         Box(
             Modifier
@@ -358,11 +403,13 @@ private fun Timeline(model: PlayerModel, visible: Boolean, scrub: MutableState<L
                     }
                 }
                 .drawBehind {
+                    val mid = (size.height - Frame.LINE_LOW.toPx()) / 2
                     val total = length.coerceAtLeast(1).toFloat()
-                    val played = ((scrub.value ?: at.longValue) / total).coerceIn(0f, 1f) * size.width
+                    drawn[0] = scrub.value ?: (at.longValue + (rest.longValue * glide.value).toLong())
+                    val played = (drawn[0] / total).coerceIn(0f, 1f) * size.width
                     val loaded = (model.bufferedMs / total).coerceIn(0f, 1f) * size.width
                     val h = thick.toPx()
-                    val top = (size.height - h) / 2
+                    val top = mid - h / 2
                     val round = CornerRadius(h / 2)
                     val track = Path().apply { addRoundRect(RoundRect(Rect(0f, top, size.width, top + h), round)) }
                     clipPath(track) {
@@ -372,23 +419,33 @@ private fun Timeline(model: PlayerModel, visible: Boolean, scrub: MutableState<L
                         val mark = 2.dp.toPx()
                         for (m in marks) drawRect(Color.Black.copy(alpha = 0.45f), Offset(size.width * m - mark / 2, top), Size(mark, h))
                     }
-                    val centre = Offset(played, size.height / 2)
-                    val r = 6.dp.toPx() * knob
-                    drawCircle(Over.knobShadow, r + 1.dp.toPx(), centre + Offset(0f, 0.5.dp.toPx()))
-                    drawCircle(Color.White, r, centre)
+                    drawKnob(Offset(played, mid), knob)
                 },
         ) { Preview(model, scrub.value, length) }
         Clock("-${formatClock((length / 1000 - seconds).coerceAtLeast(0))}", TextAlign.End)
     }
 }
 
+/** Further than a video goes between two looks at it: it has jumped. */
+private const val JUMP_MS = 1500L
+
+/** The round knob of the timeline and of the sheet's sliders: 12 across, times [scale]. */
+internal fun DrawScope.drawKnob(at: Offset, scale: Float) {
+    val r = 6.dp.toPx() * scale
+    drawCircle(Over.knobShadow, r + 1.dp.toPx(), at + Offset(0f, 0.5.dp.toPx()))
+    drawCircle(Color.White, r, at)
+}
+
 @Composable
 private fun Clock(text: String, align: TextAlign) {
-    Text(
-        text, color = Over.text2, fontSize = MqType.Overlay.cap, fontWeight = FontWeight.SemiBold, style = Digits, textAlign = align, maxLines = 1,
-        // The timeline says the time to screen readers.
-        modifier = Modifier.widthIn(min = 42.dp).clearAndSetSemantics {},
-    )
+    // In line with the track.
+    Box(Modifier.fillMaxHeight().padding(bottom = Frame.LINE_LOW), contentAlignment = Alignment.Center) {
+        Text(
+            text, color = Over.text2, fontSize = MqType.xs2, fontWeight = FontWeight.SemiBold, style = Digits, textAlign = align, maxLines = 1,
+            // The timeline says the time to screen readers.
+            modifier = Modifier.widthIn(min = 42.dp).clearAndSetSemantics {},
+        )
+    }
 }
 
 /** A tick in the hand as a dragging finger goes from one chapter to the next. */
@@ -411,47 +468,44 @@ private fun Preview(model: PlayerModel, ms: Long?, length: Long) {
     val shown = rememberLast(ms) ?: return
     val tile = rememberTile(model, ms)
     val chapter = chapterAt(model.chapters, shown / 1000.0)
-    val rise = with(LocalDensity.current) { 4.dp.roundToPx() }
-    AnimatedVisibility(
+    Floats(
         ms != null,
         Modifier.layout { m, c ->
-            // Over the bar, and inside it at both ends.
+            // Right over the bar, so that it covers no button, and inside it at both ends.
             val p = m.measure(Constraints())
             layout(c.maxWidth, c.maxHeight) {
                 val x = c.maxWidth * (shown.toFloat() / length.coerceAtLeast(1)).coerceIn(0f, 1f) - p.width / 2f
-                p.place(x.coerceIn(0f, (c.maxWidth - p.width).coerceAtLeast(0).toFloat()).roundToInt(), 8.dp.roundToPx() - p.height)
+                p.place(x.coerceIn(0f, (c.maxWidth - p.width).coerceAtLeast(0).toFloat()).roundToInt(), -(Frame.BAR - Frame.LINE + 8.dp).roundToPx() - p.height)
             }
         },
-        enter = fadeIn(MqMotion.arriving(MqMotion.fast)) + slideInVertically(MqMotion.arriving(MqMotion.fast)) { rise },
-        exit = fadeOut(MqMotion.fading(MqMotion.press)),
-        label = "preview",
+        from = DpOffset(0.dp, 4.dp), comes = MqMotion.fast, goes = MqMotion.press,
     ) {
         val more = tile != null || chapter.isNotEmpty()
         Column(
             Modifier
                 .clearAndSetSemantics {}
-                .clip(RoundedCornerShape(if (more) 12.dp else 10.dp))
-                .background(Over.preview)
-                .then(if (more) Modifier.padding(start = 4.dp, end = 4.dp, top = 4.dp, bottom = 5.dp) else Modifier.padding(horizontal = 10.dp, vertical = 4.dp)),
+                // 12, the picture's corner, and the 4 around it.
+                .solidGlass(if (more) RoundedCornerShape(MqRadius.art + 4.dp) else MqShape.full)
+                .then(if (more) Modifier.padding(start = 4.dp, end = 4.dp, top = 4.dp, bottom = 6.dp) else Modifier.padding(horizontal = 12.dp, vertical = 5.dp)),
             horizontalAlignment = Alignment.CenterHorizontally,
-            verticalArrangement = Arrangement.spacedBy(4.dp),
+            verticalArrangement = Arrangement.spacedBy(2.dp),
         ) {
             if (tile != null) {
                 val (picture, from, size) = tile
                 Box(
                     Modifier
                         .size(200.dp, 200.dp * size.height / size.width.coerceAtLeast(1))
-                        .clip(RoundedCornerShape(8.dp))
+                        .clip(MqShape.art)
                         .drawBehind { drawImage(picture, from, size, dstSize = IntSize(this.size.width.roundToInt(), this.size.height.roundToInt()), filterQuality = FilterQuality.Medium) },
                 )
             }
             if (chapter.isNotEmpty()) {
                 Text(
-                    chapter, color = Over.text2, fontSize = MqType.Overlay.cap, fontWeight = FontWeight.SemiBold, maxLines = 1, overflow = TextOverflow.Ellipsis,
-                    modifier = Modifier.widthIn(max = if (tile != null) 200.dp else 260.dp).padding(start = 8.dp, end = 8.dp, top = if (tile == null) 2.dp else 0.dp),
+                    chapter, color = Over.text2, fontSize = MqType.xs2, fontWeight = FontWeight.SemiBold, maxLines = 1, overflow = TextOverflow.Ellipsis,
+                    modifier = Modifier.widthIn(max = if (tile != null) 200.dp else 260.dp).padding(start = 10.dp, end = 10.dp, top = 2.dp),
                 )
             }
-            Text(formatClock(shown / 1000), color = Over.text, fontSize = MqType.Overlay.cap, fontWeight = FontWeight.SemiBold, style = Digits)
+            Text(formatClock(shown / 1000), color = Over.text, fontSize = MqType.xs2, fontWeight = FontWeight.SemiBold, style = Digits)
         }
     }
 }

@@ -46,7 +46,7 @@ export default function Favorites() {
       <div className="page-head">
         <div>
           <h1>Favorites</h1>
-          <div className="muted page-count">{!!all?.length && countLabel(all.length)}</div>
+          <div className="page-count">{!!all?.length && countLabel(all.length)}</div>
         </div>
       </div>
       {fav.loading && !all && (
@@ -55,7 +55,7 @@ export default function Favorites() {
           <SkeletonRow title="TV Shows" />
         </>
       )}
-      {fav.error && <ErrorBox title="Couldn’t load your favorites." detail={fav.error} onRetry={fav.reload} />}
+      {fav.error && <ErrorBox whole title="Couldn’t load your favorites" detail={fav.error} onRetry={fav.reload} />}
       {all?.length === 0 && (
         <Empty icon={<HeartIcon size={28} />} title="No favorites yet" text="Add movies, shows and episodes with the heart on their pages, and they’ll be here." />
       )}

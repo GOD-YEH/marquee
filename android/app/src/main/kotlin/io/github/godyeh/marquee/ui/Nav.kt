@@ -10,6 +10,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.staticCompositionLocalOf
+import androidx.compose.ui.graphics.Color
 import androidx.lifecycle.viewmodel.compose.viewModel
 import androidx.navigation.NavBackStackEntry
 import androidx.navigation.NavHostController
@@ -20,6 +21,7 @@ import io.github.godyeh.marquee.graph
 import io.github.godyeh.marquee.player.PlayRequest
 import io.github.godyeh.marquee.player.PlayerActivity
 import io.github.godyeh.marquee.player.previewOf
+import io.github.godyeh.marquee.ui.theme.MqColor
 import kotlinx.coroutines.flow.MutableSharedFlow
 
 /** Library types the app can browse (same set as desktop's Nav). */
@@ -53,6 +55,9 @@ class HeaderInfo {
     /** The page's name, and whether its own heading has gone under the header. */
     var title by mutableStateOf<String?>(null)
     var named by mutableStateOf(false)
+
+    /** The page's colour: a title's page takes on a little of its artwork's ([pageColor]). */
+    var tone by mutableStateOf(MqColor.bg)
 }
 
 /**
@@ -67,6 +72,9 @@ class Navigator(private val context: Context, val controller: NavHostController,
 
     /** Item whose actions sheet is open. */
     var actionsFor by mutableStateOf<Item?>(null)
+
+    /** The large pictures on the pages that are there: the player takes over the one it opens with. */
+    internal val pictures = LinkedHashSet<PagePicture>()
 
     /** Artwork that goes along to title pages. */
     val carries = Carries()
@@ -139,11 +147,11 @@ class Navigator(private val context: Context, val controller: NavHostController,
     }
 
     fun play(it: Item, request: PlayRequest = PlayRequest(it.id)) {
-        // The player grows in over the app instead of the system's "another app opens" animation
+        // The player fades in over the app instead of the system's "another app opens" animation
         // (it runs in its own task, for picture-in-picture).
         val options = ActivityOptions.makeCustomAnimation(context, R.anim.player_open, R.anim.stay)
         // What this screen knows about the title shows in the player at once.
-        val preview = previewOf(jf, context.graph.downloads, it, request.fromStart)
+        val preview = previewOf(jf, context.graph.downloads, it, request.fromStart).let { p -> p.copy(onPage = pictures.lastOrNull { x -> x.url == p.backdrop }?.where()) }
         context.startActivity(PlayerActivity.intent(context, request.copy(itemId = it.id, preview = preview)), options.toBundle())
     }
 
@@ -165,15 +173,17 @@ val LocalNav = staticCompositionLocalOf<Navigator> { error("No Navigator") }
 
 /**
  * Tells the header about the screen this is called on: whether to be [solid], whether artwork is under
- * it ([overArt]), and the page's [title] with whether its own heading has gone under it ([named]).
+ * it ([overArt]), and the page's [title] with whether its own heading has gone under it ([named]). [tone]
+ * is the page's colour.
  */
 @Composable
-fun ScreenHeader(solid: Boolean, overArt: Boolean = false, title: String? = null, named: Boolean = false) {
+fun ScreenHeader(solid: Boolean, overArt: Boolean = false, title: String? = null, named: Boolean = false, tone: Color = MqColor.bg) {
     val info = viewModel<ScreenStore>().header
     SideEffect {
         info.solid = solid
         info.overArt = overArt
         info.title = title
         info.named = named
+        info.tone = tone
     }
 }

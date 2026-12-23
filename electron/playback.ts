@@ -786,7 +786,7 @@ export class Playback {
       case 'stop':
         return this.stop();
       case 'sub-lift':
-        this.subLift = Math.max(0, Math.min(60, c.pct));
+        this.subLift = Math.max(0, Math.min(90, c.pct));
         return this.applySubPos();
       case 'toggle-pause':
         if (c.mediaKey && this.ready) return void this.playKey();
@@ -956,15 +956,15 @@ export class Playback {
     const rate = (n: unknown, unit: string) => (typeof n === 'number' && n > 0 ? `${Number(n.toFixed(3))} ${unit}` : '');
     const mode = this.pictureModeState();
     return [
-      `Playback: ${c.local ? 'the downloaded file' : 'direct (the original file)'}`,
-      `Picture: ${[video && `${video.w}×${video.h}`, codecName(vs?.Codec), rate(fps, 'fps'), range].filter(Boolean).join(' · ') || 'none'}`,
+      `Playback: ${c.local ? 'The downloaded file' : 'Direct (the original file)'}`,
+      `Picture: ${[video && `${video.w}×${video.h}`, codecName(vs?.Codec), rate(fps, 'fps'), range].filter(Boolean).join(' · ') || 'None'}`,
       `Shown at: ${[`${this.osd.w - this.osd.ml * 2}×${this.osd.h - this.osd.mt * 2}`, rate(screen, 'Hz')].filter(Boolean).join(' · ')}`,
-      decoder && `Decoded by: ${decoder === 'no' ? 'the processor' : `the graphics card (${decoder})`}`,
-      `Audio: ${as ? soundLine(as) : 'none'}`,
+      decoder && `Decoded by: ${decoder === 'no' ? 'The processor' : `The graphics card (${decoder})`}`,
+      `Audio: ${as ? soundLine(as) : 'None'}`,
       `File: ${fileLine(c.source)}`,
       `Buffered ahead: ${Math.max(0, (this.state.bufferedTo ?? 0) - this.state.position).toFixed(1)} s`,
       `Dropped frames: ${(late ?? 0) + (skipped ?? 0)}`,
-      this.drawing && `Drawn: ${this.drawing === 1 ? 'more lightly' : 'as lightly as possible'}, for this computer’s graphics`,
+      this.drawing && `Drawn: ${this.drawing === 1 ? 'More lightly' : 'As lightly as possible'}, for this computer’s graphics`,
       mode && `Picture mode: ${pictureModeLine(mode)}`,
     ].filter(Boolean);
   }

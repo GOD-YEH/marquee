@@ -8,6 +8,6 @@ const file = (name: string) => fs.readFileSync(name, 'utf8');
 test('every package that ships has its license', () => {
   const { dependencies } = JSON.parse(file('package.json')) as { dependencies: Record<string, string> };
   const named = [...file('notices/LICENSES.txt').matchAll(/^={80}\n(.+)\n={80}$/gm)].flatMap((m) => m[1].split(', '));
-  for (const name of [...Object.keys(dependencies), 'electron', 'hls.js', 'jassub', '@fluentui/svg-icons'])
+  for (const name of [...Object.keys(dependencies), 'electron', 'hls.js', 'jassub'])
     assert.ok(named.includes(name), `${name} isn't in notices/LICENSES.txt: run \`npm run licenses\``);
 });

@@ -113,12 +113,12 @@ class PlayerTest {
         val direct = StreamPlan("http://s/stream", PlayMethod.DirectPlay, false)
         val converted = StreamPlan("http://s/master.m3u8", PlayMethod.Transcode, true)
         fun source(why: String) = MediaSource(transcodingUrl = "/videos/1/master.m3u8?VideoCodec=h264&TranscodeReasons=$why")
-        assertEquals("the downloaded file", howItPlays(null, direct, true, Convert.Needed, false))
-        assertEquals("direct (the original file)", howItPlays(source(""), direct, false, Convert.Needed, false))
-        assertEquals("sound converted by the server, picture as it is", howItPlays(source("AudioCodecNotSupported%2CContainerNotSupported"), converted, false, Convert.Needed, false))
-        assertEquals("converted by the server", howItPlays(source("AudioCodecNotSupported,VideoCodecNotSupported"), converted, false, Convert.Needed, false))
-        assertEquals("converted by the server", howItPlays(source("AudioCodecNotSupported"), converted, false, Convert.All, false))
-        assertEquals("converted by the server, subtitles burned in", howItPlays(source("SubtitleCodecNotSupported"), converted, false, Convert.Needed, true))
+        assertEquals("The downloaded file", howItPlays(null, direct, true, Convert.Needed, false))
+        assertEquals("Direct (the original file)", howItPlays(source(""), direct, false, Convert.Needed, false))
+        assertEquals("Sound converted by the server, picture as it is", howItPlays(source("AudioCodecNotSupported%2CContainerNotSupported"), converted, false, Convert.Needed, false))
+        assertEquals("Converted by the server", howItPlays(source("AudioCodecNotSupported,VideoCodecNotSupported"), converted, false, Convert.Needed, false))
+        assertEquals("Converted by the server", howItPlays(source("AudioCodecNotSupported"), converted, false, Convert.All, false))
+        assertEquals("Converted by the server, subtitles burned in", howItPlays(source("SubtitleCodecNotSupported"), converted, false, Convert.Needed, true))
     }
 
     @OptIn(ExperimentalCoroutinesApi::class)

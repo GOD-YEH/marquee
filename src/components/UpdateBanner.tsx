@@ -54,13 +54,13 @@ export default function UpdateBanner({ quiet }: { quiet: boolean }) {
   if (!shown) return null;
   const ready = shown.status === 'ready';
   return (
-    <div className={`update-banner ${leaving ? 'leaving' : ''}`} role="status">
-      <span>{ready ? `Marquee ${shown.version} is ready to install.` : `Marquee ${shown.version} is out.`}</span>
+    <div className={`update-banner glassy thick ${leaving ? 'leaving' : ''}`} role="status">
+      <span>{ready ? `Marquee ${shown.version} is ready` : `Marquee ${shown.version} is out`}</span>
+      <button className="btn glass sm" onClick={() => setNotNow(shown.version)}>
+        Not Now
+      </button>
       <button className="btn primary sm" onClick={() => window.marquee.update.install()}>
         {ready ? 'Restart to Update' : 'Download'}
-      </button>
-      <button className="btn link small" onClick={() => setNotNow(shown.version)}>
-        Not Now
       </button>
     </div>
   );

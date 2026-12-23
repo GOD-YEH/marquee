@@ -8,6 +8,75 @@ Releases are on [GitHub Releases](https://github.com/GOD-YEH/marquee/releases): 
 
 Nothing yet.
 
+## [0.7.2] - 2026-12-24
+
+One look for all four apps: calmer, with the pictures first.
+
+### Changed
+
+- **Pictures go to every edge** of the window, brighter than before, and are shaded only where words sit on them. A title's page takes on a little of its artwork's colour.
+- **Home opens with its first row whole.** The picture at the top leaves it the room it needs, names included, on every phone, tablet and window. The row used to be cut off at the bottom.
+- **What stays on screen floats** as one kind of rounded glass: the groups in the header, the bar at the bottom of a phone, menus and notes. The bar across the top is gone, and pages fade out behind it.
+- **The Android app has the same look and parts** as the Mac, Windows and web: the glass, the lists, the switches, the season tabs, the cards and the player. On a phone held upright the player's controls fit in one row, and tablets show Home's picture the way a computer does.
+- **A title's page** has its facts on one line, and Resume shows how far you are. An episode's page has the rest of its season under it. Watched and Favorite are the same round buttons everywhere, on people too.
+- **A row's heading takes you to all of it**, with a small arrow beside it, instead of a "See All" at the far end.
+- **Lists to choose from** (sound, subtitles, genre, order) are Marquee's own now, the same on every system.
+- **Settings** are in groups, with words on the left and switches on the right.
+- **Search** offers what you haven't watched before you type.
+- **Cards** show a small Play and a button for the menu when the pointer is on them.
+- **The player** has the same rounded glass, sizes and icons as the rest of Marquee. Up Next counts down in a ring around Play, statistics are a tidy table, and Reset shows only where something was changed.
+- **The player's settings open right above the control bar**, as wide as the bar and as tall as what's in them, instead of off to the side. Everything on a tab shows at once in most windows, the tabs stay under the pointer, and the subtitles stand on the panel's upper edge, whole, while you style them. On a phone or tablet held upright the panel opens under the picture, which moves up for it, and on a phone on its side it opens beside the picture.
+- **Pages open from what you tapped, and go back into it.** A picture grows into its page's, a person's photo too, with one picture all the way instead of two fading through each other. Every step back has its movement, also the second and the third: the picture shrinks into its card again, or the whole page does once you've scrolled down it.
+- **From Home's big picture to More Info nothing blinks.** The picture, the title, its facts and Play stay, and slide to their places on the page.
+- **Another season, genre or order** blends in where the last one was, instead of replacing it at a stroke.
+- **Animations are redone**, after the twelve principles of animation. The highlight behind tabs stretches as it goes and settles where it lands. Icons act out what they do: the arrow of "10 seconds" turns, a tick is written, a heart springs up. A page's words follow its picture a line at a time. When a video opens the picture comes first, then its title, then the controls, and the timeline glides to where a jump lands. With reduced motion on, things still only fade.
+- **Full screen on the Mac is one movement:** the film grows out of its window until it fills the screen, playing on, and shrinks back into it. macOS used to fade two pictures of different shapes through each other. By the key, the button, the menu or the window's green button, it's the same.
+- **Going full screen, the controls step aside first** and come back in their new place, in every app. The title used to jump about on the way.
+- **A video opens out of the picture that's there.** Play on Home's big picture or on a title's page and that picture becomes the player's, gliding to its place while the page fades around it. A second one used to fade in over it, a little off.
+- **The preview over the timeline** floats above the controls instead of covering them.
+- **Words fall into even lines** on Android: no heading breaks oddly, and no single word is left alone on a line.
+- **The note about an update** is one line.
+- **One set of icons**, drawn for Marquee and the same size side by side, in every app and in the player.
+- **Rows and lists make room.** When a title or a download comes or goes, the others slide to their places on the web, the Mac and Windows too, as on Android.
+
+### Fixed
+
+- The Mac player no longer opens with a yellow ring around its Close button.
+- In full screen on the Mac, the shade behind the title goes into the corners of the screen. Its own were rounded.
+- As a second video opens on the Mac, the title and control bar of the one before no longer flash up over the page, nor does the loading ring show from the start, or the window's three buttons blink.
+- The Mac's window goes back to the size it had before full screen, and its three buttons to their place.
+- Before macOS 26, the full screen key and button work after the window's green button too, and the player's top edge moves the window. Neither did.
+- With upscaling on, the picture no longer stutters while the window changes size, nor flashes up a moment that has passed, on the web and the Mac.
+- The first window fits a small screen, and one that was left on a larger screen fits the one that's there, on the Mac and Windows.
+- When a video opens on the Mac, the window takes the picture's shape right away and the control bar comes in after it. The controls used to be there first and move along with the window.
+- The glass of the Mac player no longer covers the whole picture for a moment as a video opens, nor stays over it after the window has been in the Dock.
+- Marquee on the Mac no longer quits when a video opens while the app is hidden.
+- The keyboard works in the Mac player as soon as the window is back from the Dock. Space and the arrows did nothing until you clicked.
+- The first subtitle comes with the film's picture, on the web and the Mac. It could be there before it. On Android it no longer comes up through the control bar.
+- On a phone in a browser the tab bar fades away as a video opens and comes back with the page, instead of going and coming at a stroke.
+- The time on the left of the timeline follows while you drag, like the one on the right.
+- A person's page opens at once, however many of their movies and shows you have, and their photo is there from the start.
+- Posters are no longer blown up to a blur, half a title showing, while a page opens or closes.
+- A picture that's on screen small already no longer turns back into a blur while the large one is on its way.
+- A page that couldn't be loaded says so in the middle of the page, instead of in a box at the top of an empty one.
+- The scroll bar on Windows, and on a Mac with a mouse, no longer leaves an empty strip beside the pictures.
+- **Going back to Home on Android**, the picture at the top no longer goes dark for a moment, and it's still the title you opened. In every app the rows stay in front of that picture on its way.
+- A page you come back to far down has its name at the top again, on Android.
+- Opening and closing a video no longer shows a bright frame of the page around it, on Android and the web.
+- Subtitles at the top of the picture move under the title while the controls show, on the web, the Mac and Android.
+- The player shows long titles in full on a phone held sideways in a browser, on a tablet held upright, and in windows less than about 1000 pixels wide.
+- Opening a video from Continue Watching on an Android phone no longer flashes the card's lettering by, hugely enlarged.
+- Home on Android says when you're offline or your server is away, also when everything on it is from last time.
+- Home in a browser says when your server is away too.
+- After you've watched something, Continue Watching starts with it. The row used to be moved along a little, with that title cut off, on the web, the Mac and Windows.
+- A download that finishes appears among the finished ones, instead of crossing the words of the others on its way.
+- A title's page that couldn't load its details says so once, and the grey shapes on it go, instead of one message for each part of the page.
+- On Android, pictures travel between a card and its page whole instead of being cut off on the way, and shadows and the glow of the logo no longer pop in late.
+- Screen readers find the dots under Home's big picture where they are, on Android.
+- A picture that can't be fetched stays a soft version of itself instead of a grey shape, on the web, the Mac and Windows.
+- A downloaded title you've watched keeps its Play sign; the tick is in the corner, as on every card.
+- A message at the bottom of the window no longer covers the note about an update.
+
 ## [0.7.1] - 2026-12-23
 
 ### Fixed
@@ -305,7 +374,8 @@ The first public release: a Jellyfin player for Windows 10 and 11 that plays vid
 - Skip Intro (Enter), Up Next (N) and the next episode playing on its own.
 - Subtitle styling: any installed font (including Chinese, Japanese and Korean), colour, outline, position and delay.
 
-[Unreleased]: https://github.com/GOD-YEH/marquee/compare/v0.7.1...HEAD
+[Unreleased]: https://github.com/GOD-YEH/marquee/compare/v0.7.2...HEAD
+[0.7.2]: https://github.com/GOD-YEH/marquee/compare/v0.7.1...v0.7.2
 [0.7.1]: https://github.com/GOD-YEH/marquee/compare/v0.7.0...v0.7.1
 [0.7.0]: https://github.com/GOD-YEH/marquee/compare/v0.6.2...v0.7.0
 [0.6.2]: https://github.com/GOD-YEH/marquee/compare/v0.6.1...v0.6.2

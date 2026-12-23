@@ -6,5 +6,12 @@ export const setOnline = (on: boolean) => {
   online = on;
 };
 export const net = { isOnline: () => online };
+export const screen = { getDisplayMatching: () => ({ displayFrequency: 60 }) };
+let stillness = false;
+/** Whether the person asked for less movement. */
+export const setStillness = (on: boolean) => {
+  stillness = on;
+};
+export const systemPreferences = { getAnimationSettings: () => ({ prefersReducedMotion: stillness }) };
 export const app = { isPackaged: false, getVersion: () => '0.0.0' };
 export const shell = { openExternal: async () => undefined };

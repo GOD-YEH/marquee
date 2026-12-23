@@ -85,6 +85,7 @@ import io.github.godyeh.marquee.core.standIn
 import io.github.godyeh.marquee.core.streamPlan
 import io.github.godyeh.marquee.core.thumbsFor
 import io.github.godyeh.marquee.core.trackName
+import io.github.godyeh.marquee.ui.OnPage
 import java.io.File
 import kotlin.math.abs
 import kotlin.math.sign
@@ -124,6 +125,9 @@ class PlayerModel(app: Application) : AndroidViewModel(app) {
     var backdrop by mutableStateOf<String?>(null)
         private set
     var card by mutableStateOf<String?>(null)
+        private set
+    /** Where the page it was opened from had that artwork on the screen. */
+    var onPage: OnPage? = null
         private set
     var item by mutableStateOf<Item?>(null)
         private set
@@ -179,6 +183,9 @@ class PlayerModel(app: Application) : AndroidViewModel(app) {
 
     /** The text subtitles to draw now, and what they look like. */
     val cues: List<Cue> get() = feed.cues
+
+    /** No line of the subtitles is on the screen. Styled ones don't say (libass draws those), so with one chosen it's only known before the picture is here. */
+    val wordless: Boolean get() = !pictured || cues.isEmpty() && subtitleList.firstOrNull { it.index == subtitleIndex }?.codec?.lowercase() !in setOf("ass", "ssa")
     var subtitleStyle by mutableStateOf(prefs.subtitleStyle)
         private set
     /** Tenths of a second the subtitles come later than the video; earlier when negative. For this video only. */
@@ -406,6 +413,7 @@ class PlayerModel(app: Application) : AndroidViewModel(app) {
         line = p?.line.orEmpty()
         backdrop = p?.backdrop
         card = p?.card
+        onPage = p?.onPage
         item = null
         source = null
         saved = null
@@ -1232,8 +1240,15 @@ class PlayerModel(app: Application) : AndroidViewModel(app) {
     private var burst = 0
     private var burstAt = 0L
 
+    /** Counts the jumps back and forward, for the arrows that turn with them: whichever way one was asked for. */
+    var jumpsBack by mutableIntStateOf(0)
+        private set
+    var jumpsOn by mutableIntStateOf(0)
+        private set
+
     /** Seeks one after another in the same direction add up in what's said: "Forward 30 s". */
     fun seekBy(seconds: Int, side: Int = 0) {
+        if (seconds < 0) jumpsBack++ else jumpsOn++
         val t = SystemClock.elapsedRealtime()
         burst = if (t - burstAt < BURST_MS && burst.sign == seconds.sign) burst + seconds else seconds
         burstAt = t
@@ -1361,8 +1376,8 @@ class PlayerModel(app: Application) : AndroidViewModel(app) {
                 "Picture", videoSize.takeIf { it.width > 0 }?.let { "${it.width}×${it.height}" },
                 picture?.codec?.let { "source ${codecName(it)} ${picture.width ?: ""}×${picture.height ?: ""}" },
             ),
-            line("Audio", codecName(sound?.codec, sound?.profile), channelsName(sound?.channels), languageName(sound?.language)) ?: if (audioIndex == NO_SOUND) "Audio: none" else "Audio: default",
-            line("File", src?.container, src?.bitrate?.let { english("%.1f Mbps", it / 1e6) }),
+            line("Audio", codecName(sound?.codec, sound?.profile), channelsName(sound?.channels), languageName(sound?.language)) ?: if (audioIndex == NO_SOUND) "Audio: None" else "Audio: Default",
+            line("File", src?.container?.uppercase(), src?.bitrate?.let { english("%.1f Mbps", it / 1e6) }),
             english("Buffered ahead: %.1f s", (bufferedMs - positionMs).coerceAtLeast(0) / 1000.0),
             counters?.let { "Dropped frames: ${it.droppedBufferCount} of ${it.renderedOutputBufferCount + it.droppedBufferCount}" },
             "Picture mode: ${if (pictureModeBlocked) "Standard (HDR)" else pictureMode.label}",

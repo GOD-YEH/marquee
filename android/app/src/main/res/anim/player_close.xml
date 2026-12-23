@@ -1,10 +1,6 @@
 <?xml version="1.0" encoding="utf-8"?>
-<!-- The player closing: it fades away over the app while shrinking a little. -->
-<set xmlns:android="http://schemas.android.com/apk/res/android"
+<!-- The player closing: it fades away over the app. It keeps its size, or the page behind would show as a bright frame around it. -->
+<alpha xmlns:android="http://schemas.android.com/apk/res/android"
     android:interpolator="@interpolator/mq_ease_in"
     android:zAdjustment="top"
-    android:shareInterpolator="true">
-    <alpha android:fromAlpha="1" android:toAlpha="0" android:duration="240" />
-    <scale android:fromXScale="1" android:toXScale="0.98" android:fromYScale="1" android:toYScale="0.98"
-        android:pivotX="50%" android:pivotY="50%" android:duration="240" />
-</set>
+    android:fromAlpha="1" android:toAlpha="0" android:duration="240" />

@@ -1,6 +1,7 @@
 package io.github.godyeh.marquee.ui.theme
 
 import androidx.compose.animation.core.CubicBezierEasing
+import androidx.compose.animation.core.Easing
 import androidx.compose.animation.core.FiniteAnimationSpec
 import androidx.compose.animation.core.LinearEasing
 import androidx.compose.animation.core.spring as springSpec
@@ -12,71 +13,82 @@ import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.coerceIn
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
-import io.github.godyeh.marquee.core.nestedRadius
+import kotlin.math.PI
+import kotlin.math.exp
 
 /*
- * Marquee design tokens (docs/STANDARDS.md §2). Same names and values as src/styles.css and
- * src/overlay/overlay.css; 1 CSS px = 1 dp, font sizes in sp. Components read these and nothing else.
+ * The values everything is made of (docs/STANDARDS.md §2). Same names and numbers as src/shared.css and
+ * src/styles.css; 1 CSS px = 1 dp, font sizes in sp. Components read these and nothing else.
  */
 
 object MqColor {
+    /** The page. A title's page takes on a little of its artwork's colour (ui/Tone.kt). */
     val bg = Color(0xFF0B0C10)
-    val bg2 = Color(0xFF13151B)
-    val panel = Color.White.copy(alpha = 0.055f)
-    val panel2 = Color.White.copy(alpha = 0.09f)
-    val line = Color.White.copy(alpha = 0.09f)
 
-    /** Fills for things you press: fields and chips at rest, glass buttons and the chosen tab, and one step up while pressed. */
-    val fill = Color.White.copy(alpha = 0.07f)
-    val fill2 = Color.White.copy(alpha = 0.12f)
+    /** Groups of rows, notices, what's behind artwork on its way. */
+    val panel = Color.White.copy(alpha = 0.055f)
+
+    /** A row being pressed. */
+    val panel2 = Color.White.copy(alpha = 0.09f)
+
+    /** Between two rows of a group, never around one. */
+    val line = Color.White.copy(alpha = 0.08f)
+
+    /** Things you press: at rest, chosen, and while they're pressed. */
+    val fill = Color.White.copy(alpha = 0.08f)
+    val fill2 = Color.White.copy(alpha = 0.13f)
     val fill3 = Color.White.copy(alpha = 0.2f)
 
-    /** What floats over the page: menus, sheets, toasts, notes. */
-    val float = Color(0xF01E2028)
-    val surfaceSolid = Color(0xFF1B1D24)
+    /**
+     * Glass (§2.4), for whatever stays on screen while the page moves under it: its own colour over the
+     * blurred page, [glassThick] with words on it, and [glassSolid] where Android can't blur (before 12).
+     */
+    val glass = Color(0x9924252C)
+    val glassThick = Color(0xD6212229)
+    val glassSolid = Color(0xFF26272E)
+
+    /** Over video, which the app doesn't draw itself and so can't blur. */
+    val glassOver = Color(0xE01E1F25)
+
+    /** Glass's light from above, and its edge: a hair of light all round, a little more along the top. */
+    val glassLight = Brush.verticalGradient(0f to Color.White.copy(alpha = 0.08f), 0.6f to Color.White.copy(alpha = 0.02f), 1f to Color.Transparent)
+    val glassEdge = Color.White.copy(alpha = 0.15f)
+    val glassTop = Color.White.copy(alpha = 0.07f)
+
     val text = Color(0xFFF3F3F5)
-    val text2 = Color(0xFFD6D8DE)
-    val text3 = Color(0xFFC0C2C9)
+
+    /** Running text on dark: overviews, facts. */
+    val text2 = Color(0xFFD2D4DA)
+
+    /** What goes with something: a second line, a label. */
     val muted = Color(0xFFA0A3AD)
+
+    /** The least of all; still 4.5:1 on the darkest panels. */
     val dim = Color(0xFF80848F)
+
+    /** Amber says "on": chosen, how far along, the keyboard's focus. White is the one thing to do. */
     val accent = Color(0xFFF6B84B)
     val accent2 = Color(0xFFFF8A3D)
-    val accentSoft = accent.copy(alpha = 0.14f)
-    val accentLine = accent.copy(alpha = 0.55f)
+    val accentSoft = accent.copy(alpha = 0.15f)
     val onAccent = Color(0xFF0B0C10)
     val danger = Color(0xFFFF8B8B)
     val warn = Color(0xFFFFB36B)
     val fav = Color(0xFFFF5A6E)
     val focus = accent
 
-    /** Primary button fill (§2.1: near-white, not the accent). */
-    val primaryFill = Color(0xFFF4F4F6)
-    val primaryFillPressed = Color.White
+    /** The white of the one main button. */
+    val primary = Color(0xFFF4F4F6)
+    val primaryPressed = Color.White
 
-    /** An error toast's edge, and an error box's fill and edge. */
-    val errorLine = Color(0x73FF6363)
-    val errorFill = Color(0x1AFF5050)
-    val errorBoxLine = Color(0x4DFF5050)
+    /** On artwork: the badge with the tick or how many are left, and how far along something is. */
+    val badge = Color(0xD1121318)
+    val track = Color.White.copy(alpha = 0.32f)
+
+    /** A hair of light around a picture, so a dark one still ends somewhere. */
+    val artEdge = Color.White.copy(alpha = 0.14f)
+
     /** Dims the page behind a sheet. */
-    val behindSheet = Color.Black.copy(alpha = 0.55f)
-    /** Shade over artwork so text on top stays readable. */
-    val scrim = bg.copy(alpha = 0.6f)
-
-    /** The player's glass panels: nothing can blur behind them there, because video isn't drawn by the app (overlay.css --tint without blur, --hair). */
-    val glassTint = Color(0xDB1C1C20)
-
-    /** The tab bar's glass and the header's, over the blurred page, and where Android can't blur (before 12L). */
-    val barTint = Color(0xB81C1C20)
-    val barTintSolid = Color(0xF51C1C20)
-    val headerTint = bg.copy(alpha = 0.78f)
-    val headerTintSolid = bg.copy(alpha = 0.96f)
-    val hair = Color.White.copy(alpha = 0.16f)
-    /** The light sheen from the top of a glass panel (overlay.css .g). */
-    val glassSheen = Brush.verticalGradient(
-        0f to Color.White.copy(alpha = 0.1f),
-        0.55f to Color.White.copy(alpha = 0.025f),
-        1f to Color.Transparent,
-    )
+    val behindSheet = Color.Black.copy(alpha = 0.5f)
 }
 
 /** Type scale: every size of text in the app comes from here. */
@@ -88,19 +100,11 @@ object MqType {
     val lg = 17.sp
     val xl = 20.sp
     val xl2 = 24.sp
+
     /** A phone's page titles (desktop's `fs-3xl` is too wide there). */
     val phoneTitle = 28.sp
     val xl3 = 34.sp
     val xl4 = 44.sp
-
-    /** Player overlay scale (§2.2): smaller because it sits over video. */
-    object Overlay {
-        val cap = 11.5.sp
-        val xs = 12.5.sp
-        val sm = 13.sp
-        val md = 14.sp
-        val lg = 16.sp
-    }
 }
 
 object MqSpace {
@@ -120,8 +124,12 @@ object MqSpace {
 }
 
 object MqSize {
+    /** Two control heights: 44, and 36 for what's inside something or beside smaller text. */
     val ctlH = 44.dp
     val ctlHSm = 36.dp
+
+    /** A pill inside its capsule. */
+    val inset = 4.dp
     val header = 64.dp
     val phoneHeader = 56.dp
 
@@ -143,33 +151,31 @@ object MqSize {
         if (screenWidth < compactMax) (screenWidth * 0.72f).coerceIn(220.dp, 300.dp) else (screenWidth * 0.19f).coerceIn(240.dp, 340.dp)
 }
 
+/**
+ * Corners (§3). What you press or type in is a capsule, or a circle. What holds something is a rounded
+ * rectangle, and its corner is the inner one plus the gap between them: a 36 dp pill 4 dp inside something
+ * is 18 + 4 = 22, and artwork 10 dp inside a row is 12 + 10 = 22.
+ */
 object MqRadius {
+    /** Quality marks. */
     val xs = 6.dp
-    val sm = 10.dp
-    val md = 16.dp
-    val lg = 20.dp
-    val panel = 24.dp
+
+    /** Artwork. */
+    val art = 12.dp
+
+    /** Rows, groups, notes. */
+    val box = 22.dp
+
+    /** Sheets, the sign-in card, the player's bar. */
+    val sheet = 28.dp
 }
 
 object MqShape {
     val full = RoundedCornerShape(percent = 50)
     val xs = RoundedCornerShape(MqRadius.xs)
-    val sm = RoundedCornerShape(MqRadius.sm)
-    val md = RoundedCornerShape(MqRadius.md)
-    val lg = RoundedCornerShape(MqRadius.lg)
-    /** Bottom sheets: the overlay corner (24) on the top edge only. */
-    val panelTop = RoundedCornerShape(topStart = MqRadius.panel, topEnd = MqRadius.panel)
-    val panel = RoundedCornerShape(MqRadius.panel)
-
-    /**
-     * Trickplay thumbnail inside the player's scrub preview. Its top corners sit in the preview's
-     * `r-sm` corners with `sp-2` between them, so they follow the nesting rule (§3):
-     * R 10, no stroke, padding 8, so d 8 and r 5. The bottom corners aren't nested and stay `r-xs`.
-     */
-    val scrubThumb: RoundedCornerShape by lazy {
-        val top = nestedRadius(MqRadius.sm.value, MqSpace.sp2.value, MqRadius.sm.value).dp
-        RoundedCornerShape(topStart = top, topEnd = top, bottomEnd = MqRadius.xs, bottomStart = MqRadius.xs)
-    }
+    val art = RoundedCornerShape(MqRadius.art)
+    val box = RoundedCornerShape(MqRadius.box)
+    val sheet = RoundedCornerShape(MqRadius.sheet)
 }
 
 /**
@@ -187,8 +193,11 @@ object MqMotion {
     /** Menus, sheets, notes; the player's controls. */
     const val base = 240
 
-    /** Screens, artwork, one thing turning into another. */
+    /** One thing turning into another; what turns up after its screen. */
     const val slow = 380
+
+    /** One screen turning into another, and the artwork that goes along. */
+    const val screen = 560
 
     /** How long the next screen lets the last one go first (it's gone after [press]): words over words are a blur. */
     const val gap = 60
@@ -197,12 +206,31 @@ object MqMotion {
     val easeIn = CubicBezierEasing(0.5f, 0f, 0.9f, 0.4f)
     val easeMove = CubicBezierEasing(0.3f, 0f, 0.1f, 1f)
 
+    /** A spring that never passes its mark, response 0.48 s: most of the way in the first third, then it settles. */
+    val easeScreen = Easing { t -> settled(t) / settled(1f) }
+    private fun settled(t: Float): Float = (2 * PI.toFloat() / 0.48f * screen / 1000 * t).let { x -> 1f - (1f + x) * exp(-x) }
+
     /** Response 0.34 s, 3 % past the mark and back. */
     fun <T> spring(visibilityThreshold: T? = null): FiniteAnimationSpec<T> = springSpec(dampingRatio = 0.745f, stiffness = 341f, visibilityThreshold)
 
+    /** The front edge of what glides to another place: response 0.26 s, never past its mark. */
+    fun <T> lead(visibilityThreshold: T? = null): FiniteAnimationSpec<T> = springSpec(dampingRatio = 1f, stiffness = 584f, visibilityThreshold)
+
+    /** Its back edge, which follows: response 0.4 s, 3 % past the mark and back. */
+    fun <T> trail(visibilityThreshold: T? = null): FiniteAnimationSpec<T> = springSpec(dampingRatio = 0.745f, stiffness = 247f, visibilityThreshold)
+
+    /** Small icons, and nothing bigger: response 0.3 s, 16 % past the mark and back. */
+    fun <T> lively(visibilityThreshold: T? = null): FiniteAnimationSpec<T> = springSpec(dampingRatio = 0.5f, stiffness = 439f, visibilityThreshold)
+
     fun <T> arriving(ms: Int = slow, delay: Int = 0): FiniteAnimationSpec<T> = tween(ms, delay, easeOut)
     fun <T> leaving(ms: Int = fast): FiniteAnimationSpec<T> = tween(ms, 0, easeIn)
-    fun <T> moving(ms: Int = slow): FiniteAnimationSpec<T> = tween(ms, 0, easeMove)
+    fun <T> moving(ms: Int = slow, delay: Int = 0): FiniteAnimationSpec<T> = tween(ms, delay, easeMove)
+
+    /** What fills the screen. */
+    fun <T> settling(): FiniteAnimationSpec<T> = tween(screen, 0, easeScreen)
+
+    /** The same under a finger: it keeps pace with that, and what's left when it lets go still ends softly. */
+    fun <T> following(): FiniteAnimationSpec<T> = tween(screen, 0) { t -> 1 - (1 - t) * (1 - t) }
 
     /** Colours and fades that aren't something arriving or leaving. */
     fun <T> fading(ms: Int = fast, delay: Int = 0): FiniteAnimationSpec<T> = tween(ms, delay, LinearEasing)

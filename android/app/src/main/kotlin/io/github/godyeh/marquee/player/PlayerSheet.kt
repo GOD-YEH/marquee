@@ -1,15 +1,14 @@
 package io.github.godyeh.marquee.player
 
 import androidx.compose.animation.AnimatedContent
-import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.SizeTransform
 import androidx.compose.animation.animateColorAsState
+import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.snap
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
-import androidx.compose.animation.scaleIn
 import androidx.compose.animation.slideInHorizontally
-import androidx.compose.animation.slideInVertically
 import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
@@ -24,12 +23,11 @@ import androidx.compose.foundation.layout.BoxScope
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ColumnScope
 import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.RowScope
-import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
@@ -38,29 +36,39 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.selection.selectable
 import androidx.compose.foundation.selection.selectableGroup
 import androidx.compose.foundation.selection.toggleable
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.Icon
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateMapOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
+import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.drawBehind
+import androidx.compose.ui.draw.drawWithContent
 import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
+import androidx.compose.ui.graphics.BlendMode
+import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.graphics.TransformOrigin
+import androidx.compose.ui.graphics.CompositingStrategy
 import androidx.compose.ui.graphics.drawscope.Stroke
-import androidx.compose.ui.graphics.lerp
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.layout.layout
+import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.res.painterResource
@@ -77,8 +85,11 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
+import androidx.compose.ui.unit.DpOffset
+import androidx.compose.ui.unit.TextUnit
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.em
+import androidx.compose.ui.util.lerp
 import io.github.godyeh.marquee.R
 import io.github.godyeh.marquee.core.MediaStream
 import io.github.godyeh.marquee.core.PictureMode
@@ -88,109 +99,173 @@ import io.github.godyeh.marquee.core.SubtitleStyle
 import io.github.godyeh.marquee.core.english
 import io.github.godyeh.marquee.core.trackName
 import io.github.godyeh.marquee.ui.Choices
-import io.github.godyeh.marquee.ui.FloatShadow
+import io.github.godyeh.marquee.ui.Floats
 import io.github.godyeh.marquee.ui.choice
 import io.github.godyeh.marquee.ui.collectIsHeldAsState
+import io.github.godyeh.marquee.ui.components.MqSwitch
 import io.github.godyeh.marquee.ui.components.focusRing
 import io.github.godyeh.marquee.ui.components.pressScale
 import io.github.godyeh.marquee.ui.glides
 import io.github.godyeh.marquee.ui.rememberLast
+import io.github.godyeh.marquee.ui.solidGlass
 import io.github.godyeh.marquee.ui.theme.LocalReducedMotion
+import io.github.godyeh.marquee.ui.theme.MqColor
 import io.github.godyeh.marquee.ui.theme.MqMotion
 import io.github.godyeh.marquee.ui.theme.MqShape
+import io.github.godyeh.marquee.ui.theme.MqSize
+import io.github.godyeh.marquee.ui.theme.MqSpace
 import io.github.godyeh.marquee.ui.theme.MqType
 import io.github.godyeh.marquee.ui.theme.textScale
-import java.util.Locale
 import kotlin.math.abs
 import kotlin.math.roundToInt
 
 enum class SheetTab(val label: String) { Subtitles("Subtitles"), Audio("Audio"), Video("Video") }
 
 /**
- * Subtitles, sound and picture (§8), the same sheet as the desktop's and the web's (src/overlay/SettingsPanel.tsx):
- * over the control bar's right end, or beside the picture on a phone held sideways.
+ * Subtitles, sound and picture (§8), the same sheet as the desktop's and the web's (src/overlay/SettingsPanel.tsx).
+ * It stands on the bar, whose buttons open it: as wide as that, as tall as what's in it, and with its tabs at its
+ * foot, so they stay under the finger. On a device held upright it has the bar's place under the [picture], and
+ * on a phone held sideways it's beside it. [onTall] is told how tall it is, or is about to be.
  */
 @Composable
-internal fun BoxScope.PlayerSheet(model: PlayerModel, frame: Frame) {
-    val tab = rememberLast(model.sheet)
+internal fun BoxScope.PlayerSheet(model: PlayerModel, frame: Frame, picture: Dp, onTall: (Dp) -> Unit) {
+    val tab = rememberLast(model.sheet) ?: SheetTab.Subtitles
+    val beside = frame.short
     val still = LocalReducedMotion.current
-    val rise = with(LocalDensity.current) { 10.dp.roundToPx() }
-    val fade = fadeIn(MqMotion.arriving(MqMotion.base))
-    // It grows out of the buttons that open it.
-    val origin = if (frame.short) TransformOrigin(1f, 1f) else TransformOrigin(0.65f, 1f)
-    AnimatedVisibility(
+    Floats(
         model.sheet != null,
-        if (frame.short) Modifier.align(Alignment.CenterEnd).padding(end = 12.dp + frame.edges.right, top = 12.dp, bottom = 12.dp)
-        else Modifier.align(Alignment.BottomEnd).padding(end = (frame.width - frame.dockWidth) / 2, bottom = frame.dockTop + 12.dp),
-        enter = if (still) fade else fade + slideInVertically(MqMotion.arriving(MqMotion.base)) { rise } + scaleIn(MqMotion.arriving(MqMotion.base), 0.96f, origin),
-        exit = fadeOut(MqMotion.leaving()),
-        label = "sheet",
+        if (beside) Modifier.align(Alignment.BottomEnd).padding(end = frame.promptEnd, bottom = frame.sheetBottom)
+        else Modifier.align(Alignment.BottomCenter).padding(bottom = frame.sheetBottom),
+        // Beside the picture it comes in from its side. On the bar it comes up from its foot. Either way a moment
+        // after the subtitles have begun to make room.
+        from = if (beside) DpOffset(28.dp, 0.dp) else DpOffset.Zero, comes = if (beside) MqMotion.slow else MqMotion.fast, after = MqMotion.gap,
     ) {
-        Box(Modifier.width(frame.sheetWidth).pokes(model)) {
-            FloatShadow(MqShape.panel, y = 12, radius = 36, alpha = 0.26f)
-            Column(
-                Modifier
-                    .fillMaxWidth()
-                    .then(if (frame.short) Modifier.fillMaxHeight() else Modifier.heightIn(max = (frame.height - frame.dockTop - 40.dp - frame.edges.top).coerceIn(200.dp, 600.dp)))
-                    .glass(MqShape.panel, Over.sheet)
-                    .pointerInput(Unit) { detectTapGestures { } },
-            ) {
-                Row(Modifier.fillMaxWidth().padding(start = 14.dp, top = 7.dp, end = 6.dp, bottom = 2.dp), Arrangement.spacedBy(2.dp), Alignment.CenterVertically) {
-                    Segmented("Settings for", SheetTab.entries.map { it to it.label }, tab ?: SheetTab.Subtitles, { model.openSheet(it) }, Modifier.weight(1f), stretch = true)
-                    PlayerButton(R.drawable.ic_dismiss, "Close", { model.openSheet(null) }, Modifier.size(48.dp), size = 36.dp, iconSize = 16.dp)
-                }
-                val slide = with(LocalDensity.current) { if (still) 0 else 18.dp.roundToPx() }
-                AnimatedContent(
-                    tab ?: SheetTab.Subtitles,
-                    transitionSpec = {
-                        // Each page comes in from its side, once the words of the one before are gone.
-                        val side = if (targetState.ordinal > initialState.ordinal) slide else -slide
-                        (fadeIn(MqMotion.arriving(MqMotion.base, MqMotion.gap)) + slideInHorizontally(MqMotion.arriving(MqMotion.base, MqMotion.gap)) { side }) togetherWith
-                            fadeOut(MqMotion.fading(MqMotion.press)) using SizeTransform { _, _ -> MqMotion.moving(MqMotion.base) }
-                    },
-                    label = "page",
-                ) { page ->
-                    Column(Modifier.fillMaxWidth().verticalScroll(rememberScrollState()).padding(start = 16.dp, end = 16.dp, bottom = 10.dp)) {
-                        when (page) {
-                            SheetTab.Subtitles -> SubtitlesPage(model)
-                            SheetTab.Audio -> AudioPage(model)
-                            SheetTab.Video -> VideoPage(model)
-                        }
+        val risen = remember { Animatable(if (beside || still) 1f else 0f) }
+        LaunchedEffect(risen) { risen.animateTo(1f, MqMotion.arriving(delay = MqMotion.gap)) }
+        val density = LocalDensity.current
+        val pages = remember { mutableStateMapOf<SheetTab, Int>() }
+        pages[tab]?.let { px -> SideEffect { onTall(with(density) { px.toDp() } + FOOT) } }
+        Column(
+            Modifier
+                .width(frame.sheetWidth)
+                .heightIn(max = frame.sheetMost(picture))
+                .solidGlass(MqShape.sheet, MqColor.glassOver, high = true)
+                .pokes(model)
+                // A tap on the glass isn't one on the picture.
+                .pointerInput(Unit) { detectTapGestures { } }
+                .standsUp(FOOT + 6.dp) { risen.value },
+        ) {
+            val slide = with(density) { if (still) 0 else 18.dp.roundToPx() }
+            AnimatedContent(
+                tab,
+                Modifier.weight(1f, fill = false),
+                transitionSpec = {
+                    // Each page comes in from its side, once the words of the one before are gone. The sheet's edge goes to
+                    // where the new one needs it and uncovers what's in it, which stays where it is. On its way up it
+                    // lets the subtitles go first.
+                    val side = if (targetState.ordinal > initialState.ordinal) slide else -slide
+                    (fadeIn(MqMotion.arriving(MqMotion.base, MqMotion.gap)) + slideInHorizontally(MqMotion.arriving(MqMotion.base, MqMotion.gap)) { side }) togetherWith
+                        fadeOut(MqMotion.fading(MqMotion.press)) using SizeTransform(clip = true) { from, to -> if (still) snap() else MqMotion.arriving(delay = if (to.height > from.height) MqMotion.gap else 0) }
+                },
+                contentAlignment = Alignment.BottomCenter,
+                label = "page",
+            ) { page ->
+                Page(frame.sheetWide, Modifier.onSizeChanged { pages[page] = it.height }) {
+                    when (page) {
+                        SheetTab.Subtitles -> SubtitlesPage(model)
+                        SheetTab.Audio -> AudioPage(model)
+                        SheetTab.Video -> VideoPage(model)
                     }
                 }
+            }
+            // 6 inside a corner of 28 leaves 22, a control's own.
+            Row(Modifier.fillMaxWidth().padding(start = 6.dp, end = 6.dp, bottom = 6.dp), Arrangement.spacedBy(6.dp)) {
+                Segmented("Settings for", SheetTab.entries.map { it to it.label }, tab, { model.openSheet(it) }, Modifier.weight(1f), stretch = true, size = MqType.sm)
+                PlayerButton(R.drawable.ic_close, "Close", { model.openSheet(null) }, Modifier.size(MqSize.ctlH), iconSize = 20.dp, rest = MqColor.fill)
             }
         }
     }
 }
 
+/** The tabs and the space under them. */
+private val FOOT = MqSize.ctlH + 6.dp
+
+/** From the sheet's edge to its words, and how much further out what you press in a list reaches. */
+private val SIDE = 20.dp
+private val OUT = 12.dp
+
+/** Stands on its foot: [part] of the way up from its [least] height it's cut off there, and what's in it stays where it is. */
+private fun Modifier.standsUp(least: Dp, part: () -> Float): Modifier = layout { m, c ->
+    val p = m.measure(c)
+    val height = lerp(least.roundToPx(), p.height, part()).coerceAtMost(p.height)
+    layout(p.width, height) { p.place(0, height - p.height) }
+}
+
+/** What scrolls out goes softly at both [ends]. */
+private fun Modifier.softEnds(ends: Dp): Modifier =
+    graphicsLayer { compositingStrategy = CompositingStrategy.Offscreen }.drawWithContent {
+        drawContent()
+        val soft = ends.toPx() / size.height
+        drawRect(Brush.verticalGradient(0f to Color.Transparent, soft to Color.Black, 1f - soft to Color.Black, 1f to Color.Transparent), blendMode = BlendMode.DstIn)
+    }
+
 // ---- Pages
+
+/** What to choose from, and how it should be: two columns side by side where the sheet is [wide], else one under the other. */
+@Composable
+private fun Page(wide: Boolean, modifier: Modifier, content: @Composable () -> Unit) {
+    CompositionLocalProvider(LocalWide provides wide) {
+        Box(modifier.fillMaxWidth().softEnds(12.dp).verticalScroll(rememberScrollState()).padding(horizontal = SIDE - OUT, vertical = 12.dp)) { content() }
+    }
+}
+
+private val LocalWide = staticCompositionLocalOf { false }
+
+@Composable
+private fun Columns(first: @Composable ColumnScope.() -> Unit, second: @Composable ColumnScope.() -> Unit) {
+    if (LocalWide.current) {
+        // 36 from words to words, of which a row's own ends are 12 on either side.
+        Row(Modifier.fillMaxWidth(), Arrangement.spacedBy(36.dp - OUT * 2)) {
+            Column(Modifier.weight(1f), content = first)
+            Column(Modifier.weight(1f), content = second)
+        }
+    } else {
+        Column(Modifier.fillMaxWidth(), Arrangement.spacedBy(MqSpace.sp3)) {
+            Column(content = first)
+            Column(content = second)
+        }
+    }
+}
 
 @Composable
 private fun SubtitlesPage(model: PlayerModel) {
     val s = model.subtitleStyle
     val set = model::styleSubtitles
     val plain = SubtitleStyle()
-    Section("Track", first = true) {
+    Columns({
         TrackList(model.subtitleList, model.subtitleIndex, off = true) { model.setSubtitle(it) }
         lookOf(model.subtitleList.firstOrNull { it.index == model.subtitleIndex })?.let { Hint(it) }
-    }
-    Section("Text", onReset = { set(s.copy(size = plain.size, bold = plain.bold, italic = plain.italic)) }) {
-        SliderRow("Size", s.size.toFloat(), 50f..200f, 5f, { "${it.roundToInt()}%" }, { set(s.copy(size = it.roundToInt())) }, plain.size.toFloat())
-        SwitchRow("Bold", s.bold) { set(s.copy(bold = it)) }
-        SwitchRow("Italic", s.italic) { set(s.copy(italic = it)) }
-    }
-    Section(
-        "Style",
-        onReset = { set(s.copy(color = plain.color, background = plain.background, outline = plain.outline, shadow = plain.shadow, position = plain.position)) },
-    ) {
-        SettingRow("Color") { Swatches(s.color) { set(s.copy(color = it)) } }
-        SettingRow("Background") { Segmented("Background", SubtitleBackground.entries.map { it to it.name }, s.background, { set(s.copy(background = it)) }) }
-        SliderRow("Outline", s.outline, 0f..5f, 0.5f, ::offOr, { set(s.copy(outline = it)) }, plain.outline)
-        SliderRow("Shadow", s.shadow, 0f..4f, 0.5f, ::offOr, { set(s.copy(shadow = it)) }, plain.shadow)
-        SliderRow("Position", s.position.toFloat(), 50f..100f, 1f, { if (it >= 100f) "Bottom" else "${100 - it.roundToInt()}% up" }, { set(s.copy(position = it.roundToInt())) }, plain.position.toFloat())
-    }
-    Section("Timing", onReset = { model.delaySubtitles(0) }) {
-        SettingRow("Delay") { Stepper("delay", delayLabel(model.subtitleDelay)) { model.delaySubtitles(model.subtitleDelay + it) } }
+        val moved = s.position != plain.position || model.subtitleDelay != 0
+        Section("Position and Timing", { set(s.copy(position = plain.position)); model.delaySubtitles(0) }.takeIf { moved }) {
+            SliderRow("Position", s.position.toFloat(), 50f..100f, 1f, { if (it >= 100f) "Bottom" else "${100 - it.roundToInt()}% up" }, { set(s.copy(position = it.roundToInt())) }, plain.position.toFloat())
+            SettingRow("Delay") { Stepper("delay", delayLabel(model.subtitleDelay)) { model.delaySubtitles(model.subtitleDelay + it) } }
+        }
+    }) {
+        val text = s.copy(size = plain.size, bold = plain.bold, italic = plain.italic)
+        Section("Text", { set(text) }.takeIf { text != s }, first = true) {
+            SliderRow("Size", s.size.toFloat(), 50f..200f, 5f, { "${it.roundToInt()}%" }, { set(s.copy(size = it.roundToInt())) }, plain.size.toFloat())
+            Row(horizontalArrangement = Arrangement.spacedBy(MqSpace.sp8)) {
+                SwitchRow("Bold", s.bold, Modifier.weight(1f)) { set(s.copy(bold = it)) }
+                SwitchRow("Italic", s.italic, Modifier.weight(1f)) { set(s.copy(italic = it)) }
+            }
+        }
+        val style = s.copy(color = plain.color, background = plain.background, outline = plain.outline, shadow = plain.shadow)
+        Section("Style", { set(style) }.takeIf { style != s }) {
+            SettingRow("Color") { Swatches(s.color) { set(s.copy(color = it)) } }
+            SettingRow("Background") { Segmented("Background", SubtitleBackground.entries.map { it to it.name }, s.background, { set(s.copy(background = it)) }) }
+            SliderRow("Outline", s.outline, 0f..5f, 0.5f, ::offOr, { set(s.copy(outline = it)) }, plain.outline)
+            SliderRow("Shadow", s.shadow, 0f..4f, 0.5f, ::offOr, { set(s.copy(shadow = it)) }, plain.shadow)
+        }
     }
 }
 
@@ -209,104 +284,94 @@ private fun lookOf(s: MediaStream?): String? {
 }
 
 @Composable
-private fun AudioPage(model: PlayerModel) {
-    Section("Track", first = true) { TrackList(model.audioList, model.audioIndex, off = false) { model.setAudio(it) } }
-    Section("Speed", onReset = { model.changeSpeed(1f) }) {
+private fun AudioPage(model: PlayerModel) = Columns({
+    if (model.audioList.isEmpty()) Hint("This video has no sound") else TrackList(model.audioList, model.audioIndex, off = false) { model.setAudio(it) }
+}) {
+    Section("Speed", { model.changeSpeed(1f) }.takeIf { model.speed != 1f }, first = true) {
         Segmented("Speed", SPEEDS, model.speed, { model.changeSpeed(it) }, Modifier.fillMaxWidth(), stretch = true)
-        Spacer(Modifier.height(4.dp))
     }
 }
 
 private val SPEEDS = listOf(0.5f to "0.5×", 0.75f to "0.75×", 1f to "1×", 1.25f to "1.25×", 1.5f to "1.5×", 2f to "2×")
 
 @Composable
-private fun VideoPage(model: PlayerModel) {
-    Section("Picture", onReset = { model.choosePictureMode(PictureMode.Standard) }, first = true) {
+private fun VideoPage(model: PlayerModel) = Columns({
+    Section("Picture", { model.choosePictureMode(PictureMode.Standard) }.takeIf { model.pictureMode != PictureMode.Standard }, first = true) {
         Segmented("Picture mode", PictureMode.entries.map { it to it.label }, model.pictureMode, { model.choosePictureMode(it) }, Modifier.fillMaxWidth(), stretch = true)
-        Hint(
-            when {
-                model.pictureModeBlocked -> "HDR video is shown as it is."
-                model.pictureMode == PictureMode.Vivid -> "Richer color."
-                model.pictureMode == PictureMode.Cinema -> "Deeper shadows and midtones, like a TV’s movie mode."
-                else -> "The video as it was made."
-            },
-        )
     }
-    Section("Playback") { SwitchRow("Statistics", model.stats != null) { model.toggleStats() } }
+    // A finger can't rest on it to ask, as a pointer can.
+    if (model.pictureModeBlocked) Hint("HDR video is shown as it is.")
+}) {
+    Section("Playback", first = true) { SwitchRow("Statistics", model.stats != null) { model.toggleStats() } }
 }
 
 // ---- Building blocks
 
+/** A group of settings under a quiet heading. [first]: there's nothing over it. [onReset] when there's something to reset. */
 @Composable
 private fun Section(title: String, onReset: (() -> Unit)? = null, first: Boolean = false, content: @Composable ColumnScope.() -> Unit) {
-    if (!first) Box(Modifier.fillMaxWidth().height(0.5.dp).background(Color.White.copy(alpha = 0.1f)))
-    Column(Modifier.fillMaxWidth().padding(top = 10.dp, bottom = 6.dp)) {
-        Row(Modifier.fillMaxWidth().heightIn(min = 26.dp), Arrangement.SpaceBetween, Alignment.CenterVertically) {
-            Text(title.uppercase(Locale.US), color = Over.text3, style = Heading, modifier = Modifier.semantics { contentDescription = title; heading() })
-            if (onReset != null) {
-                val source = remember { MutableInteractionSource() }
-                val pressed by source.collectIsHeldAsState()
-                val focused by source.collectIsFocusedAsState()
-                val tint by animateColorAsState(if (pressed) Over.text else Over.text2, MqMotion.fading(), label = "reset")
-                Text(
-                    "Reset", color = tint, fontSize = MqType.Overlay.cap, fontWeight = FontWeight.SemiBold,
-                    modifier = Modifier.focusRing(focused, MqShape.xs, Over.text).clickable(source, indication = null, role = Role.Button, onClickLabel = "Reset $title", onClick = onReset).padding(start = 8.dp, top = 4.dp, bottom = 4.dp),
-                )
-            }
+    Row(Modifier.fillMaxWidth().padding(start = OUT, top = if (first) 0.dp else MqSpace.sp3).heightIn(min = 32.dp), Arrangement.SpaceBetween, Alignment.CenterVertically) {
+        Text(title, color = Over.muted, fontSize = MqType.xs, fontWeight = FontWeight.SemiBold, modifier = Modifier.semantics { heading() })
+        val reset = rememberLast(onReset)
+        val there by animateFloatAsState(if (onReset != null) 1f else 0f, MqMotion.fading(), label = "reset")
+        if (reset != null && there > 0f) {
+            val source = remember { MutableInteractionSource() }
+            val pressed by source.collectIsHeldAsState()
+            val focused by source.collectIsFocusedAsState()
+            val fill by animateColorAsState(if (pressed) MqColor.fill2 else MqColor.fill2.copy(alpha = 0f), MqMotion.fading(), label = "fill")
+            // Its word lines up with what's under it.
+            Box(
+                Modifier
+                    .graphicsLayer { alpha = there }
+                    .focusRing(focused, MqShape.full)
+                    .clip(MqShape.full)
+                    .background(fill)
+                    .clickable(source, indication = null, enabled = onReset != null, onClickLabel = "Reset $title", role = Role.Button, onClick = reset)
+                    .heightIn(min = 28.dp)
+                    .padding(horizontal = OUT),
+                contentAlignment = Alignment.Center,
+            ) { Text("Reset", color = Over.text, fontSize = MqType.xs, fontWeight = FontWeight.SemiBold) }
         }
-        content()
     }
+    Column(Modifier.fillMaxWidth().padding(horizontal = OUT), content = content)
 }
 
 @Composable
 private fun Hint(text: String) {
-    Text(text, color = Over.text3, fontSize = MqType.Overlay.xs, lineHeight = 1.4.em, modifier = Modifier.padding(top = 2.dp, bottom = 6.dp))
+    Text(text, color = Over.muted, fontSize = MqType.xs, lineHeight = 1.45.em, modifier = Modifier.padding(start = OUT, end = OUT, top = 6.dp, bottom = 4.dp))
 }
 
-@Composable
-private fun Label(text: String) {
-    Text(text, color = Over.text, fontSize = MqType.Overlay.sm, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.width(86.dp * textScale()))
-}
+private val ROW: Dp = 48.dp
 
+/** A setting: its name, and at the other end what sets it. */
 @Composable
-private fun SettingRow(label: String, content: @Composable RowScope.() -> Unit) {
-    Row(Modifier.fillMaxWidth().heightIn(min = 48.dp), verticalAlignment = Alignment.CenterVertically) {
-        Label(label)
-        Spacer(Modifier.weight(1f))
+private fun SettingRow(label: String, modifier: Modifier = Modifier, content: @Composable () -> Unit) {
+    Row(modifier.fillMaxWidth().heightIn(min = ROW), Arrangement.spacedBy(12.dp), Alignment.CenterVertically) {
+        Text(label, color = Over.text, fontSize = MqType.sm, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f))
         content()
     }
 }
 
+/** The whole line is what's tapped. */
 @Composable
-private fun SwitchRow(label: String, on: Boolean, onChange: (Boolean) -> Unit) {
+private fun SwitchRow(label: String, on: Boolean, modifier: Modifier = Modifier, onChange: (Boolean) -> Unit) {
     val source = remember { MutableInteractionSource() }
+    val pressed by source.collectIsHeldAsState()
     val focused by source.collectIsFocusedAsState()
-    Row(
-        Modifier.fillMaxWidth().height(48.dp).focusRing(focused, MqShape.sm, Over.text).toggleable(on, source, indication = null, role = Role.Switch, onValueChange = onChange),
-        Arrangement.SpaceBetween, Alignment.CenterVertically,
-    ) {
-        Label(label)
-        val at by animateFloatAsState(if (on) 1f else 0f, MqMotion.spring(), label = "switch")
-        val lit by animateFloatAsState(if (on) 1f else 0f, MqMotion.fading(MqMotion.base), label = "track")
-        Box(
-            Modifier.size(38.dp, 22.dp).drawBehind {
-                drawRoundRect(lerp(Color.White.copy(alpha = 0.22f), Color.White, lit), cornerRadius = CornerRadius(size.height / 2))
-                val r = 9.dp.toPx()
-                val left = 2.dp.toPx() + r
-                drawCircle(lerp(Color.White, Color(0xFF1C1C20), lit), r, Offset(left + 16.dp.toPx() * at, size.height / 2))
-            },
-        )
+    SettingRow(label, modifier.toggleable(on, source, indication = null, role = Role.Switch, onValueChange = onChange)) {
+        MqSwitch(on, pressed, Modifier.focusRing(focused, MqShape.full))
     }
 }
 
 @Composable
 private fun SliderRow(label: String, value: Float, range: ClosedFloatingPointRange<Float>, step: Float, text: (Float) -> String, onChange: (Float) -> Unit, plain: Float) {
-    Row(Modifier.fillMaxWidth().height(48.dp), Arrangement.spacedBy(12.dp), Alignment.CenterVertically) {
-        Label(label)
+    val larger = textScale()
+    Row(Modifier.fillMaxWidth().height(ROW), Arrangement.spacedBy(12.dp), Alignment.CenterVertically) {
+        Text(label, color = Over.text, fontSize = MqType.sm, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.width(80.dp * larger))
         PlayerSlider(label, value, range, step, text(value), onChange, { onChange(plain) }, Modifier.weight(1f))
         Text(
-            text(value), color = Over.text2, fontSize = MqType.Overlay.xs, style = Digits, textAlign = TextAlign.End, maxLines = 1, softWrap = false,
-            modifier = Modifier.width(50.dp * textScale()).clearAndSetSemantics {},
+            text(value), color = Over.text2, fontSize = MqType.xs, style = Digits, textAlign = TextAlign.End, maxLines = 1, softWrap = false,
+            modifier = Modifier.width(50.dp * larger).clearAndSetSemantics {},
         )
     }
 }
@@ -320,10 +385,10 @@ private fun PlayerSlider(label: String, value: Float, range: ClosedFloatingPoint
     val reset by rememberUpdatedState(onReset)
     val haptics = LocalHapticFeedback.current
     val still = LocalReducedMotion.current
-    val knob by animateFloatAsState(if (held && !still) 1.2f else 1f, MqMotion.spring(), label = "knob")
+    val knob by animateFloatAsState(if (held && !still) 1.25f else 1f, MqMotion.spring(), label = "knob")
     Box(
         modifier
-            .height(48.dp)
+            .height(ROW)
             .pointerInput(range, step) {
                 var tappedAt = 0L
                 awaitEachGesture {
@@ -373,31 +438,23 @@ private fun PlayerSlider(label: String, value: Float, range: ClosedFloatingPoint
                 val top = (size.height - h) / 2
                 drawRoundRect(Over.track, Offset(0f, top), Size(size.width, h), CornerRadius(h / 2))
                 drawRoundRect(Color.White, Offset(0f, top), Size(size.width * f, h), CornerRadius(h / 2))
-                val centre = Offset(size.width * f, size.height / 2)
-                val r = 6.dp.toPx() * knob
-                drawCircle(Over.knobShadow, r + 1.dp.toPx(), centre + Offset(0f, 0.5.dp.toPx()))
-                drawCircle(Color.White, r, centre)
+                drawKnob(Offset(size.width * f, size.height / 2), knob)
             },
     )
 }
 
-/** A choice between a few things, all in view: the highlight glides to the chosen one. */
+/** Several side by side, as the pages' tabs: one lit pill that glides to the choice. */
 @Composable
-private fun <T : Any> Segmented(label: String, options: List<Pair<T, String>>, chosen: T, onChoose: (T) -> Unit, modifier: Modifier = Modifier, stretch: Boolean = false) {
+private fun <T : Any> Segmented(label: String, options: List<Pair<T, String>>, chosen: T, onChoose: (T) -> Unit, modifier: Modifier = Modifier, stretch: Boolean = false, size: TextUnit = MqType.xs) {
     val choices = remember { Choices() }
     Row(
         modifier
-            .height(48.dp)
-            // It looks 38 high; a finger has 48.
-            .drawBehind {
-                val off = 5.dp.toPx()
-                drawRoundRect(Color.White.copy(alpha = 0.08f), Offset(0f, off), Size(size.width, size.height - off * 2), CornerRadius(10.dp.toPx()))
-            }
-            .padding(horizontal = 2.dp)
-            .glides(choices, chosen, Over.press, radius = 8.dp, inset = 7.dp)
+            .height(MqSize.ctlH)
+            .background(MqColor.fill, MqShape.full)
+            .padding(horizontal = MqSize.inset)
+            .glides(choices, chosen, MqColor.fill3, inset = MqSize.inset)
             .selectableGroup()
             .semantics { contentDescription = label },
-        Arrangement.spacedBy(2.dp),
     ) {
         for ((key, name) in options) {
             val source = remember { MutableInteractionSource() }
@@ -408,19 +465,20 @@ private fun <T : Any> Segmented(label: String, options: List<Pair<T, String>>, c
                     .fillMaxHeight()
                     .choice(choices, key)
                     .selectable(key == chosen, source, indication = null, role = Role.RadioButton) { onChoose(key) }
-                    .padding(vertical = 7.dp)
-                    .focusRing(focused, MqShape.sm, Over.text)
-                    .padding(horizontal = if (stretch) 0.dp else 10.dp),
+                    .padding(vertical = MqSize.inset)
+                    .focusRing(focused, MqShape.full, inside = true)
+                    .fillMaxHeight()
+                    .padding(horizontal = if (stretch) 0.dp else 11.dp),
                 contentAlignment = Alignment.Center,
-            ) { Text(name, color = tint, fontSize = MqType.Overlay.xs, fontWeight = FontWeight.SemiBold, maxLines = 1, softWrap = false) }
+            ) { Text(name, color = tint, fontSize = size, fontWeight = FontWeight.SemiBold, maxLines = 1, softWrap = false) }
         }
     }
 }
 
 @Composable
 private fun Swatches(chosen: SubtitleColor, onChoose: (SubtitleColor) -> Unit) {
-    // The last one's circle ends where the other rows do.
-    Row(Modifier.selectableGroup().padding(end = 0.dp)) {
+    // 28 across and 12 apart; each takes a finger halfway to the next one. The last one ends where the other rows do.
+    Row(Modifier.offset(x = 6.dp).selectableGroup()) {
         for (c in SubtitleColor.entries) {
             val source = remember { MutableInteractionSource() }
             val pressed by source.collectIsHeldAsState()
@@ -429,18 +487,17 @@ private fun Swatches(chosen: SubtitleColor, onChoose: (SubtitleColor) -> Unit) {
             val scale = pressScale(pressed, 0.9f)
             Box(
                 Modifier
-                    .size(38.dp, 48.dp)
+                    .size(40.dp, ROW)
                     .selectable(c == chosen, source, indication = null, role = Role.RadioButton) { onChoose(c) }
                     .semantics { contentDescription = c.label }
                     .drawBehind {
-                        val r = 13.dp.toPx() * scale
-                        val centre = Offset(size.width - 13.dp.toPx() - 3.dp.toPx(), size.height / 2)
-                        drawCircle(Color(0xFF000000 or c.rgb.toLong()), r, centre)
+                        val r = 14.dp.toPx() * scale
+                        drawCircle(Color(0xFF000000 or c.rgb.toLong()), r)
                         if (on > 0f) {
-                            drawCircle(Color(0xE6141418), r + 1.dp.toPx(), centre, alpha = on, style = Stroke(2.dp.toPx()))
-                            drawCircle(Color.White, r + 2.75.dp.toPx(), centre, alpha = on, style = Stroke(1.5.dp.toPx()))
+                            drawCircle(MqColor.glassSolid, r + 1.dp.toPx(), alpha = on, style = Stroke(2.dp.toPx()))
+                            drawCircle(Color.White, r + 3.dp.toPx(), alpha = on, style = Stroke(2.dp.toPx()))
                         }
-                        if (focused) drawCircle(Color.White, r + 5.dp.toPx(), centre, style = Stroke(2.dp.toPx()))
+                        if (focused) drawCircle(MqColor.focus, r + 5.dp.toPx(), style = Stroke(2.dp.toPx()))
                     },
             )
         }
@@ -450,26 +507,24 @@ private fun Swatches(chosen: SubtitleColor, onChoose: (SubtitleColor) -> Unit) {
 @Composable
 private fun Stepper(what: String, value: String, onStep: (Int) -> Unit) {
     Row(verticalAlignment = Alignment.CenterVertically) {
-        PlayerButton(R.drawable.ic_subtract, "Less $what", { onStep(-1) }, Modifier.size(44.dp, 48.dp), size = 36.dp, iconSize = 16.dp)
-        Text(value, color = Over.text, fontSize = MqType.Overlay.xs, fontWeight = FontWeight.SemiBold, style = Digits, textAlign = TextAlign.Center, maxLines = 1, modifier = Modifier.widthIn(min = 70.dp))
-        PlayerButton(R.drawable.ic_add, "More $what", { onStep(1) }, Modifier.size(44.dp, 48.dp), size = 36.dp, iconSize = 16.dp)
+        PlayerButton(R.drawable.ic_subtract, "Less $what", { onStep(-1) }, Modifier.size(MqSize.ctlH), iconSize = 16.dp, rest = MqColor.fill2)
+        Text(value, color = Over.text, fontSize = MqType.xs, fontWeight = FontWeight.SemiBold, style = Digits, textAlign = TextAlign.Center, maxLines = 1, modifier = Modifier.widthIn(min = 76.dp))
+        PlayerButton(R.drawable.ic_add, "More $what", { onStep(1) }, Modifier.size(MqSize.ctlH), iconSize = 16.dp, rest = MqColor.fill2)
     }
 }
 
-private val ROW: Dp = 48.dp
-
+/** The tracks come first, right under the tab that names them. A long list scrolls by itself, so what's under it is never far. */
 @Composable
 private fun TrackList(tracks: List<MediaStream>, chosen: Int?, off: Boolean, onPick: (Int) -> Unit) {
-    if (tracks.isEmpty() && !off) return Hint("No tracks")
     val scroll = rememberScrollState()
     val density = LocalDensity.current
-    // A long list opens at the chosen one.
+    // It opens at the chosen one.
     LaunchedEffect(Unit) {
         val i = tracks.indexOfFirst { it.index == chosen } + if (off) 1 else 0
-        if (i > 3) scroll.scrollTo(with(density) { (ROW * (i - 2)).roundToPx() })
+        if (i > 3) scroll.scrollTo(with(density) { (MqSize.ctlH * (i - 2)).roundToPx() })
     }
     // A part of the next one shows there's more.
-    Column(Modifier.fillMaxWidth().heightIn(max = ROW * 5.75f).verticalScroll(scroll).selectableGroup()) {
+    Column(Modifier.fillMaxWidth().heightIn(max = MqSize.ctlH * 4.6f).clip(RoundedCornerShape(MqSize.ctlH / 2)).verticalScroll(scroll).selectableGroup()) {
         if (off) TrackRow("Off", "", chosen == null || tracks.none { it.index == chosen }) { onPick(-1) }
         tracks.forEachIndexed { i, t ->
             val (main, extra) = trackName(t, i + 1)
@@ -478,26 +533,28 @@ private fun TrackList(tracks: List<MediaStream>, chosen: Int?, off: Boolean, onP
     }
 }
 
+/** As in the pages' menus: a tick at the choice. */
 @Composable
 private fun TrackRow(main: String, extra: String, on: Boolean, onClick: () -> Unit) {
     val source = remember { MutableInteractionSource() }
     val pressed by source.collectIsHeldAsState()
     val focused by source.collectIsFocusedAsState()
-    val fill by animateColorAsState(if (pressed) Over.press else Color.Transparent, MqMotion.fading(if (pressed) MqMotion.press else MqMotion.fast), label = "fill")
+    val fill by animateColorAsState(if (pressed) MqColor.fill2 else MqColor.fill2.copy(alpha = 0f), MqMotion.fading(if (pressed) MqMotion.press else MqMotion.fast), label = "fill")
     val tint by animateColorAsState(if (on) Over.text else Over.text2, MqMotion.fading(), label = "text")
     val tick by animateFloatAsState(if (on) 1f else 0f, MqMotion.fading(), label = "tick")
     Row(
         Modifier
             .fillMaxWidth()
-            .height(ROW)
-            .focusRing(focused, MqShape.sm, Over.text)
-            .clip(MqShape.sm)
+            .height(MqSize.ctlH)
+            .focusRing(focused, MqShape.full, inside = true)
+            .clip(MqShape.full)
             .background(fill)
-            .selectable(on, source, indication = null, role = Role.RadioButton, onClick = onClick),
-        Arrangement.spacedBy(8.dp), Alignment.CenterVertically,
+            .selectable(on, source, indication = null, role = Role.RadioButton, onClick = onClick)
+            .padding(horizontal = OUT),
+        Arrangement.spacedBy(10.dp), Alignment.CenterVertically,
     ) {
-        Icon(painterResource(R.drawable.ic_checkmark), contentDescription = null, tint = Over.text.copy(alpha = tick), modifier = Modifier.size(16.dp))
-        Text(main, color = tint, fontSize = MqType.Overlay.sm, fontWeight = FontWeight.SemiBold, maxLines = 1)
-        if (extra.isNotEmpty()) Text(extra, color = Over.text3, fontSize = MqType.Overlay.xs, maxLines = 1, overflow = TextOverflow.Ellipsis)
+        Icon(painterResource(R.drawable.ic_check), contentDescription = null, tint = MqColor.accent.copy(alpha = tick), modifier = Modifier.size(16.dp))
+        Text(main, color = tint, fontSize = MqType.sm, fontWeight = if (on) FontWeight.SemiBold else FontWeight.Medium, maxLines = 1)
+        if (extra.isNotEmpty()) Text(extra, color = Over.muted, fontSize = MqType.xs, maxLines = 1, overflow = TextOverflow.Ellipsis)
     }
 }

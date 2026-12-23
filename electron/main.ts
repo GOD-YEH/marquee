@@ -13,8 +13,11 @@ import { Updater } from './updater';
 import { PICTURE_MODES, type AppCommand, type GlassLayout, type OverlayCommand, type OverlayState, type PlayRequest, type PlayerEvent, type PictureMode, type Session, type Settings, type WindowState } from './types';
 import { withChoice, type AudioChoice, type SubChoice } from './tracks';
 import { mpvInputConf } from './keys';
+import { glide, NEARLY_THERE_MS, restingBounds } from './glide';
 import { saveFile } from './saveFile';
-import { MacControls } from './macControls';
+import { keepMainWindow, MacControls } from './macControls';
+import { MacFullScreen, moveIntoFullScreen } from './macFullScreen';
+import { inShape, within } from './place';
 import { glassAvailable } from './macGlass';
 
 // Dev/testing: use a separate profile (settings, saved sign-in) when set, so tests never touch the real one.
@@ -470,7 +473,7 @@ function setAppMenu() {
 const MIN_W = 960;
 const MIN_H = 600;
 
-/** The last window position, if it still fits on a connected display (a monitor may have gone). */
+/** The last window position, if it's still on a connected display (a monitor may have gone), and no bigger than that. */
 function savedBounds(): WindowState | null {
   const w = loadSettings().window;
   if (!w || !(w.width >= MIN_W && w.height >= MIN_H)) return null;
@@ -479,25 +482,29 @@ function savedBounds(): WindowState | null {
     const overlapH = Math.min(w.y + w.height, a.y + a.height) - Math.max(w.y, a.y);
     return overlapW >= 200 && overlapH >= 120;
   });
-  return visible ? w : null;
+  if (!visible) return null;
+  const { workArea } = screen.getDisplayMatching(w);
+  return w.width > workArea.width || w.height > workArea.height ? { ...w, ...within(w, workArea) } : w;
+}
+/** The first window's size, in the middle of the screen: less on one that's smaller than that. */
+function firstSize() {
+  const { width, height } = screen.getPrimaryDisplay().workArea;
+  return { width: Math.min(1440, width), height: Math.min(900, height) };
 }
 
 function rememberBounds(w: BrowserWindow) {
-  // Quitting while a video plays: remember the window as it was before it took the picture's shape.
-  const b = boundsBeforeFit ?? w.getNormalBounds();
+  // Quitting while a video plays, or in full screen after one: remember the window as it was before it took the picture's shape.
+  const b = boundsBeforeFit ?? landsAt ?? (w.isMaximized() || w.isFullScreen() ? w.getNormalBounds() : restingBounds(w));
   saveSettings({ ...loadSettings(), window: { ...b, maximized: w.isMaximized() } });
 }
 
-/** macOS: the window buttons, centred in the app's 64px header; while a video plays they move up to their usual corner. */
+/** macOS: the window buttons, in the middle of the app's 64px header, and of the player's top line. */
 const MAC_BUTTONS = { x: 20, y: 25 };
-const MAC_BUTTONS_PLAYING = { x: 16, y: 16 };
-let macButtonsAt = MAC_BUTTONS;
-/** Puts the window buttons where they belong now. macOS drops the position the window was made with the
+/** Puts the window buttons where they belong. macOS drops the position the window was made with the
  *  first time it comes back from the Dock (they jump to the top-left corner, off the header's line), so
  *  this runs again whenever the window is shown, restored or leaves fullscreen. */
-function placeMacButtons(w: BrowserWindow, at = macButtonsAt) {
-  macButtonsAt = at;
-  if (!w.isDestroyed()) w.setWindowButtonPosition(at);
+function placeMacButtons(w: BrowserWindow) {
+  if (!w.isDestroyed()) w.setWindowButtonPosition(MAC_BUTTONS);
 }
 
 /** The page has stopped (a crash: out of memory, a graphics fault). It opens again by itself, and asks if that doesn't help. */
@@ -525,8 +532,12 @@ function recoverFromCrashes(w: BrowserWindow) {
 
 function createWindow() {
   const saved = savedBounds();
+  if (process.platform === 'darwin') {
+    moveIntoFullScreen();
+    keepMainWindow();
+  }
   win = new BrowserWindow({
-    ...(saved ? { x: saved.x, y: saved.y, width: saved.width, height: saved.height } : { width: 1440, height: 900 }),
+    ...(saved ? { x: saved.x, y: saved.y, width: saved.width, height: saved.height } : firstSize()),
     minWidth: MIN_W,
     minHeight: MIN_H,
     backgroundColor: '#0b0c10',
@@ -558,11 +569,25 @@ function createWindow() {
     w.on('restore', () => placeMacButtons(w));
     w.on('show', () => placeMacButtons(w));
     w.on('leave-full-screen', () => placeMacButtons(w));
+    const tell = () => w.webContents.send('mac-player:fullscreen', w.isFullScreen());
+    w.on('enter-full-screen', tell);
+    w.on('leave-full-screen', tell);
+    const aside = () => {
+      if (!fitRatio || !buttonsShown) return;
+      (macControls?.page ?? w.webContents).send('overlay:turning', 'aside');
+      return new Promise((done) => setTimeout(done, ASIDE_MS));
+    };
+    const going = (to: Electron.Rectangle | null, drawn?: Promise<unknown>) => {
+      if (macControls) to && macControls.going(to, drawn);
+      else if (to) w.webContents.send('overlay:turning', 'gone');
+      w.webContents.send('mac-player:going', to && { width: to.width, height: to.height });
+    };
+    new MacFullScreen(w, { picture: () => fitRatio, landing, aside, going });
   }
   // Fullscreen started before the picture's size was known: fit once back in the window.
   win.on('leave-full-screen', () => {
     if (win && fitRatio) {
-      if (!boundsBeforeFit) boundsBeforeFit = win.getBounds();
+      if (!boundsBeforeFit) boundsBeforeFit = restingBounds(win);
       setTimeout(() => win && fitWindow(win), 50);
     }
   });
@@ -571,7 +596,6 @@ function createWindow() {
     macControls = null;
     fitRatio = 0;
     boundsBeforeFit = null;
-    macButtonsAt = MAC_BUTTONS;
     enablePlaybackMenu(false);
     playback.stop();
   });
@@ -589,10 +613,6 @@ function createWindow() {
   if (process.platform === 'darwin' && glassAvailable()) {
     const devUrl = process.env.VITE_DEV_URL;
     macControls = new MacControls(win, path.join(__dirname, 'preload.js'), `${devUrl || APP_URL}#overlay`);
-    const w = win;
-    const tell = () => w.webContents.send('mac-player:fullscreen', w.isFullScreen());
-    w.on('enter-full-screen', tell);
-    w.on('leave-full-screen', tell);
   }
 }
 
@@ -693,13 +713,11 @@ ipcMain.handle('update:check', () => updater.check());
 ipcMain.on('update:install', () => updater.install());
 
 // The controls talk to mpv on Windows, and to the page's player through MacControls on a Mac.
-ipcMain.handle('overlay:get-state', (e) => {
-  if (macControls?.owns(e.sender)) return macControls.getState();
-  setImmediate(() => playerWindows.listening()); // after this answer
-  return playback.getState();
-});
+ipcMain.handle('overlay:get-state', (e) => (macControls?.owns(e.sender) ? macControls.getState() : playback.getState()));
+ipcMain.on('overlay:listening', (e) => !macControls?.owns(e.sender) && playerWindows.listening());
 ipcMain.on('overlay:cmd', (e, c: OverlayCommand) => (macControls?.owns(e.sender) ? macControls.command(c) : playback.command(c)));
 ipcMain.on('overlay:glass', (e, layout: GlassLayout) => (macControls?.owns(e.sender) ? macControls.setGlass(layout) : playback.setGlass(layout)));
+ipcMain.on('overlay:emptied', (e) => macControls?.owns(e.sender) && macControls.emptied());
 ipcMain.on('overlay:pass-through', (e, on: boolean) => macControls?.owns(e.sender) && macControls.passThrough(!!on));
 // Mac app: the page's player reports to the controls view, and asks for fullscreen (a page can't
 // itself, as the click that asked was in the controls view).
@@ -707,15 +725,15 @@ ipcMain.handle('mac-player:native', () => !!macControls);
 ipcMain.on('mac-player:active', (_e, on: boolean) => {
   if (!win || process.platform !== 'darwin') return;
   if (!on) return playerClosed(win, false);
-  placeMacButtons(win, MAC_BUTTONS_PLAYING);
   enablePlaybackMenu(true);
   keepAwake(true);
   macControls?.setActive(true);
 });
 /** macOS: the in-page player has closed (or its page crashed, when `reshape` puts the window back too). */
 function playerClosed(w: BrowserWindow, reshape = true) {
-  placeMacButtons(w, MAC_BUTTONS);
+  buttonsShown = true;
   w.setWindowButtonVisibility(true);
+  placeMacButtons(w);
   enablePlaybackMenu(false);
   keepAwake(false);
   macControls?.setActive(false);
@@ -737,54 +755,71 @@ function keepAwake(on: boolean) {
 ipcMain.on('mac-player:state', (_e, s: OverlayState) => macControls?.setState(s));
 ipcMain.on('mac-player:playing', (_e, on: boolean) => process.platform === 'darwin' && keepAwake(!!on));
 ipcMain.on('mac-player:set-fullscreen', (_e, on: boolean) => win?.setFullScreen(!!on));
+ipcMain.handle('mac-player:is-fullscreen', () => !!win?.isFullScreen());
 // macOS, Infuse-style: while a video plays the window takes the picture's shape, so there are no
 // black bars and the controls float over the video edge to edge. Resizing keeps the shape; closing
 // the player puts the window back as it was.
 let fitRatio = 0;
 let boundsBeforeFit: Electron.Rectangle | null = null;
-function fitWindow(w: BrowserWindow) {
-  if (!fitRatio || w.isFullScreen() || w.isMaximized()) return;
-  const b = w.getBounds();
-  const area = screen.getDisplayMatching(b).workArea;
-  let width = b.width;
-  let height = Math.round(width / fitRatio);
-  if (height > area.height) {
-    height = area.height;
-    width = Math.round(height * fitRatio);
-  }
-  width = Math.min(width, area.width);
-  height = Math.round(width / fitRatio);
-  // Keep it centred where it was, and on screen.
-  const x = Math.max(area.x, Math.min(Math.round(b.x + (b.width - width) / 2), area.x + area.width - width));
-  const y = Math.max(area.y, Math.min(Math.round(b.y + (b.height - height) / 2), area.y + area.height - height));
-  w.setBounds({ x, y, width, height }, true);
+function fitWindow(w: BrowserWindow): boolean {
+  if (!fitRatio || w.isFullScreen() || macControls?.turning || w.isMaximized()) return false;
+  return glide(w, fitted(restingBounds(w)));
+}
+/** A place for the window in the picture's shape: as wide as `b`, if the screen has room for that. */
+const fitted = (b: Electron.Rectangle) => inShape(b, fitRatio, screen.getDisplayMatching(b).workArea);
+/** A video was closed in full screen: the window's place from before it, for when it leaves full screen too. */
+let landsAt: Electron.Rectangle | null = null;
+/** Where the window belongs when it leaves full screen, having been at `before`: in the picture's shape if a video plays. */
+function landing(before: Electron.Rectangle): Electron.Rectangle {
+  if (!fitRatio) return landsAt ?? before;
+  boundsBeforeFit ??= landsAt ?? before;
+  return fitted(before);
 }
 /** The window back as it was before the video. */
 function unfitWindow(w: BrowserWindow) {
   fitRatio = 0;
   w.setAspectRatio(0);
-  w.setMinimumSize(MIN_W, MIN_H);
   const before = boundsBeforeFit;
   boundsBeforeFit = null;
-  if (!before) return;
-  // Closing from fullscreen: the window leaves it afterwards, back to the video's shape, so put it back once it has.
-  if (w.isFullScreen()) w.once('leave-full-screen', () => setTimeout(() => w.isDestroyed() || w.setBounds(before, true), 50));
-  else w.setBounds(before, true);
+  // The least it can be, only once it's there: a wide film's window is lower than that, and would jump to it.
+  const least = () => w.setMinimumSize(MIN_W, MIN_H);
+  if (!before) return least();
+  // Closed in full screen: the window leaves that afterwards (or later, if it was there before the video), and goes there.
+  if (!w.isFullScreen() && !macControls?.turning) return void glide(w, before, least);
+  landsAt = before;
+  w.once('leave-full-screen', () => {
+    landsAt = null;
+    // A video that has started since has its own shape for the window.
+    if (!fitRatio) setTimeout(() => w.isDestroyed() || glide(w, before, least), 50);
+  });
 }
 ipcMain.on('window:fit-video', (e, size: { width: number; height: number } | null) => {
   const w = BrowserWindow.fromWebContents(e.sender);
   if (process.platform !== 'darwin' || !w) return;
   if (!size) return unfitWindow(w);
   if (!(size.width > 0 && size.height > 0)) return;
-  fitRatio = size.width / size.height;
-  if (!boundsBeforeFit && !w.isFullScreen()) boundsBeforeFit = w.getBounds();
+  const ratio = size.width / size.height;
+  // The file says the same as the server did before it: the window is on its way there, or there.
+  if (Math.abs(ratio - fitRatio) < 0.0005) return;
+  fitRatio = ratio;
+  if (!boundsBeforeFit && !w.isFullScreen()) boundsBeforeFit = restingBounds(w);
   // A wide film at the usual width is shorter than the app's minimum height.
   w.setMinimumSize(320, 180);
   w.setAspectRatio(fitRatio);
-  fitWindow(w);
+  const onItsWay = fitWindow(w);
+  macControls?.settleIn(onItsWay ? NEARLY_THERE_MS : 0);
 });
+/** macOS: whether the window's own buttons show. While a video plays they come and go with its controls. */
+let buttonsShown = true;
+/** How long the controls take to step aside (src/overlay/turn.ts). */
+const ASIDE_MS = 160;
 ipcMain.on('window:buttons', (e, show: boolean) => {
-  if (process.platform === 'darwin') appWindow(BrowserWindow.fromWebContents(e.sender))?.setWindowButtonVisibility(!!show);
+  const w = process.platform === 'darwin' && appWindow(BrowserWindow.fromWebContents(e.sender));
+  if (!w) return;
+  buttonsShown = !!show;
+  w.setWindowButtonVisibility(!!show);
+  // macOS puts back at its own place what was away while the window changed.
+  if (show) placeMacButtons(w);
 });
 
 app.on('second-instance', openAgain);

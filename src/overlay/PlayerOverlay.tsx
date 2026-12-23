@@ -1,21 +1,52 @@
-import { useCallback, useEffect, useRef, useState, type CSSProperties } from 'react';
+import { Fragment, useCallback, useEffect, useLayoutEffect, useRef, useState, type CSSProperties } from 'react';
 import type { OverlayState } from '../../electron/types';
 import SettingsPanel, { type Tab } from './SettingsPanel';
 import Timeline, { type Scrub } from './Timeline';
 import Artwork from './Artwork';
-import { cmd, fmt, Slider, useGlassSync } from './bits';
+import { cmd, fmt, restsAt, Slider, useGlassSync, useMedia } from './bits';
 import { usePictureTouch } from './touch';
-import { I, Ico, Swap } from './icons';
+import { useTurn } from './turn';
+import { Swap } from './icons';
+import {
+  Back10Icon,
+  CloseIcon,
+  ExitFullscreenIcon,
+  FillIcon,
+  FitIcon,
+  Forward10Icon,
+  FullscreenIcon,
+  GearIcon,
+  NextIcon,
+  PauseIcon,
+  PlayIcon,
+  PreviousIcon,
+  SpeakerIcon,
+  SubtitlesIcon,
+} from '../components/Icons';
 import { useBackCloses } from '../back';
-import { useExit, useHeld } from '../motion';
+import { act, enter, useExit, useHeld } from '../motion';
 import { IN_PAGE_PLAYER, IS_MAC_APP, IS_WEB } from '../platform';
 import { actionFor, comboLabel, comboOf, FIXED_KEYS, HELD, playerKeys, type PlayerAction } from '../../electron/keys';
+import '../shared.css';
 import '../motion.css';
 import './overlay.css';
+
+/** Fingers, and windows too narrow for everything in one row: the volume is on the device or in the sheet,
+ *  and what's about the screen goes to the top corner. */
+const COMPACT = '(pointer: coarse), (max-width: 599px)';
+/** A phone, either way up: less room around everything. */
+const PHONE = '(max-width: 599px), (pointer: coarse) and (max-height: 480px)';
+/** A phone or a tablet held upright: the picture leaves room under it, so the sheet goes there, in the bar's place. */
+const UPRIGHT = '(max-width: 599px), (pointer: coarse) and (orientation: portrait)';
+/** A phone on its side: too low for the sheet over the bar, so it's beside the picture. */
+const SIDEWAYS = '(pointer: coarse) and (max-height: 480px)';
 
 /** Mac app on macOS 26+: these controls are in their own view over real Liquid Glass (electron/macControls.ts). */
 const NATIVE_GLASS = IS_MAC_APP && typeof document !== 'undefined' && document.documentElement.classList.contains('overlay-mode');
 const MAC = typeof document !== 'undefined' && document.documentElement.classList.contains('platform-mac');
+
+/** The icons' size, but for Play and the two with a number in them. */
+const ICON = 22;
 
 /** How long the controls stay after the pointer last moved. */
 const HIDE_AFTER = 2800;
@@ -23,12 +54,15 @@ const HIDE_AFTER = 2800;
 const NOTE_MS = 1100;
 /** Seeks this close together count as one, and the note adds them up ("Forward 30 s"). */
 const ADD_UP_MS = 900;
+/** How long after the player the title comes, and the bar `--t-gap` after that. The Mac's page is still fading out until then, with its header at the same place. */
+const HEAD_MS = NATIVE_GLASS ? 240 : 120;
 /** The spinner comes up only after a wait this long, so a quick seek doesn't flash it. */
 const WAIT_MS = 300;
 /** How long the parts that leave take to (overlay.css). */
 const LEAVE_MS = 160;
-/** How far into the bar's fade the subtitles come back down. */
+/** How far into the bar's fade the subtitles come back down, and into the sheet's or an offer's. */
 const LOWER_AFTER_MS = 240;
+const LOWER_TO_BAR_AFTER_MS = 120;
 
 /** A short note over the video. `side`: beside the finger that double-tapped there, else at the top. */
 interface Note {
@@ -50,6 +84,10 @@ export default function PlayerOverlay() {
   const [lastTab, setLastTab] = useState<Tab>('audio');
   const [note, setNote] = useState<Note | null>(null);
   const [scrubbing, setScrubbing] = useState(false);
+  const compact = useMedia(COMPACT);
+  const phone = useMedia(PHONE);
+  const upright = useMedia(UPRIGHT);
+  const sideways = useMedia(SIDEWAYS);
   const rootRef = useRef<HTMLDivElement>(null);
   const hideTimer = useRef<number>();
   const clickTimer = useRef<number>();
@@ -70,6 +108,20 @@ export default function PlayerOverlay() {
     return window.marquee.overlay.onState(setS);
   }, []);
 
+  // The picture first, then the title, then the bar.
+  const here = !!s;
+  const settling = !!s?.settling;
+  const openedAt = useRef(0);
+  useLayoutEffect(() => {
+    if (!here) return;
+    openedAt.current = performance.now();
+    enter(rootRef.current?.querySelector('.ov-head'), stateRef.current?.glass ? 'none' : '0 -8px', HEAD_MS); // mpv's glass can't follow
+  }, [here]);
+  useLayoutEffect(() => {
+    if (!here || settling) return;
+    enter(rootRef.current?.querySelector('.ov-dock'), stateRef.current?.glass ? 'none' : '0 12px', Math.max(0, openedAt.current + HEAD_MS + 60 - performance.now()));
+  }, [here, settling]);
+
   useGlassSync(rootRef, !!s && (!!s.glass || NATIVE_GLASS));
 
   const poke = useCallback(() => {
@@ -77,7 +129,7 @@ export default function PlayerOverlay() {
     window.clearTimeout(hideTimer.current);
     const hide = () => {
       // Not from under a pointer resting on them, or while the keyboard is on them.
-      const inUse = `${mouse.current ? '.bar:hover, .sheet:hover, .ov-close:hover, .ov-prompt:hover, ' : ''}.ov-dock :focus-visible`;
+      const inUse = `${mouse.current ? '.g:hover, ' : ''}:is(.ov-head, .ov-dock) :focus-visible`;
       if (rootRef.current?.querySelector(inUse)) hideTimer.current = window.setTimeout(hide, HIDE_AFTER);
       else setActive(false);
     };
@@ -87,6 +139,11 @@ export default function PlayerOverlay() {
     poke();
     return () => window.clearTimeout(hideTimer.current);
   }, [poke]);
+
+  // Every way into full screen and out of it goes through here (turn.ts).
+  const seen = useRef(false);
+  const [turning, turn] = useTurn(!!s?.fullscreen, useCallback(() => cmd({ type: 'fullscreen' }), []), poke);
+  const fullScreen = useCallback(() => turn(seen.current), [turn]);
 
   const wheelAcc = useRef(0);
   const pinchAcc = useRef({ by: 0, at: 0 });
@@ -107,6 +164,7 @@ export default function PlayerOverlay() {
   const seekBy = useCallback(
     (by: number, side?: Note['side']) => {
       cmd({ type: 'seek-rel', by });
+      act(rootRef.current?.querySelector(by < 0 ? '.back10' : '.forward10'), { rotate: by < 0 ? '-50deg' : '50deg' }, '.turns');
       const k = seeks.current;
       const now = Date.now();
       k.total = now - k.at < ADD_UP_MS && Math.sign(k.total) === Math.sign(by) ? k.total + by : by;
@@ -156,7 +214,7 @@ export default function PlayerOverlay() {
           cmd({ type: 'toggle-mute' });
           return flash(st?.muted ? 'Sound on' : 'Muted');
         case 'fullscreen':
-          return cmd({ type: 'fullscreen' });
+          return fullScreen();
         case 'audio-next':
           return cmd({ type: 'cycle', prop: 'audio' });
         case 'sub-next':
@@ -178,7 +236,7 @@ export default function PlayerOverlay() {
           return cmd({ type: 'stop' });
       }
     },
-    [flash, seekBy],
+    [flash, seekBy, fullScreen],
   );
 
   /** Handles a key combo (electron/keys.ts). Returns whether it's one of the player's. `held`: it comes from a key that's still down. */
@@ -190,7 +248,7 @@ export default function PlayerOverlay() {
       if (combo === 'MediaPlayPause') return (cmd({ type: 'toggle-pause', mediaKey: true }), true);
       if (combo === 'Escape') {
         if (panelRef.current) setPanel(null);
-        else if (stateRef.current?.fullscreen) cmd({ type: 'fullscreen' });
+        else if (stateRef.current?.fullscreen) fullScreen();
         else cmd({ type: 'stop' });
         return true;
       }
@@ -198,7 +256,7 @@ export default function PlayerOverlay() {
       run(action);
       return true;
     },
-    [poke, run],
+    [poke, run, fullScreen],
   );
 
   useEffect(() => {
@@ -207,6 +265,8 @@ export default function PlayerOverlay() {
       const el = e.target as HTMLElement | null;
       if (el?.tagName === 'INPUT' && (el as HTMLInputElement).type !== 'range' && (el as HTMLInputElement).type !== 'checkbox') return;
       const combo = comboOf(e);
+      // On a button the keyboard went to, these press it.
+      if ((combo === 'Enter' || combo === 'Space') && el?.matches('button:focus-visible')) return poke();
       if (combo && handleKey(combo, e.repeat)) e.preventDefault();
     };
     window.addEventListener('keydown', onKey);
@@ -215,17 +275,24 @@ export default function PlayerOverlay() {
       window.removeEventListener('keydown', onKey);
       off();
     };
-  }, [handleKey]);
+  }, [handleKey, poke]);
 
   // Controls stay up while paused, loading, scrubbing or with the settings sheet open.
   const visible = !!s && (active || s.paused || s.loading || scrubbing || panel !== null);
+  seen.current = visible;
 
   // Mac app: the window's buttons come and go with the controls, and come back when the player closes.
   useEffect(() => {
-    if (!IS_MAC_APP) return;
-    window.marquee.overlay.windowButtons(visible);
-  }, [visible]);
+    if (IS_MAC_APP && here) window.marquee.overlay.windowButtons(visible && !turning);
+  }, [here, visible, turning]);
   useEffect(() => () => void (IS_MAC_APP && window.marquee.overlay.windowButtons(true)), []);
+
+  // The shade behind the title reaches the window's edge, so there it's in the page under this window
+  // (.wp-top in web.css), which has the window's own corners.
+  const shade = visible && !turning;
+  useEffect(() => {
+    if (NATIVE_GLASS && here) cmd({ type: 'shade', on: shade });
+  }, [here, shade]);
 
   // Mac controls window: on the top strip, clicks go through to the main window, for its buttons and
   // to drag it (electron/macControls.ts). The pointer's moves still arrive, so leaving the strip ends it.
@@ -267,37 +334,56 @@ export default function PlayerOverlay() {
     };
   }, [scrubbing]);
 
-  // Lift subtitles above the control bar while it's showing (like Infuse), back down when it hides.
-  const asking = panel ? undefined : s?.prompt?.kind;
-  useEffect(() => {
-    const apply = () => {
-      const bar = rootRef.current?.querySelector<HTMLElement>('.bar');
-      const dock = bar?.parentElement;
-      // Where the bar rests, whatever its entrance is doing to it now.
-      let top = bar && dock ? dock.offsetTop + bar.offsetTop : 0;
-      // The skip button and the Up Next card sit right above the bar. Where one reaches in to where
-      // the lines are (a phone, a small window), they go above it.
-      const ask = asking && rootRef.current?.querySelector<HTMLElement>('.ov-prompt:not(.leaving)');
-      if (ask && ask.offsetLeft < window.innerWidth * 0.78) top = Math.min(top, ask.offsetTop);
-      const pct = visible && bar ? ((window.innerHeight - top + 12) / window.innerHeight) * 100 : 0;
-      cmd({ type: 'sub-lift', pct: Math.round(pct * 10) / 10 });
-    };
-    // Down again only once the bar has almost faded, or they'd fall through it.
-    const wait = visible ? undefined : window.setTimeout(apply, LOWER_AFTER_MS);
-    if (visible) apply();
-    window.addEventListener('resize', apply);
-    return () => {
-      clearTimeout(wait);
-      window.removeEventListener('resize', apply);
-    };
-  }, [visible, asking]);
-
   const fill = !!s && s.props.panscan > 0;
   const setFill = (on: boolean) => {
     if (on === fill) return;
     cmd({ type: 'set', prop: 'panscan', value: on ? 1 : 0 });
     flash(on ? 'Fill screen' : 'Fit to screen');
   };
+
+  // Lift subtitles above the control bar while it's showing (like Infuse), back down when it hides. Those at the
+  // top of the picture go under the title.
+  const asking = panel ? undefined : s?.prompt?.kind;
+  // The sheet stands on the bar, so they go above that. On a device held upright the picture moves up out of its
+  // way, with its lines (web.css), unless it fills the screen. On a phone's side it's beside them, without the bar.
+  const overSheet = !!panel && !sideways && (!upright || fill);
+  const alone = !!panel && sideways;
+  const [tall, setTall] = useState(0);
+  const sheetTall = useRef(0);
+  const onTall = useCallback((px: number) => setTall((sheetTall.current = px)), []);
+  const stoodOn = useRef({ sheet: false, offer: false });
+  useEffect(() => {
+    const apply = () => {
+      const bar = rootRef.current?.querySelector<HTMLElement>(overSheet ? '.sheet:not(.leaving)' : '.bar');
+      // Where it rests, whatever its entrance is doing to it now. The sheet stands on its foot, and is on its way
+      // to being this tall.
+      let { top } = bar ? restsAt(bar) : { top: 0 };
+      if (bar && overSheet) top += bar.offsetHeight - sheetTall.current;
+      rootRef.current?.style.setProperty('--under', `${overSheet ? window.innerHeight - top : 0}px`);
+      // The skip button and the Up Next card sit right above the bar. Where one reaches in to where
+      // the lines are (a phone, a small window), they go above it.
+      const ask = asking && rootRef.current?.querySelector<HTMLElement>('.ov-prompt:not(.leaving)');
+      if (ask && restsAt(ask).left < window.innerWidth * 0.78) top = Math.min(top, restsAt(ask).top);
+      const head = rootRef.current?.querySelector<HTMLElement>('.ov-head');
+      const of = (px: number) => Math.round((px / window.innerHeight) * 1000) / 10;
+      cmd({
+        type: 'sub-lift',
+        pct: visible && bar && !alone ? of(window.innerHeight - top + 12) : 0,
+        top: visible && head ? of(restsAt(head).top + head.offsetHeight + 8) : 0,
+      });
+    };
+    // Down again only once the bar, the sheet or the offer has almost faded, or they'd fall through it.
+    const { sheet, offer } = stoodOn.current;
+    const after = !visible ? LOWER_AFTER_MS : !overSheet && (sheet || (offer && !asking)) ? LOWER_TO_BAR_AFTER_MS : 0;
+    stoodOn.current = { sheet: overSheet, offer: !!asking };
+    const wait = after ? window.setTimeout(apply, after) : undefined;
+    if (!after) apply();
+    window.addEventListener('resize', apply);
+    return () => {
+      clearTimeout(wait);
+      window.removeEventListener('resize', apply);
+    };
+  }, [visible, asking, compact, overSheet, alone, tall]);
   const touch = usePictureTouch({
     visible,
     duration: s?.duration ?? 0,
@@ -310,14 +396,35 @@ export default function PlayerOverlay() {
     },
     closeSheet: () => setPanel(null),
     seek: (side) => seekBy(side === 'left' ? -10 : 10, side),
-    fullscreen: () => cmd({ type: 'fullscreen' }),
+    fullscreen: fullScreen,
     fill: setFill,
   });
 
   if (!s) return null;
   const hasChapters = s.chapters.length > 1;
   const vol = s.muted ? 0 : Math.min(100, s.volume);
-  const volIcon = vol === 0 ? I.speakerMute : vol < 34 ? I.speaker0 : vol < 67 ? I.speaker1 : I.speaker2;
+
+  const options = (
+    <button className={`ib gear ${panel && panel !== 'subtitles' ? 'on' : ''}`} onClick={() => openPanel(panel && panel !== 'subtitles' ? null : lastTab)} title="Audio & Video" aria-expanded={!!panel && panel !== 'subtitles'}>
+      <GearIcon size={ICON} />
+    </button>
+  );
+  const subtitles = (
+    <button className={`ib ${panel === 'subtitles' ? 'on' : ''}`} onClick={() => openPanel(panel === 'subtitles' ? null : 'subtitles')} title="Subtitles" aria-expanded={panel === 'subtitles'}>
+      <SubtitlesIcon size={ICON} />
+    </button>
+  );
+  /** What's about the screen: the picture to its edges, and all of it. */
+  const screen = (
+    <>
+      <button className="ib" onClick={() => setFill(!fill)} title={fill ? 'Fit to Screen' : 'Fill Screen'} aria-pressed={fill}>
+        <Swap on={fill} a={<FillIcon size={ICON} />} b={<FitIcon size={ICON} />} />
+      </button>
+      <button className="ib" onClick={fullScreen} title={tip(s.fullscreen ? 'Exit Full Screen' : 'Full Screen', 'fullscreen')} aria-pressed={s.fullscreen}>
+        <Swap on={s.fullscreen} a={<FullscreenIcon size={ICON} />} b={<ExitFullscreenIcon size={ICON} />} />
+      </button>
+    </>
+  );
 
   return (
     <div
@@ -326,8 +433,14 @@ export default function PlayerOverlay() {
         'ov',
         visible ? 'show' : 'idle',
         s.opening && 'opening',
+        compact && 'compact',
+        phone && 'phone',
+        upright && 'upright',
+        panel && 'sheeted',
+        turning && 'turning',
+        turning === 'gone' && 'gone',
+        settling && 'settling',
         s.glass && 'glass-on',
-        s.glass && s.tracks.some((t) => t.type === 'sub' && t.selected) && 'subs-on',
         IS_MAC_APP && 'mac',
         NATIVE_GLASS && 'native-glass',
         IS_MAC_APP && !s.fullscreen && 'mac-buttons',
@@ -370,7 +483,7 @@ export default function PlayerOverlay() {
           // A slow double click: its first half had already counted as a click of its own.
           if (clickToggled.current) cmd({ type: 'toggle-pause' });
           clickToggled.current = false;
-          cmd({ type: 'fullscreen' });
+          fullScreen();
         }}
         onWheel={(e) => {
           // Two fingers spread or closed on a trackpad. In a browser that zooms the page.
@@ -397,123 +510,157 @@ export default function PlayerOverlay() {
         }}
       />
 
-      <div className="ov-top" />
+      {!NATIVE_GLASS && <div className="ov-top" />}
       {NATIVE_GLASS && !s.fullscreen && <div className="ov-drag" />}
-      <button className="g ov-close" data-glass onClick={() => cmd({ type: 'stop' })} title="Close (Esc)">
-        <Ico svg={I.dismiss} size={14} />
-        <span>Close</span>
-      </button>
-
-      {s.title && (
-        <div className="ov-info">
-          <div className="ov-title">{s.title}</div>
+      <div className="ov-head">
+        <button className="g ov-close" data-glass onClick={() => cmd({ type: 'stop' })} title="Close (Esc)" aria-label="Close">
+          <CloseIcon size={ICON} />
+        </button>
+        <div className="ov-names">
+          {s.title && <div className="ov-title">{s.title}</div>}
           {s.subtitle && <div className="ov-sub">{s.subtitle}</div>}
         </div>
-      )}
+        {compact && (
+          <div className="g ov-screen" data-glass>
+            {screen}
+          </div>
+        )}
+      </div>
 
       {wait.shown && (
         <div className={`ov-wait ${wait.leaving ? 'leaving' : ''}`} role="status" aria-label={wait.shown.status || 'Loading'}>
-          <div className="ov-spinner" />
+          <div className="spinner" />
           {wait.shown.status && <div className="ov-status">{wait.shown.status}</div>}
         </div>
       )}
 
-      {prompt.shown && (
-        <div className={`ov-prompt ${prompt.leaving ? 'leaving' : ''}`}>
-          {prompt.shown.kind === 'skip' ? (
-            <button className="g prompt" data-glass onClick={() => cmd({ type: 'skip' })}>
-              {prompt.shown.label}
-            </button>
-          ) : (
-            <UpNext next={prompt.shown} left={left.current} />
-          )}
-        </div>
-      )}
-
-      <div className="ov-dock">
-        {sheet.shown && <SettingsPanel s={s} tab={sheet.shown} setTab={openPanel} onClose={() => setPanel(null)} leaving={sheet.leaving} />}
-        <div className="g bar" data-glass>
-          <div className="bar-row">
-            <div className="bar-side left">
-              <button className="ib" onClick={() => cmd({ type: 'toggle-mute' })} title={tip('Mute', 'mute')} aria-pressed={s.muted}>
-                <Ico svg={volIcon} />
+      <div className="ov-frame">
+        {prompt.shown && (
+          <div className={`ov-prompt ${prompt.leaving ? 'leaving' : ''}`}>
+            {prompt.shown.kind === 'skip' ? (
+              <button className="g prompt" data-glass onClick={() => cmd({ type: 'skip' })}>
+                {prompt.shown.label}
               </button>
-              <Slider className="vol" label="Volume" valueText={(v) => `${Math.round(v)}%`} value={vol} min={0} max={100} onChange={(v) => cmd({ type: 'volume', value: v })} />
-            </div>
-            <div className="bar-center">
-              <button className="ib" onClick={() => cmd({ type: 'chapter', by: -1 })} title={hasChapters ? 'Previous chapter' : 'Restart'}>
-                <Ico svg={I.previous} />
-              </button>
-              <button className="ib" onClick={() => seekBy(-10)} title={tip('Back 10 s', 'back')}>
-                <Ico svg={I.back10} size={22} />
-              </button>
-              <button className="ib lg" onClick={() => cmd({ type: 'toggle-pause' })} title={tip(s.paused ? 'Play' : 'Pause', 'play-pause')}>
-                <Swap on={s.paused} a={I.pause} b={I.play} size={28} />
-              </button>
-              <button className="ib" onClick={() => seekBy(10)} title={tip('Forward 10 s', 'forward')}>
-                <Ico svg={I.forward10} size={22} />
-              </button>
-              <button
-                className="ib"
-                disabled={!s.hasNext && !hasChapters}
-                onClick={() => (s.hasNext ? cmd({ type: 'next' }) : cmd({ type: 'chapter', by: 1 }))}
-                title={s.hasNext ? tip('Next episode', 'next') : 'Next chapter'}
-              >
-                <Ico svg={I.next} />
-              </button>
-            </div>
-            <div className="bar-side right">
-              <button className={`ib ${panel && panel !== 'subtitles' ? 'on' : ''}`} onClick={() => openPanel(panel && panel !== 'subtitles' ? null : lastTab)} title="Audio & video" aria-expanded={!!panel && panel !== 'subtitles'}>
-                <Ico svg={I.settings} />
-              </button>
-              <button className={`ib ${panel === 'subtitles' ? 'on' : ''}`} onClick={() => openPanel(panel === 'subtitles' ? null : 'subtitles')} title="Subtitles" aria-expanded={panel === 'subtitles'}>
-                <Ico svg={I.subtitles} />
-              </button>
-              <button
-                className={`ib ${fill ? 'on' : ''}`}
-                onClick={() => setFill(!fill)}
-                title="Fill screen"
-                aria-pressed={fill}
-              >
-                <Swap on={fill} a={I.scaleFit} b={I.scaleFill} />
-              </button>
-              <button className="ib" onClick={() => cmd({ type: 'fullscreen' })} title={tip('Fullscreen', 'fullscreen')} aria-pressed={s.fullscreen}>
-                <Swap on={s.fullscreen} a={I.fullscreen} b={I.exitFullscreen} />
-              </button>
-            </div>
+            ) : (
+              <UpNext next={prompt.shown} left={left.current} />
+            )}
           </div>
-          <Timeline s={s} visible={visible} onScrub={setScrubbing} scrub={scrub} />
+        )}
+        {sheet.shown && <SettingsPanel s={s} tab={sheet.shown} setTab={openPanel} onClose={() => setPanel(null)} onTall={onTall} leaving={sheet.leaving} />}
+        <div className="ov-dock">
+          <div className="g bar" data-glass>
+            <div className="bar-row">
+              <div className="bar-side left">
+                {compact ? (
+                  options
+                ) : (
+                  <>
+                    <button className="ib" onClick={() => cmd({ type: 'toggle-mute' })} title={tip(s.muted ? 'Unmute' : 'Mute', 'mute')} aria-pressed={s.muted}>
+                      <SpeakerIcon size={ICON} level={vol === 0 ? 0 : vol < 34 ? 1 : vol < 67 ? 2 : 3} />
+                    </button>
+                    <Slider className="vol" label="Volume" valueText={(v) => `${Math.round(v)}%`} value={vol} min={0} max={100} onChange={(v) => cmd({ type: 'volume', value: v })} />
+                  </>
+                )}
+              </div>
+              <div className="bar-center">
+                <button
+                  className="ib"
+                  onClick={(e) => {
+                    act(e.currentTarget, { translate: '-4px 0' });
+                    cmd({ type: 'chapter', by: -1 });
+                  }}
+                  title={hasChapters ? 'Previous Chapter' : 'Restart'}
+                >
+                  <PreviousIcon size={ICON} />
+                </button>
+                <button className="ib back10" onClick={() => seekBy(-10)} title={tip('Back 10 s', 'back')}>
+                  <Back10Icon size={24} />
+                </button>
+                <button className="ib lg" onClick={() => cmd({ type: 'toggle-pause' })} title={tip(s.paused ? 'Play' : 'Pause', 'play-pause')}>
+                  <Swap on={s.paused} a={<PauseIcon size={30} />} b={<PlayIcon size={30} />} />
+                </button>
+                <button className="ib forward10" onClick={() => seekBy(10)} title={tip('Forward 10 s', 'forward')}>
+                  <Forward10Icon size={24} />
+                </button>
+                <button
+                  className="ib"
+                  disabled={!s.hasNext && !hasChapters}
+                  onClick={(e) => {
+                    act(e.currentTarget, { translate: '4px 0' });
+                    cmd(s.hasNext ? { type: 'next' } : { type: 'chapter', by: 1 });
+                  }}
+                  title={s.hasNext ? tip('Next Episode', 'next') : 'Next Chapter'}
+                >
+                  <NextIcon size={ICON} />
+                </button>
+              </div>
+              <div className="bar-side right">
+                {compact ? (
+                  subtitles
+                ) : (
+                  <>
+                    {options}
+                    {subtitles}
+                    {screen}
+                  </>
+                )}
+              </div>
+            </div>
+            <Timeline s={s} visible={visible} onScrub={setScrubbing} scrub={scrub} />
+          </div>
         </div>
       </div>
 
       {s.stats && (
-        <div className="g solid ov-stats" role="status" aria-label="Playback stats">
-          {s.stats.map((line) => (
-            <div key={line}>{line}</div>
-          ))}
-        </div>
+        <dl className="g solid ov-stats" aria-label="Statistics">
+          {s.stats.map((line) => {
+            const [, name, value] = /^(.+?): (.*)$/.exec(line) ?? ['', '', line];
+            return (
+              <Fragment key={name}>
+                <dt>{name}</dt>
+                <dd>{value}</dd>
+              </Fragment>
+            );
+          })}
+        </dl>
       )}
 
       {osd.shown && (
         <div key={osd.shown.side ?? 'top'} className={`g solid ov-osd ${osd.shown.side ?? ''} ${osd.leaving ? 'leaving' : ''}`} role="status">
-          {osd.shown.side && <Ico svg={osd.shown.side === 'left' ? I.back10 : I.forward10} size={26} />}
-          <span key={osd.shown.id}>{osd.shown.text}</span>
+          {osd.shown.side && (
+            // A new one for every tap, so it turns each time.
+            <span key={osd.shown.id} className="osd-icon" style={{ '--turn': osd.shown.side === 'left' ? '-50deg' : '50deg' } as CSSProperties}>
+              {osd.shown.side === 'left' ? <Back10Icon size={28} /> : <Forward10Icon size={28} />}
+            </span>
+          )}
+          <span>{osd.shown.text}</span>
         </div>
       )}
     </div>
   );
 }
 
-/** The next episode: play it now, or stay with this one. Counts down when it's going to play by itself. */
+/** The next episode: play it now, or stay with this one. A ring around Play fills up until it goes by itself. */
 function UpNext({ next, left }: { next: Extract<OverlayState['prompt'], { kind: 'next' }>; left: number }) {
-  // How long was left when the card appeared: the line under it runs from there to the end.
+  // How long was left when the card appeared: the ring runs from there to the end.
   const from = useRef(left);
   if (left > from.current) from.current = left;
   const f = from.current > 0 ? Math.min(1, Math.max(0, 1 - left / from.current)) : 1;
   return (
     <div className="g upnext" data-glass>
       <button className="upnext-play" onClick={() => cmd({ type: 'next' })} title="Play the next episode">
-        {next.image && <img src={next.image} alt="" />}
+        <span className="upnext-art">
+          {next.image && <img src={next.image} alt="" />}
+          <span className="upnext-go">
+            {next.auto && (
+              <svg viewBox="0 0 40 40" aria-hidden="true">
+                <circle cx="20" cy="20" r="18.5" pathLength={1} />
+                <circle cx="20" cy="20" r="18.5" pathLength={1} style={{ strokeDashoffset: 1 - f }} />
+              </svg>
+            )}
+            <PlayIcon size={18} />
+          </span>
+        </span>
         <span className="upnext-text">
           <span className="upnext-label">
             Up Next
@@ -523,10 +670,9 @@ function UpNext({ next, left }: { next: Extract<OverlayState['prompt'], { kind: 
           <span className="upnext-code">{next.code}</span>
         </span>
       </button>
-      <button className="ib sm" onClick={() => cmd({ type: 'stay' })} title="Cancel Up Next">
-        <Ico svg={I.dismiss} size={14} />
+      <button className="ib" onClick={() => cmd({ type: 'stay' })} title="Cancel Up Next">
+        <CloseIcon size={18} />
       </button>
-      {next.auto && <span className="upnext-line" style={{ '--f': f } as CSSProperties} />}
     </div>
   );
 }

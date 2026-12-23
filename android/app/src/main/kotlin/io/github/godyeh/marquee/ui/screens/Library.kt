@@ -4,22 +4,19 @@ import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
+import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
-import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.grid.GridCells
 import androidx.compose.foundation.lazy.grid.GridItemSpan
 import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
 import androidx.compose.foundation.lazy.grid.rememberLazyGridState
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.Stable
@@ -56,11 +53,12 @@ import io.github.godyeh.marquee.ui.ScreenStore
 import io.github.godyeh.marquee.ui.arriving
 import io.github.godyeh.marquee.ui.components.EmptyState
 import io.github.godyeh.marquee.ui.components.ErrorBox
+import io.github.godyeh.marquee.ui.components.FailedPage
 import io.github.godyeh.marquee.ui.components.ItemCard
 import io.github.godyeh.marquee.ui.components.Letters
 import io.github.godyeh.marquee.ui.components.MqButton
 import io.github.godyeh.marquee.ui.components.MqChip
-import io.github.godyeh.marquee.ui.components.MqSelect
+import io.github.godyeh.marquee.ui.components.MqPicker
 import io.github.godyeh.marquee.ui.components.SkeletonCard
 import io.github.godyeh.marquee.ui.components.SkeletonGrid
 import io.github.godyeh.marquee.ui.components.gridColumns
@@ -68,6 +66,7 @@ import io.github.godyeh.marquee.ui.components.gridGap
 import io.github.godyeh.marquee.ui.components.gridRowGap
 import io.github.godyeh.marquee.ui.rememberLoad
 import io.github.godyeh.marquee.ui.rememberSwap
+import io.github.godyeh.marquee.ui.swaps
 import io.github.godyeh.marquee.ui.theme.LocalMqLayout
 import io.github.godyeh.marquee.ui.theme.MqMotion
 import io.github.godyeh.marquee.ui.theme.MqSpace
@@ -271,10 +270,14 @@ fun LibraryScreen(id: String, title: String, collectionType: String?) {
     // Another list starts from the top, from the very frame it shows in.
     val shown = list?.filters
     val first = remember { arrayOf(shown) }
-    remember(shown) {
-        if (first[0] != null && first[0] != shown) grid.requestScrollToItem(0)
+    val nth = remember { intArrayOf(0) }
+    val which = remember(shown) {
+        if (first[0] != null && first[0] != shown) {
+            grid.requestScrollToItem(0)
+            nth[0]++
+        }
         first[0] = shown
-        shown
+        nth[0]
     }
     val dim by animateFloatAsState(if (model.stale) 0.4f else 1f, MqMotion.fading(MqMotion.base), label = "waits")
     val come = rememberSwap(shown)
@@ -301,7 +304,7 @@ fun LibraryScreen(id: String, title: String, collectionType: String?) {
             LazyVerticalGrid(
                 columns = GridCells.Fixed(cols),
                 state = grid,
-                contentPadding = PaddingValues(start = layout.pad, end = layout.pad, top = headerTop() + pageTop(), bottom = bottomInset() + MqSpace.sp12),
+                contentPadding = gridPadding(),
                 horizontalArrangement = Arrangement.spacedBy(gap),
                 modifier = Modifier.fillMaxSize(),
             ) {
@@ -314,20 +317,19 @@ fun LibraryScreen(id: String, title: String, collectionType: String?) {
                     val filters = @Composable {
                         LibraryFilters(if (genres.loading) genres.data else genres.data.orEmpty(), genre, { genre = it }, sort, { sort = it }, unwatched, { unwatched = !unwatched }, { shuffles++ })
                     }
-                    if (layout.compact) Column { PageTitle(title, sub ?: "", padded = false); filters() }
-                    else PageTitle(title, sub ?: "", padded = false, action = filters)
+                    PageTitle(title, sub ?: "", padded = false, action = filters)
                 }
                 if (list == null) {
                     item(span = whole, key = "waiting") {
                         val e = model.error
-                        if (e != null) ErrorBox("Couldn’t load this library.", e, model::again) else SkeletonGrid()
+                        if (e != null) FailedPage("Couldn’t load this library", e, model::again) else SkeletonGrid()
                     }
                 } else {
                     // Places, not titles, are what's counted: a title the server moved between two pages is
                     // then only seen twice.
-                    items(total, key = { "at-$it" }, contentType = { CARD }) { i ->
+                    items(total, key = { "$which at $it" }, contentType = { CARD }) { i ->
                         val it = list[i]
-                        val m = Modifier.fillMaxWidth().arriving(come).graphicsLayer { alpha = dim }.padding(bottom = gridRowGap())
+                        val m = Modifier.swaps(this).fillMaxWidth().arriving(come, rise = 8.dp).graphicsLayer { alpha = dim }.padding(bottom = gridRowGap())
                         if (it != null) ItemCard(it, m) else SkeletonCard(m)
                     }
                     if (total == 0 && !model.stale) {
@@ -348,7 +350,7 @@ fun LibraryScreen(id: String, title: String, collectionType: String?) {
         // A part that fails says so where you are, and is asked for again from there.
         val e = model.error
         if (list != null && e != null) {
-            Box(Modifier.align(Alignment.BottomCenter).padding(horizontal = layout.pad).padding(bottom = bottomInset())) { ErrorBox("Couldn’t load more.", e, model::again, floating = true) }
+            Box(Modifier.align(Alignment.BottomCenter).padding(horizontal = layout.pad).padding(bottom = bottomInset())) { ErrorBox("Couldn’t load more", e, model::again, floating = true) }
         }
         AnimatedVisibility(
             byTitle && !model.stale,
@@ -369,36 +371,24 @@ fun LibraryScreen(id: String, title: String, collectionType: String?) {
 
 private const val CARD = "card"
 
-/** Genre, order and Unwatched. On a phone they share the width. */
+/** Genre, order and Unwatched, on one line. On a phone it goes on past the edge when they don't all fit. */
 @Composable
 private fun LibraryFilters(
     /** Null while they're on their way: the place is kept. */
     genres: List<String>?, genre: String, onGenre: (String) -> Unit,
     sort: Int, onSort: (Int) -> Unit, unwatched: Boolean, onUnwatched: () -> Unit, onShuffle: () -> Unit,
 ) {
-    val compact = LocalMqLayout.current.compact
-    val shuffle = @Composable { if (SORTS[sort].sortBy == "Random") MqButton("Shuffle Again", onShuffle, icon = R.drawable.ic_shuffle) }
-    val choices = @Composable { m: Modifier ->
+    val layout = LocalMqLayout.current
+    Row(
+        if (layout.compact) Modifier.pastMargins(layout.pad).horizontalScroll(rememberScrollState()).padding(horizontal = layout.pad) else Modifier,
+        verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(MqSpace.sp2),
+    ) {
+        if (SORTS[sort].sortBy == "Random") MqButton("Shuffle Again", onShuffle, small = true, icon = R.drawable.ic_shuffle)
         if (genres == null || genres.isNotEmpty()) {
             val all = genres.orEmpty()
-            MqSelect("Genre", listOf("All Genres") + all, (all.indexOf(genre) + 1).coerceAtLeast(0), { onGenre(if (it == 0) "" else all[it - 1]) }, m)
+            MqPicker("Genre", listOf("All Genres") + all, (all.indexOf(genre) + 1).coerceAtLeast(0), { onGenre(if (it == 0) "" else all[it - 1]) })
         }
-        MqSelect("Sort by", SORTS.map { it.label }, sort, onSort, m)
-    }
-    if (compact) {
-        // The two lists share the width; what's switched on and off goes below them.
-        Column(Modifier.padding(bottom = MqSpace.sp5), verticalArrangement = Arrangement.spacedBy(MqSpace.sp2)) {
-            Row(horizontalArrangement = Arrangement.spacedBy(MqSpace.sp2)) { choices(Modifier.weight(1f)) }
-            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(MqSpace.sp2)) {
-                MqChip("Unwatched", unwatched, onUnwatched)
-                shuffle()
-            }
-        }
-    } else {
-        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(MqSpace.sp3)) {
-            shuffle()
-            choices(Modifier.width(180.dp))
-            MqChip("Unwatched", unwatched, onUnwatched)
-        }
+        MqPicker("Sort By", SORTS.map { it.label }, sort, onSort, icon = R.drawable.ic_sort)
+        MqChip("Unwatched", unwatched, onUnwatched)
     }
 }

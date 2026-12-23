@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from 'react';
-import type { Item } from '../api/jellyfin';
-import { useApp, useRefreshWhenShown, useTitle } from '../ctx';
+import { progressPct, type Item } from '../api/jellyfin';
+import { useApp, useAsync, useRefreshWhenShown, useTitle } from '../ctx';
 import ErrorBox from '../components/ErrorBox';
 import Row from '../components/Row';
 import { SkeletonRow } from '../components/Skeleton';
@@ -132,33 +132,31 @@ export default function Search() {
           </button>
         )}
       </div>
-      {failed && <ErrorBox title="Search didn’t work." detail={failed} onRetry={() => setAttempt((a) => a + 1)} />}
-      {!enough(q) &&
-        (recent.length ? (
-          <section className="recent">
-            <div className="row-head">
-              <h2>Recent Searches</h2>
-              <button
-                className="btn link small"
-                onClick={() => {
-                  clearSearches();
-                  setRecent([]);
-                }}
-              >
-                Clear
+      {failed && <ErrorBox whole title="Search didn’t work" detail={failed} onRetry={() => setAttempt((a) => a + 1)} />}
+      {!enough(q) && recent.length > 0 && (
+        <section className="recent">
+          <div className="row-head">
+            <h2>Recent Searches</h2>
+            <button
+              className="btn link"
+              onClick={() => {
+                clearSearches();
+                setRecent([]);
+              }}
+            >
+              Clear
+            </button>
+          </div>
+          <div className="chips">
+            {recent.map((r) => (
+              <button key={r} className="chip" onClick={() => setTerm(r)}>
+                <ClockIcon size={16} /> {r}
               </button>
-            </div>
-            <div className="chips">
-              {recent.map((r) => (
-                <button key={r} className="chip" onClick={() => setTerm(r)}>
-                  <ClockIcon size={16} /> {r}
-                </button>
-              ))}
-            </div>
-          </section>
-        ) : (
-          <Empty icon={<SearchIcon size={28} />} title="Search your library" text="Find movies, shows, episodes and people." />
-        ))}
+            ))}
+          </div>
+        </section>
+      )}
+      <Ideas shown={!enough(q)} />
       {searching && !found && <SkeletonRow />}
       {found && found.items.length === 0 && (
         <Empty icon={<SearchIcon size={28} />} title="No results" text={`Nothing matches “${found.q}”. Check the spelling, or try fewer words.`} />
@@ -177,4 +175,28 @@ export default function Search() {
       )}
     </div>
   );
+}
+
+/** Before anything is typed: some movies and shows not started yet, for when there's nothing in mind. The same ones until the page is opened anew. */
+function Ideas({ shown }: { shown: boolean }) {
+  return (
+    <>
+      <IdeaRow shown={shown} title="Unwatched Movies" type="Movie" />
+      <IdeaRow shown={shown} title="Unwatched Shows" type="Series" />
+    </>
+  );
+}
+
+function IdeaRow({ shown, title, type }: { shown: boolean; title: string; type: 'Movie' | 'Series' }) {
+  const { jf } = useApp();
+  const ideas = useAsync(
+    () =>
+      jf
+        .items({ recursive: true, includeItemTypes: type, sortBy: 'Random', limit: 20, imageTypes: 'Primary', isPlayed: false })
+        .then((r) => r.Items.filter((it) => !progressPct(it) && !it.UserData?.PlayedPercentage)),
+    [jf, type],
+  );
+  if (!shown || ideas.error) return null;
+  if (!ideas.data) return <SkeletonRow title={title} />;
+  return <Row title={title} items={ideas.data} />;
 }

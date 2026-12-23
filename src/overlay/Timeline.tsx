@@ -6,13 +6,16 @@
 //
 // When the server has made trickplay thumbnails, pointing at the bar or
 // dragging the knob shows a picture of that moment above the time.
-import { useEffect, useImperativeHandle, useRef, useState, type Ref } from 'react';
+import { useEffect, useImperativeHandle, useLayoutEffect, useRef, useState, type Ref } from 'react';
 import { chapterAt } from '../../electron/playerInfo';
 import type { OverlayState, TrickplayView } from '../../electron/types';
+import { reducedMotion } from '../motion';
 import { cmd, fmt } from './bits';
 
 /** Width of the scrubbing preview on screen, in CSS pixels. */
 const PREVIEW_W = 200;
+/** How long the bar takes to where a jump lands (10 s, a chapter). */
+const GLIDE_MS = 240;
 
 /** Which thumbnail shows time `t` (seconds): its sheet, and its column and row in that sheet. */
 export function thumbAt(tp: TrickplayView, t: number) {
@@ -73,6 +76,9 @@ export default function Timeline({ s, visible, onScrub, scrub }: { s: OverlaySta
     drag: null as number | null,
     hold: { until: 0, target: 0 },
     lastShown: -1,
+    /** Where the bar is, and where it set off from to a place it was sent to by a button or a key. */
+    at: s.position,
+    from: null as { at: number; since: number } | null,
   });
   const [hover, setHover] = useState<number | null>(null);
   const [drag, setDrag] = useState<number | null>(null);
@@ -96,6 +102,7 @@ export default function Timeline({ s, visible, onScrub, scrub }: { s: OverlaySta
     const drift = s.position - est;
     if (!L.running || !running || Math.abs(drift) > 0.75) {
       L.anchorPos = s.position; // pause/seek/stall: snap
+      if (Math.abs(drift) > 0.75 && !reducedMotion()) L.from = { at: L.at, since: now };
     } else {
       L.anchorPos = est + drift * 0.25; // small drift: ease toward the truth
     }
@@ -103,11 +110,18 @@ export default function Timeline({ s, visible, onScrub, scrub }: { s: OverlaySta
     L.running = running;
   }, [s.position, s.paused, s.buffering, s.loading, s.duration, s.props.speed]);
 
+  /** Whether something draws it every frame, and the next frame when nothing does. */
+  const loop = useRef(false);
+  const frame = useRef(0);
   const draw = () => {
     const L = live.current;
     const d = L.duration || 1;
-    const pos = L.drag != null ? L.drag * d : estimate(performance.now());
-    const frac = Math.min(1, pos / d);
+    const now = performance.now();
+    const pos = L.drag != null ? L.drag * d : estimate(now);
+    const way = L.from && L.drag == null ? (now - L.from.since) / GLIDE_MS : 1;
+    if (way >= 1) L.from = null;
+    L.at = L.from ? pos + (L.from.at - pos) * (1 - way) ** 3 : pos;
+    const frac = Math.min(1, L.at / d);
     if (fillRef.current) fillRef.current.style.transform = `scaleX(${frac})`;
     if (knobRef.current) knobRef.current.style.left = `${frac * 100}%`;
     const whole = Math.floor(pos);
@@ -116,19 +130,28 @@ export default function Timeline({ s, visible, onScrub, scrub }: { s: OverlaySta
       if (curRef.current) curRef.current.textContent = fmt(pos);
       if (remRef.current) remRef.current.textContent = `-${fmt(Math.max(0, d - pos))}`;
     }
+    // Paused, nothing else draws the rest of the way.
+    cancelAnimationFrame(frame.current);
+    if (L.from && !loop.current) frame.current = requestAnimationFrame(draw);
   };
+  useEffect(() => () => cancelAnimationFrame(frame.current), []);
 
   // Every frame while the video runs and the bar is showing; otherwise once per change.
   const running = !s.paused && !s.buffering && !s.loading;
   useEffect(() => {
     if (!visible || !running) return;
+    loop.current = true;
     let raf = requestAnimationFrame(function tick() {
       draw();
       raf = requestAnimationFrame(tick);
     });
-    return () => cancelAnimationFrame(raf);
+    return () => {
+      loop.current = false;
+      cancelAnimationFrame(raf);
+    };
   }, [visible, running]);
   useEffect(draw);
+  useLayoutEffect(draw, []); // in the first picture of it too
 
   const frac = (x: number) => {
     const r = trackRef.current!.getBoundingClientRect();
@@ -186,9 +209,8 @@ export default function Timeline({ s, visible, onScrub, scrub }: { s: OverlaySta
 
   return (
     <div className="tl">
-      <span className="tl-time" ref={curRef}>
-        {fmt(s.position)}
-      </span>
+      {/* Both times are written by `draw`, which knows about a drag. */}
+      <span className="tl-time" ref={curRef} />
       <div
         ref={trackRef}
         className={`tl-hit ${drag != null ? 'dragging' : ''}`}
@@ -257,9 +279,7 @@ export default function Timeline({ s, visible, onScrub, scrub }: { s: OverlaySta
           </div>
         )}
       </div>
-      <span className="tl-time right" ref={remRef}>
-        -{fmt(Math.max(0, s.duration - s.position))}
-      </span>
+      <span className="tl-time right" ref={remRef} />
     </div>
   );
 }

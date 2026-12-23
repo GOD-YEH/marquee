@@ -35,7 +35,7 @@ import type { LocalMedia, OverlayCommand, OverlayState, PictureMode, PictureMode
 import { codecName, fileLine, pictureModeLine, soundLine, streamTrack, trackNotice } from '../../electron/names';
 import {
   blankState as sharedBlankState, carryOn, chapterAt, chapterFrom, chaptersOf, followsOn, isHdr, previewOf, QUIET_MS, RECONNECTING, REPORT_MS, ReportQueue, RETRY_MS,
-  STALL_MS, Superseded, TICKS, titles, trickplayFor,
+  shapeOf, STALL_MS, Superseded, TICKS, titles, trickplayFor,
 } from '../../electron/playerInfo';
 import { audioChoice, pickAudio, pickSub, placeInFile, standIn, subChoice, trackAfter, type AudioChoice, type SubChoice, type TrackMemory } from '../../electron/tracks';
 import { parseAssText, parseVtt, type Cue } from './vtt';
@@ -127,7 +127,10 @@ export interface EngineOptions {
    */
   signsRequests?: boolean;
   deviceId: () => string;
+  /** Whether a video opens in full screen. */
   fullscreen: () => boolean;
+  /** Puts the app's window in full screen, or takes it out, and has setFullscreen called once it's there. Without it the page itself goes, as in a browser. */
+  setFullScreen?: (on: boolean) => void;
   prefs: () => Partial<PlayerProps>;
   savePref: (prop: PlayerProp, value: unknown) => void;
   trackMemory: (seriesId: string) => TrackMemory | undefined;
@@ -166,6 +169,10 @@ export class WebPlayer {
   ass: AssTrack | null = null;
   /** How far subtitles are lifted to clear the controls, in % of the player's height. */
   subLift = 0;
+  /** And how far from its top the ones up there are, to clear the title. */
+  subTop = 0;
+  /** Mac app: whether the shade behind the title shows (.wp-top). */
+  private shade = false;
 
   private state: OverlayState = blankState();
   private cur?: Current;
@@ -284,6 +291,7 @@ export class WebPlayer {
     this.video = video;
     this.canvas = canvas;
     this.stillCanvas = still;
+    host.toggleAttribute('data-shade', this.shade);
     this.wireVideo(video);
     this.applyPictureProps();
     for (const w of this.waiters.splice(0)) w(video);
@@ -393,7 +401,7 @@ export class WebPlayer {
   async play(req: PlayRequest): Promise<void> {
     const seq = ++this.playSeq;
     // A browser only allows fullscreen straight after a click, so ask before any waiting.
-    if (this.opts.fullscreen() && !document.fullscreenElement) this.enterFullscreenSoon();
+    if (this.opts.fullscreen() && !this.state.fullscreen && !document.fullscreenElement) this.enterFullscreenSoon();
     this.open(req);
     const s = req.session;
     // A downloaded title plays from this computer, with or without the server.
@@ -424,6 +432,9 @@ export class WebPlayer {
       local,
     };
     this.cur = c;
+    // The window takes the picture's shape while it opens, not once it plays with the controls already up.
+    const shape = shapeOf(guess);
+    if (shape) this.opts.videoSize?.(shape);
 
     const { title, subtitle } = titles(item);
     this.pushState({
@@ -1184,7 +1195,9 @@ export class WebPlayer {
     if (this.video) this.teardownStream(this.video);
     if (document.fullscreenElement) document.exitFullscreen().catch(() => undefined);
     this.clearMediaSession();
-    this.state = { ...blankState(), volume: this.state.volume, muted: this.state.muted };
+    const { volume, muted, fullscreen } = this.state;
+    // The app's window may stay there without a video.
+    this.state = { ...blankState(), volume, muted, fullscreen: !!this.opts.setFullScreen && fullscreen };
     this.setActive(false);
     this.keepAwake();
     if (was) this.opts.videoSize?.(null);
@@ -1217,12 +1230,17 @@ export class WebPlayer {
       case 'toggle-mute':
         return this.setVolume(this.state.volume, !this.state.muted);
       case 'sub-lift':
-        if (this.subLift === clamp(c.pct, 0, 60)) return;
-        this.subLift = clamp(c.pct, 0, 60);
+        if (this.subLift === clamp(c.pct, 0, 90) && this.subTop === clamp(c.top ?? 0, 0, 60)) return;
+        this.subLift = clamp(c.pct, 0, 90);
+        this.subTop = clamp(c.top ?? 0, 0, 60);
         for (const cb of this.subtitleListeners) cb();
         return;
       case 'sub-hide':
         this.host?.toggleAttribute('data-scrubbing', c.on);
+        return;
+      case 'shade':
+        this.shade = c.on;
+        this.host?.toggleAttribute('data-shade', c.on);
         return;
       case 'set':
         if (!(c.prop in PLAYER_DEFAULTS) || UNSUPPORTED.includes(c.prop)) return;
@@ -1504,11 +1522,13 @@ export class WebPlayer {
   // ---------- Fullscreen ----------
 
   private enterFullscreenSoon() {
+    if (this.opts.setFullScreen) return this.opts.setFullScreen(true);
     // The host isn't on screen yet; the root element is, and the player fills it.
     document.documentElement.requestFullscreen?.().catch(() => undefined);
   }
 
   private toggleFullscreen() {
+    if (this.opts.setFullScreen) return this.opts.setFullScreen(!this.state.fullscreen);
     if (document.fullscreenElement) {
       document.exitFullscreen().catch(() => undefined);
       return;
@@ -1521,9 +1541,18 @@ export class WebPlayer {
     else v?.webkitEnterFullscreen?.();
   }
 
-  /** Called by the host on fullscreenchange. */
+  /** The window goes to another size in one movement and will be that large there; null once it's over. */
+  goes(to: { width: number; height: number } | null) {
+    this.upscaler?.goes(to);
+  }
+
+  /** The window is in full screen now, or isn't. */
   setFullscreen(on: boolean) {
     if (on !== this.state.fullscreen) this.pushState({ fullscreen: on });
+  }
+  /** Called by the host on fullscreenchange. */
+  pageFullscreen() {
+    if (!this.opts.setFullScreen) this.setFullscreen(!!document.fullscreenElement);
   }
 
   // ---------- Skipping (electron/segments.ts) and the next episode ----------
@@ -1601,7 +1630,7 @@ export class WebPlayer {
     return [
       `Playback: ${this.howLine(c)}${c.burnedIn ? ', subtitles burned in' : ''}`,
       `Picture: ${v.videoWidth}×${v.videoHeight}${vs?.Codec ? ` · source ${codecName(vs.Codec)} ${vs.Width ?? ''}×${vs.Height ?? ''}` : ''}`,
-      `Audio: ${as ? soundLine(as) : c.audioIndex === NO_SOUND ? 'none' : 'default'}`,
+      `Audio: ${as ? soundLine(as) : c.audioIndex === NO_SOUND ? 'None' : 'Default'}`,
       `File: ${fileLine(src)}`,
       `Buffered ahead: ${ahead.toFixed(1)} s`,
       q ? `Dropped frames: ${q.droppedVideoFrames} of ${q.totalVideoFrames}` : '',
@@ -1611,20 +1640,20 @@ export class WebPlayer {
   }
 
   private howLine(c: Current): string {
-    if (c.method === 'DirectPlay') return c.playingLocal ? 'the downloaded file' : 'direct (the original file)';
+    if (c.method === 'DirectPlay') return c.playingLocal ? 'The downloaded file' : 'Direct (the original file)';
     // The server says in the stream's address what this player couldn't take as it is.
     const why = new URLSearchParams(String(c.source?.TranscodingUrl || '').split('?')[1]).get('TranscodeReasons') || '';
     const reasons = why.split(',').filter(Boolean);
     const soundOnly = !c.forceTranscode && !c.burnedIn && !!reasons.length && reasons.every((r) => /^(Audio|SecondaryAudio|Container)/.test(r));
-    return soundOnly ? 'sound converted by the server, picture as it is' : 'converted by the server';
+    return soundOnly ? 'Sound converted by the server, picture as it is' : 'Converted by the server';
   }
 
   private upscalingLine(): string {
     const u = this.upscalingState();
-    if (!u.on) return 'off';
-    if (u.blocked === 'hdr') return 'not used for HDR video';
-    if (u.blocked) return 'not available for this video';
-    return u.active ? `AMD FSR 1, ${u.active.from.join('×')} → ${u.active.to.join('×')}` : 'not needed at this size';
+    if (!u.on) return 'Off';
+    if (u.blocked === 'hdr') return 'Not used for HDR video';
+    if (u.blocked) return 'Not available for this video';
+    return u.active ? `AMD FSR 1, ${u.active.from.join('×')} → ${u.active.to.join('×')}` : 'Not needed at this size';
   }
 
   // ---------- Media Session (system media keys, lock screen) ----------

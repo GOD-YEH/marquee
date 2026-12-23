@@ -24,6 +24,7 @@ import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.Stable
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.rememberSaveable
@@ -44,6 +45,8 @@ import androidx.lifecycle.viewmodel.compose.viewModel
 import io.github.godyeh.marquee.R
 import io.github.godyeh.marquee.core.Item
 import io.github.godyeh.marquee.core.Jellyfin
+import io.github.godyeh.marquee.core.progressPct
+import io.github.godyeh.marquee.ui.Arrives
 import io.github.godyeh.marquee.ui.LocalApp
 import io.github.godyeh.marquee.ui.LocalJf
 import io.github.godyeh.marquee.ui.Routes
@@ -53,7 +56,7 @@ import io.github.godyeh.marquee.ui.arriving
 import io.github.godyeh.marquee.ui.components.ButtonKind
 import io.github.godyeh.marquee.ui.components.CardRow
 import io.github.godyeh.marquee.ui.components.EmptyState
-import io.github.godyeh.marquee.ui.components.ErrorBox
+import io.github.godyeh.marquee.ui.components.FailedPage
 import io.github.godyeh.marquee.ui.components.LocalOnOpen
 import io.github.godyeh.marquee.ui.components.MqButton
 import io.github.godyeh.marquee.ui.components.MqChip
@@ -62,8 +65,10 @@ import io.github.godyeh.marquee.ui.components.MqSpinner
 import io.github.godyeh.marquee.ui.components.MqTextField
 import io.github.godyeh.marquee.ui.components.RowHead
 import io.github.godyeh.marquee.ui.components.SkeletonRow
+import io.github.godyeh.marquee.ui.components.rowGap
 import io.github.godyeh.marquee.ui.rememberArrival
 import io.github.godyeh.marquee.ui.rememberHeld
+import io.github.godyeh.marquee.ui.rememberLoad
 import io.github.godyeh.marquee.ui.theme.LocalMqLayout
 import io.github.godyeh.marquee.ui.theme.MqColor
 import io.github.godyeh.marquee.ui.theme.MqSpace
@@ -175,6 +180,16 @@ fun SearchScreen() {
         opened = true
     }
 
+    // Before anything is typed: some movies and shows not started yet, for when there's nothing in mind. The same ones until the page is opened anew.
+    val ideas = listOf("Unwatched Movies" to "Movie", "Unwatched Shows" to "Series").map { (title, type) ->
+        key(type) {
+            title to rememberLoad("search.ideas", type, refresh = 0) {
+                jf.items(mapOf("recursive" to true, "includeItemTypes" to type, "sortBy" to "Random", "limit" to 20, "imageTypes" to "Primary", "isPlayed" to false))
+                    .items.filter { progressPct(it) == 0.0 }
+            }
+        }
+    }
+
     val list = rememberLazyListState()
     ScrollTopOn(Routes.SEARCH, list)
     ListHeader(list, "Search")
@@ -211,18 +226,25 @@ fun SearchScreen() {
                     .focusRequester(focus),
             )
         }
-        if (failed != null) item("failed") { Box(Modifier.padding(horizontal = layout.pad)) { ErrorBox("Search didn’t work.", failed, model::again) } }
+        if (failed != null) item("failed") { FailedPage("Search didn’t work", failed, model::again) }
         if (!enoughToSearch(q)) {
-            item("start") {
-                if (recent.isEmpty()) {
-                    EmptyState("Search your library", text = "Find movies, shows, episodes and people.", icon = R.drawable.ic_search)
-                } else {
-                    Column(Modifier.padding(horizontal = layout.pad).widthIn(max = 640.dp)) {
-                        RowHead("Recent Searches") { MqButton("Clear", { prefs.clearSearches(); recent = emptyList() }, kind = ButtonKind.Link, small = true) }
-                        FlowRow(horizontalArrangement = Arrangement.spacedBy(MqSpace.sp2), modifier = Modifier.padding(top = MqSpace.sp1)) {
+            if (recent.isNotEmpty()) {
+                item("recent") {
+                    Column(Modifier.padding(horizontal = layout.pad).padding(bottom = rowGap())) {
+                        RowHead("Recent Searches") { MqButton("Clear", { prefs.clearSearches(); recent = emptyList() }, kind = ButtonKind.Link, height = 28.dp) }
+                        FlowRow(
+                            horizontalArrangement = Arrangement.spacedBy(MqSpace.sp2), verticalArrangement = Arrangement.spacedBy(MqSpace.sp2),
+                            modifier = Modifier.padding(top = MqSpace.sp3),
+                        ) {
                             recent.forEach { r -> MqChip(r, on = null, onClick = { term = r; putAway() }, icon = R.drawable.ic_clock) }
                         }
                     }
+                }
+            }
+            ideas.forEach { (title, load) ->
+                // Nothing is said about ideas that didn't come: they're only ideas.
+                if (load.data != null || load.error == null) {
+                    item("ideas $title") { Arrives(load.data != null, waiting = { SkeletonRow(title) }) { CardRow(title, load.data.orEmpty()) } }
                 }
             }
         }

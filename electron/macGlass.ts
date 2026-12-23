@@ -9,88 +9,14 @@
 // layer at the bottom of the window, so a native view placed anywhere in it lands above every page,
 // the controls included (that drew the controls' contents twice, through and around the glass).
 //
-// AppKit is reached through the Objective-C runtime with koffi (already used on Windows), so no
-// native module has to be compiled. Everything here runs on the main thread, as AppKit requires.
+// AppKit is reached through objc.ts.
 import type { BrowserWindow } from 'electron';
-import koffi from 'koffi';
-import type { GlassRect } from './types';
+import { nsWindow, objc, type Ptr } from './objc';
+import type { GlassLayout, GlassRect } from './types';
 
-type Ptr = unknown;
-
-interface Runtime {
-  cls: (name: string) => Ptr;
-  sel: (name: string) => Ptr;
-  className: (obj: Ptr) => string;
-  id: (obj: Ptr, sel: Ptr) => Ptr;
-  idAt: (obj: Ptr, sel: Ptr, i: number) => Ptr;
-  count: (obj: Ptr, sel: Ptr) => number | bigint;
-  initRect: (obj: Ptr, sel: Ptr, r: Rect) => Ptr;
-  setRect: (obj: Ptr, sel: Ptr, r: Rect) => void;
-  setDouble: (obj: Ptr, sel: Ptr, v: number) => void;
-  setLong: (obj: Ptr, sel: Ptr, v: number) => void;
-  setBool: (obj: Ptr, sel: Ptr, v: boolean) => void;
-  setObj: (obj: Ptr, sel: Ptr, v: Ptr) => void;
-  send: (obj: Ptr, sel: Ptr) => void;
-  rgba: (cls: Ptr, sel: Ptr, r: number, g: number, b: number, a: number) => Ptr;
-}
-interface Rect {
-  x: number;
-  y: number;
-  w: number;
-  h: number;
-}
-
-let rt: Runtime | null | undefined;
-
-/** The Objective-C runtime, or null where there's no NSGlassEffectView (other systems, macOS before 26). */
-function runtime(): Runtime | null {
-  if (rt !== undefined) return rt;
-  rt = null;
-  if (process.platform !== 'darwin') return rt;
-  try {
-    const objc = koffi.load('/usr/lib/libobjc.A.dylib');
-    const NSRect = koffi.struct('MarqueeNSRect', { x: 'double', y: 'double', w: 'double', h: 'double' });
-    // objc_msgSend is called through a prototype matching each method's real signature (arm64 needs that).
-    const msg = (ret: string | koffi.IKoffiCType, args: (string | koffi.IKoffiCType)[]) => objc.func('objc_msgSend', ret, ['void *', 'void *', ...args]);
-    const cls = objc.func('objc_getClass', 'void *', ['str']);
-    if (!cls('NSGlassEffectView')) return rt;
-    rt = {
-      cls,
-      sel: objc.func('sel_registerName', 'void *', ['str']),
-      className: objc.func('object_getClassName', 'str', ['void *']),
-      id: msg('void *', []),
-      idAt: msg('void *', ['uint64']),
-      count: msg('uint64', []),
-      initRect: msg('void *', [NSRect]),
-      setRect: msg('void', [NSRect]),
-      setDouble: msg('void', ['double']),
-      setLong: msg('void', ['int64']),
-      setBool: msg('void', ['bool']),
-      setObj: msg('void', ['void *']),
-      send: msg('void', []),
-      rgba: msg('void *', ['double', 'double', 'double', 'double']),
-    };
-  } catch (e) {
-    console.warn('Liquid Glass unavailable:', e);
-    rt = null;
-  }
-  return rt;
-}
-
-export const glassAvailable = () => !!runtime();
-
-/**
- * Makes `win` the main window again, leaving the keyboard where it is. While a video plays, the
- * player's controls window (macControls.ts) takes the keyboard, and AppKit makes the key window the
- * main one too, which greys out the video window's close, minimise and zoom buttons. The key window
- * and the main window can be different ones (as with a panel), so the video window gets main back.
- */
-export function makeMainWindow(win: BrowserWindow) {
-  const r = runtime();
-  if (!r || win.isDestroyed()) return;
-  const nsWindow = r.id(koffi.decode(win.getNativeWindowHandle(), 'void *'), r.sel('window'));
-  r.send(nsWindow, r.sel('makeMainWindow'));
-}
+let available: boolean | undefined;
+/** Whether this system has the glass (macOS 26 and later). */
+export const glassAvailable = () => (available ??= !!objc()?.cls('NSGlassEffectView'));
 
 /**
  * How each kind of glass looks, following Apple's advice for media apps:
@@ -111,31 +37,30 @@ export class MacGlass {
   private views: Ptr[] = [];
   private looks: (keyof typeof LOOK)[] = [];
   private host: Ptr = null;
+  private rects: GlassRect[] = [];
+  /** The size of the page when it said where they are. */
+  private page = { wide: 0, high: 0 };
 
   constructor(private win: BrowserWindow) {}
 
-  /** The main page's view: the first web contents view in the window's content view. */
+  /**
+   * The window's own content view: the glass goes in there, above the page's view. Not in that one: Chromium stretches
+   * everything in it over all of it whenever it lays it out (a new size, back from the Dock), and the whole picture
+   * lay behind glass until the page next said where its controls are.
+   */
   private hostView(): Ptr {
-    const r = runtime();
-    if (!r) return null;
-    if (this.host) return this.host;
-    const root = koffi.decode(this.win.getNativeWindowHandle(), 'void *');
-    const content = r.id(r.id(root, r.sel('window')), r.sel('contentView'));
-    const subs = r.id(content, r.sel('subviews'));
-    const n = Number(r.count(subs, r.sel('count')));
-    for (let i = 0; i < n; i++) {
-      const v = r.idAt(subs, r.sel('objectAtIndex:'), i);
-      if (r.className(v).includes('WebContentsView')) return (this.host = v);
-    }
-    return null;
+    const r = objc();
+    if (!r || this.host) return this.host;
+    return (this.host = r.id(nsWindow(this.win), r.sel('contentView')));
   }
 
   /** Puts glass behind each rect (CSS pixels from the window's top-left) and hides the rest. */
-  set(rects: GlassRect[]) {
-    const r = runtime();
+  set({ rects, wide, high }: Omit<GlassLayout, 'dpr'>) {
+    const r = objc();
     const host = rects.length ? this.hostView() : this.host;
     if (!r || !host) return;
-    const height = this.win.getContentBounds().height;
+    this.rects = rects;
+    this.page = { wide, high };
     rects.forEach((g, i) => {
       let v = this.views[i];
       if (!v) {
@@ -150,18 +75,35 @@ export class MacGlass {
         r.setObj(v, r.sel('setTintColor:'), r.rgba(r.cls('NSColor'), r.sel('colorWithSRGBRed:green:blue:alpha:'), 0, 0, 0, dim));
         this.looks[i] = look;
       }
-      // AppKit counts y up from the bottom.
-      r.setRect(v, r.sel('setFrame:'), { x: g.x, y: height - g.y - g.h, w: g.w, h: g.h });
       r.setDouble(v, r.sel('setCornerRadius:'), g.r);
       r.setDouble(v, r.sel('setAlphaValue:'), g.a);
       r.setBool(v, r.sel('setHidden:'), false);
     });
     for (let i = rects.length; i < this.views.length; i++) r.setBool(this.views[i], r.sel('setHidden:'), true);
+    this.place();
+  }
+
+  /**
+   * Each glass where its control is. Called again at once whenever the window changes size: the page says where its
+   * controls are now a frame or two later, but they keep to the edge they belong to, so that's known here already.
+   */
+  place() {
+    const r = objc();
+    if (!r || !this.rects.length || this.win.isDestroyed()) return;
+    const now = this.win.getContentBounds();
+    const { wide, high } = this.page;
+    this.rects.forEach((g, i) => {
+      const off = g.x + g.w / 2 - wide / 2;
+      const x = g.x + (Math.abs(off) < 2 ? (now.width - wide) / 2 : off < 0 ? 0 : now.width - wide);
+      // AppKit counts y up from the bottom.
+      const y = (g.panel || g.y + g.h / 2 > high / 2 ? high : now.height) - g.y - g.h;
+      r.setRect(this.views[i], r.sel('setFrame:'), { x, y, w: g.w, h: g.h });
+    });
   }
 
   /** Takes every glass view out of the window. */
   dispose() {
-    const r = runtime();
+    const r = objc();
     if (!r) return;
     for (const v of this.views) {
       r.send(v, r.sel('removeFromSuperview'));
@@ -169,6 +111,7 @@ export class MacGlass {
     }
     this.views = [];
     this.looks = [];
+    this.rects = [];
     this.host = null;
   }
 }

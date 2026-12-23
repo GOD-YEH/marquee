@@ -19,12 +19,16 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.drawBehind
+import androidx.compose.ui.draw.drawWithCache
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.FilterQuality
 import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.graphics.Shape
 import androidx.compose.ui.graphics.asImageBitmap
+import androidx.compose.ui.graphics.drawOutline
+import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.semantics.clearAndSetSemantics
@@ -33,6 +37,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.IntSize
+import androidx.compose.ui.unit.dp
 import coil3.PlatformContext
 import coil3.SingletonImageLoader
 import coil3.compose.AsyncImage
@@ -42,6 +47,7 @@ import coil3.request.ImageRequest
 import coil3.size.Size
 import coil3.toBitmap
 import io.github.godyeh.marquee.core.Art
+import io.github.godyeh.marquee.core.Pictures
 import io.github.godyeh.marquee.core.blurPixels
 import io.github.godyeh.marquee.graph
 import io.github.godyeh.marquee.ui.theme.MqColor
@@ -70,12 +76,17 @@ private fun Modifier.softly(art: Art?, wide: Boolean): Modifier {
     }
 }
 
+/** The pictures that have come: one that's here small already shows until it's here large. */
+private val pictures = Pictures()
+
 /**
  * Asks for a picture. It's kept in memory by address alone, so any screen (and the artwork that
  * travels between two of them) finds it again. [whole]: as large as the server sends it.
  */
 internal fun pictureRequest(context: PlatformContext, url: String, whole: Boolean): ImageRequest =
-    ImageRequest.Builder(context).data(url).memoryCacheKey(url).apply { if (whole) size(Size.ORIGINAL) }.build()
+    ImageRequest.Builder(context).data(url).memoryCacheKey(url).placeholderMemoryCacheKey(pictures.standIn(url))
+        .listener(onSuccess = { _, r -> pictures.arrived(url, r.image.width) })
+        .apply { if (whole) size(Size.ORIGINAL) }.build()
 
 /** Whether the picture at [url] couldn't be loaded. It's tried again once the server is back. */
 @Composable
@@ -87,16 +98,27 @@ internal fun rememberFailed(url: String?): MutableState<Boolean> {
     return state
 }
 
+/** A hair of light along the inside of a picture, so a dark one still ends somewhere. Goes on something clipped to [shape]. */
+fun Modifier.artEdge(shape: Shape): Modifier = drawWithCache {
+    val outline = shape.createOutline(size, layoutDirection, this)
+    val hair = Stroke(2 * 0.5.dp.toPx().coerceAtLeast(1f)) // half of it is cut off
+    onDrawWithContent {
+        drawContent()
+        drawOutline(outline, MqColor.artEdge, style = hair)
+    }
+}
+
 /**
  * A picture from the server (components/Img.tsx): a soft version of it fills the frame at once, and
  * the picture fades in over that when it's here. Without one, or if it can't be loaded, [fallback]
- * (usually the name) stands in. Decorative: what it belongs to carries the name.
+ * (usually the name) stands in. Decorative: what it belongs to carries the name. With a [shape] it's a
+ * picture of its own, with a hair of light along its edge; without one it's part of something.
  */
 @Composable
 fun Artwork(
     art: Art?,
     modifier: Modifier = Modifier,
-    shape: Shape? = MqShape.sm,
+    shape: Shape? = MqShape.art,
     wide: Boolean = false,
     alignment: Alignment = Alignment.Center,
     fallback: String? = null,
@@ -106,7 +128,7 @@ fun Artwork(
 ) {
     var failed by rememberFailed(art?.url)
     Box(
-        modifier.then(if (shape != null) Modifier.clip(shape) else Modifier).background(MqColor.bg2).softly(art, wide),
+        modifier.then(if (shape != null) Modifier.clip(shape).artEdge(shape) else Modifier).background(MqColor.panel).softly(art, wide),
         contentAlignment = Alignment.Center,
     ) {
         if (art == null || failed) {
@@ -134,19 +156,19 @@ fun Artwork(
     }
 }
 
-/**
- * A picture that was just on screen, straight from memory: it's drawn whole at once, whatever size
- * it's given. Nothing when it isn't there any more.
- */
+/** A picture that was just on screen, straight from memory; null when it isn't there any more. */
+@Composable
+internal fun rememberSeen(art: Art?): ImageBitmap? {
+    val context = LocalPlatformContext.current
+    return remember(art?.url) { art?.let { SingletonImageLoader.get(context).memoryCache?.get(MemoryCache.Key(it.url))?.image?.toBitmap()?.asImageBitmap() } }
+}
+
+/** A picture that was just on screen: it's drawn whole at once, whatever size it's given. Nothing when it's gone from memory. */
 @Composable
 fun SeenPicture(art: Art?, modifier: Modifier = Modifier, alignment: Alignment = Alignment.Center) {
-    if (art == null) return
-    val context = LocalPlatformContext.current
-    val picture = remember(art.url) {
-        SingletonImageLoader.get(context).memoryCache?.get(MemoryCache.Key(art.url))?.image?.toBitmap()?.asImageBitmap()
-    } ?: return
+    val picture = rememberSeen(art) ?: return
     Image(picture, contentDescription = null, modifier = modifier, alignment = alignment, contentScale = ContentScale.Crop)
 }
 
 /** Behind a name that stands in for a picture. */
-private val NoPicture = Brush.linearGradient(listOf(androidx.compose.ui.graphics.Color(0xFF1A1D25), androidx.compose.ui.graphics.Color(0xFF111318)), start = Offset.Zero, end = Offset.Infinite)
+private val NoPicture = Brush.linearGradient(listOf(Color(0xFF1C1F27), Color(0xFF121419)), start = Offset.Zero, end = Offset.Infinite)

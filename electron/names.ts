@@ -103,9 +103,9 @@ export function streamTrack(s: any): Omit<TrackInfo, 'id' | 'type'> {
 /** "DD+ · 5.1 · English", for a soundtrack as Jellyfin lists it. */
 export const soundLine = (stream: any): string => [codecName(stream.Codec, stream.Profile), channelsName(stream.Channels), languageName(stream.Language)].filter(Boolean).join(' · ');
 
-/** "mkv · 8.2 Mbps", for a Jellyfin media source. */
+/** "MKV · 8.2 Mbps", for a Jellyfin media source. */
 export const fileLine = (source: any): string =>
-  [source.Container, source.Bitrate ? `${(source.Bitrate / 1e6).toFixed(1)} Mbps` : ''].filter(Boolean).join(' · ') || 'unknown';
+  [source.Container?.toUpperCase(), source.Bitrate ? `${(source.Bitrate / 1e6).toFixed(1)} Mbps` : ''].filter(Boolean).join(' · ') || 'Unknown';
 
 export function pictureModeLine(m: PictureModeState): string {
   const name = { standard: 'Standard', vivid: 'Vivid', cinema: 'Cinema' }[m.mode];

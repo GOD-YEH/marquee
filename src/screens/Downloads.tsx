@@ -10,7 +10,7 @@ import Img from '../components/Img';
 import Menu, { MENU_LEAVE_MS } from '../components/Menu';
 import { onActivateKey } from '../components/Card';
 import { CheckIcon, DownloadIcon, FolderIcon, InfoIcon, MoreIcon, PauseIcon, PlayIcon, RestartIcon, TrashIcon } from '../components/Icons';
-import { useExit } from '../motion';
+import { useExit, useRoom } from '../motion';
 import { isMenuKey, useMenuPress } from '../press';
 import { notify } from '../toast';
 
@@ -46,6 +46,8 @@ export default function Downloads() {
   const [menu, setMenu] = useState<MenuFor | null>(null);
   const closeMenu = useCallback(() => setMenu(null), []);
   const open = useExit(menu, MENU_LEAVE_MS);
+  const list = useRef<HTMLDivElement>(null);
+  useRoom(list, entries.map((e) => e.itemId + partOf(e)).join());
   useTitle('Downloads');
   // Each time it's shown: places go to the server and come from it, and missing subtitles are fetched.
   const shown = useShown();
@@ -66,7 +68,7 @@ export default function Downloads() {
       <div className="page-head">
         <div>
           <h1>Downloads</h1>
-          {sub && <div className="muted">{sub}</div>}
+          {sub && <div className="page-count">{sub}</div>}
         </div>
         {entries.length > 0 && (
           <button className="btn glass sm" onClick={() => showDownloads()} title={d.folder}>
@@ -80,13 +82,13 @@ export default function Downloads() {
           title="No downloads yet"
           text="Download movies and episodes from their pages to watch them without a connection."
           action={
-            <button className="btn glass sm" onClick={() => place({ name: 'libraries' })}>
+            <button className="btn glass" onClick={() => place({ name: 'libraries' })}>
               Browse Libraries
             </button>
           }
         />
       )}
-      <div className="dl-list">
+      <div className="dl-list" ref={list}>
         {entries.map((e) => (
           <DownloadRow key={e.itemId} e={e} perSecond={e.state === 'downloading' ? d.perSecond : 0} openMenu={setMenu} />
         ))}
@@ -101,6 +103,9 @@ interface MenuFor {
   x: number;
   y: number;
 }
+
+/** Which part of the list it's in: those still coming are above the ones that are here. */
+const partOf = (e: DownloadEntry) => (e.state === 'done' ? 'here' : 'coming');
 
 /** "Harbor Lights" and "S1 · E2 · Signal Fire" for an episode; a movie's name and year. */
 function names(e: DownloadEntry) {
@@ -129,6 +134,7 @@ const DownloadRow = memo(function DownloadRow({ e, perSecond, openMenu }: { e: D
   return (
     <div
       className="dl-row"
+      data-part={partOf(e)}
       role="button"
       tabIndex={0}
       aria-label={[title, sub, line].filter(Boolean).join(', ')}
@@ -151,7 +157,16 @@ const DownloadRow = memo(function DownloadRow({ e, perSecond, openMenu }: { e: D
             <div style={{ width: `${watched}%` }} />
           </div>
         )}
-        {done && <span className="dl-art-icon">{e.played ? <CheckIcon size={16} /> : <PlayIcon size={18} />}</span>}
+        {done && e.played && (
+          <span className="badge seen">
+            <CheckIcon size={13} />
+          </span>
+        )}
+        {done && (
+          <span className="dl-art-icon">
+            <PlayIcon size={18} />
+          </span>
+        )}
       </div>
       <div className="dl-info">
         <div className="dl-title">{title}</div>

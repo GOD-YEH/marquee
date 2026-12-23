@@ -26,7 +26,7 @@ export default function Letters({ current, onPick }: { current: string; onPick: 
     if (!shown) return;
     const onKey = (e: KeyboardEvent) => {
       const el = e.target as HTMLElement;
-      if (e.defaultPrevented || e.ctrlKey || e.metaKey || e.altKey || /^(INPUT|SELECT|TEXTAREA)$/.test(el.tagName)) return;
+      if (e.defaultPrevented || e.ctrlKey || e.metaKey || e.altKey || /^(INPUT|TEXTAREA)$/.test(el.tagName)) return;
       if (document.documentElement.classList.contains('player-open')) return;
       const c = e.key.length === 1 ? letterOf(e.key) : '';
       if (c) pick.current(c);
@@ -65,7 +65,7 @@ export default function Letters({ current, onPick }: { current: string; onPick: 
         </span>
       ))}
       {held && (
-        <b className="letters-now" style={{ top: `${((LETTERS.indexOf(held) + 0.5) / LETTERS.length) * 100}%` }}>
+        <b className="letters-now glassy thick" style={{ top: `${((LETTERS.indexOf(held) + 0.5) / LETTERS.length) * 100}%` }}>
           {held}
         </b>
       )}

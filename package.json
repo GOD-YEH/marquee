@@ -1,7 +1,7 @@
 {
   "name": "marquee",
   "productName": "Marquee",
-  "version": "0.7.1",
+  "version": "0.7.2",
   "description": "A polished Jellyfin player for Windows, powered by mpv",
   "main": "dist-electron/main.js",
   "private": true,
@@ -29,7 +29,6 @@
     "react-dom": "^18.3.1"
   },
   "devDependencies": {
-    "@fluentui/svg-icons": "^1.1.347",
     "@types/node": "^22.10.0",
     "@types/react": "^18.3.12",
     "@types/react-dom": "^18.3.1",

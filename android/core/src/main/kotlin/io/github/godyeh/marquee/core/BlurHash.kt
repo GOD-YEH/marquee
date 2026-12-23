@@ -19,6 +19,12 @@ private fun toByte(v: Double): Int {
 }
 private fun signedSquare(v: Double) = sign(v) * v * v
 
+/** The picture's average colour as 0xRRGGBB; null without a (valid) hash. */
+fun blurColour(hash: String?): Int? {
+    if (hash == null || hash.length < 6 || hash.any { it !in DIGITS }) return null
+    return read(hash.substring(2, 6)).takeIf { it <= 0xFFFFFF }
+}
+
 /** The picture as opaque ARGB pixels, [w] by [h]; null when [hash] isn't one. */
 fun blurPixels(hash: String, w: Int, h: Int): IntArray? {
     if (hash.length < 6 || hash.any { it !in DIGITS }) return null

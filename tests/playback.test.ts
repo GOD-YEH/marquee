@@ -441,12 +441,12 @@ describe('the Windows player', { skip: process.platform === 'win32', concurrency
     toggle();
     await until(() => p.state.stats);
     assert.deepEqual(p.state.stats?.map((x) => x.replace(/99\.\d s$/, '100.0 s')), [
-      'Playback: direct (the original file)',
+      'Playback: Direct (the original file)',
       'Picture: 1920×1080 · H.264 · 23.976 fps · HDR',
       'Shown at: 1920×800 · 60 Hz',
-      'Decoded by: the graphics card (d3d11va)',
+      'Decoded by: The graphics card (d3d11va)',
       'Audio: AAC · Stereo · French',
-      'File: mkv · 8.2 Mbps',
+      'File: MKV · 8.2 Mbps',
       'Buffered ahead: 100.0 s',
       'Dropped frames: 0',
       'Picture mode: Standard',
@@ -473,7 +473,7 @@ describe('the Windows player', { skip: process.platform === 'win32', concurrency
     await until(async () => !(await get('glsl-shaders')).length);
     assert.equal(p.state.glass, false, 'the controls have to do without the glass');
     p.playback.command({ type: 'stats' });
-    await until(() => p.state.stats?.includes('Drawn: as lightly as possible, for this computer’s graphics'));
+    await until(() => p.state.stats?.includes('Drawn: As lightly as possible, for this computer’s graphics'));
     p.playback.command({ type: 'picture-mode', mode: 'vivid' });
     await until(async () => String(await get('glsl-shaders')) === picture);
     p.playback.stop();

@@ -39,6 +39,15 @@ export function isHdr(source: any): boolean {
   return !!vs && !(sdr(vs.VideoRange) && sdr(vs.VideoRangeType));
 }
 
+/**
+ * The picture's size as the server has it, before the file is open; what the file says later counts. Nothing for one
+ * that's stored squeezed or on its side: those are the stored picture's numbers, not the one on screen.
+ */
+export function shapeOf(source: any): { width: number; height: number } | null {
+  const v = (source?.MediaStreams || []).find((x: any) => x.Type === 'Video');
+  return v?.Width > 0 && v?.Height > 0 && !v.IsAnamorphic && !v.Rotation ? { width: v.Width, height: v.Height } : null;
+}
+
 /** Jellyfin counts time in ticks of 100 ns. */
 export const TICKS = 10_000_000;
 

@@ -182,7 +182,7 @@ The same in every app (Android with a keyboard). Change any of them in Settings 
 - **Frosted glass** — a window can't blur what's underneath it, so mpv does it. [`marquee-glass.glsl`](resources/mpv/shaders/marquee-glass.glsl) is a two-pass Gaussian blur that runs only inside the controls' rounded rectangles. The overlay reports those rectangles, with their current opacity, every frame through `glsl-shader-opts`. If the shader can't load, the controls fall back to a near-solid tint.
 - **Picture modes** — [`marquee-colour.glsl`](resources/mpv/shaders/marquee-colour.glsl) applies Vivid or Cinema to the decoded picture before it's scaled; the app switches it through the same `glsl-shader-opts` as the glass.
 - **Subtitles move up** while the controls are showing, so the bar never covers them. Style choices are remembered.
-- **Icons** — [Fluent System Icons](https://github.com/microsoft/fluentui-system-icons) (MIT), Windows 11's standard set. Only the icons used are inlined.
+- **Icons** — Marquee's own, one set for every app ([Icons.tsx](src/components/Icons.tsx)).
 
 **Web and Mac.** A `<video>` element plays the file as it is when the browser can decode it. Anything else the server converts to HLS, played through [hls.js](https://github.com/video-dev/hls.js) (its light build, loaded only when such a video starts). The controls are the same as on Windows; Marquee draws text subtitles itself so they take your style, and the server burns picture subtitles (PGS, VobSub) into the video.
 
