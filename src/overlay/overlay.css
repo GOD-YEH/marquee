@@ -36,8 +36,10 @@ html.overlay-mode body {
   --opt-h: 36px; /* a choice in a list */
   --edge: clamp(20px, 3.2vmin, 40px); /* from the controls to the window's edge */
   --head-x: var(--edge); /* and from the top line's */
+  --names-x: var(--head-x);
   --head-y: var(--edge);
-  --sheet-w: 360px;
+  --bar-w: 640px; /* the bar, and the sheet that stands on it */
+  --side-w: 360px; /* the sheet beside the picture, on a phone's side */
   /* A phone's notch and home indicator; nothing elsewhere. */
   --in-t: env(safe-area-inset-top, 0px);
   --in-r: env(safe-area-inset-right, 0px);
@@ -64,9 +66,8 @@ html.overlay-mode body {
   touch-action: none; /* fingers move through the video (touch.ts), they don't pan or zoom the page */
 }
 
-/* The controls come up quickly and go more quietly. Where the glass behind them is drawn by the
-   system or by mpv it can't follow a movement frame for frame, so they only fade there; the
-   browser draws its own, so on the web they rise into place too. */
+/* The controls come up quickly and go more quietly, a little way from their edge and back. Where mpv draws the
+   glass behind them it can't follow a movement frame for frame, so there they only fade. */
 .ov :is(.ov-top, .ov-head, .ov-dock) {
   transition:
     opacity var(--t-base) var(--ease-out),
@@ -79,11 +80,22 @@ html.overlay-mode body {
     opacity var(--t-slow) linear,
     translate var(--t-slow) var(--ease-in);
 }
-.ov.idle:not(.glass-on, .native-glass) .ov-dock {
+.ov:is(.idle, .turning):not(.glass-on) .ov-dock {
   translate: 0 12px;
 }
-.ov.idle:not(.glass-on, .native-glass) .ov-head {
+.ov:is(.idle, .turning):not(.glass-on) .ov-head {
   translate: 0 -8px;
+}
+/* Into full screen and out of it the picture goes alone (turn.ts). */
+.ov.turning :is(.ov-top, .ov-head, .ov-dock, .sheet, .ov-prompt, .ov-stats, .ov-osd, .ov-wait) {
+  opacity: 0;
+  pointer-events: none;
+  transition:
+    opacity var(--t-fast) linear,
+    translate var(--t-fast) var(--ease-in);
+}
+.ov.turning.gone :is(.ov-top, .ov-head, .ov-dock, .sheet, .ov-prompt, .ov-stats, .ov-osd, .ov-wait) {
+  transition: none;
 }
 
 /* ---------- Artwork while a video opens (Artwork.tsx) ---------- */
@@ -250,7 +262,7 @@ html.overlay-mode body {
   inset: 0 0 auto;
   height: calc(var(--below) + 88px);
   pointer-events: none;
-  background: linear-gradient(rgba(0, 0, 0, 0.52), rgba(0, 0, 0, 0.42) 24%, rgba(0, 0, 0, 0.22) 56%, rgba(0, 0, 0, 0.07) 82%, rgba(0, 0, 0, 0));
+  background: var(--head-shade);
 }
 .ov .ov-head {
   position: absolute;
@@ -279,7 +291,7 @@ html.overlay-mode body {
 .ov .ov-names {
   min-width: 0;
   /* A note over the middle has room beside it. */
-  max-width: calc(50vw - var(--head-x) - 240px);
+  max-width: calc(50vw - var(--names-x) - 240px);
   text-shadow: 0 1px 10px rgba(0, 0, 0, 0.5);
 }
 .ov :is(.ov-title, .ov-sub) {
@@ -318,6 +330,10 @@ html.overlay-mode body {
   pointer-events: none;
   animation: fade-in var(--t-base) linear;
 }
+/* The sheet has the middle: then it's in the middle of what's over that (`--under` is from PlayerOverlay.tsx). */
+.ov.sheeted .ov-wait {
+  bottom: var(--under, 0);
+}
 .ov .ov-wait.leaving {
   animation: fade-out var(--t-fast) linear forwards;
 }
@@ -352,8 +368,7 @@ html.overlay-mode body {
   grid-area: 2 / 1;
   position: relative;
   justify-self: center;
-  width: clamp(592px, 42vw, 640px);
-  max-width: 100%;
+  width: min(100%, var(--bar-w));
 }
 .ov .bar {
   border-radius: var(--r-sheet);
@@ -381,9 +396,6 @@ html.overlay-mode body {
   align-items: center;
   justify-content: center;
   gap: var(--sp-2);
-}
-.ov.compact .ov-dock {
-  width: min(100%, 560px);
 }
 .ov.compact .bar-row {
   grid-template-columns: auto minmax(0, 1fr) auto;
@@ -552,52 +564,34 @@ html.overlay-mode body {
 }
 
 /* ---------- The sheet: subtitles, audio and video ---------- */
+/* It stands on the bar, whose buttons open it, and is as wide. It's as tall as what's in it, up from its foot, and leaves
+   room for the top line and two lines of subtitles, which go above it. Its top edge moves from here to there by
+   itself (useGrow in SettingsPanel.tsx). */
 .ov .sheet {
+  container: sheet / inline-size;
+  justify-self: center;
   display: flex;
   flex-direction: column;
-  width: var(--sheet-w);
-  max-width: 100%;
-  /* One height for every tab, so they stay where they are under the pointer; and clear of the top line. */
-  height: min(560px, 100% - var(--ctl-h) - var(--sp-3));
-  margin-bottom: var(--sp-3);
+  justify-content: flex-end;
+  width: min(100%, var(--bar-w));
+  max-height: min(560px, 100% - var(--ctl-h) - 2 * var(--sp-2) - 14vh);
+  margin-bottom: var(--sp-2);
+  overflow: hidden;
   border-radius: var(--r-sheet);
   --tint: var(--tint-sheet);
   box-shadow: var(--glass-edge), var(--shadow-high);
-  transform-origin: 20% 100%; /* the buttons that open it */
-  animation: sheet-in var(--t-base) var(--ease-out);
+  animation: fade-in var(--t-fast) linear;
 }
 .ov .sheet.leaving {
   pointer-events: none;
   animation: fade-out var(--t-fast) var(--ease-in) forwards;
 }
-@keyframes sheet-in {
-  from {
-    opacity: 0;
-    transform: translateY(10px) scale(0.96);
-  }
-}
-/* Room beside the bar: there it covers less of the picture, and none of the lines in the middle. */
-@media (min-width: 1440px) {
-  .ov .sheet {
-    grid-row: 1 / 3;
-    margin-bottom: 0;
-  }
-}
-/* mpv draws the subtitles over its blurred picture, so behind the sheet they'd be as sharp as its own
-   words. It gets denser down where they are. */
-.ov.glass-on.subs-on .sheet {
-  background: var(--glass-light), linear-gradient(0deg, rgba(28, 29, 35, 0.94) 16vh, rgba(28, 29, 35, 0) 32vh), var(--tint);
-}
-/* Behind these the glass is drawn elsewhere (see the controls' own fade, above). */
-.ov:is(.glass-on, .native-glass) .sheet:not(.leaving) {
-  animation-name: fade-in;
-}
-.ov .sheet-head {
+.ov .sheet-foot {
   flex: 0 0 auto;
   display: flex;
   align-items: center;
   gap: 6px;
-  padding: 6px 6px 0; /* 28 - 6 = 22, a control's own radius */
+  padding: 0 6px 6px; /* 28 - 6 = 22, a control's own radius */
 }
 .ov .sheet-title {
   flex: 1;
@@ -606,14 +600,27 @@ html.overlay-mode body {
   text-align: center;
 }
 .ov .sheet-body {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  align-items: start;
+  column-gap: 36px;
   min-height: 0;
   overflow: hidden auto;
   overscroll-behavior: contain;
   scrollbar-width: none;
-  padding: 10px var(--sp-5) var(--sp-4);
+  padding: var(--sp-3) var(--sp-5);
   /* What scrolls out goes softly. */
-  -webkit-mask: linear-gradient(transparent, #000 10px, #000 calc(100% - 16px), transparent);
-  mask: linear-gradient(transparent, #000 10px, #000 calc(100% - 16px), transparent);
+  -webkit-mask: linear-gradient(transparent, #000 var(--sp-3), #000 calc(100% - var(--sp-3)), transparent);
+  mask: linear-gradient(transparent, #000 var(--sp-3), #000 calc(100% - var(--sp-3)), transparent);
+}
+/* No room for two side by side: one under the other. */
+@container sheet (max-width: 579px) {
+  .ov .sheet-body {
+    display: block;
+  }
+  .ov .col + .col {
+    margin-top: var(--sp-3);
+  }
 }
 .ov :is(.sheet-body, .opts)::-webkit-scrollbar {
   display: none;
@@ -633,9 +640,7 @@ html.overlay-mode body {
   }
 }
 .ov * + .sec {
-  margin-top: 10px;
-  padding-top: 6px;
-  border-top: 1px solid var(--line);
+  margin-top: var(--sp-3);
 }
 .ov .sec-head {
   display: flex;
@@ -665,6 +670,14 @@ html.overlay-mode body {
 .ov .row-label {
   flex: 0 0 80px;
   white-space: nowrap;
+}
+.ov .pair {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  column-gap: var(--sp-8);
+}
+.ov .pair .row-label {
+  flex-basis: auto;
 }
 .ov .row-label.wide {
   flex: 1 1 auto;
@@ -789,7 +802,7 @@ html.overlay-mode body {
 }
 /* A long list of tracks scrolls by itself, so what's under it is never far. Part of the next one shows there's more. */
 .ov .opts.tracks {
-  max-height: calc(5.6 * var(--opt-h));
+  max-height: calc(4.6 * var(--opt-h));
   overflow-y: auto;
   scrollbar-width: none;
   border-radius: calc(var(--opt-h) / 2);
@@ -885,7 +898,7 @@ html.overlay-mode body {
     transform: translateX(16px);
   }
 }
-.ov:is(.glass-on, .native-glass) .ov-prompt:not(.leaving) {
+.ov.glass-on .ov-prompt:not(.leaving) {
   animation-name: fade-in;
 }
 .ov .prompt {
@@ -1059,6 +1072,15 @@ html.overlay-mode body {
 .ov .ov-stats dt {
   color: var(--muted);
 }
+/* With the sheet open they have what's left beside it, and wait where that's nothing. */
+.ov.sheeted .ov-stats {
+  max-width: min(480px, (100vw - var(--bar-w)) / 2 - var(--head-x) - var(--sp-3));
+}
+@media (max-width: 1279px) {
+  .ov.sheeted .ov-stats {
+    opacity: 0;
+  }
+}
 .ov .ov-stats dd {
   margin: 0;
   overflow-wrap: anywhere;
@@ -1093,7 +1115,7 @@ html.overlay-mode body {
 }
 /* No room beside the title, or a phone on its side, whose titles need the whole top line too: notes come under
    it, and statistics under those. */
-@media (max-width: 719px), (pointer: coarse) and (max-height: 480px) {
+@media (max-width: 1023px), (pointer: coarse) and (max-height: 480px) {
   .ov .ov-names {
     max-width: none;
   }
@@ -1119,11 +1141,8 @@ html.overlay-mode body {
 /* Held upright: the sheet has the bar's place, and over it as much as the picture leaves (web.css moves it up). */
 .ov.upright .sheet {
   grid-row: 1 / 3;
-  justify-self: center;
-  width: min(100%, 560px);
-  height: clamp(50%, 100% - var(--ctl-h) - 2 * var(--sp-2) - var(--picture-h, 0px), 620px);
+  max-height: clamp(50%, 100% - var(--ctl-h) - 2 * var(--sp-2) - var(--picture-h, 0px), 620px);
   margin: 0;
-  transform-origin: 50% 100%;
 }
 .ov:is(.phone, .upright).sheeted .ov-dock {
   opacity: 0;
@@ -1142,17 +1161,18 @@ html.overlay-mode body {
     --head-y: 12px;
   }
   .ov.phone .sheet {
+    grid-row: 1 / 3;
+    margin: 0;
     align-self: stretch;
     justify-self: end;
-    width: var(--sheet-w);
-    height: auto;
-    transform-origin: 100% 50%;
+    width: var(--side-w);
+    max-height: none;
   }
   .ov.phone.sheeted .ov-screen {
     visibility: hidden;
   }
   .ov.sheeted .ov-osd:not(.left, .right) {
-    left: calc((100% - var(--sheet-w) - var(--edge) - var(--in-r) + var(--in-l)) / 2);
+    left: calc((100% - var(--side-w) - var(--edge) - var(--in-r) + var(--in-l)) / 2);
   }
   .ov .ov-stats {
     padding: 10px var(--sp-4);
@@ -1166,12 +1186,10 @@ html.overlay-mode body {
    app's header, and Close comes after them. */
 .ov.mac-buttons {
   --head-y: 10px;
+  --names-x: 88px;
 }
 .ov.mac-buttons .ov-head {
-  left: 88px;
-}
-.ov.mac-buttons .ov-names {
-  max-width: calc(50vw - 88px - 240px);
+  left: var(--names-x);
 }
 /* The window drags by its top edge, as by a title bar. The controls are in a window of their own over the
    main one (electron/macControls.ts), so this strip lets clicks through to it, and its page has a strip in

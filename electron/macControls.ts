@@ -11,13 +11,18 @@
 // video (it tints them and bends them at its edges). The glass stays in the main window over the video,
 // and this window, a child of the main one, draws the controls above it. It moves with the main
 // window and is sized to its content. While the pointer is on the top strip (the window buttons and
-// the bar the window drags by), this window lets clicks through to the main one (passThrough).
+// the bar the window drags by), this window lets clicks through to the main one (passThrough). What
+// reaches the window's edge (the shade behind the title) is in the main page: macOS rounds this
+// window's corners, in full screen too, where the main one's are square.
 //
 // Used only where AppKit has NSGlassEffectView (macOS 26 and later); elsewhere the controls stay in
 // the page with CSS glass.
-import { app, BrowserWindow, type WebContents } from 'electron';
+import { app, BrowserWindow, systemPreferences, type WebContents } from 'electron';
 import { MacGlass, makeMainWindow } from './macGlass';
 import type { GlassLayout, GlassRect, OverlayCommand, OverlayState } from './types';
+
+/** How long macOS may take into full screen or out of it. It doesn't say when it gave up. */
+const TURN_MS = 3000;
 
 export class MacControls {
   private child: BrowserWindow | null = null;
@@ -27,6 +32,9 @@ export class MacControls {
   private rects: GlassRect[] = [];
   private shown = false;
   private passing = false;
+  /** The window is on its way into full screen or out of it. */
+  private turning = false;
+  private turnTimer?: NodeJS.Timeout;
   /** The main window is closing or the app quitting, so the controls window may close too. */
   private closing = false;
 
@@ -39,11 +47,16 @@ export class MacControls {
     const fit = () => this.fit();
     win.on('resize', fit);
     win.on('move', fit);
-    win.on('enter-full-screen', fit);
-    win.on('leave-full-screen', fit);
+    const there = () => this.turn(false);
+    win.on('enter-full-screen', there);
+    win.on('leave-full-screen', there);
+    // Electron only says when it's there. The main window is the only one that goes full screen.
+    const away = ['NSWindowWillEnterFullScreenNotification', 'NSWindowWillExitFullScreenNotification'].map((n) => systemPreferences.subscribeLocalNotification(n, () => this.turn(true)));
     win.on('close', () => (this.closing = true));
     app.on('before-quit', () => (this.closing = true));
     win.on('closed', () => {
+      for (const id of away) systemPreferences.unsubscribeLocalNotification(id);
+      clearTimeout(this.turnTimer);
       this.glass.dispose();
       if (this.child && !this.child.isDestroyed()) this.child.destroy();
       this.child = null;
@@ -108,6 +121,29 @@ export class MacControls {
     if (c && !this.win.isDestroyed()) c.setBounds(this.win.getContentBounds());
   }
 
+  /**
+   * The window goes into full screen or out of it (on), or has got there (off). macOS gives it its new size at once,
+   * then moves a picture of it, without this window: the controls would jump to their new places over the old
+   * picture, and be gone, and be back. So they're out of the way before that (the controls fade themselves when it was
+   * their button; the green one gives no warning), and come back once they're where they belong.
+   */
+  private turn(on: boolean) {
+    clearTimeout(this.turnTimer);
+    if (on) this.turnTimer = setTimeout(() => this.turn(false), TURN_MS);
+    if (on === this.turning) return;
+    this.turning = on;
+    const c = this.live();
+    if (on) {
+      c?.webContents.send('overlay:turning');
+      c?.setOpacity(0);
+      this.glass.set([]);
+    } else {
+      this.fit();
+      c?.setOpacity(1);
+      this.glass.set(this.shown ? this.rects : []);
+    }
+  }
+
   /** The player opened or closed in the main page. */
   setActive(on: boolean) {
     if (on === this.shown || this.win.isDestroyed()) return;
@@ -116,9 +152,13 @@ export class MacControls {
       const child = this.live() ?? this.create();
       this.fit();
       this.passThrough(false);
+      child.setOpacity(this.turning ? 0 : 1);
+      // The page has the keyboard before the window shows. macOS gives it to the first button of a window nobody in has it,
+      // as if by Tab: Close had a ring around it, the controls never went, and Space closed the video.
+      child.webContents.focus();
       child.show();
       child.webContents.focus();
-      this.glass.set(this.rects);
+      this.glass.set(this.turning ? [] : this.rects);
     } else {
       this.passThrough(false);
       this.live()?.hide();
@@ -157,6 +197,6 @@ export class MacControls {
   setGlass(layout: GlassLayout) {
     // The controls report CSS pixels from their window's top-left, which is the main window content's.
     this.rects = layout.rects;
-    if (!this.win.isDestroyed()) this.glass.set(this.shown ? this.rects : []);
+    if (!this.win.isDestroyed()) this.glass.set(this.shown && !this.turning ? this.rects : []);
   }
 }

@@ -168,6 +168,8 @@ export class WebPlayer {
   subLift = 0;
   /** And how far from its top the ones up there are, to clear the title. */
   subTop = 0;
+  /** Mac app: whether the shade behind the title shows (.wp-top). */
+  private shade = false;
 
   private state: OverlayState = blankState();
   private cur?: Current;
@@ -286,6 +288,7 @@ export class WebPlayer {
     this.video = video;
     this.canvas = canvas;
     this.stillCanvas = still;
+    host.toggleAttribute('data-shade', this.shade);
     this.wireVideo(video);
     this.applyPictureProps();
     for (const w of this.waiters.splice(0)) w(video);
@@ -1219,13 +1222,17 @@ export class WebPlayer {
       case 'toggle-mute':
         return this.setVolume(this.state.volume, !this.state.muted);
       case 'sub-lift':
-        if (this.subLift === clamp(c.pct, 0, 60) && this.subTop === clamp(c.top ?? 0, 0, 60)) return;
-        this.subLift = clamp(c.pct, 0, 60);
+        if (this.subLift === clamp(c.pct, 0, 90) && this.subTop === clamp(c.top ?? 0, 0, 60)) return;
+        this.subLift = clamp(c.pct, 0, 90);
         this.subTop = clamp(c.top ?? 0, 0, 60);
         for (const cb of this.subtitleListeners) cb();
         return;
       case 'sub-hide':
         this.host?.toggleAttribute('data-scrubbing', c.on);
+        return;
+      case 'shade':
+        this.shade = c.on;
+        this.host?.toggleAttribute('data-shade', c.on);
         return;
       case 'set':
         if (!(c.prop in PLAYER_DEFAULTS) || UNSUPPORTED.includes(c.prop)) return;

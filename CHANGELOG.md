@@ -24,7 +24,9 @@ One look for all four apps: calmer, with the pictures first.
 - **Settings** are in groups, with words on the left and switches on the right.
 - **Search** offers what you haven't watched before you type.
 - **Cards** show a small Play and a button for the menu when the pointer is on them.
-- **The player** has the same rounded glass, sizes and icons as the rest of Marquee. Its settings sheet no longer covers the subtitles you're styling, and on a phone it opens under the picture, which moves up for it. Up Next counts down in a ring around Play, statistics are a tidy table, and Reset shows only where something was changed.
+- **The player** has the same rounded glass, sizes and icons as the rest of Marquee. Up Next counts down in a ring around Play, statistics are a tidy table, and Reset shows only where something was changed.
+- **The player's settings open right above the control bar**, as wide as the bar and as tall as what's in them, instead of off to the side. Everything on a tab shows at once in most windows, the tabs stay under the pointer, and the subtitles stand on the panel's upper edge, whole, while you style them. On a phone the panel opens under the picture, which moves up for it.
+- **Going full screen and back is smooth.** The controls step aside, the picture goes alone, and they come back in their new place. The title used to jump about on the way, on the Mac most of all.
 - **The preview over the timeline** floats above the controls instead of covering them.
 - **Words fall into even lines** on Android: no heading breaks oddly, and no single word is left alone on a line.
 - **The note about an update** is one line.
@@ -33,13 +35,15 @@ One look for all four apps: calmer, with the pictures first.
 
 ### Fixed
 
+- The Mac player no longer opens with a yellow ring around its Close button.
+- In full screen on the Mac, the shade behind the title goes into the corners of the screen. Its own were rounded.
 - The time on the left of the timeline follows while you drag, like the one on the right.
 - A page that couldn't be loaded says so in the middle of the page, instead of in a box at the top of an empty one.
 - The scroll bar on Windows, and on a Mac with a mouse, no longer leaves an empty strip beside the pictures.
 - **Going back to Home on Android**, the picture at the top no longer goes dark for a moment, and it's still the title you opened. In every app the rows stay in front of that picture on its way.
 - Closing a video fades it away without a bright frame around it, on Android and the web.
 - Subtitles at the top of the picture move under the title while the controls show, on the web, the Mac and Android.
-- The player shows long titles in full on a phone held sideways in a browser.
+- The player shows long titles in full on a phone held sideways in a browser, and in windows less than about 1000 pixels wide.
 - Home on Android says when you're offline or your server is away, also when everything on it is from last time.
 - Home in a browser says when your server is away too.
 - After you've watched something, Continue Watching starts with it. The row used to be moved along a little, with that title cut off, on the web, the Mac and Windows.

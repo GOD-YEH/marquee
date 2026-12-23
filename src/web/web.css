@@ -36,6 +36,21 @@
 .web-player.native-controls:not(.leaving) {
   animation-name: fade-in;
 }
+/* Mac app: the shade behind the title (.ov-top elsewhere), which comes and goes with the controls in the window over this one. */
+.web-player .wp-top {
+  position: absolute;
+  z-index: 3;
+  inset: 0 0 auto;
+  height: calc(clamp(20px, 3.2vmin, 40px) + var(--ctl-h) + 88px);
+  background: var(--head-shade);
+  opacity: 0;
+  pointer-events: none;
+  transition: opacity var(--t-slow) linear;
+}
+.web-player[data-shade] .wp-top {
+  opacity: 1;
+  transition: opacity var(--t-base) var(--ease-out);
+}
 /* Mac app: the window drags by the player's top edge. The controls' window lets clicks on that strip
    through to this page (electron/macControls.ts); the window buttons sit on it too. */
 .web-player .wp-drag {
@@ -45,13 +60,18 @@
   -webkit-app-region: drag;
 }
 /* On a device held upright the open sheet has the lower part of the screen: the picture moves up to the top
-   line, and its lines with it (usePictureRoom in PlayerHost.tsx). */
-.web-player :is(.web-video, .web-upscale, .web-still, .web-subs, canvas.JASSUB) {
-  transition: translate var(--t-slow) var(--ease-move);
+   line, and its lines with it (usePictureRoom in PlayerHost.tsx). The sheet's edge pushes it, so it goes as
+   that does (useGrow in SettingsPanel.tsx), and it comes back once the sheet has let go. */
+.web-player {
+  --pushed: translate var(--t-slow) var(--ease-out) var(--t-press);
+}
+.web-player :is(.web-video, .web-upscale) {
+  transition: var(--pushed);
 }
 @media (max-width: 599px), (pointer: coarse) and (orientation: portrait) {
   .web-player:has(.ov.sheeted) :is(.web-video, .web-upscale, .web-still, .web-subs, canvas.JASSUB) {
     translate: 0 calc(-1 * var(--up, 0px));
+    transition-delay: 0s;
   }
 }
 .web-video {
@@ -87,11 +107,11 @@
   opacity: 0;
   transition:
     opacity var(--t-base) linear,
-    translate var(--t-slow) var(--ease-move);
+    var(--pushed);
 }
 .web-still.on {
   opacity: 1;
-  transition: translate var(--t-slow) var(--ease-move);
+  transition: var(--pushed);
 }
 .web-player canvas.JASSUB,
 .web-subs {
@@ -100,7 +120,7 @@
 .web-player canvas.JASSUB {
   transition:
     opacity var(--t-fast) linear,
-    translate var(--t-slow) var(--ease-move);
+    var(--pushed);
 }
 /* While the timeline is dragged, its preview of another moment is right where the lines are. */
 .web-player[data-scrubbing] :is(.web-subs, canvas.JASSUB) {
@@ -133,12 +153,13 @@
   gap: 0.1em;
   text-align: center;
   pointer-events: none;
+  /* As the sheet's edge under them (useGrow in SettingsPanel.tsx). */
   transition:
     bottom var(--t-slow) var(--ease-out),
     top var(--t-slow) var(--ease-out),
     left var(--t-base) var(--ease-move),
     right var(--t-base) var(--ease-move),
-    translate var(--t-slow) var(--ease-move),
+    var(--pushed),
     opacity var(--t-fast) linear;
 }
 /* A phone on its side: the lines stay beside the sheet (its 360 and the 12 around it). */

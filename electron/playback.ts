@@ -786,7 +786,7 @@ export class Playback {
       case 'stop':
         return this.stop();
       case 'sub-lift':
-        this.subLift = Math.max(0, Math.min(60, c.pct));
+        this.subLift = Math.max(0, Math.min(90, c.pct));
         return this.applySubPos();
       case 'toggle-pause':
         if (c.mediaKey && this.ready) return void this.playKey();

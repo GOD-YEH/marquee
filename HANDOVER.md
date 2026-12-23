@@ -22,7 +22,6 @@ Nothing is open. Since 0.7.2 the four apps share one look and one set of parts, 
 Known and left as they are:
 
 - With statistics on, the box covers the first letters of a very wide subtitle on a phone.
-- In a window half the screen wide with the settings sheet open, a line at the top of the picture runs under Close.
 - While the controls show, plain subtitle lines at the top of the picture move under the title, but not on Windows (mpv can't move them) nor styled ones on the web and the Mac.
 - In a browser, after typing another `#…` address by hand, Back does nothing the first time.
 - Continue Watching doesn't list a title that was first watched offline until the server is back.
@@ -54,6 +53,8 @@ Things that cost time to find out.
 **Electron and the Mac**
 
 - Since Electron 35 a window draws all its web pages into one layer at the bottom, so a native view lands above every page. The player's glass is in the main window and its controls are in a transparent child window above it (STANDARDS §11). Don't swap the class of that window to change how it behaves: the windows are already observed, and it crashes.
+- A window that's shown while nobody in it has the keyboard gives it to its first button, as if by Tab: a ring around it, controls that stay up, and Space presses it. Focus its page before `show()` as well as after.
+- macOS rounds a frameless child window's corners even in full screen. Into full screen and out of it, the window has its new size at once while the screen still shows the old one, and the child is hidden and shown again on the way: anything of ours that's seen meanwhile jumps (`turn` in `electron/macControls.ts`, `src/overlay/turn.ts`).
 - `limitPermissions` in `electron/main.ts` refuses everything the pages don't need. Styled subtitles need `local-fonts`: without it they silently lose the Mac's fonts. libass saying "glyph 0x0" once for each font means it has no font at all.
 - `net.isOnline()` can be trusted when it says no, not when it says yes.
 - `-webkit-app-region: drag` is inherited and the last box wins, so a shade behind the header can cover its buttons: a click then takes hold of the window (STANDARDS §11). Clicks sent through the debugging port never show it, because they skip the window: see [Testing tricks](#testing-tricks).
@@ -67,7 +68,7 @@ Things that cost time to find out.
 - A property is only reported when it differs from what was last reported, looked at once per round of mpv's loop. A quick pause and play in between is never heard of, so `askPaused` asks.
 - When mpv ends by itself its pipe closes first, without a `shutdown` event, and the process is gone up to half a second later.
 - Every shader in `glsl-shaders` costs a copy of every frame, even when its `//!WHEN` leaves it out. On a slow computer only taking it off the list helps.
-- mpv draws subtitles after our shaders, so the glass can't blur them. The sheet is denser at its lower end for that.
+- mpv draws subtitles after our shaders, so the glass can't blur them: nothing of ours may lie over them. They stand on the sheet (`sub-lift`).
 - Lines added at the end of `mpv.conf` land in its last profile. Put them at the top.
 - Windows hands the media keys to mpv's own media session as well as to the window in front.
 - mpv leaves late frames out to keep up with the sound. Without sound, or once it's over, it counts none and plays in slow motion.
@@ -166,6 +167,7 @@ npm run dev         # second terminal: the desktop app with hot reload
 - A test copy beside the installed one: `npm run build`, then `MARQUEE_USER_DATA=<folder> npx electron . --remote-debugging-port=9224`. Put `{"downloadFolder": "<folder>"}` in `settings.json` in that folder first, or its downloads go to the real Movies or Videos folder. The player's controls on macOS 26 are a page of their own (`#overlay`).
 - **Clicks as the Mac sees them:** `Input.dispatchMouseEvent` goes straight to the page. To learn where a real press lands, start the copy with `--inspect=9229`, and in its main process ask the window's frame view (`contentView.superview`, through `koffi`) for `hitTest:` at that point: a `RenderWidgetHostViewCocoa` is the page, the window's frame moves the window. A window behind others doesn't draw, so call `webContents.setBackgroundThrottling(false)` first.
 - Screenshots through the debugging port show only the page, not the Mac's glass.
+- **What the eye sees on the way into full screen:** log every frame of both pages (`requestAnimationFrame`: size, places, opacity) beside AppKit's `Will…` and `Did…` notifications (`systemPreferences.subscribeLocalNotification`) and the places the window server gives the windows (`CGWindowListCopyWindowInfo`), all by `Date.now()`. `Animation.setPlaybackRate` at 0.1 slows a page's own movements for stills.
 - **Updating from an older version:** `git worktree add <folder> v0.6.2`, link `node_modules` into it, build it, and run it and then the new one on the same data folder.
 - Another drive to pull out: `hdiutil create`, `hdiutil attach` and `hdiutil detach -force`.
 - `--use-mock-keychain` keeps a differently named or unsigned test build from asking for the keychain. `npm run mac:signing` once stops the installed app asking after every update.

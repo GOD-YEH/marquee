@@ -3,8 +3,9 @@ import type { OverlayState } from '../../electron/types';
 import SettingsPanel, { type Tab } from './SettingsPanel';
 import Timeline, { type Scrub } from './Timeline';
 import Artwork from './Artwork';
-import { cmd, fmt, Slider, useGlassSync, useMedia } from './bits';
+import { cmd, fmt, restsAt, Slider, useGlassSync, useMedia } from './bits';
 import { usePictureTouch } from './touch';
+import { useTurn } from './turn';
 import { Swap } from './icons';
 import {
   Back10Icon,
@@ -37,6 +38,8 @@ const COMPACT = '(pointer: coarse), (max-width: 599px)';
 const PHONE = '(max-width: 599px), (pointer: coarse) and (max-height: 480px)';
 /** A phone or a tablet held upright: the picture leaves room under it, so the sheet goes there, in the bar's place. */
 const UPRIGHT = '(max-width: 599px), (pointer: coarse) and (orientation: portrait)';
+/** A phone on its side: too low for the sheet over the bar, so it's beside the picture. */
+const SIDEWAYS = '(pointer: coarse) and (max-height: 480px)';
 
 /** Mac app on macOS 26+: these controls are in their own view over real Liquid Glass (electron/macControls.ts). */
 const NATIVE_GLASS = IS_MAC_APP && typeof document !== 'undefined' && document.documentElement.classList.contains('overlay-mode');
@@ -55,8 +58,9 @@ const ADD_UP_MS = 900;
 const WAIT_MS = 300;
 /** How long the parts that leave take to (overlay.css). */
 const LEAVE_MS = 160;
-/** How far into the bar's fade the subtitles come back down. */
+/** How far into the bar's fade the subtitles come back down, and into the sheet's. */
 const LOWER_AFTER_MS = 240;
+const LOWER_AFTER_SHEET_MS = 120;
 
 /** A short note over the video. `side`: beside the finger that double-tapped there, else at the top. */
 interface Note {
@@ -81,6 +85,7 @@ export default function PlayerOverlay() {
   const compact = useMedia(COMPACT);
   const phone = useMedia(PHONE);
   const upright = useMedia(UPRIGHT);
+  const sideways = useMedia(SIDEWAYS);
   const rootRef = useRef<HTMLDivElement>(null);
   const hideTimer = useRef<number>();
   const clickTimer = useRef<number>();
@@ -118,6 +123,11 @@ export default function PlayerOverlay() {
     poke();
     return () => window.clearTimeout(hideTimer.current);
   }, [poke]);
+
+  // Every way into full screen and out of it goes through here (turn.ts).
+  const seen = useRef(false);
+  const [turning, turn] = useTurn(!!s?.fullscreen, useCallback(() => cmd({ type: 'fullscreen' }), []), poke);
+  const fullScreen = useCallback(() => turn(seen.current), [turn]);
 
   const wheelAcc = useRef(0);
   const pinchAcc = useRef({ by: 0, at: 0 });
@@ -187,7 +197,7 @@ export default function PlayerOverlay() {
           cmd({ type: 'toggle-mute' });
           return flash(st?.muted ? 'Sound on' : 'Muted');
         case 'fullscreen':
-          return cmd({ type: 'fullscreen' });
+          return fullScreen();
         case 'audio-next':
           return cmd({ type: 'cycle', prop: 'audio' });
         case 'sub-next':
@@ -209,7 +219,7 @@ export default function PlayerOverlay() {
           return cmd({ type: 'stop' });
       }
     },
-    [flash, seekBy],
+    [flash, seekBy, fullScreen],
   );
 
   /** Handles a key combo (electron/keys.ts). Returns whether it's one of the player's. `held`: it comes from a key that's still down. */
@@ -221,7 +231,7 @@ export default function PlayerOverlay() {
       if (combo === 'MediaPlayPause') return (cmd({ type: 'toggle-pause', mediaKey: true }), true);
       if (combo === 'Escape') {
         if (panelRef.current) setPanel(null);
-        else if (stateRef.current?.fullscreen) cmd({ type: 'fullscreen' });
+        else if (stateRef.current?.fullscreen) fullScreen();
         else cmd({ type: 'stop' });
         return true;
       }
@@ -229,7 +239,7 @@ export default function PlayerOverlay() {
       run(action);
       return true;
     },
-    [poke, run],
+    [poke, run, fullScreen],
   );
 
   useEffect(() => {
@@ -252,6 +262,7 @@ export default function PlayerOverlay() {
 
   // Controls stay up while paused, loading, scrubbing or with the settings sheet open.
   const visible = !!s && (active || s.paused || s.loading || scrubbing || panel !== null);
+  seen.current = visible;
 
   // Mac app: the window's buttons come and go with the controls, and come back when the player closes.
   useEffect(() => {
@@ -259,6 +270,13 @@ export default function PlayerOverlay() {
     window.marquee.overlay.windowButtons(visible);
   }, [visible]);
   useEffect(() => () => void (IS_MAC_APP && window.marquee.overlay.windowButtons(true)), []);
+
+  // The shade behind the title reaches the window's edge, so there it's in the page under this window
+  // (.wp-top in web.css), which has the window's own corners.
+  const shade = visible && !turning;
+  useEffect(() => {
+    if (NATIVE_GLASS) cmd({ type: 'shade', on: shade });
+  }, [shade]);
 
   // Mac controls window: on the top strip, clicks go through to the main window, for its buttons and
   // to drag it (electron/macControls.ts). The pointer's moves still arrive, so leaving the strip ends it.
@@ -310,14 +328,22 @@ export default function PlayerOverlay() {
   // Lift subtitles above the control bar while it's showing (like Infuse), back down when it hides. Those at the
   // top of the picture go under the title.
   const asking = panel ? undefined : s?.prompt?.kind;
-  // On a device held upright the picture moves up out of the sheet's way, with its lines (web.css), unless
-  // it fills the screen: then they go above the sheet.
-  const overSheet = upright && !!panel && fill;
+  // The sheet stands on the bar, so they go above that. On a device held upright the picture moves up out of its
+  // way, with its lines (web.css), unless it fills the screen. On a phone's side it's beside them, without the bar.
+  const overSheet = !!panel && !sideways && (!upright || fill);
+  const alone = !!panel && sideways;
+  const [tall, setTall] = useState(0);
+  const sheetTall = useRef(0);
+  const onTall = useCallback((px: number) => setTall((sheetTall.current = px)), []);
+  const wasOver = useRef(false);
   useEffect(() => {
     const apply = () => {
       const bar = rootRef.current?.querySelector<HTMLElement>(overSheet ? '.sheet:not(.leaving)' : '.bar');
-      // Where the bar rests, whatever its entrance is doing to it now.
+      // Where it rests, whatever its entrance is doing to it now. The sheet stands on its foot, and is on its way
+      // to being this tall.
       let { top } = bar ? restsAt(bar) : { top: 0 };
+      if (bar && overSheet) top += bar.offsetHeight - sheetTall.current;
+      rootRef.current?.style.setProperty('--under', `${overSheet ? window.innerHeight - top : 0}px`);
       // The skip button and the Up Next card sit right above the bar. Where one reaches in to where
       // the lines are (a phone, a small window), they go above it.
       const ask = asking && rootRef.current?.querySelector<HTMLElement>('.ov-prompt:not(.leaving)');
@@ -326,19 +352,21 @@ export default function PlayerOverlay() {
       const of = (px: number) => Math.round((px / window.innerHeight) * 1000) / 10;
       cmd({
         type: 'sub-lift',
-        pct: visible && bar ? of(window.innerHeight - top + 12) : 0,
+        pct: visible && bar && !alone ? of(window.innerHeight - top + 12) : 0,
         top: visible && head ? of(restsAt(head).top + head.offsetHeight + 8) : 0,
       });
     };
-    // Down again only once the bar has almost faded, or they'd fall through it.
-    const wait = visible ? undefined : window.setTimeout(apply, LOWER_AFTER_MS);
-    if (visible) apply();
+    // Down again only once the bar, or the sheet, has almost faded, or they'd fall through it.
+    const after = !visible ? LOWER_AFTER_MS : wasOver.current && !overSheet ? LOWER_AFTER_SHEET_MS : 0;
+    wasOver.current = overSheet;
+    const wait = after ? window.setTimeout(apply, after) : undefined;
+    if (!after) apply();
     window.addEventListener('resize', apply);
     return () => {
       clearTimeout(wait);
       window.removeEventListener('resize', apply);
     };
-  }, [visible, asking, compact, overSheet]);
+  }, [visible, asking, compact, overSheet, alone, tall]);
   const touch = usePictureTouch({
     visible,
     duration: s?.duration ?? 0,
@@ -351,7 +379,7 @@ export default function PlayerOverlay() {
     },
     closeSheet: () => setPanel(null),
     seek: (side) => seekBy(side === 'left' ? -10 : 10, side),
-    fullscreen: () => cmd({ type: 'fullscreen' }),
+    fullscreen: fullScreen,
     fill: setFill,
   });
 
@@ -375,7 +403,7 @@ export default function PlayerOverlay() {
       <button className="ib" onClick={() => setFill(!fill)} title={fill ? 'Fit to Screen' : 'Fill Screen'} aria-pressed={fill}>
         <Swap on={fill} a={<FillIcon size={ICON} />} b={<FitIcon size={ICON} />} />
       </button>
-      <button className="ib" onClick={() => cmd({ type: 'fullscreen' })} title={tip(s.fullscreen ? 'Exit Full Screen' : 'Full Screen', 'fullscreen')} aria-pressed={s.fullscreen}>
+      <button className="ib" onClick={fullScreen} title={tip(s.fullscreen ? 'Exit Full Screen' : 'Full Screen', 'fullscreen')} aria-pressed={s.fullscreen}>
         <Swap on={s.fullscreen} a={<FullscreenIcon size={ICON} />} b={<ExitFullscreenIcon size={ICON} />} />
       </button>
     </>
@@ -392,8 +420,9 @@ export default function PlayerOverlay() {
         phone && 'phone',
         upright && 'upright',
         panel && 'sheeted',
+        turning && 'turning',
+        turning === 'gone' && 'gone',
         s.glass && 'glass-on',
-        s.glass && s.tracks.some((t) => t.type === 'sub' && t.selected) && 'subs-on',
         IS_MAC_APP && 'mac',
         NATIVE_GLASS && 'native-glass',
         IS_MAC_APP && !s.fullscreen && 'mac-buttons',
@@ -436,7 +465,7 @@ export default function PlayerOverlay() {
           // A slow double click: its first half had already counted as a click of its own.
           if (clickToggled.current) cmd({ type: 'toggle-pause' });
           clickToggled.current = false;
-          cmd({ type: 'fullscreen' });
+          fullScreen();
         }}
         onWheel={(e) => {
           // Two fingers spread or closed on a trackpad. In a browser that zooms the page.
@@ -463,7 +492,7 @@ export default function PlayerOverlay() {
         }}
       />
 
-      <div className="ov-top" />
+      {!NATIVE_GLASS && <div className="ov-top" />}
       {NATIVE_GLASS && !s.fullscreen && <div className="ov-drag" />}
       <div className="ov-head">
         <button className="g ov-close" data-glass onClick={() => cmd({ type: 'stop' })} title="Close (Esc)" aria-label="Close">
@@ -499,7 +528,7 @@ export default function PlayerOverlay() {
             )}
           </div>
         )}
-        {sheet.shown && <SettingsPanel s={s} tab={sheet.shown} setTab={openPanel} onClose={() => setPanel(null)} leaving={sheet.leaving} />}
+        {sheet.shown && <SettingsPanel s={s} tab={sheet.shown} setTab={openPanel} onClose={() => setPanel(null)} onTall={onTall} leaving={sheet.leaving} />}
         <div className="ov-dock">
           <div className="g bar" data-glass>
             <div className="bar-row">
@@ -613,14 +642,4 @@ function UpNext({ next, left }: { next: Extract<OverlayState['prompt'], { kind: 
       </button>
     </div>
   );
-}
-
-/** Where something is in the window once it has come to rest. */
-function restsAt(el: HTMLElement) {
-  let [left, top] = [0, 0];
-  for (let n: HTMLElement | null = el; n && !n.classList.contains('ov'); n = n.offsetParent as HTMLElement | null) {
-    left += n.offsetLeft;
-    top += n.offsetTop;
-  }
-  return { left, top };
 }

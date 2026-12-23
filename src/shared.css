@@ -21,6 +21,8 @@
   --glass-thick: linear-gradient(rgba(255, 255, 255, 0.05), rgba(255, 255, 255, 0) 60px), rgba(33, 34, 41, 0.84); /* with words on it, over words */
   --glass-blur: blur(24px) saturate(1.5);
   --glass-edge: inset 0 0 0 0.5px rgba(255, 255, 255, 0.15), inset 0 1px 0 rgba(255, 255, 255, 0.07);
+  /* Behind what stands at the top of a video, with no end to see. */
+  --head-shade: linear-gradient(rgba(0, 0, 0, 0.52), rgba(0, 0, 0, 0.42) 24%, rgba(0, 0, 0, 0.22) 56%, rgba(0, 0, 0, 0.07) 82%, rgba(0, 0, 0, 0));
   --shadow: 0 8px 28px rgba(0, 0, 0, 0.28);
   --shadow-high: 0 16px 48px rgba(0, 0, 0, 0.46);
   --text: #f3f3f5;

@@ -33,6 +33,7 @@ export function inPagePlayerApi(engine: WebPlayer): Pick<MarqueeApi, 'player' | 
       fitVideo: () => undefined,
       // Keys reach the controls directly in the page.
       onKey: () => () => undefined,
+      onTurning: () => () => undefined,
       onState: (cb) => engine.onState(cb),
     },
   };

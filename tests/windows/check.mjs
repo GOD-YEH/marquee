@@ -184,16 +184,26 @@ const checks = {
     ok('they cover the picture', over && over.width <= video.width && over.width > video.width - 40 && over.height > video.height - 80, { video: [video.x, video.y, video.width, video.height], over: over && [over.x, over.y, over.width, over.height] });
     const m = await mpv();
     say(`     drawn by ${await m.get('current-vo')} on ${await m.get('current-gpu-context').catch(() => '?')}, decoded by ${(await m.get('hwdec-current').catch(() => '')) || 'the processor'}, sound by ${await m.get('current-ao').catch(() => 'nothing')}, ${await m.get('frame-drop-count')} frames dropped`);
-    m.close();
+    // With a long line showing, which the sheet mustn't lie over: mpv draws it on top of everything.
+    await cmd({ type: 'sid', id: s.tracks.find((x) => x.type === 'sub').id });
+    await cmd({ type: 'seek', to: 51.5 });
+    await sleep(800);
+    await cmd({ type: 'toggle-pause' });
     await wake();
     await press('button[title="Audio & Video"]');
-    const tabs = (await controls.until(`(() => { const b = [...document.querySelectorAll('.ov .sheet-head .seg button')].map((x) => x.innerText); return b.length && b; })()`, 2000)) ?? [];
+    const tabs = (await controls.until(`(() => { const b = [...document.querySelectorAll('.ov .sheet-foot .seg button')].map((x) => x.innerText); return b.length && b; })()`, 2000)) ?? [];
+    const places = [];
     for (const tab of tabs) {
-      await controls.eval(`[...document.querySelectorAll('.ov .sheet-head .seg button')].find((x) => x.innerText === ${JSON.stringify(tab)}).click()`);
+      await controls.eval(`[...document.querySelectorAll('.ov .sheet-foot .seg button')].find((x) => x.innerText === ${JSON.stringify(tab)}).click()`);
       await sleep(700);
       await screen(`options-${tab.toLowerCase().replace(/\W+/g, '-')}`);
+      const at = await controls.eval(`(() => { const [s, b] = ['.sheet', '.bar'].map((x) => document.querySelector(x).getBoundingClientRect()); return { gap: b.top - s.bottom, wider: s.width - b.width, top: (s.top / innerHeight) * 100 }; })()`);
+      places.push({ tab, ...at, lines: await m.get('sub-pos') });
     }
+    m.close();
     ok('there’s a sheet of options', tabs.length > 1, tabs);
+    ok('it stands on the bar, as wide as that', places.every((x) => near(x.gap, 8, 1) && near(x.wider, 0, 1)), places);
+    ok('and the subtitles stand on it', places.every((x) => x.lines < x.top && x.lines > x.top - 4), places);
     await key('Escape');
     await sleep(500);
     const t1 = Date.now();
@@ -286,6 +296,13 @@ const checks = {
     ok('over the whole screen, controls too', video.x === 0 && video.y === 0 && over.width === video.width && over.height === video.height, [video.width, video.height, over.width, over.height]);
     await wake();
     await screen('full-screen');
+    ok('and they’re back', await controls.until(`!!document.querySelector('.ov.show:not(.turning)') && getComputedStyle(document.querySelector('.ov-dock')).opacity === '1'`, 2000));
+    ok('with no ring around anything', !(await controls.eval(`!!document.querySelector(':focus-visible')`)));
+    await press('button[title="Subtitles"]');
+    await sleep(900);
+    await screen('full-screen-options');
+    await key('Escape');
+    await sleep(300);
     await key('Escape');
     ok('Esc leaves full screen first', (await when((s) => !s.fullscreen)) && mpvWindows().length === 1);
     await sleep(700);

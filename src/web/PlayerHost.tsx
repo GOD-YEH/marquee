@@ -7,6 +7,7 @@ import { useEffect, useRef, useState } from 'react';
 import type { OverlayState, PlayerProps } from '../../electron/types';
 import Artwork from '../overlay/Artwork';
 import PlayerOverlay from '../overlay/PlayerOverlay';
+import { restsAt } from '../overlay/bits';
 import { reducedMotion, useExit } from '../motion';
 import { NO_FONT } from './assLift';
 import type { Lifting } from './assWorker';
@@ -73,7 +74,14 @@ function Player({ engine, controls, leaving }: { engine: WebPlayer; controls: bo
       <Artwork s={state} />
       <Subtitles engine={engine} video={videoRef} props={state.props} />
       <AssSubtitles engine={engine} video={videoRef} delay={Number(state.props['sub-delay']) || 0} />
-      {controls ? <PlayerOverlay /> : <div className="wp-drag" />}
+      {controls ? (
+        <PlayerOverlay />
+      ) : (
+        <>
+          <div className="wp-top" />
+          <div className="wp-drag" />
+        </>
+      )}
     </div>
   );
 }
@@ -92,8 +100,8 @@ function usePictureRoom(host: React.RefObject<HTMLElement>, video: React.RefObje
     const measure = () => {
       const [w, h] = [window.innerWidth, window.innerHeight];
       const picture = !fills && v.videoWidth ? Math.min(h, (w * v.videoHeight) / v.videoWidth) : h;
-      const head = host.current?.querySelector('.ov-head')?.getBoundingClientRect().bottom ?? 0;
-      const up = Math.max(0, (h - picture) / 2 - head - UNDER_HEAD);
+      const head = host.current?.querySelector<HTMLElement>('.ov-head');
+      const up = Math.max(0, (h - picture) / 2 - (head ? restsAt(head).top + head.offsetHeight : 0) - UNDER_HEAD);
       host.current?.style.setProperty('--up', `${Math.round(up)}px`);
       host.current?.style.setProperty('--picture-h', `${Math.round(up ? picture : h * 0.4)}px`);
     };

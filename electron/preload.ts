@@ -131,6 +131,14 @@ const api = {
         ipcRenderer.off('overlay:key', fn);
       };
     },
+    /** macOS controls window: the window is on its way into full screen or out of it, by the green button or the menu. */
+    onTurning: (cb: () => void) => {
+      const fn = () => cb();
+      ipcRenderer.on('overlay:turning', fn);
+      return () => {
+        ipcRenderer.off('overlay:turning', fn);
+      };
+    },
     onState: (cb: (s: OverlayState) => void) => {
       const fn = (_: unknown, s: OverlayState) => cb(s);
       ipcRenderer.on('overlay:state', fn);

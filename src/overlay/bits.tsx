@@ -107,6 +107,16 @@ export function Slider({
   );
 }
 
+/** Where one of the controls is in the window once it has come to rest, whatever moves it now. */
+export function restsAt(el: HTMLElement) {
+  let [left, top] = [0, 0];
+  for (let n: HTMLElement | null = el; n && !n.classList.contains('ov'); n = n.offsetParent as HTMLElement | null) {
+    left += n.offsetLeft;
+    top += n.offsetTop;
+  }
+  return { left, top };
+}
+
 /** Whether the window is like that now, as in a stylesheet. */
 export function useMedia(query: string) {
   const [is, setIs] = useState(() => matchMedia(query).matches);
