@@ -13,6 +13,7 @@ import { Updater } from './updater';
 import { PICTURE_MODES, type AppCommand, type GlassLayout, type OverlayCommand, type OverlayState, type PlayRequest, type PlayerEvent, type PictureMode, type Session, type Settings, type WindowState } from './types';
 import { withChoice, type AudioChoice, type SubChoice } from './tracks';
 import { mpvInputConf } from './keys';
+import { glide, NEARLY_THERE_MS, restingBounds } from './glide';
 import { saveFile } from './saveFile';
 import { MacControls } from './macControls';
 import { glassAvailable } from './macGlass';
@@ -484,7 +485,7 @@ function savedBounds(): WindowState | null {
 
 function rememberBounds(w: BrowserWindow) {
   // Quitting while a video plays: remember the window as it was before it took the picture's shape.
-  const b = boundsBeforeFit ?? w.getNormalBounds();
+  const b = boundsBeforeFit ?? (w.isMaximized() || w.isFullScreen() ? w.getNormalBounds() : restingBounds(w));
   saveSettings({ ...loadSettings(), window: { ...b, maximized: w.isMaximized() } });
 }
 
@@ -559,7 +560,7 @@ function createWindow() {
   // Fullscreen started before the picture's size was known: fit once back in the window.
   win.on('leave-full-screen', () => {
     if (win && fitRatio) {
-      if (!boundsBeforeFit) boundsBeforeFit = win.getBounds();
+      if (!boundsBeforeFit) boundsBeforeFit = restingBounds(win);
       setTimeout(() => win && fitWindow(win), 50);
     }
   });
@@ -733,9 +734,9 @@ ipcMain.on('mac-player:set-fullscreen', (_e, on: boolean) => win?.setFullScreen(
 // the player puts the window back as it was.
 let fitRatio = 0;
 let boundsBeforeFit: Electron.Rectangle | null = null;
-function fitWindow(w: BrowserWindow) {
-  if (!fitRatio || w.isFullScreen() || w.isMaximized()) return;
-  const b = w.getBounds();
+function fitWindow(w: BrowserWindow): boolean {
+  if (!fitRatio || w.isFullScreen() || macControls?.turning || w.isMaximized()) return false;
+  const b = restingBounds(w);
   const area = screen.getDisplayMatching(b).workArea;
   let width = b.width;
   let height = Math.round(width / fitRatio);
@@ -748,31 +749,35 @@ function fitWindow(w: BrowserWindow) {
   // Keep it centred where it was, and on screen.
   const x = Math.max(area.x, Math.min(Math.round(b.x + (b.width - width) / 2), area.x + area.width - width));
   const y = Math.max(area.y, Math.min(Math.round(b.y + (b.height - height) / 2), area.y + area.height - height));
-  w.setBounds({ x, y, width, height }, true);
+  return glide(w, { x, y, width, height });
 }
 /** The window back as it was before the video. */
 function unfitWindow(w: BrowserWindow) {
   fitRatio = 0;
   w.setAspectRatio(0);
-  w.setMinimumSize(MIN_W, MIN_H);
   const before = boundsBeforeFit;
   boundsBeforeFit = null;
-  if (!before) return;
+  // The least it can be, only once it's there: a wide film's window is lower than that, and would jump to it.
+  const least = () => w.setMinimumSize(MIN_W, MIN_H);
+  if (!before) return least();
   // Closing from fullscreen: the window leaves it afterwards, back to the video's shape, so put it back once it has.
-  if (w.isFullScreen()) w.once('leave-full-screen', () => setTimeout(() => w.isDestroyed() || w.setBounds(before, true), 50));
-  else w.setBounds(before, true);
+  if (w.isFullScreen()) w.once('leave-full-screen', () => setTimeout(() => w.isDestroyed() || glide(w, before, least), 50));
+  else glide(w, before, least);
 }
 ipcMain.on('window:fit-video', (e, size: { width: number; height: number } | null) => {
   const w = BrowserWindow.fromWebContents(e.sender);
   if (process.platform !== 'darwin' || !w) return;
   if (!size) return unfitWindow(w);
   if (!(size.width > 0 && size.height > 0)) return;
-  fitRatio = size.width / size.height;
-  if (!boundsBeforeFit && !w.isFullScreen()) boundsBeforeFit = w.getBounds();
+  const ratio = size.width / size.height;
+  // The file says the same as the server did before it: the window is on its way there, or there.
+  if (Math.abs(ratio - fitRatio) < 0.0005) return;
+  fitRatio = ratio;
+  if (!boundsBeforeFit && !w.isFullScreen()) boundsBeforeFit = restingBounds(w);
   // A wide film at the usual width is shorter than the app's minimum height.
   w.setMinimumSize(320, 180);
   w.setAspectRatio(fitRatio);
-  fitWindow(w);
+  macControls?.settleIn(fitWindow(w) ? NEARLY_THERE_MS : 0);
 });
 ipcMain.on('window:buttons', (e, show: boolean) => {
   if (process.platform === 'darwin') appWindow(BrowserWindow.fromWebContents(e.sender))?.setWindowButtonVisibility(!!show);

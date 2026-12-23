@@ -146,6 +146,7 @@ export function useGlassSync(root: RefObject<HTMLElement>, enabled: boolean) {
     let raf = 0;
     let last = '';
     let until = 0;
+    const say = (rects: GlassRect[]) => window.marquee.overlay.glass({ dpr: window.devicePixelRatio, rects, wide: window.innerWidth, high: window.innerHeight });
     const tick = () => {
       const el = root.current;
       if (el) {
@@ -159,14 +160,15 @@ export function useGlassSync(root: RefObject<HTMLElement>, enabled: boolean) {
           for (let n: HTMLElement | null = g; n && n !== el.parentElement; n = n.parentElement) {
             a *= parseFloat(getComputedStyle(n).opacity || '1');
           }
-          if (a < 0.02) continue;
-          const r = Math.min(parseFloat(getComputedStyle(g).borderTopLeftRadius) || 0, b.width / 2, b.height / 2);
+          const look = getComputedStyle(g);
+          if (a < 0.02 || look.visibility === 'hidden') continue;
+          const r = Math.min(parseFloat(look.borderTopLeftRadius) || 0, b.width / 2, b.height / 2);
           rects.push({ x: b.left, y: b.top, w: b.width, h: b.height, r, a: Math.round(a * 50) / 50, ...(g.dataset.glass === 'panel' ? { panel: true } : {}) });
         }
         const key = JSON.stringify(rects);
         if (key !== last) {
           last = key;
-          window.marquee.overlay.glass({ dpr: window.devicePixelRatio, rects });
+          say(rects);
         }
       }
       raf = performance.now() < until ? requestAnimationFrame(tick) : 0;
@@ -191,7 +193,7 @@ export function useGlassSync(root: RefObject<HTMLElement>, enabled: boolean) {
       watched?.removeEventListener('transitionrun', wake);
       watched?.removeEventListener('animationstart', wake);
       window.removeEventListener('resize', wake);
-      window.marquee.overlay.glass({ dpr: window.devicePixelRatio, rects: [] });
+      say([]);
     };
   }, [root, enabled]);
 }

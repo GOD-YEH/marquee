@@ -35,7 +35,7 @@ import type { LocalMedia, OverlayCommand, OverlayState, PictureMode, PictureMode
 import { codecName, fileLine, pictureModeLine, soundLine, streamTrack, trackNotice } from '../../electron/names';
 import {
   blankState as sharedBlankState, carryOn, chapterAt, chapterFrom, chaptersOf, followsOn, isHdr, previewOf, QUIET_MS, RECONNECTING, REPORT_MS, ReportQueue, RETRY_MS,
-  STALL_MS, Superseded, TICKS, titles, trickplayFor,
+  shapeOf, STALL_MS, Superseded, TICKS, titles, trickplayFor,
 } from '../../electron/playerInfo';
 import { audioChoice, pickAudio, pickSub, placeInFile, standIn, subChoice, trackAfter, type AudioChoice, type SubChoice, type TrackMemory } from '../../electron/tracks';
 import { parseAssText, parseVtt, type Cue } from './vtt';
@@ -429,6 +429,9 @@ export class WebPlayer {
       local,
     };
     this.cur = c;
+    // The window takes the picture's shape while it opens, not once it plays with the controls already up.
+    const shape = shapeOf(guess);
+    if (shape) this.opts.videoSize?.(shape);
 
     const { title, subtitle } = titles(item);
     this.pushState({

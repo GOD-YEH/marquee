@@ -675,7 +675,7 @@ const checks = {
     const streams = told(/stream +item=s-2/).length;
     await open('s-2-s1-e1', { startTicks: 1_000_000_000 });
     ok('a downloaded one plays without the server', near((await state()).position, 100, 5), (await state()).position);
-    ok('with its subtitles', (await state()).tracks.filter((x) => x.type === 'sub').length === 3, (await state()).tracks.map((x) => x.src));
+    ok('with its subtitles', await when((s) => s.tracks.filter((x) => x.type === 'sub').length === 3, 5000), (await state()).tracks.map((x) => x.src)); // mpv adds them one by one
     ok('and the next one is known', await when((s) => s.hasNext, 35_000));
     await sleep(400);
     await screen('offline');

@@ -38,6 +38,11 @@ One look for all four apps: calmer, with the pictures first.
 
 - The Mac player no longer opens with a yellow ring around its Close button.
 - In full screen on the Mac, the shade behind the title goes into the corners of the screen. Its own were rounded.
+- When a video opens on the Mac, the window takes the picture's shape right away and the control bar comes in after it. The controls used to be there first and move along with the window.
+- The glass of the Mac player no longer covers the whole picture for a moment as a video opens, nor stays over it after the window has been in the Dock.
+- Marquee on the Mac no longer quits when a video opens while the app is hidden.
+- The keyboard works in the Mac player as soon as the window is back from the Dock. Space and the arrows did nothing until you clicked.
+- The first subtitle comes with the film's picture, on the web and the Mac. It could be there before it.
 - The time on the left of the timeline follows while you drag, like the one on the right.
 - A page that couldn't be loaded says so in the middle of the page, instead of in a box at the top of an empty one.
 - The scroll bar on Windows, and on a Mac with a mouse, no longer leaves an empty strip beside the pictures.

@@ -100,8 +100,10 @@ function relayToControls(native: MarqueeApi, engine: WebPlayer, settings: () => 
   };
   engine.onState((s) => native.macPlayer.state(s));
   engine.onActive((on) => {
-    // The controls view may still hold the last video's state: give it this one's at once.
-    native.macPlayer.state(engine.getState());
+    // The controls view may still hold the last video's state: give it this one's at once. Once closed it isn't
+    // waiting for anything: its spinner would be there from the start for the next one.
+    const now = engine.getState();
+    native.macPlayer.state(on ? now : { ...now, loading: false });
     if (on && settings().fullscreen && !fullscreen) setFullScreen(true);
     if (!on && playerFullscreen && fullscreen) setFullScreen(false);
     if (!on) playerFullscreen = false;

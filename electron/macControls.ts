@@ -18,23 +18,29 @@
 // Used only where AppKit has NSGlassEffectView (macOS 26 and later); elsewhere the controls stay in
 // the page with CSS glass.
 import { app, BrowserWindow, systemPreferences, type WebContents } from 'electron';
+import { comboOf } from './keys';
 import { MacGlass, makeMainWindow } from './macGlass';
-import type { GlassLayout, GlassRect, OverlayCommand, OverlayState } from './types';
+import type { GlassLayout, OverlayCommand, OverlayState } from './types';
 
 /** How long macOS may take into full screen or out of it. It doesn't say when it gave up. */
 const TURN_MS = 3000;
+/** The longest the bar waits for the window to take the picture's shape: a slow server takes its time to say what that is. */
+const SETTLE_MS = 500;
 
 export class MacControls {
   private child: BrowserWindow | null = null;
   private glass: MacGlass;
   private state: OverlayState | null = null;
   /** Where the controls last said their glass is; they only say so when it changes. */
-  private rects: GlassRect[] = [];
+  private layout: GlassLayout = { dpr: 1, rects: [], wide: 0, high: 0 };
   private shown = false;
   private passing = false;
   /** The window is on its way into full screen or out of it. */
-  private turning = false;
+  turning = false;
   private turnTimer?: NodeJS.Timeout;
+  /** A video opens, and the window hasn't its shape yet (settleIn). */
+  private settling = false;
+  private settleTimer?: NodeJS.Timeout;
   /** The main window is closing or the app quitting, so the controls window may close too. */
   private closing = false;
 
@@ -52,11 +58,18 @@ export class MacControls {
     win.on('leave-full-screen', there);
     // Electron only says when it's there. The main window is the only one that goes full screen.
     const away = ['NSWindowWillEnterFullScreenNotification', 'NSWindowWillExitFullScreenNotification'].map((n) => systemPreferences.subscribeLocalNotification(n, () => this.turn(true)));
+    win.webContents.on('before-input-event', (e, input) => this.typed(e, input));
+    // Back from being hidden, the controls window has the keyboard but nothing in it does.
+    app.on('did-become-active', () => {
+      const c = this.live();
+      if (c && this.shown && c.isFocused()) c.webContents.focus();
+    });
     win.on('close', () => (this.closing = true));
     app.on('before-quit', () => (this.closing = true));
     win.on('closed', () => {
       for (const id of away) systemPreferences.unsubscribeLocalNotification(id);
       clearTimeout(this.turnTimer);
+      clearTimeout(this.settleTimer);
       this.glass.dispose();
       if (this.child && !this.child.isDestroyed()) this.child.destroy();
       this.child = null;
@@ -118,7 +131,14 @@ export class MacControls {
 
   private fit() {
     const c = this.live();
-    if (c && !this.win.isDestroyed()) c.setBounds(this.win.getContentBounds());
+    if (!c || this.win.isDestroyed()) return;
+    c.setBounds(this.win.getContentBounds());
+    this.glass.place();
+  }
+
+  /** Glass where the controls say theirs is, or none while they're away. */
+  private showGlass() {
+    if (!this.win.isDestroyed()) this.glass.set(this.shown && !this.turning ? this.layout : { ...this.layout, rects: [] });
   }
 
   /**
@@ -136,11 +156,11 @@ export class MacControls {
     if (on) {
       c?.webContents.send('overlay:turning');
       c?.setOpacity(0);
-      this.glass.set([]);
+      this.showGlass();
     } else {
       this.fit();
       c?.setOpacity(1);
-      this.glass.set(this.shown ? this.rects : []);
+      this.showGlass();
     }
   }
 
@@ -148,7 +168,11 @@ export class MacControls {
   setActive(on: boolean) {
     if (on === this.shown || this.win.isDestroyed()) return;
     this.shown = on;
+    clearTimeout(this.settleTimer);
+    this.settling = on;
     if (on) {
+      this.settleIn(SETTLE_MS);
+      if (this.state) this.setState(this.state);
       this.live()?.webContents.send('overlay:opened');
       const child = this.live() ?? this.create();
       this.fit();
@@ -159,11 +183,11 @@ export class MacControls {
       child.webContents.focus();
       child.show();
       child.webContents.focus();
-      this.glass.set(this.turning ? [] : this.rects);
+      this.showGlass();
     } else {
       this.passThrough(false);
       this.live()?.hide();
-      this.glass.set([]);
+      this.showGlass();
       this.win.focus();
       this.win.webContents.focus();
     }
@@ -182,13 +206,38 @@ export class MacControls {
     if (!on && this.shown && !c.isFocused()) c.focus();
   }
 
-  setState(s: OverlayState) {
-    this.state = s;
-    this.live()?.webContents.send('overlay:state', s);
+  /**
+   * A key pressed in the main window while a video plays: macOS gives that one the keyboard when it's back from the
+   * Dock, or after a press on the strip. It's the player's key, and the controls have the keyboard again from there on.
+   */
+  private typed(e: Electron.Event, input: Electron.Input) {
+    const c = this.live();
+    if (!c || !this.shown || input.type !== 'keyDown' || input.meta) return;
+    const combo = comboOf({ key: input.key, code: input.code, shiftKey: input.shift, ctrlKey: input.control, altKey: input.alt, metaKey: false });
+    if (!combo) return;
+    e.preventDefault();
+    if (!input.isAutoRepeat) c.webContents.send('overlay:key', combo);
+    c.focus();
+    c.webContents.focus();
   }
 
-  getState() {
-    return this.state;
+  /** The window has the picture's shape in `ms`, as near as makes no difference: the bar comes then, not while the edge it stands on still moves. */
+  settleIn(ms: number) {
+    if (!this.settling) return;
+    clearTimeout(this.settleTimer);
+    this.settleTimer = setTimeout(() => {
+      this.settling = false;
+      if (this.state) this.setState(this.state);
+    }, ms);
+  }
+
+  setState(s: OverlayState) {
+    this.state = s;
+    this.live()?.webContents.send('overlay:state', this.getState());
+  }
+
+  getState(): OverlayState | null {
+    return this.state && { ...this.state, settling: this.settling };
   }
 
   command(c: OverlayCommand) {
@@ -197,7 +246,7 @@ export class MacControls {
 
   setGlass(layout: GlassLayout) {
     // The controls report CSS pixels from their window's top-left, which is the main window content's.
-    this.rects = layout.rects;
-    if (!this.win.isDestroyed()) this.glass.set(this.shown && !this.turning ? this.rects : []);
+    this.layout = layout;
+    this.showGlass();
   }
 }

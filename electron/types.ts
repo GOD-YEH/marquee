@@ -254,6 +254,8 @@ export interface OverlayState {
   loading: boolean;
   /** From Play until the video's first picture. The artwork (`backdrop`) shows meanwhile. */
   opening?: boolean;
+  /** macOS: the window is about to take the picture's shape, or on its way there. The bar stands on its lower edge, so it waits. */
+  settling?: boolean;
   title: string;
   subtitle?: string;
   position: number;
@@ -340,6 +342,9 @@ export interface GlassRect {
 export interface GlassLayout {
   dpr: number;
   rects: GlassRect[];
+  /** The page's size then (CSS pixels): its window may have another by now. */
+  wide: number;
+  high: number;
 }
 
 export type OverlayCommand =

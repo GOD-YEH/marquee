@@ -118,12 +118,17 @@ export default function PlayerOverlay() {
     [],
   );
   const here = !!s;
+  const settling = !!s?.settling;
+  const openedAt = useRef(0);
   useLayoutEffect(() => {
     if (!here) return;
-    const still = stateRef.current?.glass; // mpv's glass can't follow
-    enter(rootRef.current?.querySelector('.ov-head'), still ? 'none' : '0 -8px', 120);
-    enter(rootRef.current?.querySelector('.ov-dock'), still ? 'none' : '0 12px', 180);
+    openedAt.current = performance.now();
+    enter(rootRef.current?.querySelector('.ov-head'), stateRef.current?.glass ? 'none' : '0 -8px', 120); // mpv's glass can't follow
   }, [here, opened]);
+  useLayoutEffect(() => {
+    if (!here || settling) return;
+    enter(rootRef.current?.querySelector('.ov-dock'), stateRef.current?.glass ? 'none' : '0 12px', Math.max(0, openedAt.current + 180 - performance.now()));
+  }, [here, opened, settling]);
 
   useGlassSync(rootRef, !!s && (!!s.glass || NATIVE_GLASS));
 
@@ -443,6 +448,7 @@ export default function PlayerOverlay() {
         panel && 'sheeted',
         turning && 'turning',
         turning === 'gone' && 'gone',
+        settling && 'settling',
         s.glass && 'glass-on',
         IS_MAC_APP && 'mac',
         NATIVE_GLASS && 'native-glass',

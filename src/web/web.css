@@ -101,7 +101,7 @@
   visibility: hidden;
 }
 /* The last picture, held while its stream is replaced and as the player fades away (player.ts,
-   holdPicture). The artwork (.ov-art, z-index 2) comes over it. */
+   holdPicture). The artwork (.ov-art) comes over it. */
 .web-still {
   position: absolute;
   inset: 0;
@@ -120,6 +120,10 @@
 }
 .web-player canvas.JASSUB,
 .web-subs {
+  z-index: 2;
+}
+/* Over the lines as well: the first one comes with the film's picture, not before it. */
+.web-player > .ov-art {
   z-index: 3;
 }
 .web-player canvas.JASSUB {

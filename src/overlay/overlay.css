@@ -97,6 +97,10 @@ html.overlay-mode body {
 .ov.turning.gone :is(.ov-top, .ov-head, .ov-dock, .sheet, .ov-prompt, .ov-stats, .ov-osd, .ov-wait) {
   transition: none;
 }
+/* Mac app: the window is still taking the picture's shape (macControls.ts). */
+.ov.settling .ov-dock {
+  visibility: hidden;
+}
 
 /* ---------- Artwork while a video opens (Artwork.tsx) ---------- */
 .ov-art {
