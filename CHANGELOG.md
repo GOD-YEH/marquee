@@ -12,7 +12,7 @@ Nothing yet.
 
 ### Fixed
 
-- **The header can be clicked again on the Mac.** Since 0.7.0 a click on the tabs, Back, Downloads, Favorites, Search or Settings did nothing: it took hold of the window, as if to move it. So did a click on anything just under the header.
+- **The header can be clicked again on the Mac and Windows.** Since 0.7.0 a click on the tabs, Back, Downloads, Favorites, Search or Settings did nothing: it took hold of the window, as if to move it. So did a click on anything just under the header.
 - **A click right after opening a page counts.** For about half a second it was lost, on the web, the Mac and Windows.
 
 ## [0.7.0] - 2026-12-23

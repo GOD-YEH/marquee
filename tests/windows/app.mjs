@@ -235,8 +235,8 @@ export const controlsWindow = () => {
   const m = mpvWindows()[0];
   return m && windows().find((w) => w.owner === m.hwnd);
 };
-/** The app's own window. */
-export const appWindow = () => windows().find((w) => w.title === 'Marquee' && !w.owner);
+/** The app's own window. Its title says which page is open: "Movies · Marquee". */
+export const appWindow = () => windows().find((w) => w.cls.startsWith('Chrome_WidgetWin') && /(^| · )Marquee$/.test(w.title) && !w.owner);
 /** Where the page starts on the screen (the window's own edges are around it). */
 export const pageAt = (w) => {
   const p = { x: 0, y: 0 };
