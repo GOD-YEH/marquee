@@ -24,6 +24,7 @@ One look for all four apps: calmer, with the pictures first.
 - **Words fall into even lines** on Android: no heading breaks oddly, and no single word is left alone on a line.
 - **The note about an update** is one line.
 - **One set of icons**, drawn for Marquee and the same size side by side, in every app and in the player.
+- **Rows and lists make room.** When a title or a download comes or goes, the others slide to their places on the web, the Mac and Windows too, as on Android.
 
 ### Fixed
 
@@ -35,6 +36,9 @@ One look for all four apps: calmer, with the pictures first.
 - Subtitles at the top of the picture move under the title while the controls show, on the web, the Mac and Android.
 - The player shows long titles in full on a phone held sideways in a browser.
 - Home on Android says when you're offline or your server is away, also when everything on it is from last time.
+- Home in a browser says when your server is away too.
+- After you've watched something, Continue Watching starts with it. The row used to be moved along a little, with that title cut off, on the web, the Mac and Windows.
+- A download that finishes appears among the finished ones, instead of crossing the words of the others on its way.
 - A title's page that couldn't load its details says so once, and the grey shapes on it go, instead of one message for each part of the page.
 - On Android, pictures travel between a card and its page whole instead of being cut off on the way, and shadows no longer pop in late.
 - A picture that can't be fetched stays a soft version of itself instead of a grey shape, on the web, the Mac and Windows.

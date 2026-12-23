@@ -157,6 +157,7 @@ Everything that moves uses these lengths and curves, and nothing else: `src/moti
 - **A press gives way:** buttons go to 97 % in 100 ms and spring back.
 - **A highlight that marks a choice is one shape that glides to it** (§4, Tabs), never one per choice: `Glide` in `src/motion.tsx`, `Modifier.glides` in `ui/Motion.kt`.
 - **What turns up after its screen** (a row, a cast list) rises 12 px while it fades in over 380 ms (`useArrive`, `Modifier.arriving`). What came with the screen comes with it.
+- **A list makes room.** When something in a row or a list comes, goes or changes places, what stays slides to where it belongs (`t-slow`, `ease-move`) and what's new fades in there (`t-base`); nothing jumps, and nothing travels across other rows' words (a download that finishes fades in at its new place). A row that's at its start stays there. `useRoom` in `src/motion.tsx`, `animateItem` with `MqMotion` on Android.
 - **What's waiting for its replacement** (another filter, another season) dims to 40 % and stays where it is, rather than turning into grey shapes.
 - **What floats comes and goes whole, its shadow included.** Compose cuts a shadow off at its box while it fades and pops it in afterwards, so on Android menus, messages and notes come and go through `Floats` (`ui/Motion.kt`), never through `AnimatedVisibility` alone.
 - **A spinner** shows only once the wait has lasted 300 ms.
