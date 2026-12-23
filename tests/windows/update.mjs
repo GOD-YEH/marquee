@@ -10,7 +10,7 @@ import { execFileSync } from 'node:child_process';
 import fs from 'node:fs';
 import http from 'node:http';
 import path from 'node:path';
-import { appGone, closeWindow, errors, key, mpvWindows, OUT, page, pipes, ROOT, screen, SERVER, sleep, startApp, startLine, startServer, stopAll, until, windows } from './app.mjs';
+import { appGone, closeWindow, controlsWindow, errors, key, mpvWindows, OUT, page, pipes, ROOT, screen, SERVER, sleep, startApp, startLine, startServer, stopAll, until, windows } from './app.mjs';
 
 if (!process.env.CI) {
   console.error('This installs Marquee on this computer and removes it again, with its settings. Set CI=1 if that’s what you want.');
@@ -70,7 +70,7 @@ try {
   // Signed in, with something set, as someone who has used it.
   const who = await (await fetch(`http://${SERVER}/Users/AuthenticateByName`, { method: 'POST', body: JSON.stringify({ Username: 'tester', Pw: 'test' }) })).json();
   await app.eval(`window.marquee.session.set(${JSON.stringify({ server: `http://${SERVER}`, token: who.AccessToken, userId: who.User.Id, userName: who.User.Name })})`);
-  await app.eval(`window.marquee.settings.set({ pictureMode: 'vivid', volume: { level: 65, muted: false } }).then(() => true)`);
+  await app.eval(`window.marquee.settings.set({ pictureMode: 'vivid', upscaling: false }).then(() => true)`);
   await app.eval('location.reload()');
   await sleep(4000);
   await screen('before');
@@ -100,14 +100,16 @@ try {
   app = await startApp({ exe: installed(), profile: null });
   ok('still signed in', await app.until(`!!document.querySelector('.hero-body.on .btn.primary')`, 20_000));
   const s = await app.eval('window.marquee.settings.get()');
-  ok('with its settings', s.pictureMode === 'vivid' && s.volume?.level === 65, { pictureMode: s.pictureMode, volume: s.volume });
+  ok('with its settings', s.pictureMode === 'vivid' && s.upscaling === false, { pictureMode: s.pictureMode, upscaling: s.upscaling });
   ok('and its own mpv', s.mpvFound?.includes('resources'), s.mpvFound);
   await sleep(2000);
   await screen('home');
+  const pressed = Date.now();
   await app.click('.hero-body.on .btn.primary');
   const controls = await page((url) => url.includes('#overlay'), 30_000);
+  const there = await until(() => controlsWindow() && Date.now() - pressed, 30_000, 15);
   const plays = await until(async () => ((x) => !x.loading && !x.opening && x.position > 1 && x)(await controls.eval('window.marquee.overlay.getState()')), 30_000);
-  ok('a video plays, at the volume and in the mode set before', plays && plays.volume === 65 && plays.pictureMode?.mode === 'vivid', plays && { position: plays.position, volume: plays.volume, mode: plays.pictureMode, glass: plays.glass });
+  ok('a video plays, in the mode set before', plays && plays.pictureMode?.mode === 'vivid', plays && { position: plays.position, mode: plays.pictureMode, glass: plays.glass, controls: `after ${there} ms`, picture: `after ${Date.now() - pressed} ms` });
   await sleep(1000);
   await screen('playing');
   await key('q');

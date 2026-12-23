@@ -169,6 +169,7 @@ export async function mpv(ms = 15_000) {
   let id = 0;
   let text = '';
   const waiting = new Map();
+  const watched = new Map();
   sock.setEncoding('utf8').on('error', () => undefined);
   sock.on('close', () => waiting.forEach((w) => w({ error: 'mpv has gone' })));
   sock.on('data', (d) => {
@@ -177,6 +178,7 @@ export async function mpv(ms = 15_000) {
     for (const l of lines.filter(Boolean)) {
       const m = JSON.parse(l);
       if (m.request_id) (waiting.get(m.request_id)?.(m), waiting.delete(m.request_id));
+      else if (m.event === 'property-change') watched.get(m.name)?.(m.data);
     }
   });
   const command = (...args) =>
@@ -184,7 +186,9 @@ export async function mpv(ms = 15_000) {
       waiting.set(++id, (m) => (m.error === 'success' ? yes(m.data) : no(new Error(`${args.join(' ')}: ${m.error}`))));
       sock.write(`${JSON.stringify({ command: args, request_id: id })}\n`);
     });
-  return { command, get: (name) => command('get_property', name), close: () => sock.destroy() };
+  /** Calls `then` with a property's value, now and whenever it changes. */
+  const watch = (name, then) => (watched.set(name, then), command('observe_property', watched.size, name));
+  return { command, get: (name) => command('get_property', name), watch, close: () => sock.destroy() };
 }
 
 // ---------------------------------------------------------------- Windows: its windows, keys, mouse and screen
@@ -232,13 +236,13 @@ export const front = () => look(Number(win.front()));
 /** Closes a window as its close button does. */
 export const closeWindow = (w) => win.post(w.hwnd, 0x0010, 0, 0);
 
-const KEYS = { Backspace: 0x08, Tab: 0x09, Enter: 0x0d, Shift: 0x10, Ctrl: 0x11, Alt: 0x12, Escape: 0x1b, Space: 0x20, ArrowLeft: 0x25, ArrowUp: 0x26, ArrowRight: 0x27, ArrowDown: 0x28, F4: 0x73, MediaStop: 0xb2, MediaPlayPause: 0xb3 };
+const KEYS = { Backspace: 0x08, Tab: 0x09, Enter: 0x0d, Shift: 0x10, Ctrl: 0x11, Alt: 0x12, Escape: 0x1b, Space: 0x20, ArrowLeft: 0x25, ArrowUp: 0x26, ArrowRight: 0x27, ArrowDown: 0x28, F4: 0x73, MediaTrackNext: 0xb0, MediaStop: 0xb2, MediaPlayPause: 0xb3 };
 /** Presses a key ("k", "Shift+ArrowLeft") on the keyboard: it goes to the window in front. */
-export async function key(combo) {
+export async function key(combo, held = 30) {
   const codes = combo.split('+').map((k) => KEYS[k] ?? k.toUpperCase().charCodeAt(0));
   const flags = (c) => (c >= 0x25 && c <= 0x28 ? 1 : 0);
   for (const c of codes) win.key(c, 0, flags(c), 0);
-  await sleep(30);
+  await sleep(held);
   for (const c of codes.reverse()) win.key(c, 0, flags(c) | 2, 0);
   await sleep(50);
 }

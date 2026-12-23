@@ -7,7 +7,7 @@ import path from 'node:path';
 import { after, describe, test, type TestContext } from 'node:test';
 import { Playback, TOO_SLOW } from '../electron/playback';
 import { RECONNECTING, RETRY_MS, Superseded, TICKS } from '../electron/playerInfo';
-import type { OverlayState, PlayerEvent, PlayRequest } from '../electron/types';
+import type { OverlayState, PictureMode, PlayerEvent, PlayRequest } from '../electron/types';
 import { json, serve, until } from './support/server';
 
 const MPV = path.resolve('tests/support/mpv.mjs');
@@ -88,6 +88,7 @@ function player(t: TestContext, server: { url: string }, speed = 1, quitMs = 0, 
     pids: [] as number[],
     onScreen: false,
     volume: { level: 100, muted: false },
+    mode: 'standard' as PictureMode,
     remembered: [] as object[],
     count: (type: PlayerEvent['type']) => it.events.filter((e) => e.type === type).length,
     play: (itemId: string, more: Partial<PlayRequest> = {}) =>
@@ -107,10 +108,11 @@ function player(t: TestContext, server: { url: string }, speed = 1, quitMs = 0, 
     saveVolume: (v) => (it.volume = v),
     trackMemory: () => undefined,
     rememberTracks: (_series, patch) => it.remembered.push(patch),
-    pictureMode: () => 'standard',
-    savePictureMode: () => undefined,
+    pictureMode: () => it.mode,
+    savePictureMode: (mode) => (it.mode = mode),
     autoplayNext: () => true,
     windows: {
+      prepare: () => undefined,
       attach: async (pid) => {
         it.pids.push(pid);
         it.onScreen = true;
@@ -297,9 +299,10 @@ describe('the Windows player', { skip: process.platform === 'win32', concurrency
     server.wait = 200;
     const p = player(t, server);
     const playing = p.play('m');
-    await until(() => server.from.length); // mpv is asking for it
+    p.playback.command({ type: 'seek-rel', by: 20 }); // mpv isn't even there
     p.playback.command({ type: 'toggle-pause' });
-    p.playback.command({ type: 'seek-rel', by: 50 });
+    await until(() => server.from.length); // mpv is asking for it
+    p.playback.command({ type: 'seek-rel', by: 30 });
     await playing;
     await moment();
     assert.equal(p.state.paused, true);
@@ -415,6 +418,7 @@ describe('the Windows player', { skip: process.platform === 'win32', concurrency
       'File: mkv · 8.2 Mbps',
       'Buffered ahead: 100.0 s',
       'Dropped frames: 0',
+      'Picture mode: Standard',
     ]);
     await p.play('e2');
     assert.ok(p.state.stats);
@@ -427,16 +431,26 @@ describe('the Windows player', { skip: process.platform === 'win32', concurrency
   test('a computer that can’t keep up gets a lighter picture, the next video from its start', async (t) => {
     const server = await jellyfin(t);
     const p = player(t, server, 1, 0, 30);
-    const profile = () => (p.playback as any).mpv.get('profile').catch(() => undefined);
+    const get = (name: string) => (p.playback as any).mpv.get(name).catch(() => undefined);
+    const [glass, picture] = ['~~/shaders/marquee-glass.glsl', '~~/shaders/marquee-colour.glsl'];
     await p.play('m');
-    assert.equal(await profile(), undefined);
-    await until(async () => (await profile()) === 'marquee-lighter');
-    await until(async () => (await profile()) === 'marquee-lightest');
+    assert.equal(await get('profile'), undefined);
+    assert.deepEqual(await get('glsl-shaders'), [glass, picture]);
+    await until(async () => (await get('profile')) === 'marquee-lighter');
+    assert.equal(p.state.glass, true);
+    await until(async () => (await get('profile')) === 'marquee-lightest');
+    await until(async () => !(await get('glsl-shaders')).length);
+    assert.equal(p.state.glass, false, 'the controls have to do without the glass');
     p.playback.command({ type: 'stats' });
     await until(() => p.state.stats?.includes('Drawn: as lightly as possible, for this computer’s graphics'));
+    p.playback.command({ type: 'picture-mode', mode: 'vivid' });
+    await until(async () => String(await get('glsl-shaders')) === picture);
     p.playback.stop();
     await p.play('e1');
-    assert.equal(await profile(), 'marquee-lightest');
+    assert.equal(await get('profile'), 'marquee-lightest');
+    assert.equal(p.state.glass, false);
+    await until(async () => String(await get('glsl-shaders')) === picture);
+    assert.equal(await get('glsl-shader-opts'), 'mq_mode=1');
   });
 
   test('frames that come late after a jump don’t count, nor do paused ones', async (t) => {

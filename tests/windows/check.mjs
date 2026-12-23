@@ -140,13 +140,14 @@ const checks = {
     await app.click('.hero-body.on .btn.primary');
     const seen = {};
     await until(() => mpvWindows().length && (seen.mpv = since()), 20_000, 15);
+    await screen('at-first');
     controls = await page((url) => url.includes('#overlay'));
-    seen.controls = since();
+    await until(() => controlsWindow() && (seen.controls = since()), 20_000, 15);
     const first = await state();
     const art = await controls.until(`!!document.querySelector('.ov-art.on, .ov-art.had')`, 3000, 15);
     await sleep(250);
     await screen('opening');
-    ok('the controls are there before the picture, with the title', !!first.title, { title: first.title, opening: first.opening, loading: first.loading });
+    ok('the controls are there before the picture, with the title', !!first.title && first.opening, { title: first.title, opening: first.opening, loading: first.loading });
     ok('and its artwork', art);
     ok('it plays', await when((s) => !s.opening && !s.loading && s.position > 0, 20_000, 15));
     seen.picture = since();
@@ -299,6 +300,40 @@ const checks = {
     await close();
   },
 
+  async media() {
+    // What a press of the keyboard's Play key does, by how long it's held: with the controls taking the
+    // key themselves, and leaving it to Windows, which hands it to mpv.
+    await open('m-2');
+    await sleep(1500);
+    const m = await mpv();
+    let from = 0;
+    let seen = [];
+    await m.watch('pause', (v) => seen.push(`${Date.now() - from} ${v ? 'paused' : 'plays'}`));
+    await controls.eval(`(window.keys = [], ['keydown', 'keyup'].forEach((n) => addEventListener(n, (e) => { if (e.key !== 'MediaPlayPause') return; window.keys.push([Date.now(), n]); if (window.leave) e.stopImmediatePropagation(); }, true)), true)`);
+    for (const leave of [false, true]) {
+      await controls.eval(`(window.leave = ${leave}, true)`);
+      const once = [];
+      for (const held of [30, 60, 120, 250, 30, 60, 120, 250]) {
+        const was = await m.get('pause');
+        seen = [];
+        from = Date.now();
+        await key('MediaPlayPause', held);
+        await sleep(900);
+        const now = await m.get('pause');
+        once.push(now !== was);
+        say(`     held ${held}: ${was ? 'paused' : 'playing'} → ${now ? 'paused' : 'playing'}; mpv: ${seen.join(', ') || 'nothing'}; page: ${(await controls.eval('window.keys.splice(0)')).map(([at, n]) => `${at - from} ${n}`).join(', ')}; shown ${(await state()).paused ? 'paused' : 'playing'}`);
+      }
+      ok(leave ? 'left to Windows, every press counts once' : 'taken by the controls, every press counts once', once.every(Boolean), once);
+    }
+    await m.command('set_property', 'pause', false);
+    const [ch, title] = [await m.get('chapter'), (await state()).title];
+    await key('MediaTrackNext');
+    await sleep(900);
+    say(`     the Next key: chapter ${ch} → ${await m.get('chapter')}; ${title} → ${(await state()).title}`);
+    m.close();
+    await close();
+  },
+
   async mouse() {
     await open('m-2');
     await wake();
@@ -400,7 +435,7 @@ const checks = {
     ok('the app is in front again', await inFront(), front());
 
     await ask('m-2', { startTicks: 300_000_000 });
-    const alone = await until(() => front()?.cls === 'mpv' && !controlsWindow(), 10_000, 5);
+    const alone = await until(() => pipes().length && front()?.cls === 'mpv' && !controlsWindow(), 10_000, 5);
     await key('Space');
     await plays('m-2');
     ok('a key pressed before the controls are up counts', !alone || (await when((s) => s.paused, 2000)), alone ? '' : 'they were up at once');

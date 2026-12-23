@@ -13,9 +13,10 @@ let speed = 1;
 let quitMs = 0;
 let late = 0;
 let dropped = 0;
-const arg = (name) => process.argv.find((a) => a.startsWith(`--${name}=`))?.slice(name.length + 3);
+const all = (name) => process.argv.filter((a) => a.startsWith(`--${name}=`)).map((a) => a.slice(name.length + 3));
+const arg = (name) => all(name)[0];
 
-const options = { pause: false, volume: Number(arg('volume') ?? 100), mute: arg('mute') === 'yes', fullscreen: process.argv.includes('--fs'), aid: 1, sid: 1, 'http-header-fields': [], profile: arg('profile') };
+const options = { pause: false, volume: Number(arg('volume') ?? 100), mute: arg('mute') === 'yes', fullscreen: process.argv.includes('--fs'), aid: 1, sid: 1, 'http-header-fields': [], profile: arg('profile'), 'glsl-shaders': all('glsl-shaders-append') };
 let entry = 0;
 /** The open file: `from`..`to` is what's here of it, in seconds. */
 let file;
@@ -38,7 +39,6 @@ const tracks = () =>
 function prop(name) {
   if (name === 'idle-active') return idle;
   if (name === 'current-vo') return 'gpu-next';
-  if (name === 'glsl-shaders') return [];
   if (name === 'osd-dimensions') return { w: 1920, h: 1080, ml: 0, mr: 0, mt: 140, mb: 140 };
   if (name === 'display-fps') return 60;
   if (name in options) return options[name];

@@ -54,8 +54,15 @@ const CUT_OFF_S = 10;
 /** What mpv says about the video it has open. While another is being opened they're still about the last one, or nothing: see load(). */
 const ABOUT_THE_VIDEO = ['duration', 'demuxer-cache-time', 'chapter-list', 'track-list'];
 
-/** How the picture is drawn: the best mpv has, and then lighter on the graphics each time (profiles in mpv.conf). */
+/**
+ * How the picture is drawn: the best mpv has, and then lighter on the graphics each time (profiles in
+ * mpv.conf). At its lightest there's no glass behind the controls either.
+ */
 const DRAWING = ['', 'marquee-lighter', 'marquee-lightest'];
+const LIGHTEST = DRAWING.length - 1;
+/** Our shaders: the frosted glass behind the controls, and the picture modes. */
+const GLASS = '~~/shaders/marquee-glass.glsl';
+const PICTURE = '~~/shaders/marquee-colour.glsl';
 /** Too slow: this share of the frames came too late to be shown, this many checks in a row. */
 export const TOO_SLOW = { ms: 1_500, share: 0.2, times: 2 };
 
@@ -97,8 +104,9 @@ export class Playback {
   private glassLayout?: GlassLayout;
   /** Which of our shaders this mpv runs (gpu-next only), until one reports an error. */
   private shaders = { glass: false, picture: false };
-  private shaderOptsBusy = false;
-  private shaderOptsDirty = false;
+  private shadersBusy = false;
+  private shadersDirty = false;
+  private lastShaders = '';
   private lastShaderOpts = '';
   /** The user's subtitle position, and how far it's currently lifted for the controls. */
   private subPosBase = 100;
@@ -129,7 +137,7 @@ export class Playback {
       autoplayNext: () => boolean;
       /** What to do in intros, credits and the rest (Settings > Skipping). */
       skipPrefs?: () => SkipPrefs;
-      windows: Pick<PlayerWindows, 'attach' | 'focus' | 'send' | 'close'>;
+      windows: Pick<PlayerWindows, 'prepare' | 'attach' | 'focus' | 'send' | 'close'>;
       emit: (e: PlayerEvent) => void;
       /** The player is about to leave the screen: the app comes to the front while Marquee's windows still are. */
       closing?: () => void;
@@ -251,9 +259,9 @@ export class Playback {
     for (const [k, v] of Object.entries(this.opts.prefs())) if (k in PLAYER_DEFAULTS && v != null) args.push(`--${k}=${v === true ? 'yes' : v === false ? 'no' : v}`);
     if (process.env.MARQUEE_MPV_LOG) args.push(`--log-file=${process.env.MARQUEE_MPV_LOG}`);
     const cfg = this.opts.configDir();
-    // Our config dir also holds our shaders: the frosted glass behind the controls, and picture modes.
-    if (cfg) args.unshift(`--config-dir=${cfg}`, '--config=yes', '--glsl-shaders=~~/shaders/marquee-glass.glsl', '--glsl-shaders-append=~~/shaders/marquee-colour.glsl');
+    if (cfg) args.unshift(`--config-dir=${cfg}`, '--config=yes', ...this.wantedShaders().map((x) => `--glsl-shaders-append=${x}`));
     if (cfg && this.drawing) args.push(`--profile=${DRAWING[this.drawing]}`);
+    this.lastShaders = String(this.wantedShaders());
     // Keys come from Settings > Player Keys; mpv's own default keys stay off, so a key the user
     // took away from an action (q to close, say) doesn't fall back to mpv quitting itself.
     const keys = this.opts.inputConf();
@@ -264,8 +272,12 @@ export class Playback {
     this.all.add(mpv);
     void mpv.ended.then(() => this.all.delete(mpv));
     mpv.on('gone', () => void this.onGone(mpv));
+    // A key pressed in its window counts from the first moment.
+    mpv.on('event', (msg: any) => (this.mpv === mpv || (this.booting === mpv && msg.event === 'client-message')) && this.onEvent(msg));
     try {
-      await mpv.start();
+      const started = mpv.start();
+      this.opts.windows.prepare();
+      await started;
       if (this.booting !== mpv) throw new Superseded();
       await this.opts.windows.attach(mpv.pid!, () => mpv.alive && this.booting === mpv);
     } catch (e) {
@@ -277,17 +289,13 @@ export class Playback {
     this.mpv = mpv;
 
     mpv.on('prop', (name: string, v: any) => this.mpv === mpv && this.onProp(name, v));
-    mpv.on('event', (msg: any) => this.mpv === mpv && this.onEvent(msg));
 
     for (const p of ['time-pos', 'pause', 'paused-for-cache', 'seeking', 'eof-reached', 'idle-active', 'volume', 'mute', 'fullscreen', 'focused', 'osd-dimensions', ...ABOUT_THE_VIDEO, ...Object.keys(PLAYER_DEFAULTS)])
       await mpv.observe(p);
 
-    // Glass and picture modes need the libplacebo renderer and our shaders; each turns off if mpv
-    // reports an error in it.
-    const vo = await mpv.get<string>('current-vo').catch(() => '');
-    const shaders = await mpv.get<string[]>('glsl-shaders').catch(() => [] as string[]);
-    const next = !!cfg && String(vo).startsWith('gpu-next');
-    this.shaders = { glass: next && shaders.some((x) => x.includes('marquee-glass')), picture: next && shaders.some((x) => x.includes('marquee-colour')) };
+    // Glass and picture modes need the libplacebo renderer; each turns off if mpv reports an error in it.
+    const next = !!cfg && String(await mpv.get<string>('current-vo').catch(() => '')).startsWith('gpu-next');
+    this.shaders = { glass: next && this.drawing < LIGHTEST, picture: next };
     this.state.glass = this.shaders.glass;
     this.applySubPos(); // the controls may have come up before mpv did
     await mpv.command('request_log_messages', 'error').catch(() => undefined);
@@ -344,7 +352,7 @@ export class Playback {
       case 'osd-dimensions':
         if (v && typeof v.w === 'number') {
           this.osd = { w: v.w, h: v.h, ml: v.ml || 0, mt: v.mt || 0 };
-          this.applyShaderOpts();
+          this.applyShaders();
         }
         break;
       case 'focused':
@@ -414,11 +422,11 @@ export class Playback {
       const text = `${msg.prefix || ''} ${msg.text || ''}`;
       // An error that doesn't say which shader turns both off: a broken one can stop the other too.
       const general = /user shader/i.test(text);
-      if (this.shaders.glass && (general || /marquee glass|MQBLURX/i.test(text))) {
+      if (this.shaders.glass && (general || /marquee.glass|MQBLURX/i.test(text))) {
         this.shaders.glass = false;
         this.pushState({ glass: false });
       }
-      if (this.shaders.picture && (general || /marquee picture mode|mq_mode|MQ_VIVID/i.test(text))) {
+      if (this.shaders.picture && (general || /marquee.(picture|colour)|mq_mode|MQ_VIVID/i.test(text))) {
         this.shaders.picture = false;
         this.pushState({ pictureMode: this.pictureModeState() });
       }
@@ -490,7 +498,7 @@ export class Playback {
     this.letGo();
     this.cur = undefined;
     this.thumbs = undefined;
-    this.lastShaderOpts = '';
+    this.lastShaders = this.lastShaderOpts = '';
     this.glassLayout = undefined;
     // Until the next mpv says which of our shaders it runs.
     this.shaders = { glass: false, picture: false };
@@ -644,7 +652,7 @@ export class Playback {
     let last: { at: number; dropped: number } | undefined;
     let slow = 0;
     const timer = setInterval(async () => {
-      if (this.mpv !== mpv || this.drawing === DRAWING.length - 1) return clearInterval(timer);
+      if (this.mpv !== mpv || this.drawing === LIGHTEST) return clearInterval(timer);
       const playing = this.ready && !this.state.paused && !this.waiting && !this.atEnd;
       const [dropped, fps, screen, minimized] = await Promise.all(
         ['frame-drop-count', 'container-fps', 'display-fps', 'window-minimized'].map((p) => mpv.get<any>(p).catch(() => undefined)),
@@ -661,11 +669,16 @@ export class Playback {
       slow = late > shown * seconds * TOO_SLOW.share ? slow + 1 : 0;
       if (slow < TOO_SLOW.times) return;
       // Hopelessly slow: straight to the lightest.
-      this.drawing = late > shown * seconds * 0.5 ? DRAWING.length - 1 : this.drawing + 1;
+      this.drawing = late > shown * seconds * 0.5 ? LIGHTEST : this.drawing + 1;
       slow = 0;
       last = undefined;
+      if (this.drawing === LIGHTEST && this.shaders.glass) {
+        this.shaders.glass = false;
+        this.pushState({ glass: false });
+      }
       console.log(`The picture is drawn more lightly from here on (${DRAWING[this.drawing]}): ${Math.round(late)} of ${Math.round(shown * seconds)} frames came too late.`);
       mpv.command('apply-profile', DRAWING[this.drawing]).catch(() => undefined);
+      this.applyShaders();
     }, TOO_SLOW.ms);
   }
 
@@ -674,7 +687,7 @@ export class Playback {
   /** The overlay reports where its glass controls are; mpv blurs the video behind them. */
   setGlass(layout: GlassLayout) {
     this.glassLayout = layout;
-    this.applyShaderOpts();
+    this.applyShaders();
   }
 
   /** The picture mode for the playing video: undefined (setting hidden) when mpv can't apply one. */
@@ -684,30 +697,50 @@ export class Playback {
     return { mode, blocked: mode !== 'standard' && this.cur && isHdr(this.cur.source) ? 'hdr' : undefined };
   }
 
+  /**
+   * The shaders mpv has. They do nothing while there's nothing for them to do (WHEN), but each still
+   * costs a copy of every frame, which the slowest graphics can't spare. Everywhere else they stay:
+   * changing them means a new way of drawing, which mpv has to get ready first.
+   */
+  private wantedShaders(): string[] {
+    if (this.drawing < LIGHTEST) return [GLASS, PICTURE];
+    return this.pictureModeNow() ? [PICTURE] : [];
+  }
+
+  /** The mode the picture is drawn in, as a number. */
+  private pictureModeNow() {
+    const pm = this.pictureModeState();
+    return pm && !pm.blocked ? PICTURE_MODES.indexOf(pm.mode) : 0;
+  }
+
   /** Both shaders' settings go in one option, so each change sends all of them. */
-  private applyShaderOpts() {
+  private applyShaders() {
     const mpv = this.mpv;
     if (!mpv?.alive) return;
-    if (this.shaderOptsBusy) {
-      this.shaderOptsDirty = true;
+    if (this.shadersBusy) {
+      this.shadersDirty = true;
       return;
     }
-    const parts: string[] = [];
-    if (this.shaders.glass && this.glassLayout) parts.push(...this.glassOpts(this.glassLayout));
-    const pm = this.pictureModeState();
-    if (pm) parts.push(`mq_mode=${pm.blocked ? 0 : PICTURE_MODES.indexOf(pm.mode)}`);
+    const parts = this.shaders.glass && this.glassLayout ? this.glassOpts(this.glassLayout) : [];
+    if (this.shaders.picture) parts.push(`mq_mode=${this.pictureModeNow()}`);
     const opts = parts.join(',');
-    if (opts === this.lastShaderOpts) return;
+    const list = this.wantedShaders();
+    const [newOpts, newList] = [opts !== this.lastShaderOpts, String(list) !== this.lastShaders];
+    if (!newOpts && !newList) return;
     this.lastShaderOpts = opts;
-    this.shaderOptsBusy = true;
-    mpv
-      .set('glsl-shader-opts', opts)
+    this.lastShaders = String(list);
+    this.shadersBusy = true;
+    const set = async () => {
+      if (newOpts) await mpv.set('glsl-shader-opts', opts);
+      if (newList) await mpv.set('glsl-shaders', list);
+    };
+    void set()
       .catch(() => undefined)
       .finally(() => {
-        this.shaderOptsBusy = false;
-        if (this.shaderOptsDirty) {
-          this.shaderOptsDirty = false;
-          this.applyShaderOpts();
+        this.shadersBusy = false;
+        if (this.shadersDirty) {
+          this.shadersDirty = false;
+          this.applyShaders();
         }
       });
   }
@@ -736,35 +769,35 @@ export class Playback {
 
   command(c: OverlayCommand) {
     const mpv = this.mpv;
-    if (c.type === 'stop') return this.stop();
-    // Sent as the controls come up, which can be before mpv is there.
-    if (c.type === 'sub-lift') {
-      this.subLift = Math.max(0, Math.min(60, c.pct));
-      return this.applySubPos();
-    }
-    if (!mpv?.alive) return;
     const ignore = () => undefined;
+    // The controls can be there before mpv is. How the video is to begin counts from then on.
     switch (c.type) {
+      case 'stop':
+        return this.stop();
+      case 'sub-lift':
+        this.subLift = Math.max(0, Math.min(60, c.pct));
+        return this.applySubPos();
       case 'toggle-pause':
         this.setPaused(!this.state.paused);
-        if (this.ready) void this.tellPaused(mpv, this.state.paused);
-        break;
+        if (this.ready) void this.tellPaused(mpv!, this.state.paused);
+        return;
+      case 'chapter':
+        return this.toChapter(c.by);
+      case 'seek':
+        return this.seekTo(c.to);
+      case 'seek-rel':
+        // mpv adds up the presses of a held key by itself.
+        if (this.ready) mpv!.command('seek', c.by, 'relative+exact').catch(ignore);
+        else this.seekTo(this.state.position + c.by);
+        return;
+    }
+    if (!mpv?.alive) return;
+    switch (c.type) {
       case 'sub-hide':
         mpv.set('sub-visibility', !c.on).catch(ignore);
         break;
       case 'fullscreen':
         mpv.command('cycle', 'fullscreen').catch(ignore);
-        break;
-      case 'chapter':
-        this.toChapter(c.by);
-        break;
-      case 'seek':
-        this.seekTo(c.to);
-        break;
-      case 'seek-rel':
-        // mpv adds up the presses of a held key by itself.
-        if (this.ready) mpv.command('seek', c.by, 'relative+exact').catch(ignore);
-        else this.seekTo(this.state.position + c.by);
         break;
       case 'volume':
         mpv.set('volume', Math.max(0, Math.min(130, c.value))).catch(ignore);
@@ -809,7 +842,7 @@ export class Playback {
       case 'picture-mode':
         this.opts.savePictureMode(c.mode);
         this.pushState({ pictureMode: this.pictureModeState() });
-        this.applyShaderOpts();
+        this.applyShaders();
         break;
       case 'set':
         if (!(c.prop in PLAYER_DEFAULTS)) return;
@@ -1124,7 +1157,7 @@ export class Playback {
       mpv = await this.ensureMpv();
       this.still(seq);
       // Known once mpv is there, or kept from the one that played the last video.
-      this.applyShaderOpts();
+      this.applyShaders();
       this.pushState({ glass: this.shaders.glass, pictureMode: this.pictureModeState() });
       // The token goes in a header so it never appears in the URL. Jellyfin 12 accepts only the
       // Authorization header (or an ApiKey parameter); X-Emby-Token is refused. Sent as a one-item
@@ -1212,7 +1245,7 @@ export class Playback {
     const mpv = await this.ensureMpv();
     this.state.glass = this.shaders.glass;
     this.state.pictureMode = this.pictureModeState();
-    this.applyShaderOpts();
+    this.applyShaders();
     this.pushState({});
     await mpv.open(url, { 'force-media-title': title }, OPEN_MS);
     this.loaded = true;

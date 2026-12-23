@@ -21,6 +21,8 @@ export class PlayerWindows {
   private lastBounds = '';
   /** Keys pressed in mpv's window while the controls are still loading, until they can take them. */
   private early?: string[];
+  /** The controls have been drawn, so they can be shown. */
+  private drawn?: Promise<void>;
 
   constructor(private preload: string, private appId: string, private loadRenderer: (w: BrowserWindow, hash: string) => void) {}
 
@@ -28,20 +30,12 @@ export class PlayerWindows {
     return !!this.overlay && !this.overlay.isDestroyed();
   }
 
-  /** Waits for mpv's window to appear, then creates the overlay above it. Gives up once it isn't `wanted` any more. */
-  async attach(mpvPid: number, wanted: () => boolean) {
+  /** Loads the overlay, out of sight. It takes about as long as mpv does to start, so they start together. */
+  prepare() {
     this.close();
-    let hwnd = 0;
-    for (const end = Date.now() + WINDOW_MS; !(hwnd = findWindowByPid('mpv', mpvPid)); await sleep(10)) {
-      if (!wanted()) throw new Error('The video player closed while it was starting.');
-      if (Date.now() > end) throw new Error('The video player’s window didn’t open.');
-    }
-    this.mpvHwnd = hwnd;
-    dressWindow(hwnd, process.execPath, this.appId);
-
-    const b = this.bounds() || { x: 100, y: 100, width: 1280, height: 720 };
     const overlay = new BrowserWindow({
-      ...b,
+      width: 1280,
+      height: 720,
       frame: false,
       transparent: true,
       backgroundColor: '#00000000',
@@ -57,22 +51,37 @@ export class PlayerWindows {
     });
     this.overlay = overlay;
     this.early = [];
-    setOwner(handleOf(overlay.getNativeWindowHandle()), this.mpvHwnd);
+    this.drawn = new Promise((done) => overlay.once('ready-to-show', () => done()));
     this.loadRenderer(overlay, 'overlay');
-    overlay.once('ready-to-show', () => {
+    overlay.on('closed', () => {
+      if (this.overlay === overlay) this.overlay = undefined;
+    });
+  }
+
+  /** Waits for mpv's window to appear and puts the overlay above it. Gives up once it isn't `wanted` any more. */
+  async attach(mpvPid: number, wanted: () => boolean) {
+    const overlay = this.overlay!;
+    let hwnd: number;
+    for (const end = Date.now() + WINDOW_MS; ; await sleep(10)) {
+      if (!wanted() || overlay.isDestroyed()) throw new Error('The video player closed while it was starting.');
+      if ((hwnd = findWindowByPid('mpv', mpvPid))) break;
+      if (Date.now() > end) throw new Error('The video player’s window didn’t open.');
+    }
+    this.mpvHwnd = hwnd;
+    dressWindow(hwnd, process.execPath, this.appId);
+    setOwner(handleOf(overlay.getNativeWindowHandle()), hwnd);
+    // The keyboard is with the controls, but the title bar is on mpv's window.
+    overlay.on('focus', () => showInUse(hwnd, true));
+    overlay.on('blur', () => showInUse(hwnd, false));
+    // Follow mpv's window (move / resize / fullscreen). Cheap: one Win32 call per tick.
+    this.sync();
+    this.syncTimer = setInterval(() => this.sync(), 16);
+    void this.drawn!.then(() => {
+      if (this.overlay !== overlay || this.mpvHwnd !== hwnd) return;
       this.sync();
       overlay.show();
       overlay.focus();
     });
-    overlay.on('closed', () => {
-      if (this.overlay === overlay) this.overlay = undefined;
-    });
-    // The keyboard is with the controls, but the title bar is on mpv's window.
-    overlay.on('focus', () => showInUse(hwnd, true));
-    overlay.on('blur', () => showInUse(hwnd, false));
-
-    // Follow mpv's window (move / resize / fullscreen). Cheap: one Win32 call per tick.
-    this.syncTimer = setInterval(() => this.sync(), 16);
   }
 
   /** mpv's client area in DIPs (Electron's coordinate space). */
@@ -121,6 +130,6 @@ export class PlayerWindows {
     if (isWindow(this.mpvHwnd)) hideWindow(this.mpvHwnd);
     this.mpvHwnd = 0;
     if (this.isOpen) this.overlay!.destroy();
-    this.overlay = this.early = undefined;
+    this.overlay = this.early = this.drawn = undefined;
   }
 }
