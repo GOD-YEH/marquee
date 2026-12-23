@@ -1,0 +1,249 @@
+// Runs the real Mac app against the fake server, and checks what a person would see and get. It uses the mouse, the
+// keyboard and the whole screen, which it films, so it's for GitHub's Macs (.github/workflows/mac.yml): there it may
+// change the screen's size, the desktop and the settings for movement too.
+//
+//   CI=1 node tests/mac/check.mjs                 all of it
+//   CI=1 node tests/mac/check.mjs 'full screen'   some of it
+//
+// Films, pictures and the app's log end up in check-mac/.
+import fs from 'node:fs';
+import path from 'node:path';
+import { appGone, begin, errors, film, finish, key, main, mock, mouse, ok, page, PROFILE, ROOT, say, screen, SERVER, sleep, startLine, startMac, startServer, stopAll, until, wideScreen, windowButton } from './app.mjs';
+import { movement, pattern, inWords } from './picture.mjs';
+
+if (!process.env.CI) {
+  console.error('This takes over the screen, films it, and changes its size for as long as it runs. Set CI=1 if that’s what you want.');
+  process.exit(1);
+}
+
+// ---------------------------------------------------------------- the app and its player
+
+/** The app's page, and the page its player's controls are in: a window of their own from macOS 26 on. */
+let app;
+let controls;
+const FULL = { x: 0, y: 0, width: 1920, height: 1080 };
+/** The window while a video plays, in the picture's shape, and before. */
+const WINDOW = { x: 200, y: 120, width: 1100, height: 700 };
+/** So few, on a slow machine without a graphics card, are still a movement and not a jump. A Mac with one makes thirty. */
+const STEPS = 4;
+const SHAPED = { x: 200, y: 161, width: 1100, height: 619 };
+const place = () => main('(({ x, y, width, height }) => ({ x, y, width, height }))(win.getBounds())');
+const same = (a, b) => Object.keys(b).every((k) => Math.abs(a[k] - b[k]) <= 1);
+const isAt = (where, ms = 4000) => until(async () => same(await place(), where), ms);
+const isFull = (on, ms = 4000) => until(async () => (await main('win.isFullScreen()')) === on, ms);
+const state = () => controls.eval('window.marquee.overlay.getState()');
+/** Where something is on the screen, in the controls or in another page. */
+const at = async (selector, page = controls) => {
+  const [x, y] = await page.eval(`(() => { const r = document.querySelector(${JSON.stringify(selector)}).getBoundingClientRect(); return [r.x + r.width / 2, r.y + r.height / 2]; })()`);
+  const w = await place();
+  return [Math.round(w.x + x), Math.round(w.y + y)];
+};
+/** Whether the controls show, and their window too. */
+const seen = async () =>
+  (await controls.eval(`!!document.querySelector('.ov.show:not(.turning)')`)) && (await main('(electron.BrowserWindow.getAllWindows().find((w) => w.getParentWindow())?.getOpacity() ?? 1) === 1'));
+
+async function open(itemId, more = {}) {
+  await app.eval(`(async () => {
+    const session = await window.marquee.session.get();
+    window.answered = undefined;
+    void window.marquee.player.play({ session, itemId: '${itemId}', ...${JSON.stringify(more)} }).then((r) => (window.answered = r));
+  })()`);
+  if (!(await app.until(`(document.querySelector('.web-player video') || {}).currentTime > 0.5`, 20_000))) throw new Error(`${itemId} didn’t play: ${await app.eval('JSON.stringify(window.answered)')}`);
+  controls = await page((url) => url.includes('#overlay'), 1500).catch(() => app);
+  if (!(await isAt(SHAPED))) throw new Error(`The window didn’t take the picture’s shape: ${JSON.stringify(await place())}`);
+}
+async function close() {
+  await app.eval('window.marquee.player.stop(), true');
+  return app.until(`!document.querySelector('.web-player')`, 5000);
+}
+
+/** Films the way into full screen and back, each begun by what's given, and reads the film. */
+async function intoFullScreen(name, go, back) {
+  const button = await windowButton(2);
+  let there = false;
+  const seenIt = await film(name, 7, async () => {
+    await go();
+    there = await isFull(true, 2500);
+    await sleep(1500);
+    await back();
+  });
+  ok('it gets there', there);
+  ok('and back, to its place', (await isFull(false)) && (await isAt(SHAPED)), await place());
+  const way = movement(seenIt, SHAPED, FULL);
+  ok('the whole picture grows into full screen and shrinks back', !way.faults.length && Math.min(...way.steps) >= STEPS, inWords(way));
+  const now = await windowButton(2);
+  ok('the window’s buttons are where they were', Math.abs(now.x - button.x) <= 1 && Math.abs(now.y - button.y) <= 1, [button, now]);
+}
+
+// ---------------------------------------------------------------- what's checked
+
+const checks = {
+  async 'sign-in'() {
+    app = await startMac();
+    await app.until(`!!document.querySelector('.login input')`, 20_000);
+    await sleep(1500);
+    await main(`(win.setBounds(${JSON.stringify(WINDOW)}), true)`);
+    await app.eval(`(() => { const f = document.querySelector('.login input'); f.focus(); f.select(); })()`);
+    await app.type(SERVER);
+    await key('Enter');
+    ok('Enter on the keyboard sends the address', await app.until(`document.querySelectorAll('.login-person').length > 1`, 10_000));
+    await app.eval(`[...document.querySelectorAll('.login-person')].find((e) => e.innerText.includes('tester')).click()`);
+    await app.until(`!!document.querySelector('input[type=password]')`);
+    await sleep(600);
+    await app.eval(`document.querySelector('input[type=password]').focus()`);
+    await app.type('test');
+    await key('Enter');
+    ok('and the password', await app.until(`!!document.querySelector('.nav')`, 10_000));
+    await sleep(3000);
+    await screen('home');
+  },
+
+  async header() {
+    // It also moves the window, so whether a press gets through is for macOS to say, not only for the page.
+    const buttons = await app.eval(`(() => {
+      window.pressed = [];
+      document.addEventListener('click', (e) => window.pressed.push([...document.querySelectorAll('.nav button')].indexOf(e.target.closest?.('button'))), true);
+      return [...document.querySelectorAll('.nav button')].map((b, n) => { const r = b.getBoundingClientRect(); return { n, name: (b.title || b.ariaLabel || b.innerText).trim(), here: b.offsetWidth > 0 && !b.disabled, x: r.x + r.width / 2, y: r.y + r.height / 2 }; }).filter((b) => b.here);
+    })()`);
+    const dead = [];
+    for (const b of buttons) {
+      await mouse.click(WINDOW.x + b.x, WINDOW.y + b.y);
+      if (!(await app.until(`window.pressed.at(-1) === ${b.n}`, 1500))) dead.push(b.name);
+      await sleep(500);
+    }
+    ok('every button in the header takes a press', buttons.length > 6 && !dead.length, dead.length ? dead : buttons.map((b) => b.name));
+    await app.eval(`(location.hash = '', true)`);
+    await sleep(800);
+    await mouse.drag([WINDOW.x + 300, WINDOW.y + 30], [WINDOW.x + 390, WINDOW.y + 90]);
+    ok('and the space beside them moves the window', await isAt({ x: WINDOW.x + 90, y: WINDOW.y + 60 }, 1500), await place());
+    await main(`(win.setBounds(${JSON.stringify(WINDOW)}), true)`);
+  },
+
+  async 'full screen'() {
+    // GitHub's Macs ask for less movement; the app is to do what it does for everyone else.
+    await main('(electron.systemPreferences.getAnimationSettings = () => ({ prefersReducedMotion: false }), true)');
+    await open('m-4', { subtitleIndex: 2 });
+    await sleep(3500);
+    say('  by F, and back by Escape, while it plays');
+    await intoFullScreen('playing', () => key('f'), () => key('Escape'));
+    ok('it still plays', await app.until(`!document.querySelector('.web-player video').paused`, 500));
+
+    say('  by the button in the controls, and back by it');
+    const press = async () => {
+      await mouse.to(700, 420);
+      await mouse.to(720, 440);
+      await until(seen, 3000);
+      await sleep(300);
+      await mouse.click(...(await at('button[title*="Full Screen"]')));
+    };
+    await intoFullScreen('button', press, press);
+
+    say('  by the green button, while it’s paused');
+    await key('Space');
+    ok('Space on the keyboard pauses it', await app.until(`document.querySelector('.web-player video').paused`, 1500));
+    await sleep(400);
+    await intoFullScreen(
+      'paused',
+      async () => {
+        const { x, y } = await windowButton(2);
+        await mouse.to(x, y + 3);
+        await sleep(250);
+        await mouse.click(x, y);
+      },
+      async () => {
+        // Off the green button: once the window is back macOS would open its own menu there, and what's asked for waits until that has closed.
+        await mouse.to(720, 440);
+        await key('f');
+      },
+    );
+    ok('the controls are back', await until(seen, 3000));
+    await screen('controls');
+    ok('the video closes, and the window is as before', (await close()) && (await isAt(WINDOW)), await place());
+
+    say('  without a video');
+    const way = await film('home', 6, async () => {
+      await main('(win.setFullScreen(true), true)');
+      ok('it gets there', (await isFull(true)) && (await isAt(FULL)), await place());
+      await sleep(700);
+      await main('(win.setFullScreen(false), true)');
+      ok('and back, to its place', (await isFull(false)) && (await isAt(WINDOW)), await place());
+    });
+    say(`     ${path.basename(way)}`);
+  },
+
+  async keys() {
+    // The controls are in a window of their own, which has the keyboard. What takes it away has to give it back.
+    await open('m-4');
+    await sleep(3000);
+    const paused = (on) => app.until(`document.querySelector('.web-player video').paused === ${on}`, 1500);
+    const works = async (when) => {
+      await sleep(600);
+      await key('Space');
+      const stopped = await paused(true);
+      await key('Space');
+      ok(`Space pauses and plays on ${when}`, stopped && (await paused(false)));
+    };
+    ok('no button is marked as the keyboard’s', await controls.eval(`!document.querySelector(':focus-visible')`));
+    await works('as it opened');
+    await mouse.click(SHAPED.x + SHAPED.width / 2, SHAPED.y + 14);
+    await works('after a press on the edge the window moves by');
+    await mouse.to(720, 440);
+    await main('(electron.app.hide(), true)');
+    await sleep(700);
+    await main('(electron.app.show(), electron.app.focus({ steal: true }), true)');
+    await works('after the app was hidden');
+    await main('(win.minimize(), true)');
+    await sleep(1200);
+    await main('(win.restore(), true)');
+    await sleep(700);
+    await works('back from the Dock');
+    ok('the window’s buttons show', (await windowButton(0)).shown);
+    ok('the video closes', (await close()) && (await isAt(WINDOW)), await place());
+  },
+
+  async 'a video opens'() {
+    const way = await film('opens', 6, async () => {
+      await mouse.click(...(await at('.hero-body.on .btn.primary', app)));
+      ok('Play on Home plays it', await app.until(`(document.querySelector('.web-player video') || {}).currentTime > 0.5`, 6000));
+      ok('in a window of its shape', await isAt(SHAPED), await place());
+      await sleep(800);
+      await key('Escape');
+      ok('and Escape closes it', (await app.until(`!document.querySelector('.web-player')`, 3000)) && (await isAt(WINDOW)), await place());
+    });
+    say(`     ${path.basename(way)}`);
+  },
+};
+
+// ---------------------------------------------------------------- running them
+
+begin();
+fs.writeFileSync(path.join(PROFILE, 'settings.json'), '{}');
+say(`The screen is ${wideScreen()}`);
+const only = process.argv.slice(2);
+const names = only.length ? ['sign-in', ...only] : Object.keys(checks);
+pattern(path.join(ROOT, '.mock-media', 'bars.mkv'));
+try {
+  await startServer();
+  await startLine();
+  await mock('file=m-4:bars.mkv');
+  for (const name of names) {
+    say(`\n${name}`);
+    const t = Date.now();
+    try {
+      await checks[name]();
+      ok('nothing went wrong in the pages', !errors.length, errors);
+    } catch (e) {
+      ok('it went to the end', false, e.stack);
+      await screen(`${name}-failed`);
+      await app?.eval('window.marquee.player.stop()').catch(() => undefined);
+    }
+    ok('the app still runs', !appGone());
+    errors.length = 0;
+    say(`     ${((Date.now() - t) / 1000).toFixed(1)} s`);
+    if (appGone()) break;
+  }
+} finally {
+  await sleep(500);
+  await stopAll();
+}
+finish();

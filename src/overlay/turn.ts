@@ -2,14 +2,14 @@
 // back once they're where they belong. Moved while they show they'd jump, since the window has its new size at once.
 import { useCallback, useEffect, useRef, useState } from 'react';
 
-/** How long the controls take to be gone (overlay.css, .turning). */
+/** How long the controls take to be gone (overlay.css, .turning). The Mac's window waits as long when it was asked itself (electron/main.ts). */
 const ASIDE_MS = 160;
 /** How long after it's there the window may take to get its new size. */
 const RESIZE_MS = 250;
 /** Nothing came of it (a browser may refuse): the controls are back after this. */
 const GIVE_UP_MS = 2500;
 
-/** '' when it isn't; 'gone' when the window went by itself (a Mac's green button), and there's no time to fade. */
+/** '' when it isn't; 'gone' when the window is on its way already, and there's no time to fade. */
 type Turning = '' | 'aside' | 'gone';
 
 /**
@@ -40,7 +40,8 @@ export function useTurn(full: boolean, go: () => void, after: () => void): [Turn
     },
     [begin, go],
   );
-  useEffect(() => window.marquee.overlay.onTurning(() => begin('gone')), [begin]);
+  // A Mac's green button and its menu ask the window, not the controls.
+  useEffect(() => window.marquee.overlay.onTurning(begin), [begin]);
 
   useEffect(() => {
     if (!turning) return;

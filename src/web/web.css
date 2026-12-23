@@ -41,6 +41,14 @@
 .web-player.native-controls:not(.leaving) {
   animation-name: fade-in;
 }
+/* The page's header, and a phone's tab bar, are where these come: they wait until those have gone. */
+.web-player:not(.leaving) :is(.ov-head, .ov-dock) {
+  animation: fade-in var(--t-base) var(--ease-out) var(--t-fast) backwards;
+}
+/* With the page's own picture in it (fromPage.ts) it only fades too, and sooner: that picture is there from the start. */
+.web-player.from-page:not(.leaving) {
+  animation: fade-in var(--t-base) linear backwards;
+}
 /* Mac app: the shade behind the title (.ov-top elsewhere), which comes and goes with the controls in the window over this one. */
 .web-player .wp-top {
   position: absolute;
@@ -70,8 +78,14 @@
 .web-player {
   --pushed: translate var(--t-slow) var(--ease-out) var(--t-press);
 }
-.web-player :is(.web-video, .web-upscale) {
+.web-player .web-video {
   transition: var(--pushed);
+}
+/* It comes over the video and goes from it (FADE_MS in upscaler.ts). */
+.web-player .web-upscale {
+  transition:
+    var(--pushed),
+    opacity var(--t-fast) linear;
 }
 @media (max-width: 599px), (pointer: coarse) and (orientation: portrait) {
   .web-player:has(.ov.sheeted) :is(.web-video, .web-upscale, .web-still, .web-subs, canvas.JASSUB) {
@@ -209,6 +223,10 @@ html.player-open,
 html.player-open body {
   overflow: hidden;
 }
+/* All of the page is behind the player (PlayerHost.tsx). It keeps its layout and its place. */
+html.player-covers #root {
+  visibility: hidden;
+}
 
 @media (prefers-reduced-motion: reduce) {
   .web-player:not(.leaving) {
@@ -216,5 +234,8 @@ html.player-open body {
   }
   .web-player :is(.web-video, .web-upscale, .web-still, .web-subs, canvas.JASSUB) {
     transition: none;
+  }
+  .web-player .web-upscale {
+    transition: opacity var(--t-fast) linear;
   }
 }

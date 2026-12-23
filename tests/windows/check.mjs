@@ -11,21 +11,9 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import {
-  appGone, appWindow, closeWindow, controlsWindow, errors, front, hold, key, line, mock, mouse, mpv, mpvWindows, OUT, page, pageAt, pipes, PROFILE, screen, SERVER, sleep, startApp, startLine,
-  startServer, stopAll, told, under, until,
+  appGone, appWindow, begin, closeWindow, controlsWindow, errors, finish, front, hold, key, line, mock, mouse, mpv, mpvWindows, ok, OUT, page, pageAt, pipes, PROFILE, say, screen, SERVER, sleep,
+  startApp, startLine, startServer, stopAll, told, under, until,
 } from './app.mjs';
-
-const lines = [];
-let failed = 0;
-function say(text) {
-  lines.push(text);
-  console.log(text);
-}
-function ok(what, value, more) {
-  if (!value) failed++;
-  say(`${value ? 'ok  ' : 'FAIL'} ${what}${more === undefined || more === '' ? '' : `  · ${typeof more === 'string' ? more : JSON.stringify(more)}`}`);
-  return value;
-}
 
 // ---------------------------------------------------------------- the app and its player
 
@@ -361,7 +349,8 @@ const checks = {
     };
     const before = await measure('as well as mpv can');
     if (before < 0.3) return say('     This computer keeps up, so there’s nothing more to see here.');
-    // In a window Windows itself needs these processors to put the screen together, some machines' more than others'.
+    // In a window, and with the controls over the picture, Windows itself needs these processors to put the screen
+    // together, some machines' more than others'.
     const better = (late) => late < 0.1 || late < before / 2;
     const t = Date.now();
     ok('frames come too late: the picture is drawn more lightly by itself', await until(async () => (await get('dscale')) === 'bilinear', 15_000), `${Date.now() - t} ms`);
@@ -382,7 +371,7 @@ const checks = {
     await sleep(4500);
     ok('in full screen it keeps up', (await measure('in full screen')) < 0.1);
     await wake();
-    ok('with the controls there', (await measure('in full screen with the controls')) < 0.1);
+    ok('with the controls there too', better(await measure('in full screen with the controls')));
     m.close();
     await close();
     await open('m-3');
@@ -742,8 +731,7 @@ const checks = {
 // ---------------------------------------------------------------- running them
 
 const only = process.argv.slice(2);
-fs.rmSync(OUT, { recursive: true, force: true });
-fs.mkdirSync(OUT, { recursive: true });
+begin();
 fs.mkdirSync(path.join(PROFILE, 'saved'));
 fs.writeFileSync(path.join(PROFILE, 'settings.json'), JSON.stringify({ downloadFolder: path.join(PROFILE, 'saved') }));
 const names = only.length ? ['sign-in', ...only] : Object.keys(checks);
@@ -773,6 +761,4 @@ try {
   await sleep(500);
   await stopAll();
 }
-say(`\n${failed ? `${failed} failed` : 'All fine'}`);
-fs.writeFileSync(path.join(OUT, 'report.txt'), lines.join('\n'));
-process.exit(failed ? 1 : 0);
+finish();

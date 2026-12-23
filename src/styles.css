@@ -156,9 +156,6 @@ h2 {
     scrollbar-color: rgba(255, 255, 255, 0.28) transparent;
   }
 }
-:root.player-open .page-bar {
-  display: none;
-}
 
 /* ---------- Between screens (src/transition.ts; STANDARDS §2.6) ---------- */
 /* The browser plays from a picture of the old screen to the new one. What floats over the page stays
@@ -514,7 +511,7 @@ h2 {
 }
 /* But the line over what it's about waits until that has gone down. */
 :root[data-lines='pick'] .words > .tagline {
-  animation: fade-in var(--t-base) linear var(--t-base) backwards;
+  animation: fade-in var(--t-fast) linear var(--t-slow) backwards;
 }
 /* What was written on the old one is gone before the new one's words are there. */
 :root[data-art]::view-transition-old(body),
@@ -3124,11 +3121,6 @@ input.switch:focus:not(:focus-visible) {
   color: var(--text);
   font-weight: 600;
 }
-/* The in-page player covers everything. */
-:root.player-open :is(.tabbar, .tabbar-fade) {
-  display: none !important;
-}
-
 /* ---------- Phones ---------- */
 /* Under 720 px wide: the places move to the tab bar, artwork and headings size from the viewport (STANDARDS §5). */
 @media (max-width: 719px) {

@@ -141,6 +141,7 @@ const api: MarqueeApi = {
     setFullScreen: () => undefined,
     onCommand: () => () => undefined,
     onFullScreen: () => () => undefined,
+    onGoing: () => () => undefined,
   },
   ...inPagePlayerApi(engine),
 };

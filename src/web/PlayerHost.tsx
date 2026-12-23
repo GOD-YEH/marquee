@@ -3,7 +3,7 @@
 // overlay window (src/overlay). The app underneath is made inert meanwhile, so
 // keys, clicks and screen readers only reach the player. Used by the web version
 // and the Mac app, each with its own engine.
-import { useEffect, useRef, useState } from 'react';
+import { useEffect, useLayoutEffect, useRef, useState } from 'react';
 import type { OverlayState, PlayerProps } from '../../electron/types';
 import Artwork from '../overlay/Artwork';
 import PlayerOverlay from '../overlay/PlayerOverlay';
@@ -13,6 +13,7 @@ import { NO_FONT } from './assLift';
 import type { Lifting } from './assWorker';
 import type { AssTrack, WebPlayer } from './player';
 import { IS_MAC_APP } from '../platform';
+import { onPage } from './fromPage';
 import { cuesAt, type Cue } from './vtt';
 
 /** How long closing keeps the player on screen to fade it away (web.css, .web-player.leaving). */
@@ -33,6 +34,8 @@ function Player({ engine, controls, leaving }: { engine: WebPlayer; controls: bo
   const stillRef = useRef<HTMLCanvasElement>(null);
   const [state, setState] = useState<OverlayState>(() => engine.getState());
   useEffect(() => engine.onState(setState), [engine]);
+  // The page's own picture goes along, if it's the one the player opens with.
+  const [from] = useState(() => (state.opening ? onPage(state.backdrop) : undefined));
   usePictureRoom(hostRef, videoRef, Number(state.props.panscan) > 0);
 
   useEffect(() => {
@@ -46,7 +49,7 @@ function Player({ engine, controls, leaving }: { engine: WebPlayer; controls: bo
     app?.setAttribute('aria-hidden', 'true');
     host.focus();
     engine.attach(host, video, canvasRef.current ?? undefined, stillRef.current ?? undefined);
-    const onFs = () => engine.setFullscreen(!!document.fullscreenElement);
+    const onFs = () => engine.pageFullscreen();
     document.addEventListener('fullscreenchange', onFs);
     onFs();
     return () => {
@@ -59,10 +62,23 @@ function Player({ engine, controls, leaving }: { engine: WebPlayer; controls: bo
     };
   }, []);
 
+  // Once it's all there it covers the page, which then needn't be drawn (web.css). It would be otherwise, all of it, each
+  // time the window changes its size, and the picture would have to wait for that.
+  useLayoutEffect(() => {
+    if (leaving) return;
+    let here = true;
+    const { classList } = document.documentElement;
+    void Promise.allSettled(hostRef.current!.getAnimations().map((a) => a.finished)).then(() => here && classList.add('player-covers'));
+    return () => {
+      here = false;
+      classList.remove('player-covers');
+    };
+  }, [leaving]);
+
   return (
     <div
       ref={hostRef}
-      className={['web-player', controls ? '' : 'native-controls', leaving ? 'leaving' : ''].filter(Boolean).join(' ')}
+      className={['web-player', controls ? '' : 'native-controls', from ? 'from-page' : '', leaving ? 'leaving' : ''].filter(Boolean).join(' ')}
       role="dialog"
       aria-modal="true"
       aria-label="Video player"
@@ -71,7 +87,7 @@ function Player({ engine, controls, leaving }: { engine: WebPlayer; controls: bo
       <video ref={videoRef} className="web-video" playsInline preload="auto" />
       <canvas ref={canvasRef} className="web-upscale" aria-hidden="true" />
       <canvas ref={stillRef} className="web-still" aria-hidden="true" />
-      <Artwork s={state} />
+      <Artwork s={state} from={from} />
       <Subtitles engine={engine} video={videoRef} props={state.props} />
       <AssSubtitles engine={engine} video={videoRef} delay={Number(state.props['sub-delay']) || 0} />
       {controls ? (

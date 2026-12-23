@@ -54,6 +54,8 @@ const HIDE_AFTER = 2800;
 const NOTE_MS = 1100;
 /** Seeks this close together count as one, and the note adds them up ("Forward 30 s"). */
 const ADD_UP_MS = 900;
+/** How long after the player the title comes, and the bar `--t-gap` after that. The Mac's page is still fading out until then, with its header at the same place. */
+const HEAD_MS = NATIVE_GLASS ? 240 : 120;
 /** The spinner comes up only after a wait this long, so a quick seek doesn't flash it. */
 const WAIT_MS = 300;
 /** How long the parts that leave take to (overlay.css). */
@@ -106,29 +108,19 @@ export default function PlayerOverlay() {
     return window.marquee.overlay.onState(setS);
   }, []);
 
-  // The picture first, then the title, then the bar. The Mac keeps this page for the next video, which starts afresh.
-  const [opened, setOpened] = useState(0);
-  useEffect(
-    () =>
-      window.marquee.overlay.onOpened(() => {
-        setPanel(null);
-        setNote(null);
-        setOpened((n) => n + 1);
-      }),
-    [],
-  );
+  // The picture first, then the title, then the bar.
   const here = !!s;
   const settling = !!s?.settling;
   const openedAt = useRef(0);
   useLayoutEffect(() => {
     if (!here) return;
     openedAt.current = performance.now();
-    enter(rootRef.current?.querySelector('.ov-head'), stateRef.current?.glass ? 'none' : '0 -8px', 120); // mpv's glass can't follow
-  }, [here, opened]);
+    enter(rootRef.current?.querySelector('.ov-head'), stateRef.current?.glass ? 'none' : '0 -8px', HEAD_MS); // mpv's glass can't follow
+  }, [here]);
   useLayoutEffect(() => {
     if (!here || settling) return;
-    enter(rootRef.current?.querySelector('.ov-dock'), stateRef.current?.glass ? 'none' : '0 12px', Math.max(0, openedAt.current + 180 - performance.now()));
-  }, [here, opened, settling]);
+    enter(rootRef.current?.querySelector('.ov-dock'), stateRef.current?.glass ? 'none' : '0 12px', Math.max(0, openedAt.current + HEAD_MS + 60 - performance.now()));
+  }, [here, settling]);
 
   useGlassSync(rootRef, !!s && (!!s.glass || NATIVE_GLASS));
 
@@ -291,17 +283,16 @@ export default function PlayerOverlay() {
 
   // Mac app: the window's buttons come and go with the controls, and come back when the player closes.
   useEffect(() => {
-    if (!IS_MAC_APP) return;
-    window.marquee.overlay.windowButtons(visible);
-  }, [visible]);
+    if (IS_MAC_APP && here) window.marquee.overlay.windowButtons(visible && !turning);
+  }, [here, visible, turning]);
   useEffect(() => () => void (IS_MAC_APP && window.marquee.overlay.windowButtons(true)), []);
 
   // The shade behind the title reaches the window's edge, so there it's in the page under this window
   // (.wp-top in web.css), which has the window's own corners.
   const shade = visible && !turning;
   useEffect(() => {
-    if (NATIVE_GLASS) cmd({ type: 'shade', on: shade });
-  }, [shade]);
+    if (NATIVE_GLASS && here) cmd({ type: 'shade', on: shade });
+  }, [here, shade]);
 
   // Mac controls window: on the top strip, clicks go through to the main window, for its buttons and
   // to drag it (electron/macControls.ts). The pointer's moves still arrive, so leaving the strip ends it.

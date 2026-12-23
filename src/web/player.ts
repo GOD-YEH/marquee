@@ -127,7 +127,10 @@ export interface EngineOptions {
    */
   signsRequests?: boolean;
   deviceId: () => string;
+  /** Whether a video opens in full screen. */
   fullscreen: () => boolean;
+  /** Puts the app's window in full screen, or takes it out, and has setFullscreen called once it's there. Without it the page itself goes, as in a browser. */
+  setFullScreen?: (on: boolean) => void;
   prefs: () => Partial<PlayerProps>;
   savePref: (prop: PlayerProp, value: unknown) => void;
   trackMemory: (seriesId: string) => TrackMemory | undefined;
@@ -398,7 +401,7 @@ export class WebPlayer {
   async play(req: PlayRequest): Promise<void> {
     const seq = ++this.playSeq;
     // A browser only allows fullscreen straight after a click, so ask before any waiting.
-    if (this.opts.fullscreen() && !document.fullscreenElement) this.enterFullscreenSoon();
+    if (this.opts.fullscreen() && !this.state.fullscreen && !document.fullscreenElement) this.enterFullscreenSoon();
     this.open(req);
     const s = req.session;
     // A downloaded title plays from this computer, with or without the server.
@@ -1192,7 +1195,9 @@ export class WebPlayer {
     if (this.video) this.teardownStream(this.video);
     if (document.fullscreenElement) document.exitFullscreen().catch(() => undefined);
     this.clearMediaSession();
-    this.state = { ...blankState(), volume: this.state.volume, muted: this.state.muted };
+    const { volume, muted, fullscreen } = this.state;
+    // The app's window may stay there without a video.
+    this.state = { ...blankState(), volume, muted, fullscreen: !!this.opts.setFullScreen && fullscreen };
     this.setActive(false);
     this.keepAwake();
     if (was) this.opts.videoSize?.(null);
@@ -1517,11 +1522,13 @@ export class WebPlayer {
   // ---------- Fullscreen ----------
 
   private enterFullscreenSoon() {
+    if (this.opts.setFullScreen) return this.opts.setFullScreen(true);
     // The host isn't on screen yet; the root element is, and the player fills it.
     document.documentElement.requestFullscreen?.().catch(() => undefined);
   }
 
   private toggleFullscreen() {
+    if (this.opts.setFullScreen) return this.opts.setFullScreen(!this.state.fullscreen);
     if (document.fullscreenElement) {
       document.exitFullscreen().catch(() => undefined);
       return;
@@ -1534,9 +1541,18 @@ export class WebPlayer {
     else v?.webkitEnterFullscreen?.();
   }
 
-  /** Called by the host on fullscreenchange. */
+  /** The window goes to another size in one movement and will be that large there; null once it's over. */
+  goes(to: { width: number; height: number } | null) {
+    this.upscaler?.goes(to);
+  }
+
+  /** The window is in full screen now, or isn't. */
   setFullscreen(on: boolean) {
     if (on !== this.state.fullscreen) this.pushState({ fullscreen: on });
+  }
+  /** Called by the host on fullscreenchange. */
+  pageFullscreen() {
+    if (!this.opts.setFullScreen) this.setFullscreen(!!document.fullscreenElement);
   }
 
   // ---------- Skipping (electron/segments.ts) and the next episode ----------

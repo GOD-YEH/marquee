@@ -17,15 +17,17 @@
 //
 // Used only where AppKit has NSGlassEffectView (macOS 26 and later); elsewhere the controls stay in
 // the page with CSS glass.
-import { app, BrowserWindow, systemPreferences, type WebContents } from 'electron';
+import { app, BrowserWindow, systemPreferences, type Rectangle, type WebContents } from 'electron';
 import { comboOf } from './keys';
-import { MacGlass, makeMainWindow } from './macGlass';
+import { MacGlass, makeMainWindow, takeKeyboard } from './macGlass';
 import type { GlassLayout, OverlayCommand, OverlayState } from './types';
 
-/** How long macOS may take into full screen or out of it. It doesn't say when it gave up. */
+/** How long macOS may take into full screen or out of it. Should it not say that it gave up, the controls are back then. */
 const TURN_MS = 3000;
 /** The longest the bar waits for the window to take the picture's shape: a slow server takes its time to say what that is. */
 const SETTLE_MS = 500;
+/** The longest the controls stay out of sight until their page has drawn them. */
+const DRAWN_MS = 500;
 
 export class MacControls {
   private child: BrowserWindow | null = null;
@@ -34,9 +36,14 @@ export class MacControls {
   /** Where the controls last said their glass is; they only say so when it changes. */
   private layout: GlassLayout = { dpr: 1, rects: [], wide: 0, high: 0 };
   private shown = false;
+  /** The window still has the last video's controls on it: macOS shows it with those until its page has drawn. */
+  private stale = false;
+  private staleTimer?: NodeJS.Timeout;
   private passing = false;
   /** The window is on its way into full screen or out of it. */
   turning = false;
+  /** How large it will be there, once that's known. */
+  private there: Rectangle | null = null;
   private turnTimer?: NodeJS.Timeout;
   /** A video opens, and the window hasn't its shape yet (settleIn). */
   private settling = false;
@@ -50,14 +57,16 @@ export class MacControls {
     private url: string,
   ) {
     this.glass = new MacGlass(win);
-    const fit = () => this.fit();
+    // On its way they have the size they'll need there already.
+    const fit = () => this.there || this.fit();
     win.on('resize', fit);
     win.on('move', fit);
     const there = () => this.turn(false);
     win.on('enter-full-screen', there);
     win.on('leave-full-screen', there);
     // Electron only says when it's there. The main window is the only one that goes full screen.
-    const away = ['NSWindowWillEnterFullScreenNotification', 'NSWindowWillExitFullScreenNotification'].map((n) => systemPreferences.subscribeLocalNotification(n, () => this.turn(true)));
+    const listen = (on: boolean, ...names: string[]) => names.map((n) => systemPreferences.subscribeLocalNotification(`NSWindow${n}FullScreenNotification`, () => this.turn(on)));
+    const away = [...listen(true, 'WillEnter', 'WillExit'), ...listen(false, 'DidFailToEnter', 'DidFailToExit')];
     win.webContents.on('before-input-event', (e, input) => this.typed(e, input));
     // Back from being hidden, the controls window has the keyboard but nothing in it does.
     app.on('did-become-active', () => {
@@ -70,6 +79,7 @@ export class MacControls {
       for (const id of away) systemPreferences.unsubscribeLocalNotification(id);
       clearTimeout(this.turnTimer);
       clearTimeout(this.settleTimer);
+      clearTimeout(this.staleTimer);
       this.glass.dispose();
       if (this.child && !this.child.isDestroyed()) this.child.destroy();
       this.child = null;
@@ -79,6 +89,11 @@ export class MacControls {
   /** The controls window, unless it was never made or is gone (quitting closes it before the page stops). */
   private live() {
     return this.child && !this.child.isDestroyed() ? this.child : null;
+  }
+
+  /** The controls' page. */
+  get page() {
+    return this.live()?.webContents;
   }
 
   /** Whether an IPC message came from the controls. */
@@ -132,65 +147,91 @@ export class MacControls {
   private fit() {
     const c = this.live();
     if (!c || this.win.isDestroyed()) return;
-    c.setBounds(this.win.getContentBounds());
+    c.setBounds(this.there ?? this.win.getContentBounds());
     this.glass.place();
+  }
+
+  /** Whether the controls are to be seen now. */
+  private get seen() {
+    return this.shown && !this.turning && !this.stale;
   }
 
   /** Glass where the controls say theirs is, or none while they're away. */
   private showGlass() {
-    if (!this.win.isDestroyed()) this.glass.set(this.shown && !this.turning ? this.layout : { ...this.layout, rects: [] });
+    if (!this.win.isDestroyed()) this.glass.set(this.seen ? this.layout : { ...this.layout, rects: [] });
+  }
+
+  /** Shows the controls and their glass, or neither: once anything has changed that `seen` goes by. */
+  private look() {
+    this.live()?.setOpacity(this.seen ? 1 : 0);
+    this.showGlass();
   }
 
   /**
-   * The window goes into full screen or out of it (on), or has got there (off). macOS gives it its new size at once,
-   * then moves a picture of it, without this window: the controls would jump to their new places over the old
-   * picture, and be gone, and be back. So they're out of the way before that (the controls fade themselves when it was
-   * their button; the green one gives no warning), and come back once they're where they belong.
+   * The window goes into full screen or out of it (on), or has got there (off). It takes the picture along
+   * (macFullScreen.ts), and the controls would run after it, a step behind. So they're out of the way before that (they
+   * have faded by then, if there was time), and come back once they're where they belong.
    */
   private turn(on: boolean) {
     clearTimeout(this.turnTimer);
     if (on) this.turnTimer = setTimeout(() => this.turn(false), TURN_MS);
     if (on === this.turning) return;
     this.turning = on;
-    const c = this.live();
-    if (on) {
-      c?.webContents.send('overlay:turning');
-      c?.setOpacity(0);
-      this.showGlass();
-    } else {
-      this.fit();
-      c?.setOpacity(1);
-      this.showGlass();
-    }
+    this.there = null;
+    if (on) this.page?.send('overlay:turning', 'gone');
+    else this.fit();
+    this.look();
+  }
+
+  /**
+   * The window will be there in a moment: the controls take that size once and unseen, not with each of its steps, and
+   * only after `first`: the page has the picture to draw then.
+   */
+  going(to: Rectangle, first?: Promise<unknown>) {
+    this.turn(true);
+    this.there = to;
+    const take = () => this.there === to && this.live()?.setBounds(to);
+    if (first) void first.then(take);
+    else take();
   }
 
   /** The player opened or closed in the main page. */
   setActive(on: boolean) {
     if (on === this.shown || this.win.isDestroyed()) return;
     this.shown = on;
+    this.stale = on;
     clearTimeout(this.settleTimer);
+    clearTimeout(this.staleTimer);
     this.settling = on;
+    this.passThrough(false);
     if (on) {
       this.settleIn(SETTLE_MS);
       if (this.state) this.setState(this.state);
-      this.live()?.webContents.send('overlay:opened');
+      this.page?.send('overlay:opened');
+      this.staleTimer = setTimeout(() => this.drawn(), DRAWN_MS);
       const child = this.live() ?? this.create();
       this.fit();
-      this.passThrough(false);
-      child.setOpacity(this.turning ? 0 : 1);
+      this.look();
       // The page has the keyboard before the window shows. macOS gives it to the first button of a window nobody in has it,
       // as if by Tab: Close had a ring around it, the controls never went, and Space closed the video.
       child.webContents.focus();
-      child.show();
+      child.showInactive();
       child.webContents.focus();
-      this.showGlass();
+      takeKeyboard(child, this.win);
     } else {
-      this.passThrough(false);
       this.live()?.hide();
-      this.showGlass();
+      this.look();
       this.win.focus();
       this.win.webContents.focus();
     }
+  }
+
+  /** The page has drawn this video's controls: they aren't there yet, and come in one after the other. */
+  drawn() {
+    clearTimeout(this.staleTimer);
+    if (!this.stale) return;
+    this.stale = false;
+    this.look();
   }
 
   /**
@@ -203,7 +244,7 @@ export class MacControls {
     if (!c || on === this.passing) return;
     this.passing = on;
     c.setIgnoreMouseEvents(on, { forward: true });
-    if (!on && this.shown && !c.isFocused()) c.focus();
+    if (!on && this.shown && !c.isFocused()) takeKeyboard(c, this.win);
   }
 
   /**
@@ -217,7 +258,7 @@ export class MacControls {
     if (!combo) return;
     e.preventDefault();
     if (!input.isAutoRepeat) c.webContents.send('overlay:key', combo);
-    c.focus();
+    takeKeyboard(c, this.win);
     c.webContents.focus();
   }
 

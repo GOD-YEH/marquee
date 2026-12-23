@@ -1,7 +1,7 @@
 // A small fake Jellyfin server for developing and testing Marquee without a
 // real server. It implements only the endpoints the app uses, with made-up
 // movies and shows, generated artwork, a generated sample video (made with the
-// bundled mpv), subtitles in SRT and ASS, intro/outro segments and playback
+// bundled mpv or with ffmpeg), subtitles in SRT and ASS, intro/outro segments and playback
 // progress tracking.
 //
 //   npm run mock          -> http://127.0.0.1:8097   (sign in as tester / test)
@@ -53,26 +53,28 @@ const BIG = Number(process.env.MOCK_BIG || 0);
 
 // ---------------------------------------------------------------- media
 fs.mkdirSync(ROOT, { recursive: true });
+const ffmpeg = ['ffmpeg', '/opt/homebrew/bin/ffmpeg'].find((x) => spawnSync(x, ['-version'], { stdio: 'ignore' }).status === 0);
 const VIDEO = path.join(ROOT, 'sample.mkv');
 if (!fs.existsSync(VIDEO)) {
-  console.log('Generating sample video with mpv…');
-  execFileSync(path.resolve('resources/mpv/mpv.com'), [
-    '--no-config',
-    '--msg-level=all=warn',
-    `av://lavfi:gradients=s=1280x720:r=24:d=${DURATION}:speed=0.008:c0=0x203a8f:c1=0xd9822b:c2=0x2f8f6b:c3=0x7a3fa0:n=4`,
-    `--audio-file=av://lavfi:sine=f=220:d=${DURATION}`,
-    `--o=${VIDEO}`,
-    '--ovc=libx264',
-    '--ovcopts=preset=veryfast,crf=28',
-    '--oac=aac',
-  ]);
+  const mpv = path.resolve('resources/mpv/mpv.com');
+  const picture = `gradients=s=1280x720:r=24:d=${DURATION}:speed=0.008:c0=0x203a8f:c1=0xd9822b:c2=0x2f8f6b:c3=0x7a3fa0:n=4`;
+  const sound = `sine=f=220:d=${DURATION}`;
+  if (fs.existsSync(mpv)) {
+    console.log('Generating sample video with mpv…');
+    execFileSync(mpv, ['--no-config', '--msg-level=all=warn', `av://lavfi:${picture}`, `--audio-file=av://lavfi:${sound}`, `--o=${VIDEO}`, '--ovc=libx264', '--ovcopts=preset=veryfast,crf=28', '--oac=aac']);
+  } else if (ffmpeg) {
+    console.log('Generating sample video with ffmpeg…');
+    execFileSync(ffmpeg, ['-y', '-loglevel', 'error', '-f', 'lavfi', '-i', picture, '-f', 'lavfi', '-i', sound, '-c:v', 'libx264', '-preset', 'veryfast', '-crf', '28', '-pix_fmt', 'yuv420p', '-c:a', 'aac', VIDEO], { stdio: 'inherit' });
+  } else {
+    console.error('The sample video is made with mpv (npm run fetch-mpv, on Windows) or with ffmpeg, and neither is here.');
+    process.exit(1);
+  }
 }
 
 // What the server sends when it converts: a playlist of fragmented MP4 pieces, H.264 and HEVC, as
 // Jellyfin makes them. Needs ffmpeg; without it, everything plays as it is.
 const HLS = {};
 const HLS_OUT = ['-c:a', 'aac', '-ac', '2', '-f', 'hls', '-hls_segment_type', 'fmp4', '-hls_time', '3', '-hls_playlist_type', 'vod', '-master_pl_name', 'master.m3u8'];
-const ffmpeg = ['ffmpeg', '/opt/homebrew/bin/ffmpeg'].find((x) => spawnSync(x, ['-version'], { stdio: 'ignore' }).status === 0);
 for (const [name, video] of Object.entries({
   h264: ['-c:v', 'libx264', '-preset', 'veryfast', '-pix_fmt', 'yuv420p'],
   hevc: process.platform === 'darwin' ? ['-c:v', 'hevc_videotoolbox', '-b:v', '2M', '-tag:v', 'hvc1'] : ['-c:v', 'libx265', '-preset', 'ultrafast', '-tag:v', 'hvc1'],

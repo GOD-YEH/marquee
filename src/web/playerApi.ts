@@ -34,6 +34,7 @@ export function inPagePlayerApi(engine: WebPlayer): Pick<MarqueeApi, 'player' | 
       // Keys reach the controls directly in the page.
       onKey: () => () => undefined,
       onOpened: () => () => undefined,
+      drawn: () => undefined,
       onTurning: () => () => undefined,
       onState: (cb) => engine.onState(cb),
     },

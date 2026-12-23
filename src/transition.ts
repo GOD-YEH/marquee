@@ -55,7 +55,7 @@ const boxOf = (el: Element): Box => {
   return { x: r.left, y: r.top, w: r.width, h: r.height };
 };
 
-function shotOf(el: HTMLElement): Shot {
+export function shotOf(el: HTMLElement): Shot {
   if (el === root) return { box: { x: 0, y: 0, w: innerWidth, h: innerHeight }, corner: PAGE_CORNER };
   const box = boxOf(el);
   const round = getComputedStyle(el).borderTopLeftRadius;
@@ -233,7 +233,7 @@ function carryWords(before: Map<string, Said>, after: Map<string, Said>, off: Sp
 }
 
 /** Whether this much of it is in the window. */
-function inView(el: Element | null | undefined, part = SOME): el is HTMLElement {
+export function inView(el: Element | null | undefined, part = SOME): el is HTMLElement {
   if (!el?.isConnected) return false;
   if (el === root) return true;
   const r = el.getBoundingClientRect();

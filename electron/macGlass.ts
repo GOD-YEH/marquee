@@ -9,75 +9,14 @@
 // layer at the bottom of the window, so a native view placed anywhere in it lands above every page,
 // the controls included (that drew the controls' contents twice, through and around the glass).
 //
-// AppKit is reached through the Objective-C runtime with koffi (already used on Windows), so no
-// native module has to be compiled. Everything here runs on the main thread, as AppKit requires.
-//
-// koffi runs what it calls on a stack of its own, and V8 stops the app when JavaScript runs there. So nothing
-// that makes Electron tell the page or this process something (a window getting the focus, for one) is called
-// from here directly: AppKit is asked to do it in a moment, from its own loop (`later`).
+// AppKit is reached through objc.ts.
 import type { BrowserWindow } from 'electron';
-import koffi from 'koffi';
+import { nsWindow, objc, type Ptr } from './objc';
 import type { GlassLayout, GlassRect } from './types';
 
-type Ptr = unknown;
-
-interface Runtime {
-  cls: (name: string) => Ptr;
-  sel: (name: string) => Ptr;
-  id: (obj: Ptr, sel: Ptr) => Ptr;
-  initRect: (obj: Ptr, sel: Ptr, r: Rect) => Ptr;
-  setRect: (obj: Ptr, sel: Ptr, r: Rect) => void;
-  setDouble: (obj: Ptr, sel: Ptr, v: number) => void;
-  setLong: (obj: Ptr, sel: Ptr, v: number) => void;
-  setBool: (obj: Ptr, sel: Ptr, v: boolean) => void;
-  setObj: (obj: Ptr, sel: Ptr, v: Ptr) => void;
-  send: (obj: Ptr, sel: Ptr) => void;
-  later: (obj: Ptr, sel: Ptr, what: Ptr, arg: Ptr, wait: boolean) => void;
-  rgba: (cls: Ptr, sel: Ptr, r: number, g: number, b: number, a: number) => Ptr;
-}
-interface Rect {
-  x: number;
-  y: number;
-  w: number;
-  h: number;
-}
-
-let rt: Runtime | null | undefined;
-
-/** The Objective-C runtime, or null where there's no NSGlassEffectView (other systems, macOS before 26). */
-function runtime(): Runtime | null {
-  if (rt !== undefined) return rt;
-  rt = null;
-  if (process.platform !== 'darwin') return rt;
-  try {
-    const objc = koffi.load('/usr/lib/libobjc.A.dylib');
-    const NSRect = koffi.struct('MarqueeNSRect', { x: 'double', y: 'double', w: 'double', h: 'double' });
-    // objc_msgSend is called through a prototype matching each method's real signature (arm64 needs that).
-    const msg = (ret: string | koffi.IKoffiCType, args: (string | koffi.IKoffiCType)[]) => objc.func('objc_msgSend', ret, ['void *', 'void *', ...args]);
-    const cls = objc.func('objc_getClass', 'void *', ['str']);
-    if (!cls('NSGlassEffectView')) return rt;
-    rt = {
-      cls,
-      sel: objc.func('sel_registerName', 'void *', ['str']),
-      id: msg('void *', []),
-      initRect: msg('void *', [NSRect]),
-      setRect: msg('void', [NSRect]),
-      setDouble: msg('void', ['double']),
-      setLong: msg('void', ['int64']),
-      setBool: msg('void', ['bool']),
-      setObj: msg('void', ['void *']),
-      send: msg('void', []),
-      later: msg('void', ['void *', 'void *', 'bool']),
-      rgba: msg('void *', ['double', 'double', 'double', 'double']),
-    };
-  } catch (e) {
-    console.warn('Liquid Glass unavailable:', e);
-    rt = null;
-  }
-  return rt;
-}
-
-export const glassAvailable = () => !!runtime();
+let available: boolean | undefined;
+/** Whether this system has the glass (macOS 26 and later). */
+export const glassAvailable = () => (available ??= !!objc()?.cls('NSGlassEffectView'));
 
 /**
  * Makes `win` the main window again, leaving the keyboard where it is. While a video plays, the
@@ -86,10 +25,12 @@ export const glassAvailable = () => !!runtime();
  * and the main window can be different ones (as with a panel), so the video window gets main back.
  */
 export function makeMainWindow(win: BrowserWindow) {
-  const r = runtime();
-  if (!r || win.isDestroyed()) return;
-  const nsWindow = r.id(koffi.decode(win.getNativeWindowHandle(), 'void *'), r.sel('window'));
-  r.later(nsWindow, r.sel('performSelectorOnMainThread:withObject:waitUntilDone:'), r.sel('makeMainWindow'), null, false);
+  if (!win.isDestroyed()) objc()?.later(nsWindow(win), 'makeMainWindow');
+}
+
+/** The same with `child` taking the keyboard, in one go: the buttons would turn grey for a moment. */
+export function takeKeyboard(child: BrowserWindow, win: BrowserWindow) {
+  if (!child.isDestroyed() && !win.isDestroyed()) objc()?.together([nsWindow(child), 'makeKeyWindow'], [nsWindow(win), 'makeMainWindow']);
 }
 
 /**
@@ -123,15 +64,14 @@ export class MacGlass {
    * lay behind glass until the page next said where its controls are.
    */
   private hostView(): Ptr {
-    const r = runtime();
+    const r = objc();
     if (!r || this.host) return this.host;
-    const root = koffi.decode(this.win.getNativeWindowHandle(), 'void *');
-    return (this.host = r.id(r.id(root, r.sel('window')), r.sel('contentView')));
+    return (this.host = r.id(nsWindow(this.win), r.sel('contentView')));
   }
 
   /** Puts glass behind each rect (CSS pixels from the window's top-left) and hides the rest. */
   set({ rects, wide, high }: Omit<GlassLayout, 'dpr'>) {
-    const r = runtime();
+    const r = objc();
     const host = rects.length ? this.hostView() : this.host;
     if (!r || !host) return;
     this.rects = rects;
@@ -163,7 +103,7 @@ export class MacGlass {
    * controls are now a frame or two later, but they keep to the edge they belong to, so that's known here already.
    */
   place() {
-    const r = runtime();
+    const r = objc();
     if (!r || !this.rects.length || this.win.isDestroyed()) return;
     const now = this.win.getContentBounds();
     const { wide, high } = this.page;
@@ -178,7 +118,7 @@ export class MacGlass {
 
   /** Takes every glass view out of the window. */
   dispose() {
-    const r = runtime();
+    const r = objc();
     if (!r) return;
     for (const v of this.views) {
       r.send(v, r.sel('removeFromSuperview'));

@@ -26,13 +26,20 @@ export async function installMacPlayer(native: MarqueeApi): Promise<{ engine: We
     void native.settings.set(patch);
   };
 
+  /** Whether the player put the window in full screen, so closing it takes it back out. */
+  let itsDoing = false;
+  const setFullScreen = (on: boolean) => {
+    itsDoing = on;
+    native.macPlayer.setFullScreen(on);
+  };
+
   const engine = new WebPlayer({
     // The main process adds the sign-in header to the page's requests to the server.
     signsRequests: true,
     deviceId: () => settings.deviceId,
-    // With native controls, fullscreen is the window's (below); a page can only go fullscreen
-    // straight after a click in it, and the clicks land in the controls view.
-    fullscreen: () => !nativeControls && !!settings.fullscreen,
+    // Full screen is the window's: the player's button, its keys, the green button and the menu are all about the same one.
+    fullscreen: () => !!settings.fullscreen,
+    setFullScreen,
     prefs: () => settings.playerPrefs || {},
     savePref: (prop, value) => {
       const prefs: Partial<PlayerProps> = { ...(settings.playerPrefs || {}) };
@@ -80,40 +87,36 @@ export async function installMacPlayer(native: MarqueeApi): Promise<{ engine: We
         return inPage.player.play(req);
       },
     },
-    overlay: { ...inPage.overlay, windowButtons: native.overlay.windowButtons, fitVideo: native.overlay.fitVideo },
+    overlay: {
+      ...inPage.overlay,
+      windowButtons: native.overlay.windowButtons,
+      fitVideo: native.overlay.fitVideo,
+      // Before macOS 26 the controls are in this page.
+      onTurning: native.overlay.onTurning,
+    },
   };
+  let fullScreen = false;
+  native.macPlayer.onFullScreen((on) => {
+    fullScreen = on;
+    engine.setFullscreen(on);
+  });
+  native.macPlayer.onGoing((to) => engine.goes(to));
+  engine.onActive((on) => {
+    if (on) return;
+    if (itsDoing && fullScreen) setFullScreen(false);
+    itsDoing = false;
+  });
   setDeviceName('Mac');
-  if (nativeControls) relayToControls(native, engine, () => settings);
+  if (nativeControls) relayToControls(native, engine);
   // The window's buttons move to their usual corner while a video plays (and the controls view shows).
   engine.onActive((on) => native.macPlayer.active(on));
   return { engine, nativeControls };
 }
 
 /** Passes the player's state to the controls view, and its commands back to the player. */
-function relayToControls(native: MarqueeApi, engine: WebPlayer, settings: () => Settings) {
-  let fullscreen = false;
-  /** Whether the player put the window in fullscreen, so closing it should take it back out. */
-  let playerFullscreen = false;
-  const setFullScreen = (on: boolean) => {
-    playerFullscreen = on;
-    native.macPlayer.setFullScreen(on);
-  };
+function relayToControls(native: MarqueeApi, engine: WebPlayer) {
   engine.onState((s) => native.macPlayer.state(s));
-  engine.onActive((on) => {
-    // The controls view may still hold the last video's state: give it this one's at once. Once closed it isn't
-    // waiting for anything: its spinner would be there from the start for the next one.
-    const now = engine.getState();
-    native.macPlayer.state(on ? now : { ...now, loading: false });
-    if (on && settings().fullscreen && !fullscreen) setFullScreen(true);
-    if (!on && playerFullscreen && fullscreen) setFullScreen(false);
-    if (!on) playerFullscreen = false;
-  });
-  native.macPlayer.onFullScreen((on) => {
-    fullscreen = on;
-    engine.setFullscreen(on);
-  });
-  native.macPlayer.onCommand((c) => {
-    if (c.type === 'fullscreen') setFullScreen(!fullscreen);
-    else engine.command(c);
-  });
+  // The main process still has the last video's: this one's is there before the controls start.
+  engine.onActive((on) => on && native.macPlayer.state(engine.getState()));
+  native.macPlayer.onCommand((c) => engine.command(c));
 }

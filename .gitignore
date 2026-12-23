@@ -14,5 +14,6 @@ resources/mpv/*
 .DS_Store
 .claude/settings.local.json
 
-# Pictures and logs of the Windows checks (tests/windows)
+# Pictures and logs of the checks of the real app (tests/windows, tests/mac)
 check-windows/
+check-mac/

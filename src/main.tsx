@@ -1,4 +1,4 @@
-import React from 'react';
+import React, { useEffect, useState, type ComponentType } from 'react';
 import { createRoot } from 'react-dom/client';
 import ErrorBoundary from './components/ErrorBoundary';
 
@@ -12,12 +12,23 @@ if (isOverlay && window.marqueeNative && !window.marquee) window.marquee = windo
 // Window buttons sit top-left on macOS and top-right elsewhere; the header makes room on the matching side.
 document.documentElement.classList.toggle('platform-mac', /Mac OS X|Macintosh/.test(navigator.userAgent));
 
+/** The controls in a window of their own. The Mac keeps it for the next video, which starts afresh, and shows it once that's drawn. */
+function ControlsWindow({ of: Controls }: { of: ComponentType }) {
+  const [video, setVideo] = useState(0);
+  useEffect(() => window.marquee.overlay.onOpened(() => setVideo((n) => n + 1)), []);
+  useEffect(() => {
+    let raf = requestAnimationFrame(() => (raf = requestAnimationFrame(() => window.marquee.overlay.drawn())));
+    return () => cancelAnimationFrame(raf);
+  }, [video]);
+  return <Controls key={video} />;
+}
+
 const root = createRoot(document.getElementById('root')!);
 if (isOverlay) {
   import('./overlay/PlayerOverlay').then(({ default: PlayerOverlay }) =>
     root.render(
       <React.StrictMode>
-        <PlayerOverlay />
+        <ControlsWindow of={PlayerOverlay} />
       </React.StrictMode>,
     ),
   );

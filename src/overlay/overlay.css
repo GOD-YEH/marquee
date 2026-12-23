@@ -130,6 +130,21 @@ html.overlay-mode body {
   object-fit: cover;
   animation: art-drift 14s var(--ease-out) both;
 }
+/* All of the picture, as large as it takes to fill the window: on its way from the page (web/fromPage.ts) more of it shows
+   than that has room for. */
+.ov-art.whole {
+  container-type: size;
+}
+.ov-art.whole img {
+  --w: max(100cqw, 100cqh * var(--ratio));
+  --h: calc(var(--w) / var(--ratio));
+  position: absolute;
+  left: calc(50% - var(--w) / 2);
+  top: calc(50% - var(--h) / 2);
+  width: var(--w);
+  max-width: none;
+  height: var(--h);
+}
 /* The title, the controls and the spinner read on any picture. */
 .ov-art::after {
   content: '';

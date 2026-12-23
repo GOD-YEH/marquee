@@ -105,11 +105,21 @@ const api = {
         ipcRenderer.off('mac-player:cmd', fn);
       };
     },
+    /** Whether the window is in full screen: now, and whenever that changes. */
     onFullScreen: (cb: (on: boolean) => void) => {
       const fn = (_: unknown, on: boolean) => cb(on);
       ipcRenderer.on('mac-player:fullscreen', fn);
+      void ipcRenderer.invoke('mac-player:is-fullscreen').then(cb);
       return () => {
         ipcRenderer.off('mac-player:fullscreen', fn);
+      };
+    },
+    /** The window is on its way into full screen or out of it, and will be that large; null once the movement is over (electron/macFullScreen.ts). */
+    onGoing: (cb: (to: { width: number; height: number } | null) => void) => {
+      const fn = (_: unknown, to: { width: number; height: number } | null) => cb(to);
+      ipcRenderer.on('mac-player:going', fn);
+      return () => {
+        ipcRenderer.off('mac-player:going', fn);
       };
     },
   },
@@ -139,9 +149,11 @@ const api = {
         ipcRenderer.off('overlay:opened', fn);
       };
     },
-    /** macOS controls window: the window is on its way into full screen or out of it, by the green button or the menu. */
-    onTurning: (cb: () => void) => {
-      const fn = () => cb();
+    /** macOS controls window: what's on it is this video's now. */
+    drawn: () => ipcRenderer.send('overlay:drawn'),
+    /** macOS: the window is about to go into full screen or out of it ('aside': the controls have a moment to fade), or on its way ('gone'). */
+    onTurning: (cb: (how: 'aside' | 'gone') => void) => {
+      const fn = (_: unknown, how: 'aside' | 'gone') => cb(how);
       ipcRenderer.on('overlay:turning', fn);
       return () => {
         ipcRenderer.off('overlay:turning', fn);
