@@ -474,10 +474,15 @@ const checks = {
     ok('the app is in front again', await inFront(), front());
 
     await ask('m-2', { startTicks: 300_000_000 });
+    // The controls are slowed down, so that they surely aren't up yet, and asked how it's going before they listen.
+    controls = await page((url) => url.includes('#overlay'), 5000);
+    await controls.send('Emulation.setCPUThrottlingRate', { rate: 20 });
     await until(() => front()?.cls === 'mpv', 10_000, 5);
     await sleep(50); // Windows puts mpv's window in front a few milliseconds before mpv takes its keys
     const alone = !controlsWindow();
     await key('Space');
+    await until(() => state().catch(() => undefined), 5000, 5);
+    await controls.send('Emulation.setCPUThrottlingRate', { rate: 1 });
     await plays('m-2');
     const counted = await when((s) => s.paused, 2000);
     ok('a key pressed before the controls are up counts', counted, alone ? 'before them' : 'they were up by then');
