@@ -60,6 +60,7 @@ A full pass over all four apps: every screen and the player reworked, one set of
 - **The control bar's buttons** no longer run past its edge at some window widths.
 - **Holding a key down** on the web, the Mac and Windows no longer pauses and plays over and over, and a long press of Esc closes the player without also going back a page.
 - **Starting, closing or switching videos quickly** no longer mixes two up.
+- **The Up Next card** keeps its words while it leaves, instead of showing the next episode's time or the episode after it.
 - **Nothing plays after a show's last special.** It used to start the show again from its first episode.
 - **On Android,** Back stops the sound at once, the brightness gesture starts from the screen's own brightness, and a swipe in from the edge isn't taken for a tap.
 - **The video fills its window** on a Mac that always shows scroll bars, instead of leaving a strip at the side.

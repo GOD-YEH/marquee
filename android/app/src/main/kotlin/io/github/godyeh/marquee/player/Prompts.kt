@@ -208,7 +208,10 @@ internal val OnVideo: TextStyle = TextStyle(shadow = Shadow(Color.Black.copy(alp
 @Composable
 internal fun BoxScope.Prompt(model: PlayerModel, asking: SegmentAction?, frame: Frame, onSize: (IntSize) -> Unit) {
     val slide = with(LocalDensity.current) { if (LocalReducedMotion.current) 0 else 16.dp.roundToPx() }
-    val next = rememberLast(model.next)
+    // On its way out the card says what it did: by then the next episode has begun, with a next one of its own.
+    val offered = asking == SegmentAction.Next
+    val next = rememberLast(if (offered) model.next else null)
+    val left = rememberLast(if (offered) model.durationMs - model.positionMs else null) ?: 0L
     AnimatedContent(
         asking,
         Modifier.align(Alignment.BottomEnd).padding(end = frame.promptEnd, bottom = frame.promptBottom),
@@ -224,7 +227,7 @@ internal fun BoxScope.Prompt(model: PlayerModel, asking: SegmentAction?, frame: 
             is SegmentAction.Button -> GlassButton(ask.seg.type.skip, { model.skip() }, Modifier.onSizeChanged(onSize))
             SegmentAction.Next -> if (next != null) {
                 UpNext(
-                    title = next.name, code = episodeLabel(next), art = model.artOf(next), auto = model.playsOn, left = model.durationMs - model.positionMs,
+                    title = next.name, code = episodeLabel(next), art = model.artOf(next), auto = model.playsOn, left = left,
                     onPlay = { model.playNext() }, onCancel = { model.stay() },
                     modifier = Modifier.widthIn(max = (frame.width - frame.promptEnd - 16.dp).coerceIn(160.dp, 372.dp)).onSizeChanged(onSize),
                 )

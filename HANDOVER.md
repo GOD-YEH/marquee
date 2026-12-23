@@ -8,7 +8,7 @@ Where Marquee stands right now, for whoever picks it up next: you, or a Claude C
 
 | App | Released | Tested |
 |---|---|---|
-| **Windows** (Electron + mpv) | v0.7.0: installer and portable exe | On GitHub's Windows machine with the real mpv, real keys and a real mouse: about 120 scripted checks of the player, downloads, lost connections and quitting, the installer, and the released 0.6.2 updating itself (`tests/windows`). That machine has no graphics card and no sound, so **hardware decoding, HDR, real sound and how smooth the glass is still need a PC**. See [Check on Windows](#check-on-windows) |
+| **Windows** (Electron + mpv) | v0.7.0: installer and portable exe | On GitHub's Windows machine with the real mpv, real keys and a real mouse: about 160 scripted checks of the player, downloads, lost connections and quitting, the installer, and the released 0.6.2 updating itself (`tests/windows`). That machine has no graphics card and no sound, so **hardware decoding, HDR, real sound and how smooth the glass is still need a PC**. See [Check on Windows](#check-on-windows) |
 | **Mac** (Electron + the web player) | Not a download: built and installed from the repo with `npm run mac` | In a test copy on macOS 26 against the fake server: every screen, the player and its Liquid Glass, switching sound inside a file, styled subtitles in the Mac's own fonts, downloads through every kind of interruption (server gone, file replaced, quit, crash, drive pulled out), offline playing, quitting during a video, updating from 0.6.2 with its sign-in, settings and downloads |
 | **Web** | v0.7.0: `Marquee-Web-0.7.0.zip` | In Chromium against the fake server, at desktop size and as a phone upright and sideways: about 170 scripted checks of the pages and the player, thirteen kinds of file with picture and sound, lost connections. **Firefox and Safari have only been thought through, not run** |
 | **Android** | v0.7.0 (versionCode 10): APK and AAB, signed with Marquee's key | On the emulator (Android 17, phone and tablet sizes), debug and release builds against the fake server: every screen, gesture and key, formats the phone can't play, downloads through every kind of interruption, picture in picture, updating itself from 0.6.2 and on again. **Not on a real phone, and not on Android 13 or older** (no such system image on the Mac), where downloads run in a service of their own (`DownloadService.kt`) |
@@ -65,6 +65,7 @@ Things that cost time to find out.
 - mpv draws subtitles after our shaders, so the glass can't blur them. The sheet is denser at its lower end for that.
 - Lines added at the end of `mpv.conf` land in its last profile. Put them at the top.
 - Windows hands the media keys to mpv's own media session as well as to the window in front.
+- mpv makes its window tiny and out of sight, then gives it its size, then shows it: nothing may follow its size before it's visible. A page's `ready-to-show` comes before the page takes keys.
 - PowerShell splits `-c.name=value` at the dot unless it's in quotes.
 
 **Browsers**

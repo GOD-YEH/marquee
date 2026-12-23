@@ -249,6 +249,9 @@ export default function PlayerOverlay() {
   const sheet = useExit(panel, LEAVE_MS);
   useBackCloses(!!panel, () => setPanel(null));
   const prompt = useExit(panel ? undefined : s?.prompt, LEAVE_MS);
+  // On its way out Up Next says what it did: by then the next episode has begun.
+  const left = useRef(0);
+  if (s?.prompt) left.current = s.duration - s.position;
   const waiting = useHeld(!!s && (s.loading || s.buffering), WAIT_MS);
   const wait = useExit(waiting ? { status: s?.status } : undefined, LEAVE_MS);
   const osd = useExit(note, LEAVE_MS);
@@ -422,7 +425,7 @@ export default function PlayerOverlay() {
               {prompt.shown.label}
             </button>
           ) : (
-            <UpNext next={prompt.shown} left={s.duration - s.position} />
+            <UpNext next={prompt.shown} left={left.current} />
           )}
         </div>
       )}
