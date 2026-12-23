@@ -19,7 +19,7 @@ html.classList.toggle('platform-mac', /Mac OS X|Macintosh|iPhone|iPad/.test(navi
 Promise.all([import('../App'), import('./PlayerHost')]).then(([{ default: App }, { default: PlayerHost }]) => {
   createRoot(document.getElementById('root')!).render(
     <React.StrictMode>
-      <ErrorBoundary title="Marquee hit a problem." className="boot" onRetry={() => location.reload()}>
+      <ErrorBoundary title="Marquee hit a problem" className="boot" onRetry={() => location.reload()}>
         <App />
       </ErrorBoundary>
     </React.StrictMode>,

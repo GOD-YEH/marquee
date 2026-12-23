@@ -1,0 +1,178 @@
+/* ==========================================================================
+   What the pages (styles.css) and the player's controls (overlay/overlay.css)
+   have in common: the values everything is made of (docs/STANDARDS.md §2), and
+   the few parts that are the same in both. The desktop apps draw the controls
+   in a window of their own, which loads this file but not the pages' styles.
+   ========================================================================== */
+:root {
+  /* The page. A title's page takes on a little of its artwork's colour (src/tone.ts sets --bg-rgb). */
+  --bg-rgb: 11, 12, 16;
+  --bg: rgb(var(--bg-rgb));
+  --panel: rgba(255, 255, 255, 0.055); /* groups of rows, notices, what's behind artwork on its way */
+  --panel-2: rgba(255, 255, 255, 0.09); /* a row being pressed */
+  --line: rgba(255, 255, 255, 0.08); /* between two rows of a group, never around one */
+  /* Things you press: at rest, chosen or under the pointer, and a filled one under the pointer. */
+  --fill: rgba(255, 255, 255, 0.08);
+  --fill-2: rgba(255, 255, 255, 0.13);
+  --fill-3: rgba(255, 255, 255, 0.2);
+  /* Glass: whatever stays on screen while the page moves under it. One recipe (STANDARDS §2.4). */
+  --glass-light: linear-gradient(rgba(255, 255, 255, 0.08), rgba(255, 255, 255, 0.02) 60%, rgba(255, 255, 255, 0));
+  --glass: var(--glass-light), rgba(36, 37, 44, 0.6);
+  --glass-thick: linear-gradient(rgba(255, 255, 255, 0.05), rgba(255, 255, 255, 0) 60px), rgba(33, 34, 41, 0.84); /* with words on it, over words */
+  --glass-blur: blur(24px) saturate(1.5);
+  --glass-edge: inset 0 0 0 0.5px rgba(255, 255, 255, 0.15), inset 0 1px 0 rgba(255, 255, 255, 0.07);
+  --shadow: 0 8px 28px rgba(0, 0, 0, 0.28);
+  --shadow-high: 0 16px 48px rgba(0, 0, 0, 0.46);
+  --text: #f3f3f5;
+  --text-2: #d2d4da; /* running text on dark: overviews, facts */
+  --muted: #a0a3ad; /* what goes with something: a second line, a label */
+  --dim: #80848f; /* the least of all; still 4.5:1 on the darkest panels */
+  /* Amber says "on": chosen, how far along, the keyboard's focus. White is the one thing to do. */
+  --accent: #f6b84b;
+  --accent-2: #ff8a3d;
+  --accent-soft: rgba(246, 184, 75, 0.15);
+  --on-accent: #0b0c10; /* text and icons on amber or white */
+  --danger: #ff8b8b; /* errors */
+  --warn: #ffb36b; /* warnings */
+  --fav: #ff5a6e; /* favorite hearts */
+  --focus: var(--accent);
+  --font: 'Segoe UI Variable Text', 'Segoe UI', -apple-system, BlinkMacSystemFont, system-ui, sans-serif;
+  --font-display: 'Segoe UI Variable Display', 'Segoe UI', -apple-system, BlinkMacSystemFont, system-ui, sans-serif;
+  /* Type scale: every font-size comes from here. */
+  --fs-2xs: 12px;
+  --fs-xs: 13px;
+  --fs-sm: 14px;
+  --fs-md: 15px;
+  --fs-lg: 17px;
+  --fs-xl: 20px;
+  --fs-2xl: 24px;
+  --fs-3xl: 34px;
+  --fs-4xl: 44px;
+  /* Spacing runs on a 4px grid. */
+  --sp-1: 4px;
+  --sp-2: 8px;
+  --sp-3: 12px;
+  --sp-4: 16px;
+  --sp-5: 20px;
+  --sp-6: 24px;
+  --sp-8: 32px;
+  --sp-10: 40px;
+  --sp-12: 48px;
+  --sp-16: 64px;
+  /* Corners (STANDARDS §3). What you press or type in is a capsule, or a circle. What holds something
+     is a rounded rectangle, and its corner is the inner one plus the gap between them:
+     a 36 px pill 4 px inside something is 18 + 4 = 22, and artwork 10 px inside a row is 12 + 10 = 22. */
+  --r-xs: 6px; /* quality marks, key caps */
+  --r-art: 12px; /* artwork */
+  --r-box: 22px; /* rows, groups, menus, notes */
+  --r-sheet: 28px; /* sheets, dialogs, the player's bar */
+  --r-full: 999px; /* everything you press; progress bars */
+  /* Two control heights: 44, and 36 for what's inside something or beside smaller text. */
+  --ctl-h: 44px;
+  --ctl-h-sm: 36px;
+  --inset: 4px; /* a pill inside its capsule */
+  color-scheme: dark;
+}
+@media (max-width: 719px) {
+  :root {
+    --fs-3xl: 28px; /* a phone's page titles */
+  }
+}
+
+* {
+  box-sizing: border-box;
+}
+button,
+input {
+  font: inherit;
+  color: inherit;
+}
+button {
+  cursor: pointer;
+  background: none;
+  border: 0;
+  padding: 0;
+  touch-action: manipulation;
+}
+:focus-visible {
+  outline: 2px solid var(--focus);
+  outline-offset: 2px;
+}
+:focus:not(:focus-visible) {
+  outline: none;
+}
+
+/* The lighter pill under the chosen one of several, which glides there (Glide in motion.tsx). */
+.glide.pill {
+  border-radius: var(--r-full);
+  background: var(--fill-2);
+}
+
+/* On or off: a checkbox on the pages, a button in the player's sheet. */
+.switch,
+input.switch:is(:hover, :focus) {
+  appearance: none;
+  flex: 0 0 auto;
+  position: relative;
+  width: 44px;
+  height: 26px;
+  margin: 0;
+  padding: 0;
+  border-radius: var(--r-full);
+  background-color: rgba(255, 255, 255, 0.2);
+  cursor: pointer;
+  transition: background-color var(--t-fast) linear;
+}
+.switch::after {
+  content: '';
+  position: absolute;
+  top: 3px;
+  left: 3px;
+  width: 20px;
+  height: 20px;
+  border-radius: var(--r-full);
+  background: #fff;
+  box-shadow: 0 1px 3px rgba(0, 0, 0, 0.35);
+  transition:
+    transform var(--t-spring) var(--spring),
+    width var(--t-fast) var(--ease-out);
+}
+.switch[aria-checked='true'],
+input.switch:checked,
+input.switch:checked:is(:hover, :focus) {
+  background-color: var(--accent);
+}
+.switch:is([aria-checked='true'], :checked)::after {
+  transform: translateX(18px);
+}
+/* The knob leans the way it's about to go. */
+.switch:active::after {
+  width: 23px;
+}
+.switch:is([aria-checked='true'], :checked):active::after {
+  transform: translateX(15px);
+}
+
+/* Waiting for something. */
+.spinner {
+  width: 34px;
+  height: 34px;
+  border-radius: 50%;
+  border: 3px solid rgba(255, 255, 255, 0.14);
+  border-top-color: var(--accent);
+  animation: spin 0.8s linear infinite;
+}
+.spinner.small {
+  width: 18px;
+  height: 18px;
+  border-width: 2px;
+}
+.spinner.dark {
+  border-color: rgba(0, 0, 0, 0.15);
+  border-top-color: var(--on-accent);
+}
+@keyframes spin {
+  to {
+    transform: rotate(360deg);
+  }
+}

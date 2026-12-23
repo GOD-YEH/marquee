@@ -488,16 +488,13 @@ function rememberBounds(w: BrowserWindow) {
   saveSettings({ ...loadSettings(), window: { ...b, maximized: w.isMaximized() } });
 }
 
-/** macOS: the window buttons, centred in the app's 64px header; while a video plays they move up to their usual corner. */
+/** macOS: the window buttons, in the middle of the app's 64px header, and of the player's top line. */
 const MAC_BUTTONS = { x: 20, y: 25 };
-const MAC_BUTTONS_PLAYING = { x: 16, y: 16 };
-let macButtonsAt = MAC_BUTTONS;
-/** Puts the window buttons where they belong now. macOS drops the position the window was made with the
+/** Puts the window buttons where they belong. macOS drops the position the window was made with the
  *  first time it comes back from the Dock (they jump to the top-left corner, off the header's line), so
  *  this runs again whenever the window is shown, restored or leaves fullscreen. */
-function placeMacButtons(w: BrowserWindow, at = macButtonsAt) {
-  macButtonsAt = at;
-  if (!w.isDestroyed()) w.setWindowButtonPosition(at);
+function placeMacButtons(w: BrowserWindow) {
+  if (!w.isDestroyed()) w.setWindowButtonPosition(MAC_BUTTONS);
 }
 
 /** The page has stopped (a crash: out of memory, a graphics fault). It opens again by itself, and asks if that doesn't help. */
@@ -571,7 +568,6 @@ function createWindow() {
     macControls = null;
     fitRatio = 0;
     boundsBeforeFit = null;
-    macButtonsAt = MAC_BUTTONS;
     enablePlaybackMenu(false);
     playback.stop();
   });
@@ -707,14 +703,12 @@ ipcMain.handle('mac-player:native', () => !!macControls);
 ipcMain.on('mac-player:active', (_e, on: boolean) => {
   if (!win || process.platform !== 'darwin') return;
   if (!on) return playerClosed(win, false);
-  placeMacButtons(win, MAC_BUTTONS_PLAYING);
   enablePlaybackMenu(true);
   keepAwake(true);
   macControls?.setActive(true);
 });
 /** macOS: the in-page player has closed (or its page crashed, when `reshape` puts the window back too). */
 function playerClosed(w: BrowserWindow, reshape = true) {
-  placeMacButtons(w, MAC_BUTTONS);
   w.setWindowButtonVisibility(true);
   enablePlaybackMenu(false);
   keepAwake(false);

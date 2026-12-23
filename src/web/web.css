@@ -1,6 +1,7 @@
 /* ==========================================================================
-   Web version only. The app's screens use src/styles.css as on desktop; this
-   file places the browser player and its subtitles (docs/STANDARDS.md §9).
+   The player in the page: a browser's, and the Mac app's. The pages use styles.css
+   and the controls overlay/overlay.css, as everywhere; this places the video and its
+   subtitles (docs/STANDARDS.md §8).
    ========================================================================== */
 
 .web-player {
@@ -48,8 +49,18 @@
 .web-player .wp-drag {
   position: absolute;
   inset: 0 0 auto;
-  height: 40px;
+  height: 64px;
   -webkit-app-region: drag;
+}
+/* On a device held upright the open sheet has the lower part of the screen: the picture moves up to the top
+   line, and its lines with it (usePictureRoom in PlayerHost.tsx). */
+.web-player :is(.web-video, .web-upscale, .web-still, .web-subs, canvas.JASSUB) {
+  transition: translate var(--t-slow) var(--ease-move);
+}
+@media (max-width: 599px), (pointer: coarse) and (orientation: portrait) {
+  .web-player:has(.ov.sheeted) :is(.web-video, .web-upscale, .web-still, .web-subs, canvas.JASSUB) {
+    translate: 0 calc(-1 * var(--up, 0px));
+  }
 }
 .web-video {
   position: absolute;
@@ -82,18 +93,22 @@
   z-index: 1;
   pointer-events: none;
   opacity: 0;
-  transition: opacity var(--t-base) linear;
+  transition:
+    opacity var(--t-base) linear,
+    translate var(--t-slow) var(--ease-move);
 }
 .web-still.on {
   opacity: 1;
-  transition: none;
+  transition: translate var(--t-slow) var(--ease-move);
 }
 .web-player canvas.JASSUB,
 .web-subs {
   z-index: 3;
 }
 .web-player canvas.JASSUB {
-  transition: opacity var(--t-fast) linear;
+  transition:
+    opacity var(--t-fast) linear,
+    translate var(--t-slow) var(--ease-move);
 }
 /* While the timeline is dragged, its preview of another moment is right where the lines are. */
 .web-player[data-scrubbing] :is(.web-subs, canvas.JASSUB) {
@@ -103,18 +118,16 @@
   z-index: 4;
 }
 
-/* No mpv underneath to blur the video, so the browser blurs it behind the controls. */
-.web-player .ov {
-  --tint: rgba(28, 28, 32, 0.5);
-}
-.web-player .g:not(.solid) {
-  -webkit-backdrop-filter: blur(24px) saturate(1.4);
-  backdrop-filter: blur(24px) saturate(1.4);
-}
-/* Browsers without backdrop-filter get the desktop's near-solid fallback. */
-@supports not ((backdrop-filter: blur(1px)) or (-webkit-backdrop-filter: blur(1px))) {
+/* The browser blurs the video behind the controls, as it does the pages behind the header. One that can't
+   keeps the near-solid glass overlay.css starts from. */
+@supports (backdrop-filter: blur(1px)) or (-webkit-backdrop-filter: blur(1px)) {
   .web-player .ov {
-    --tint: rgba(28, 28, 32, 0.86);
+    --tint: rgba(30, 31, 37, 0.5);
+    --tint-sheet: rgba(30, 31, 37, 0.64);
+  }
+  .web-player .g:not(.solid) {
+    -webkit-backdrop-filter: var(--glass-blur);
+    backdrop-filter: var(--glass-blur);
   }
 }
 
@@ -132,13 +145,14 @@
     bottom var(--t-slow) var(--ease-out),
     left var(--t-base) var(--ease-move),
     right var(--t-base) var(--ease-move),
+    translate var(--t-slow) var(--ease-move),
     opacity var(--t-fast) linear;
 }
-/* A phone on its side: the lines stay beside the sheet, so a style can be judged while it's chosen. */
+/* A phone on its side: the lines stay beside the sheet (its 360 and the 12 around it). */
 @media (pointer: coarse) and (max-height: 480px) {
-  .web-player:has(.sheet:not(.leaving)) .web-subs {
+  .web-player:has(.ov.sheeted) .web-subs {
     left: calc(16px + env(safe-area-inset-left, 0px));
-    right: calc(372px + env(safe-area-inset-right, 0px));
+    right: calc(384px + env(safe-area-inset-right, 0px));
   }
 }
 .web-sub-line {
@@ -161,7 +175,7 @@ html.player-open body {
   .web-player.leaving {
     animation-name: fade-out;
   }
-  .web-subs {
+  .web-player :is(.web-video, .web-upscale, .web-still, .web-subs, canvas.JASSUB) {
     transition: none;
   }
 }

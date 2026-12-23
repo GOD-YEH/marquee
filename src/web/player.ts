@@ -1601,7 +1601,7 @@ export class WebPlayer {
     return [
       `Playback: ${this.howLine(c)}${c.burnedIn ? ', subtitles burned in' : ''}`,
       `Picture: ${v.videoWidth}×${v.videoHeight}${vs?.Codec ? ` · source ${codecName(vs.Codec)} ${vs.Width ?? ''}×${vs.Height ?? ''}` : ''}`,
-      `Audio: ${as ? soundLine(as) : c.audioIndex === NO_SOUND ? 'none' : 'default'}`,
+      `Audio: ${as ? soundLine(as) : c.audioIndex === NO_SOUND ? 'None' : 'Default'}`,
       `File: ${fileLine(src)}`,
       `Buffered ahead: ${ahead.toFixed(1)} s`,
       q ? `Dropped frames: ${q.droppedVideoFrames} of ${q.totalVideoFrames}` : '',
@@ -1611,20 +1611,20 @@ export class WebPlayer {
   }
 
   private howLine(c: Current): string {
-    if (c.method === 'DirectPlay') return c.playingLocal ? 'the downloaded file' : 'direct (the original file)';
+    if (c.method === 'DirectPlay') return c.playingLocal ? 'The downloaded file' : 'Direct (the original file)';
     // The server says in the stream's address what this player couldn't take as it is.
     const why = new URLSearchParams(String(c.source?.TranscodingUrl || '').split('?')[1]).get('TranscodeReasons') || '';
     const reasons = why.split(',').filter(Boolean);
     const soundOnly = !c.forceTranscode && !c.burnedIn && !!reasons.length && reasons.every((r) => /^(Audio|SecondaryAudio|Container)/.test(r));
-    return soundOnly ? 'sound converted by the server, picture as it is' : 'converted by the server';
+    return soundOnly ? 'Sound converted by the server, picture as it is' : 'Converted by the server';
   }
 
   private upscalingLine(): string {
     const u = this.upscalingState();
-    if (!u.on) return 'off';
-    if (u.blocked === 'hdr') return 'not used for HDR video';
-    if (u.blocked) return 'not available for this video';
-    return u.active ? `AMD FSR 1, ${u.active.from.join('×')} → ${u.active.to.join('×')}` : 'not needed at this size';
+    if (!u.on) return 'Off';
+    if (u.blocked === 'hdr') return 'Not used for HDR video';
+    if (u.blocked) return 'Not available for this video';
+    return u.active ? `AMD FSR 1, ${u.active.from.join('×')} → ${u.active.to.join('×')}` : 'Not needed at this size';
   }
 
   // ---------- Media Session (system media keys, lock screen) ----------

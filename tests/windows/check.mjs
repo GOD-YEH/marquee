@@ -176,7 +176,7 @@ const checks = {
     say(`     drawn by ${await m.get('current-vo')} on ${await m.get('current-gpu-context').catch(() => '?')}, decoded by ${(await m.get('hwdec-current').catch(() => '')) || 'the processor'}, sound by ${await m.get('current-ao').catch(() => 'nothing')}, ${await m.get('frame-drop-count')} frames dropped`);
     m.close();
     await wake();
-    await press('button[title="Audio & video"]');
+    await press('button[title="Audio & Video"]');
     const tabs = (await controls.until(`(() => { const b = [...document.querySelectorAll('.ov .sheet-head .seg button')].map((x) => x.innerText); return b.length && b; })()`, 2000)) ?? [];
     for (const tab of tabs) {
       await controls.eval(`[...document.querySelectorAll('.ov .sheet-head .seg button')].find((x) => x.innerText === ${JSON.stringify(tab)}).click()`);
@@ -239,7 +239,7 @@ const checks = {
     await key('x');
     ok('X moves the subtitles', await when((s) => s.props['sub-delay'] === 0.1));
     await key('i');
-    const stats = await controls.until(`(() => { const b = document.querySelector('.ov-stats'); return b && [...b.children].map((x) => x.innerText); })()`, 3000);
+    const stats = await controls.until(`(() => { const b = document.querySelector('.ov-stats'); return b && [...b.querySelectorAll('dt')].map((x) => x.innerText + ': ' + x.nextElementSibling.innerText); })()`, 3000);
     ok('I shows the statistics', stats?.length > 6, stats);
     await wake();
     await screen('statistics');
@@ -344,7 +344,7 @@ const checks = {
     await wake();
     ok('with the controls too', better(await measure('with the controls')));
     await wake();
-    await press('button[title="Audio & video"]');
+    await press('button[title="Audio & Video"]');
     await sleep(600);
     ok('and the sheet', better(await measure('with the sheet')));
     await screen('drawing-sheet');

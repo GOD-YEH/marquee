@@ -36,6 +36,7 @@ import { forget, refreshTitles } from './titles';
 import Toast, { clearToast, notify } from './toast';
 import { transition } from './transition';
 import { replaceStack } from './web/routes';
+import './shared.css';
 import './motion.css';
 import './styles.css';
 
@@ -387,7 +388,7 @@ const Screen = memo(function Screen({ route: r, top }: { route: Route; top: bool
     <main className={fresh.current ? 'screen fresh' : 'screen'} data-tab={(isTab(r) && r.name !== 'home') || undefined} hidden={!top} tabIndex={-1}>
       <Opened.Provider value={opened}>
         <Shown.Provider value={top}>
-          <ErrorBoundary title="This screen couldn’t be shown." className="page">
+          <ErrorBoundary title="This screen couldn’t be shown" className="page">
             {r.name === 'home' && <Home />}
             {r.name === 'library' && <Library {...r} />}
             {r.name === 'detail' && <Detail id={r.id} seasonId={r.seasonId} />}

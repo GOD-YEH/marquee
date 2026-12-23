@@ -17,7 +17,7 @@ None of it has been run against a real Jellyfin server from here: running a down
 
 ## Open work
 
-**The design pass** (`polish/design-pass`), to make every screen of every app one calm, consistent whole. Done: the pages on the web, Mac and Windows (`src/styles.css` is new, with `Tabs`, `Picker`, `Group`, `Facts`, `MarkButtons`, `Avatar` in `src/components` and the page's colour in `src/tone.ts`), and better stand-in artwork from the fake server. Still to do: the player's controls (`src/overlay`), Android, STANDARDS, and the class names in `tests/windows/check.mjs`.
+**The design pass** (`polish/design-pass`), to make every screen of every app one calm, consistent whole. Done on the web, Mac and Windows: the shared values and the few parts used everywhere (`src/shared.css`), the pages (`src/styles.css` is new, with `Tabs`, `Picker`, `Group`, `Facts`, `MarkButtons`, `Avatar` in `src/components` and the page's colour in `src/tone.ts`), the player's controls (`src/overlay`) and one set of icons for both (`src/components/Icons.tsx`); better stand-in artwork from the fake server. Still to do: Android, STANDARDS, and a run of the Windows checks (their names are already adapted).
 
 Known and left as they are:
 
@@ -54,7 +54,6 @@ Things that cost time to find out.
 - `limitPermissions` in `electron/main.ts` refuses everything the pages don't need. Styled subtitles need `local-fonts`: without it they silently lose the Mac's fonts. libass saying "glyph 0x0" once for each font means it has no font at all.
 - `net.isOnline()` can be trusted when it says no, not when it says yes.
 - An app started with `--inspect` hangs at quit once a debugger was attached. Use `--remote-debugging-port`.
-- `scrollbar-gutter: stable` keeps the bar's width even under `overflow: hidden`, and nothing is painted there: the player hides it while it covers the page.
 - A promise kept with `x ??= start()` is cleared with `.finally` on the outside, never inside `start`: it may finish before it's been kept.
 
 **mpv and Windows**

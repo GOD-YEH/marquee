@@ -29,7 +29,7 @@ if (isOverlay) {
       const player = document.body.appendChild(document.createElement('div'));
       root.render(
         <React.StrictMode>
-          <ErrorBoundary title="Marquee hit a problem." className="boot" onRetry={() => location.reload()}>
+          <ErrorBoundary title="Marquee hit a problem" className="boot" onRetry={() => location.reload()}>
             <App />
           </ErrorBoundary>
         </React.StrictMode>,
@@ -45,7 +45,7 @@ if (isOverlay) {
   import('./App').then(({ default: App }) =>
     root.render(
       <React.StrictMode>
-        <ErrorBoundary title="Marquee hit a problem." className="boot" onRetry={() => location.reload()}>
+        <ErrorBoundary title="Marquee hit a problem" className="boot" onRetry={() => location.reload()}>
           <App />
         </ErrorBoundary>
       </React.StrictMode>,

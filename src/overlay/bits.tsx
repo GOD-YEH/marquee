@@ -107,8 +107,23 @@ export function Slider({
   );
 }
 
+/** Whether the window is like that now, as in a stylesheet. */
+export function useMedia(query: string) {
+  const [is, setIs] = useState(() => matchMedia(query).matches);
+  useEffect(() => {
+    const list = matchMedia(query);
+    const look = () => setIs(list.matches);
+    look();
+    list.addEventListener('change', look);
+    return () => list.removeEventListener('change', look);
+  }, [query]);
+  return is;
+}
+
 /** How long after a change the glass is followed every frame: longer than anything takes to move. */
 const GLASS_SETTLES_MS = 700;
+/** mpv's shader has room for this many pieces of glass (marquee-glass.glsl). */
+const MOST_GLASS = 4;
 
 /**
  * Report where the [data-glass] elements are (and how opaque they currently are, so fades match) so
@@ -125,8 +140,9 @@ export function useGlassSync(root: RefObject<HTMLElement>, enabled: boolean) {
       const el = root.current;
       if (el) {
         const rects: GlassRect[] = [];
-        for (const g of Array.from(el.querySelectorAll<HTMLElement>('[data-glass]'))) {
-          if (rects.length >= 4) break;
+        let all = Array.from(el.querySelectorAll<HTMLElement>('[data-glass]'));
+        if (all.length > MOST_GLASS) all = all.filter((g) => !g.closest('.leaving'));
+        for (const g of all.slice(0, MOST_GLASS)) {
           const b = g.getBoundingClientRect();
           if (b.width < 1 || b.height < 1) continue;
           let a = 1;

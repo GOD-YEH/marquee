@@ -35,14 +35,14 @@ export const PLAYER_ACTIONS: readonly { id: PlayerAction; label: string; keys: r
   { id: 'volume-up', label: 'Volume up', keys: ['ArrowUp'] },
   { id: 'volume-down', label: 'Volume down', keys: ['ArrowDown'] },
   { id: 'mute', label: 'Mute', keys: ['m'] },
-  { id: 'fullscreen', label: 'Fullscreen', keys: ['f'] },
+  { id: 'fullscreen', label: 'Full screen', keys: ['f'] },
   { id: 'audio-next', label: 'Next audio track', keys: ['a'] },
   { id: 'sub-next', label: 'Next subtitle track', keys: ['s'] },
   { id: 'sub-delay-less', label: 'Subtitles 0.1 s earlier', keys: ['z'] },
   { id: 'sub-delay-more', label: 'Subtitles 0.1 s later', keys: ['x'] },
   { id: 'confirm', label: 'Skip intro / play next', keys: ['Enter'] },
   { id: 'next', label: 'Next episode', keys: ['n'] },
-  { id: 'stats', label: 'Playback stats', keys: ['i'] },
+  { id: 'stats', label: 'Statistics', keys: ['i'] },
   { id: 'close', label: 'Close the player', keys: ['Backspace', 'q'] },
 ];
 

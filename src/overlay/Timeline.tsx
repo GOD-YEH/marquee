@@ -6,7 +6,7 @@
 //
 // When the server has made trickplay thumbnails, pointing at the bar or
 // dragging the knob shows a picture of that moment above the time.
-import { useEffect, useImperativeHandle, useRef, useState, type Ref } from 'react';
+import { useEffect, useImperativeHandle, useLayoutEffect, useRef, useState, type Ref } from 'react';
 import { chapterAt } from '../../electron/playerInfo';
 import type { OverlayState, TrickplayView } from '../../electron/types';
 import { cmd, fmt } from './bits';
@@ -129,6 +129,7 @@ export default function Timeline({ s, visible, onScrub, scrub }: { s: OverlaySta
     return () => cancelAnimationFrame(raf);
   }, [visible, running]);
   useEffect(draw);
+  useLayoutEffect(draw, []); // in the first picture of it too
 
   const frac = (x: number) => {
     const r = trackRef.current!.getBoundingClientRect();
@@ -186,9 +187,8 @@ export default function Timeline({ s, visible, onScrub, scrub }: { s: OverlaySta
 
   return (
     <div className="tl">
-      <span className="tl-time" ref={curRef}>
-        {fmt(s.position)}
-      </span>
+      {/* Both times are written by `draw`, which knows about a drag. */}
+      <span className="tl-time" ref={curRef} />
       <div
         ref={trackRef}
         className={`tl-hit ${drag != null ? 'dragging' : ''}`}
@@ -257,9 +257,7 @@ export default function Timeline({ s, visible, onScrub, scrub }: { s: OverlaySta
           </div>
         )}
       </div>
-      <span className="tl-time right" ref={remRef}>
-        -{fmt(Math.max(0, s.duration - s.position))}
-      </span>
+      <span className="tl-time right" ref={remRef} />
     </div>
   );
 }

@@ -32,6 +32,7 @@ function Player({ engine, controls, leaving }: { engine: WebPlayer; controls: bo
   const stillRef = useRef<HTMLCanvasElement>(null);
   const [state, setState] = useState<OverlayState>(() => engine.getState());
   useEffect(() => engine.onState(setState), [engine]);
+  usePictureRoom(hostRef, videoRef, Number(state.props.panscan) > 0);
 
   useEffect(() => {
     const host = hostRef.current!;
@@ -75,6 +76,35 @@ function Player({ engine, controls, leaving }: { engine: WebPlayer; controls: bo
       {controls ? <PlayerOverlay /> : <div className="wp-drag" />}
     </div>
   );
+}
+
+/** Where the picture goes on a device held upright while the sheet is open: this far under the top line. */
+const UNDER_HEAD = 8;
+
+/**
+ * On a phone or tablet held upright the sheet takes the lower part of the screen, and the picture, with its lines,
+ * moves up to just under Close and the title (web.css), so a subtitle style can be judged while it's
+ * chosen. This says how far it can go (`--up`), and how much room it needs (`--picture-h`, overlay.css).
+ */
+function usePictureRoom(host: React.RefObject<HTMLElement>, video: React.RefObject<HTMLVideoElement>, fills: boolean) {
+  useEffect(() => {
+    const v = video.current!;
+    const measure = () => {
+      const [w, h] = [window.innerWidth, window.innerHeight];
+      const picture = !fills && v.videoWidth ? Math.min(h, (w * v.videoHeight) / v.videoWidth) : h;
+      const head = host.current?.querySelector('.ov-head')?.getBoundingClientRect().bottom ?? 0;
+      const up = Math.max(0, (h - picture) / 2 - head - UNDER_HEAD);
+      host.current?.style.setProperty('--up', `${Math.round(up)}px`);
+      host.current?.style.setProperty('--picture-h', `${Math.round(up ? picture : h * 0.4)}px`);
+    };
+    measure();
+    window.addEventListener('resize', measure);
+    v.addEventListener('resize', measure); // the video's own size: another video, or another version of it
+    return () => {
+      window.removeEventListener('resize', measure);
+      v.removeEventListener('resize', measure);
+    };
+  }, [host, video, fills]);
 }
 
 /**
@@ -171,6 +201,8 @@ const MIN_FONT = 16;
 const MPV_MARGIN = 22;
 /** This much of the window's height black under the picture makes it a tall one (see Subtitles). */
 const TALL = 0.2;
+/** And in one that's taller than it's wide, where the picture may move up for the sheet, any more than a film's own bars. */
+const UPRIGHT = 0.08;
 
 /**
  * Draws the chosen text subtitle with the player's subtitle settings: size, font, colour,
@@ -243,7 +275,7 @@ function Subtitles({ engine, video, props: p }: { engine: WebPlayer; video: Reac
   // with the picture there, as the styled ones do, and don't go to the bottom of the window.
   const { videoWidth = 0, videoHeight = 0 } = video.current ?? {};
   const under = videoWidth && !(Number(p.panscan) > 0) ? (view.h - Math.min(view.h, (view.w * videoHeight) / videoWidth)) / 2 : 0;
-  const low = under > view.h * TALL ? under : 0;
+  const low = under > view.h * (view.h > view.w ? UPRIGHT : TALL) ? under : 0;
   // Up from there by the Position setting, and further only as much as it takes to clear the controls.
   const up = Math.max(low + ((view.h - 2 * low) * (100 - pos)) / 100, (view.h * lift) / 100);
   const places: [Cue['at'], React.CSSProperties][] = [

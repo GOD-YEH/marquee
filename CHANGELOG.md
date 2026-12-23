@@ -17,9 +17,12 @@ One look for all four apps: calmer, with the pictures first.
 - **Settings** are in groups, with words on the left and switches on the right.
 - **Search** offers what you haven't watched before you type.
 - **Cards** show a small Play and a button for the menu when the pointer is on them.
+- **The player** has the same rounded glass, sizes and icons as the rest of Marquee. Its settings sheet no longer covers the subtitles you're styling, and on a phone it opens under the picture, which moves up for it. Up Next counts down in a ring around Play, statistics are a tidy table, and Reset shows only where something was changed.
+- **The preview over the timeline** floats above the controls instead of covering them.
 
 ### Fixed
 
+- The time on the left of the timeline follows while you drag, like the one on the right.
 - A page that couldn't be loaded says so in the middle of the page, instead of in a box at the top of an empty one.
 - The scroll bar on Windows, and on a Mac with a mouse, no longer leaves an empty strip beside the pictures.
 

@@ -1,93 +1,27 @@
 /* ==========================================================================
-   The app on the desktop and the web (docs/STANDARDS.md). How things move is in
-   motion.css, the player's controls in overlay/overlay.css.
+   The pages, on the desktop and the web (docs/STANDARDS.md). The values they're
+   made of are in shared.css, how things move in motion.css, and the player's
+   controls in overlay/overlay.css.
    ========================================================================== */
 :root {
-  /* The page. A title's page takes on a little of its artwork's colour (src/tone.ts sets --bg-rgb). */
-  --bg-rgb: 11, 12, 16;
-  --bg: rgb(var(--bg-rgb));
-  --panel: rgba(255, 255, 255, 0.055); /* groups of rows, notices, what's behind artwork on its way */
-  --panel-2: rgba(255, 255, 255, 0.09); /* a row being pressed */
-  --line: rgba(255, 255, 255, 0.08); /* between two rows of a group, never around one */
-  /* Things you press: at rest, chosen or under the pointer, and a filled one under the pointer. */
-  --fill: rgba(255, 255, 255, 0.08);
-  --fill-2: rgba(255, 255, 255, 0.13);
-  --fill-3: rgba(255, 255, 255, 0.2);
-  /* Glass: whatever stays on screen while the page moves under it. One recipe (STANDARDS §2.4). */
-  --glass: linear-gradient(rgba(255, 255, 255, 0.08), rgba(255, 255, 255, 0.02) 60%, rgba(255, 255, 255, 0)), rgba(36, 37, 44, 0.6);
-  --glass-thick: linear-gradient(rgba(255, 255, 255, 0.05), rgba(255, 255, 255, 0) 60px), rgba(33, 34, 41, 0.84); /* with words on it, over words */
-  --glass-blur: blur(24px) saturate(1.5);
-  --glass-edge: inset 0 0 0 0.5px rgba(255, 255, 255, 0.15), inset 0 1px 0 rgba(255, 255, 255, 0.07);
-  --shadow: 0 8px 28px rgba(0, 0, 0, 0.28);
-  --shadow-high: 0 16px 48px rgba(0, 0, 0, 0.46);
-  --text: #f3f3f5;
-  --text-2: #d2d4da; /* running text on dark: overviews, facts */
-  --muted: #a0a3ad; /* what goes with something: a second line, a label */
-  --dim: #80848f; /* the least of all; still 4.5:1 on the darkest panels */
-  /* Amber says "on": chosen, how far along, the keyboard's focus. White is the one thing to do. */
-  --accent: #f6b84b;
-  --accent-2: #ff8a3d;
-  --accent-soft: rgba(246, 184, 75, 0.15);
-  --on-accent: #0b0c10; /* text and icons on amber or white */
-  --danger: #ff8b8b; /* errors */
-  --warn: #ffb36b; /* warnings */
-  --fav: #ff5a6e; /* favorite hearts */
-  --focus: var(--accent);
-  /* Type scale: every font-size in the app comes from here. */
-  --fs-2xs: 12px;
-  --fs-xs: 13px;
-  --fs-sm: 14px;
-  --fs-md: 15px;
-  --fs-lg: 17px;
-  --fs-xl: 20px;
-  --fs-2xl: 24px;
-  --fs-3xl: 34px;
-  --fs-4xl: 44px;
-  /* Spacing runs on a 4px grid. */
-  --sp-1: 4px;
-  --sp-2: 8px;
-  --sp-3: 12px;
-  --sp-4: 16px;
-  --sp-5: 20px;
-  --sp-6: 24px;
-  --sp-8: 32px;
-  --sp-10: 40px;
-  --sp-12: 48px;
-  --sp-16: 64px;
-  /* Corners (STANDARDS §3). What you press or type in is a capsule, or a circle. What holds something
-     is a rounded rectangle, and its corner is the inner one plus the gap between them:
-     a 36 px pill 4 px inside something is 18 + 4 = 22, and artwork 10 px inside a row is 12 + 10 = 22. */
-  --r-xs: 6px; /* quality marks, key caps */
-  --r-art: 12px; /* artwork */
-  --r-box: 22px; /* rows, groups, menus, notes */
-  --r-sheet: 28px; /* sheets and dialogs */
-  --r-full: 999px; /* everything you press; progress bars */
   --nav-h: 64px;
   --tabbar-h: 64px;
   --page-end: 0px; /* what covers the bottom of the window: the phone's tab bar */
   /* The bar plus the gaps around it and the phone's home indicator: room left at the bottom of a page. */
   --tabbar-space: calc(var(--tabbar-h) + 2 * var(--sp-2) + env(safe-area-inset-bottom));
-  /* Two control heights: 44, and 36 for what's inside something or beside smaller text. */
-  --ctl-h: 44px;
-  --ctl-h-sm: 36px;
-  --inset: 4px; /* a pill inside its capsule */
   --pad: clamp(24px, 4vw, 64px);
   --hero-h: max(min(460px, 100vh), min(84vh, 56vw)); /* the picture at the top of Home and of a title's page */
   --poster-w: clamp(140px, 11.5vw, 200px);
   --land-w: clamp(240px, 19vw, 340px);
   --card-meta-h: 48px; /* the name and the line under a card's picture (components/Grid.tsx counts on it) */
-  color-scheme: dark;
 }
 
-* {
-  box-sizing: border-box;
-}
 html,
 body {
   margin: 0;
   background: var(--bg);
   color: var(--text);
-  font-family: 'Segoe UI Variable Text', 'Segoe UI', -apple-system, BlinkMacSystemFont, system-ui, sans-serif;
+  font-family: var(--font);
   font-size: var(--fs-md);
   line-height: 1.4;
   -webkit-font-smoothing: antialiased;
@@ -99,29 +33,12 @@ html {
   -webkit-tap-highlight-color: transparent;
   -webkit-text-size-adjust: 100%;
 }
-button,
-input {
-  font: inherit;
-  color: inherit;
-}
 /* Links are styled as buttons (Release Notes), so they take the text colour, not the browser's link blue. */
 a {
   color: inherit;
   text-decoration: none;
 }
-button {
-  cursor: pointer;
-  background: none;
-  border: 0;
-  padding: 0;
-  touch-action: manipulation;
-}
-:focus-visible {
-  outline: 2px solid var(--focus);
-  outline-offset: 2px;
-}
 /* A new screen has the keyboard, so the first Tab goes to its first button; there's nothing to show for it. */
-:focus:not(:focus-visible),
 main:focus {
   outline: none;
 }
@@ -129,7 +46,7 @@ h1,
 h2,
 h3 {
   margin: 0;
-  font-family: 'Segoe UI Variable Display', 'Segoe UI', -apple-system, BlinkMacSystemFont, system-ui, sans-serif;
+  font-family: var(--font-display);
   letter-spacing: -0.01em;
   text-wrap: balance;
 }
@@ -503,28 +420,6 @@ h2 {
 .boot-wait p {
   margin: 0;
   animation: rise var(--t-slow) var(--ease-out);
-}
-.spinner {
-  width: 34px;
-  height: 34px;
-  border-radius: 50%;
-  border: 3px solid rgba(255, 255, 255, 0.14);
-  border-top-color: var(--accent);
-  animation: spin 0.8s linear infinite;
-}
-.spinner.small {
-  width: 18px;
-  height: 18px;
-  border-width: 2px;
-}
-.spinner.dark {
-  border-color: rgba(0, 0, 0, 0.15);
-  border-top-color: var(--on-accent);
-}
-@keyframes spin {
-  to {
-    transform: rotate(360deg);
-  }
 }
 /* Grey shapes where something will be, with a soft light passing over them. */
 .skel {
@@ -1027,10 +922,6 @@ h2 {
   .tabs button:hover {
     color: var(--text);
   }
-}
-.glide.pill {
-  border-radius: var(--r-full);
-  background: var(--fill-2);
 }
 .icon-btn {
   width: var(--ctl-h-sm);
@@ -2506,16 +2397,8 @@ div.picker {
   overflow-wrap: anywhere;
   text-wrap: pretty;
 }
-.set-row.warn .set-sub,
-.set-row.warn .set-value {
+.set-row.warn .set-sub {
   color: var(--warn);
-}
-.set-value {
-  min-width: 0;
-  padding-right: var(--sp-1);
-  color: var(--muted);
-  text-align: right;
-  overflow-wrap: anywhere;
 }
 .set-control {
   flex: 0 0 auto;
@@ -2567,50 +2450,13 @@ a.set-row:focus-visible {
   padding: 0 var(--sp-4);
   font-size: var(--fs-sm);
 }
-/* On or off. */
+/* It's an input, so it needs taking out of what fields look like. */
 input.switch,
 input.switch:is(:hover, :focus) {
-  appearance: none;
-  flex: 0 0 auto;
-  position: relative;
-  width: 44px;
-  height: 26px;
-  margin: 0;
-  padding: 0;
-  background-color: rgba(255, 255, 255, 0.2);
   outline-offset: 2px;
-  cursor: pointer;
 }
 input.switch:focus:not(:focus-visible) {
   outline-color: transparent;
-}
-input.switch::after {
-  content: '';
-  position: absolute;
-  top: 3px;
-  left: 3px;
-  width: 20px;
-  height: 20px;
-  border-radius: var(--r-full);
-  background: #fff;
-  box-shadow: 0 1px 3px rgba(0, 0, 0, 0.35);
-  transition:
-    transform var(--t-spring) var(--spring),
-    width var(--t-fast) var(--ease-out);
-}
-input.switch:checked,
-input.switch:checked:is(:hover, :focus) {
-  background-color: var(--accent);
-}
-input.switch:checked::after {
-  transform: translateX(18px);
-}
-/* The knob leans the way it's about to go. */
-input.switch:active::after {
-  width: 23px;
-}
-input.switch:checked:active::after {
-  transform: translateX(15px);
 }
 /* Keys look like keys, whether you can change them or not. */
 .set-row.keys {
@@ -3059,7 +2905,6 @@ input.switch:checked:active::after {
 /* Under 720 px wide: the places move to the tab bar, artwork and headings size from the viewport (STANDARDS §5). */
 @media (max-width: 719px) {
   :root {
-    --fs-3xl: 28px;
     --pad: 20px;
     --hero-h: max(420px, min(72vh, 150vw));
     --poster-w: clamp(100px, 27vw, 150px);
