@@ -42,13 +42,15 @@ function look(film, crop, w, h) {
 const most = (codes) => [...codes.reduce((m, c) => m.set(c, (m.get(c) ?? 0) + 1), new Map())].sort((a, b) => b[1] - a[1])[0][0];
 const upTo = (n, f) => Array.from({ length: n }, (_, i) => f(i));
 
+/** The frames' own times: there may be fewer of them than the file has parts. */
+const timesOf = (film) => String(run('ffprobe', ['-v', 'error', '-select_streams', 'v', '-show_entries', 'frame=best_effort_timestamp_time', '-of', 'csv=p=0', film])).split('\n').filter(Boolean).map(parseFloat);
+
 /**
  * For every frame: its time in seconds, the picture's left edge, its width and its bottom, how much of it is as it should
  * be, and how far the video has got.
  */
 export function places(film) {
-  // The frames' own times: there may be fewer of them than the file has parts.
-  const times = String(run('ffprobe', ['-v', 'error', '-select_streams', 'v', '-show_entries', 'frame=best_effort_timestamp_time', '-of', 'csv=p=0', film])).split('\n').filter(Boolean).map(parseFloat);
+  const times = timesOf(film);
   // Between the shade behind the title and the mark, both in its window and on the whole screen.
   const across = look(film, 'iw:117:0:385', WIDE, ROWS);
   const down = look(film, '9:ih:301:0', 3, HIGH);
@@ -114,7 +116,37 @@ export function movement(film, a, b) {
   return { steps, still: Math.round(still * 1000), faults };
 }
 
-export const inWords = ({ steps, still, faults }) => `${steps[0]} steps in, ${steps[1]} back, at most ${still} ms apart${faults.length ? `, ${faults.length} frames wrong:\n  ${faults.join('\n  ')}` : ', every frame right'}`;
+/**
+ * The same for a page that is green all over: it has to fill its window on the whole way, however large the page itself
+ * is by then. Where the window is follows from its left edge; its right and lower ones are where a page that's too small
+ * would leave a strip.
+ */
+export function fills(film, a, b) {
+  const times = timesOf(film);
+  const across = look(film, 'iw:9:0:536', WIDE, 1);
+  const down = look(film, '9:ih:746:0', 1, HIGH);
+  const faults = [];
+  const steps = [0, 0];
+  let way = 0;
+  let last = 0;
+  times.forEach((t, n) => {
+    if (!across[n] || !down[n]) return;
+    const line = upTo(WIDE, (x) => across[n](x, 0) === BARS[1]);
+    const [left, right] = [line.indexOf(true), line.lastIndexOf(true) + 1];
+    if (left < 0) return void faults.push(`${t.toFixed(3)} s: no page`);
+    const bottom = upTo(HIGH, (y) => down[n](0, y) === BARS[1]).lastIndexOf(true) + 1;
+    const k = (left - a.x) / (b.x - a.x);
+    const short = Math.round(Math.max(a.x + a.width + (b.x + b.width - a.x - a.width) * k - right, a.y + a.height + (b.y + b.height - a.y - a.height) * k - bottom));
+    // Of its left edge a single point more or less is three of the right one.
+    if (short > 6) faults.push(`${t.toFixed(3)} s: ${short} short of its window (${left} to ${right}, down to ${bottom})`);
+    if (!way && last > 0.98 && k < 0.98) way = 1;
+    if (Math.abs(k - last) > 0.004) steps[way]++;
+    last = k;
+  });
+  return { steps, faults };
+}
+
+export const inWords = ({ steps, still, faults }) => `${steps[0]} steps in, ${steps[1]} back${still === undefined ? '' : `, at most ${still} ms apart`}${faults.length ? `, ${faults.length} frames wrong:\n  ${faults.join('\n  ')}` : ', every frame right'}`;
 
 if (process.argv[1] && path.resolve(process.argv[1]) === import.meta.filename)
   for (const film of process.argv.slice(2))

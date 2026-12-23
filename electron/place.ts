@@ -17,9 +17,9 @@ export function inShape(b: Rectangle, ratio: number, area: Rectangle): Rectangle
   return within({ x: Math.round(b.x + (b.width - width) / 2), y: Math.round(b.y + (b.height - height) / 2), width, height }, area);
 }
 
-/** A page as big as the screen, shown as if its window were smaller. */
+/** A window as big as the screen, shown as if it were smaller. */
 export interface Shown {
-  /** The part of the page that shows. */
+  /** The part of it that shows. AppKit counts y up from its bottom. */
   clip: Rectangle;
   /** How large it is: 1 is its own size. */
   scale: number;
@@ -41,6 +41,15 @@ export function shownAs(frame: Rectangle, full: Rectangle, ratio: number): Shown
   return {
     clip: { x: (full.width - width) / 2, y: (full.height - height) / 2, width, height },
     scale,
-    at: { x: frame.x - full.x, y: full.y + full.height - (frame.y + frame.height) },
+    at: corner(frame, full),
   };
 }
+
+/** The same without a picture to go by: the page is in the upper left corner, as large as it would be in the window at `frame`. */
+export const cornerOf = (frame: Rectangle, full: Rectangle): Shown => ({
+  clip: { x: 0, y: full.height - frame.height, width: frame.width, height: frame.height },
+  scale: 1,
+  at: corner(frame, full),
+});
+
+const corner = (frame: Rectangle, full: Rectangle): Point => ({ x: frame.x - full.x, y: full.y + full.height - (frame.y + frame.height) });

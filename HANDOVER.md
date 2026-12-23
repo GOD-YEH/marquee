@@ -17,7 +17,9 @@ None of it has been run against a real Jellyfin server from here: running a down
 
 ## Open work
 
-Nothing is open. Since 0.7.2 the four apps share one look and one set of parts, and [STANDARDS](docs/STANDARDS.md) was rewritten for it: read its §1 to §4 before touching the UI.
+On `fix/fullscreen-pages`: Home, a title and every other page without a video go into full screen the way a video does, without the empty strip that ran along their edge. Checked by numbers on the user's Mac (which was locked) and on film on GitHub's. After it comes 0.8.
+
+Since 0.7.2 the four apps share one look and one set of parts, and [STANDARDS](docs/STANDARDS.md) was rewritten for it: read its §1 to §4 before touching the UI.
 
 Known and left as they are:
 
@@ -58,6 +60,8 @@ Things that cost time to find out.
 - **macOS shows a window with what was on it last** until its page has drawn again. The page saying that it has drawn comes a frame before that's on the screen. The controls window is kept from one video to the next, so between two of them its page draws nothing, and the window goes only once that's on it (`emptied` in `macControls.ts`).
 - **AppKit makes the window with the keyboard the main one too,** and only the main window's three buttons have their colour. Giving that back afterwards shows them grey for a frame. So a window without a minimise button can't be the main one here (`keepMainWindow`), and Electron's `isFocused()` and `focus` event, which mean "main window", never come for the controls window: ask `isKeyWindow`.
 - **A window on the Mac has its new size at once and its page a frame or more later:** until then the page shows small in a corner, or cut off. `unseen` in `macFullScreen.ts` holds the screen still for that moment (`SLSDisableUpdate`, private; macOS lets go by itself after a second). The screen may be in the middle of a frame as it's told to, and what changes during that one still gets into it, so the change comes a frame after the hold (`HELD_MS`). AppKit's own `NSDisableScreenUpdates` lets the window's frame through one frame too early.
+- **A window that grows step by step always has an empty strip on it,** because Chromium draws it in its new size without waiting for the page. The page goes by the size of its own AppKit view, though (`WebContentsViewCocoa`), and that may be another than the window's: `follows` in `macFullScreen.ts` has it laid out about 60 ms ahead of the edge. Chromium gives it the window's size again whenever the window changes, so that has to be put right in the same go (`paged`).
+- **A page whose window is covered by another draws only three times a second,** and still says it's visible. Bring the window to the front before measuring anything on it (`win.moveTop()`), and count its frames first.
 - **Native calls sent one after the other may show one by one,** even inside a transaction, and a window's `setFrame` puts on the screen whatever was changed before it. `together` in `objc.ts` makes them in one go; take an animation away first and set the frame after it.
 - **AppKit keeps a normal window between the menu bar and the Dock.** `setEnableLargerThanScreen:` lets it be as large as the screen, and has to stay on from the start of leaving full screen until the landing. macOS's own way out gives a window that was moved with `setBounds` the size it was made with: `landing` in `main.ts` says where it belongs.
 - **Electron counts a change to full screen from the moment it asks AppKit** and keeps later requests until AppKit says it's done. So `toggleFullScreen:`, answered here, has to reach AppKit in every case, whatever went wrong. While a menu is open, also the one macOS opens at the green button, a request waits until it has closed.

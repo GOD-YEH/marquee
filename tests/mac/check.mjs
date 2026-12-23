@@ -9,7 +9,7 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import { appGone, begin, errors, film, finish, key, main, mock, mouse, ok, page, PROFILE, ROOT, say, screen, SERVER, sleep, startLine, startMac, startServer, stopAll, until, wideScreen, windowButton } from './app.mjs';
-import { movement, pattern, inWords } from './picture.mjs';
+import { fills, movement, pattern, inWords } from './picture.mjs';
 
 if (!process.env.CI) {
   console.error('This takes over the screen, films it, and changes its size for as long as it runs. Set CI=1 if that’s what you want.');
@@ -163,14 +163,28 @@ const checks = {
     ok('the video closes, and the window is as before', (await close()) && (await isAt(WINDOW)), await place());
 
     say('  without a video');
-    const way = await film('home', 6, async () => {
+    const thereAndBack = async () => {
       await main('(win.setFullScreen(true), true)');
       ok('it gets there', (await isFull(true)) && (await isAt(FULL)), await place());
       await sleep(700);
       await main('(win.setFullScreen(false), true)');
       ok('and back, to its place', (await isFull(false)) && (await isAt(WINDOW)), await place());
-    });
-    say(`     ${path.basename(way)}`);
+    };
+    say(`     ${path.basename(await film('home', 6, thereAndBack))}`);
+    // Once more with the page all green, so that a strip without it would show. It's laid out anew on the way.
+    await app.eval(`(() => {
+      const cover = document.createElement('div');
+      cover.id = 'cover';
+      cover.style.cssText = 'position: fixed; inset: 0; z-index: 9999; background: #0f0';
+      document.body.append(cover);
+      window.sizes = [];
+      addEventListener('resize', () => window.sizes.push(innerWidth));
+    })()`);
+    const filled = fills(await film('filled', 6, thereAndBack), WINDOW, FULL);
+    ok('the page fills its window on the whole way', !filled.faults.length && Math.min(...filled.steps) >= STEPS, inWords(filled));
+    const between = await app.eval(`(document.getElementById('cover').remove(), window.sizes.filter((w) => w > ${WINDOW.width} && w < ${FULL.width}))`);
+    ok('and is laid out for sizes in between', between.length >= STEPS, between);
+    ok('all of it is there again', await app.eval(`innerWidth === ${WINDOW.width} && innerHeight === ${WINDOW.height}`));
   },
 
   async keys() {
