@@ -6,6 +6,10 @@ Releases are on [GitHub Releases](https://github.com/GOD-YEH/marquee/releases): 
 
 ## [Unreleased]
 
+Nothing yet.
+
+## [0.7.2] - 2026-12-23
+
 One look for all four apps: calmer, with the pictures first.
 
 ### Changed
@@ -49,7 +53,7 @@ One look for all four apps: calmer, with the pictures first.
 
 ### Fixed
 
-- **The header can be clicked again on the Mac.** Since 0.7.0 a click on the tabs, Back, Downloads, Favorites, Search or Settings did nothing: it took hold of the window, as if to move it. So did a click on anything just under the header.
+- **The header can be clicked again on the Mac and Windows.** Since 0.7.0 a click on the tabs, Back, Downloads, Favorites, Search or Settings did nothing: it took hold of the window, as if to move it. So did a click on anything just under the header.
 - **A click right after opening a page counts.** For about half a second it was lost, on the web, the Mac and Windows.
 
 ## [0.7.0] - 2026-12-23
@@ -342,7 +346,8 @@ The first public release: a Jellyfin player for Windows 10 and 11 that plays vid
 - Skip Intro (Enter), Up Next (N) and the next episode playing on its own.
 - Subtitle styling: any installed font (including Chinese, Japanese and Korean), colour, outline, position and delay.
 
-[Unreleased]: https://github.com/GOD-YEH/marquee/compare/v0.7.1...HEAD
+[Unreleased]: https://github.com/GOD-YEH/marquee/compare/v0.7.2...HEAD
+[0.7.2]: https://github.com/GOD-YEH/marquee/compare/v0.7.1...v0.7.2
 [0.7.1]: https://github.com/GOD-YEH/marquee/compare/v0.7.0...v0.7.1
 [0.7.0]: https://github.com/GOD-YEH/marquee/compare/v0.6.2...v0.7.0
 [0.6.2]: https://github.com/GOD-YEH/marquee/compare/v0.6.1...v0.6.2

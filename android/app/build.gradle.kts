@@ -25,8 +25,8 @@ android {
         targetSdk = 36
         // libass is native code: phones (64- and 32-bit ARM) and the x86_64 emulator. 32-bit x86 is left out.
         ndk { abiFilters += listOf("arm64-v8a", "armeabi-v7a", "x86_64") }
-        versionCode = 11
-        versionName = "0.7.1"
+        versionCode = 12
+        versionName = "0.7.2"
         // Where the updater looks for new versions. A test can point it at its own copy of GitHub's answer
         // with -PmarqueeUpdateFeed=<url> (HANDOVER, Testing tricks).
         val feed = providers.gradleProperty("marqueeUpdateFeed").getOrElse("https://api.github.com/repos/GOD-YEH/marquee/releases/latest")
