@@ -203,3 +203,6 @@ export const rectBytes = (r: NSRect) => Buffer.from(new Float64Array([r.x, r.y, 
 export const doubleBytes = (n: number) => Buffer.from(new Float64Array([n]).buffer);
 export const longBytes = (n: number | bigint) => Buffer.from(new BigInt64Array([BigInt(n)]).buffer);
 export const boolBytes = (on: boolean) => Buffer.from([on ? 1 : 0]);
+
+/** Has macOS end this process in so many seconds, whatever it's doing then. If it has ended by itself, nothing. */
+export const endIn = (seconds: number): void => void koffi.load('/usr/lib/libSystem.B.dylib').func('alarm', 'uint', ['uint'])(seconds);

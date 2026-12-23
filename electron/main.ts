@@ -17,6 +17,7 @@ import { glide, NEARLY_THERE_MS, restingBounds } from './glide';
 import { saveFile } from './saveFile';
 import { keepMainWindow, MacControls } from './macControls';
 import { MacFullScreen, moveIntoFullScreen } from './macFullScreen';
+import { endIn } from './objc';
 import { inShape, within } from './place';
 import { glassAvailable } from './macGlass';
 
@@ -891,3 +892,8 @@ app.on('will-quit', () => {
   // The download in progress goes on from where it stopped next time.
   downloads.stop();
 });
+/** How long Marquee may take to end once everything is saved and its windows have gone, in seconds. */
+const GONE_S = 5;
+// Electron waits for all its threads, and one that has asked a Mac's keychain for something waits until someone has
+// answered macOS's question about it. Marquee would stay on without a window, and couldn't be opened again.
+app.on('quit', () => process.platform === 'darwin' && endIn(GONE_S));

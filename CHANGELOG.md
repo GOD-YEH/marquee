@@ -9,6 +9,7 @@ Releases are on [GitHub Releases](https://github.com/GOD-YEH/marquee/releases): 
 ### Fixed
 
 - **Mac: pages go into full screen smoothly too,** not only videos. The window's edge moves evenly, the page is already there when it arrives, and no dark strip runs along the right and lower edges any more.
+- **Mac: Marquee quits even while macOS is asking about the keychain.** It used to stay on without a window, and couldn't be opened again. (macOS asks once after each update, before Marquee may read its saved sign-in. The signing certificate doesn't stop that, as these notes said for 0.3.0.)
 
 ## [0.7.2] - 2026-12-24
 

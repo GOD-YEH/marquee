@@ -11,11 +11,15 @@ export * from '../support/run.mjs';
 const INSPECT_PORT = 9229;
 /** Runs something in the app's main process, where `electron` is Electron. */
 let ask;
+let ws;
 export const main = (expression) => ask(expression);
-export async function startMac(more = {}) {
-  const page = await startApp({ ...more, args: [`--inspect=${INSPECT_PORT}`, '--use-mock-keychain'] });
+/** Lets go of it: Node doesn't end while a debugger holds on. */
+export const letGo = () => ws.close();
+/** Starts it with a keychain of its own making, or with macOS's (`keychain`). */
+export async function startMac({ keychain, ...more } = {}) {
+  const page = await startApp({ ...more, args: [`--inspect=${INSPECT_PORT}`, ...(keychain ? [] : ['--use-mock-keychain'])] });
   const [{ webSocketDebuggerUrl }] = await (await fetch(`http://127.0.0.1:${INSPECT_PORT}/json/list`)).json();
-  const ws = new WebSocket(webSocketDebuggerUrl);
+  ws = new WebSocket(webSocketDebuggerUrl);
   await new Promise((yes, no) => (ws.addEventListener('open', yes), ws.addEventListener('error', no)));
   let id = 0;
   const waiting = new Map();

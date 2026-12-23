@@ -1,9 +1,11 @@
 // One-time setup for `npm run mac`: makes a code-signing certificate that lives only in this Mac's
 // login keychain, named "Marquee Local Signing". npm run mac signs every build with it.
 //
-// Why: a build signed ad hoc is a different program to macOS each time, so after every update the
-// keychain asks for your password before Marquee can read your saved sign-in. Signed with the same
-// certificate each time, macOS sees the same app, and asks once (choose Always Allow), not per update.
+// Why: a build signed ad hoc is a different program to macOS each time. Signed with the same certificate
+// each time it's the same app, and keeps what it was allowed. The keychain is an exception: beside the
+// certificate it keeps the fingerprint of every build it was opened to (the key's partition list), and only
+// a certificate from Apple puts its owner there instead. So after each update it asks for your password once
+// before Marquee can read your saved sign-in: choose Always Allow.
 //
 // The certificate isn't trusted by anything else and can't sign apps for other Macs. To remove it,
 // delete "Marquee Local Signing" in Keychain Access.
@@ -72,7 +74,6 @@ function setup() {
     process.exit(1);
   }
   console.log(`Added "${IDENTITY}" (${added}) to your login keychain. npm run mac signs with it from now on.`);
-  console.log('The first launch after the next npm run mac asks for your password once more: choose Always Allow.');
 }
 
 // Run directly (npm run mac:signing), not when install-mac.mjs imports it.
