@@ -773,12 +773,13 @@ h2 {
 .nav.over-art::before {
   opacity: 1;
 }
+/* Measured from its end, so that the header's own words have a calm page behind them under a phone's status bar too. */
 .nav::after {
   background: linear-gradient(
     rgba(var(--bg-rgb), 0.98),
-    rgba(var(--bg-rgb), 0.95) 44%,
-    rgba(var(--bg-rgb), 0.72) 64%,
-    rgba(var(--bg-rgb), 0.26) 84%,
+    rgba(var(--bg-rgb), 0.95) calc(100% - 52px),
+    rgba(var(--bg-rgb), 0.72) calc(100% - 34px),
+    rgba(var(--bg-rgb), 0.26) calc(100% - 15px),
     rgba(var(--bg-rgb), 0)
   );
 }
@@ -3222,6 +3223,7 @@ input.switch:focus:not(:focus-visible) {
   }
   .pickers .file-info {
     align-items: center;
+    padding-right: var(--sp-5); /* in line with the other rows' arrows */
     color: var(--muted);
   }
   .pickers .file-info::after {

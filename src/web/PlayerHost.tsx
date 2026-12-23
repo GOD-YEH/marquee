@@ -207,12 +207,14 @@ const UPRIGHT = 0.08;
 /**
  * Draws the chosen text subtitle with the player's subtitle settings: size, font, colour,
  * bold/italic, outline, shadow, background, position and delay. Lifts above the controls while they
- * show, like mpv does on desktop. Lines the file puts at the top or in the middle go there.
+ * show, like mpv does on desktop. Lines the file puts at the top or in the middle go there, the ones
+ * at the top below the title while that shows.
  */
 function Subtitles({ engine, video, props: p }: { engine: WebPlayer; video: React.RefObject<HTMLVideoElement>; props: PlayerProps }) {
   const [shown, setShown] = useState<Cue[]>([]);
   const [view, setView] = useState({ w: window.innerWidth, h: window.innerHeight });
   const [lift, setLift] = useState(engine.subLift);
+  const [under, setUnder] = useState(engine.subTop);
   const delay = Number(p['sub-delay']) || 0;
   const delayRef = useRef(delay);
   delayRef.current = delay;
@@ -238,6 +240,7 @@ function Subtitles({ engine, video, props: p }: { engine: WebPlayer; video: Reac
     look.current = wake;
     const changed = () => {
       setLift(engine.subLift);
+      setUnder(engine.subTop);
       wake();
     };
     const off = engine.onSubtitles(changed);
@@ -274,12 +277,12 @@ function Subtitles({ engine, video, props: p }: { engine: WebPlayer; video: Reac
   // Far more black under the picture than a film's own bars (a phone held upright): the lines stay
   // with the picture there, as the styled ones do, and don't go to the bottom of the window.
   const { videoWidth = 0, videoHeight = 0 } = video.current ?? {};
-  const under = videoWidth && !(Number(p.panscan) > 0) ? (view.h - Math.min(view.h, (view.w * videoHeight) / videoWidth)) / 2 : 0;
-  const low = under > view.h * (view.h > view.w ? UPRIGHT : TALL) ? under : 0;
+  const black = videoWidth && !(Number(p.panscan) > 0) ? (view.h - Math.min(view.h, (view.w * videoHeight) / videoWidth)) / 2 : 0;
+  const low = black > view.h * (view.h > view.w ? UPRIGHT : TALL) ? black : 0;
   // Up from there by the Position setting, and further only as much as it takes to clear the controls.
   const up = Math.max(low + ((view.h - 2 * low) * (100 - pos)) / 100, (view.h * lift) / 100);
   const places: [Cue['at'], React.CSSProperties][] = [
-    ['top', { top: low + margin }],
+    ['top', { top: Math.max(low + margin, (view.h * under) / 100) }],
     ['middle', { top: '50%', transform: 'translateY(-50%)' }],
     [undefined, { bottom: up + margin }],
   ];

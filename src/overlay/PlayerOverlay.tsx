@@ -307,7 +307,8 @@ export default function PlayerOverlay() {
     flash(on ? 'Fill screen' : 'Fit to screen');
   };
 
-  // Lift subtitles above the control bar while it's showing (like Infuse), back down when it hides.
+  // Lift subtitles above the control bar while it's showing (like Infuse), back down when it hides. Those at the
+  // top of the picture go under the title.
   const asking = panel ? undefined : s?.prompt?.kind;
   // On a device held upright the picture moves up out of the sheet's way, with its lines (web.css), unless
   // it fills the screen: then they go above the sheet.
@@ -321,8 +322,13 @@ export default function PlayerOverlay() {
       // the lines are (a phone, a small window), they go above it.
       const ask = asking && rootRef.current?.querySelector<HTMLElement>('.ov-prompt:not(.leaving)');
       if (ask && restsAt(ask).left < window.innerWidth * 0.78) top = Math.min(top, restsAt(ask).top);
-      const pct = visible && bar ? ((window.innerHeight - top + 12) / window.innerHeight) * 100 : 0;
-      cmd({ type: 'sub-lift', pct: Math.round(pct * 10) / 10 });
+      const head = rootRef.current?.querySelector<HTMLElement>('.ov-head');
+      const of = (px: number) => Math.round((px / window.innerHeight) * 1000) / 10;
+      cmd({
+        type: 'sub-lift',
+        pct: visible && bar ? of(window.innerHeight - top + 12) : 0,
+        top: visible && head ? of(restsAt(head).top + head.offsetHeight + 8) : 0,
+      });
     };
     // Down again only once the bar has almost faded, or they'd fall through it.
     const wait = visible ? undefined : window.setTimeout(apply, LOWER_AFTER_MS);

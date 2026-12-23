@@ -166,6 +166,8 @@ export class WebPlayer {
   ass: AssTrack | null = null;
   /** How far subtitles are lifted to clear the controls, in % of the player's height. */
   subLift = 0;
+  /** And how far from its top the ones up there are, to clear the title. */
+  subTop = 0;
 
   private state: OverlayState = blankState();
   private cur?: Current;
@@ -1217,8 +1219,9 @@ export class WebPlayer {
       case 'toggle-mute':
         return this.setVolume(this.state.volume, !this.state.muted);
       case 'sub-lift':
-        if (this.subLift === clamp(c.pct, 0, 60)) return;
+        if (this.subLift === clamp(c.pct, 0, 60) && this.subTop === clamp(c.top ?? 0, 0, 60)) return;
         this.subLift = clamp(c.pct, 0, 60);
+        this.subTop = clamp(c.top ?? 0, 0, 60);
         for (const cb of this.subtitleListeners) cb();
         return;
       case 'sub-hide':

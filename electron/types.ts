@@ -348,8 +348,9 @@ export type OverlayCommand =
   | { type: 'seek'; to: number }
   | { type: 'seek-rel'; by: number }
   | { type: 'chapter'; by: 1 | -1 }
-  /** Raise subtitles by this % of the window height (so they clear the visible controls). */
-  | { type: 'sub-lift'; pct: number }
+  /** Raise subtitles by this % of the window height (so they clear the visible controls), and keep the ones at the top
+      of the picture `top` % below the window's, under the title. mpv only moves the ones at the bottom. */
+  | { type: 'sub-lift'; pct: number; top?: number }
   /** Take the subtitles off the picture for a moment: the timeline's preview shows another one over them. */
   | { type: 'sub-hide'; on: boolean }
   | { type: 'volume'; value: number }

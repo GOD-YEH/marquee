@@ -1091,8 +1091,9 @@ html.overlay-mode body {
     height: 28px;
   }
 }
-/* No room beside the title: notes come under the top line, and statistics under those. */
-@media (max-width: 719px) {
+/* No room beside the title, or a phone on its side, whose titles need the whole top line too: notes come under
+   it, and statistics under those. */
+@media (max-width: 719px), (pointer: coarse) and (max-height: 480px) {
   .ov .ov-names {
     max-width: none;
   }
@@ -1156,6 +1157,7 @@ html.overlay-mode body {
   .ov .ov-stats {
     padding: 10px var(--sp-4);
     gap: 2px var(--sp-4);
+    font-size: var(--fs-2xs);
   }
 }
 
