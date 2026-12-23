@@ -95,10 +95,10 @@ async function wake() {
   await controls.until(`!!document.querySelector('.ov.show')`, 2000);
   await sleep(350);
 }
-/** The header's buttons, each with its middle on the screen. */
+/** The header's buttons that can be pressed now (Back can't on Home), each with its middle on the screen. */
 async function header() {
   const o = pageAt(appWindow());
-  const all = await app.eval(`[...document.querySelectorAll('.nav button')].filter((b) => b.offsetWidth).map((b) => { const r = b.getBoundingClientRect(); return { name: (b.title || b.ariaLabel || b.innerText).trim(), on: b.ariaCurrent === 'page', x: r.x + r.width / 2, y: r.y + r.height / 2, left: r.x, right: r.right }; })`);
+  const all = await app.eval(`[...document.querySelectorAll('.nav button')].filter((b) => b.offsetWidth && !b.disabled).map((b) => { const r = b.getBoundingClientRect(); return { name: (b.title || b.ariaLabel || b.innerText).trim(), on: b.ariaCurrent === 'page', x: r.x + r.width / 2, y: r.y + r.height / 2, left: r.x, right: r.right }; })`);
   return all.map((b) => ({ ...b, x: o.x + b.x, y: o.y + b.y, left: o.x + b.left, right: o.x + b.right }));
 }
 /** Goes to a place in the app by its button in the header, with the mouse: the header also moves the window, and only
