@@ -58,6 +58,7 @@ A full pass over all four apps: every screen and the player reworked, one set of
 - **Quitting or closing the window during a video saves exactly where it stopped.**
 - **Subtitles stay clear** of the control bar, the skip button and the Up Next card, and stay with the picture in a tall window.
 - **The control bar's buttons** no longer run past its edge at some window widths.
+- **Holding a key down** on the web, the Mac and Windows no longer pauses and plays over and over, and a long press of Esc closes the player without also going back a page.
 - **Starting, closing or switching videos quickly** no longer mixes two up.
 - **Nothing plays after a show's last special.** It used to start the show again from its first episode.
 - **On Android,** Back stops the sound at once, the brightness gesture starts from the screen's own brightness, and a swipe in from the edge isn't taken for a tap.
@@ -68,7 +69,7 @@ A full pass over all four apps: every screen and the player reworked, one set of
 - **A video started right after closing another one plays.** The old one ending used to take the new one with it.
 - **A connection that drops** no longer starts the next episode or closes the player. What's loaded plays on, and then the video goes on from the same place.
 - **The controls are there at once**, and what you press before the picture comes counts: pausing, moving through the video and every key.
-- **The keyboard's Play and Stop keys and the window's own close button** do what they say. Stop used to leave an empty window behind.
+- **The keyboard's Play and Stop keys and the window's own close button** do what they say. A press of Play could count twice, and Stop used to leave an empty window behind.
 - **A slow double click** goes full screen without leaving the video paused.
 - **The volume is remembered**, also after quitting.
 - **If mpv ends unexpectedly**, Marquee says so and saves your place, instead of the window just disappearing.

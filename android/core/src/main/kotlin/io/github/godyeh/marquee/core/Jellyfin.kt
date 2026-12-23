@@ -193,6 +193,9 @@ private const val INFO_PATH = "System/Info/Public"
 private const val FIND_MS = 8_000L
 private const val BETTER_MS = 1_200L
 
+/** How long a playback report may take. */
+private const val REPORT_MS = 10_000L
+
 /** A Jellyfin server, at the address to use from now on. */
 data class FoundServer(val server: String, val info: PublicInfo)
 
@@ -466,10 +469,13 @@ class Jellyfin(
 
     /**
      * Progress reports never throw: a failed report must not stop playback. Says whether the server
-     * got it, so a download watched without a connection can tell it later.
+     * got it, so a download watched without a connection can tell it later. One it doesn't answer is
+     * given up soon, so the reports behind it get through.
      */
     suspend fun report(event: PlaybackEvent, body: PlaybackReport): Boolean =
-        runCatching { call<Unit>(event.path, method = "POST", body = MarqueeJson.encodeToString(PlaybackReport.serializer(), body), reader = null) }.isSuccess
+        withTimeoutOrNull(REPORT_MS) {
+            runCatching { call<Unit>(event.path, method = "POST", body = MarqueeJson.encodeToString(PlaybackReport.serializer(), body), reader = null) }.isSuccess
+        } ?: false
 
     fun streamUrl(itemId: String, sourceId: String, playSessionId: String?): String =
         http.url(server, "Videos/$itemId/stream", mapOf("static" to true, "mediaSourceId" to sourceId, "deviceId" to http.client.deviceId, "playSessionId" to playSessionId)).toString()
