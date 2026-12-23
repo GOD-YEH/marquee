@@ -12,19 +12,35 @@ One look for all four apps: calmer, with the pictures first.
 
 - **Pictures go to every edge** of the window, brighter than before, and are shaded only where words sit on them. A title's page takes on a little of its artwork's colour.
 - **What stays on screen floats** as one kind of rounded glass: the groups in the header, the bar at the bottom of a phone, menus and notes. The bar across the top is gone, and pages fade out behind it.
-- **A title's page** has its facts on one line, and Resume shows how far you are. An episode's page has the rest of its season under it.
+- **The Android app has the same look and parts** as the Mac, Windows and web: the glass, the lists, the switches, the season tabs, the cards and the player. On a phone held upright the player's controls fit in one row, and tablets show Home's picture the way a computer does.
+- **A title's page** has its facts on one line, and Resume shows how far you are. An episode's page has the rest of its season under it. Watched and Favorite are the same round buttons everywhere, on people too.
+- **A row's heading takes you to all of it**, with a small arrow beside it, instead of a "See All" at the far end.
 - **Lists to choose from** (sound, subtitles, genre, order) are Marquee's own now, the same on every system.
 - **Settings** are in groups, with words on the left and switches on the right.
 - **Search** offers what you haven't watched before you type.
 - **Cards** show a small Play and a button for the menu when the pointer is on them.
 - **The player** has the same rounded glass, sizes and icons as the rest of Marquee. Its settings sheet no longer covers the subtitles you're styling, and on a phone it opens under the picture, which moves up for it. Up Next counts down in a ring around Play, statistics are a tidy table, and Reset shows only where something was changed.
 - **The preview over the timeline** floats above the controls instead of covering them.
+- **Words fall into even lines** on Android: no heading breaks oddly, and no single word is left alone on a line.
+- **The note about an update** is one line.
+- **One set of icons**, drawn for Marquee and the same size side by side, in every app and in the player.
 
 ### Fixed
 
 - The time on the left of the timeline follows while you drag, like the one on the right.
 - A page that couldn't be loaded says so in the middle of the page, instead of in a box at the top of an empty one.
 - The scroll bar on Windows, and on a Mac with a mouse, no longer leaves an empty strip beside the pictures.
+- **Clicks and taps right after opening a page count.** For about half a second they were lost, on the web, the Mac and Windows.
+- **Going back to Home on Android**, the picture at the top no longer goes dark for a moment, and it's still the title you opened. In every app the rows stay in front of that picture on its way.
+- Closing a video fades it away without a bright frame around it, on Android and the web.
+- Subtitles at the top of the picture move under the title while the controls show, on the web, the Mac and Android.
+- The player shows long titles in full on a phone held sideways in a browser.
+- Home on Android says when you're offline or your server is away, also when everything on it is from last time.
+- A title's page that couldn't load its details says so once, and the grey shapes on it go, instead of one message for each part of the page.
+- On Android, pictures travel between a card and its page whole instead of being cut off on the way, and shadows no longer pop in late.
+- A picture that can't be fetched stays a soft version of itself instead of a grey shape, on the web, the Mac and Windows.
+- A downloaded title you've watched keeps its Play sign; the tick is in the corner, as on every card.
+- A message at the bottom of the window no longer covers the note about an update.
 
 ## [0.7.0] - 2026-12-23
 
