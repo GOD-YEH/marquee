@@ -20,7 +20,7 @@ jobs:
       fail-fast: false
       matrix:
         # Side by side, each on a machine of its own.
-        checks: ['player keys mouse', 'starting skipping', 'connection', 'offline pages quitting', 'drawing']
+        checks: ['player keys mouse', 'starting skipping', 'connection', 'silent offline pages quitting', 'drawing']
     steps:
       - uses: actions/checkout@v4
 

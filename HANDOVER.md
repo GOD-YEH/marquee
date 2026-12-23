@@ -65,6 +65,8 @@ Things that cost time to find out.
 - mpv draws subtitles after our shaders, so the glass can't blur them. The sheet is denser at its lower end for that.
 - Lines added at the end of `mpv.conf` land in its last profile. Put them at the top.
 - Windows hands the media keys to mpv's own media session as well as to the window in front.
+- mpv leaves late frames out to keep up with the sound. Without sound, or once it's over, it counts none and plays in slow motion.
+- Windows puts mpv's window in front a few milliseconds before mpv takes keys: a key in between goes nowhere, and only a script is that quick. Its keys reach us through its pipe, so be connected before its window is there: nothing that holds up the main process after `mpv.start()`.
 - mpv makes its window tiny and out of sight, then gives it its size, then shows it: nothing may follow its size before it's visible. A page's `ready-to-show` comes before the page takes keys.
 - PowerShell splits `-c.name=value` at the dot unless it's in quotes.
 

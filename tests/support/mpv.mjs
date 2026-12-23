@@ -4,7 +4,7 @@
 // 1000 bytes a second, so how far it can play is what has arrived. The device id in a video's address
 // says how it's to behave: "50x300x30" plays 50 seconds of video in one, takes 300 ms to end when told
 // to, after its pipe has closed, and shows 30 frames in a hundred too late until it's drawn as lightly
-// as possible.
+// as possible. "50x300x30x1" has no sound to keep up with, so it plays that much slower instead.
 import http from 'node:http';
 import net from 'node:net';
 
@@ -12,6 +12,7 @@ const BYTES = 1000;
 let speed = 1;
 let quitMs = 0;
 let late = 0;
+let silent = 0;
 let dropped = 0;
 const all = (name) => process.argv.filter((a) => a.startsWith(`--${name}=`)).map((a) => a.slice(name.length + 3));
 const arg = (name) => all(name)[0];
@@ -103,7 +104,7 @@ function close(reason, error) {
 }
 
 async function load({ url, options: o = {} }, id) {
-  [speed, quitMs, late] = (/deviceId=(\d+)x(\d+)x(\d+)/.exec(url) ?? [0, speed, quitMs, late]).slice(1).map(Number);
+  [speed, quitMs, late, silent] = (/deviceId=(\d+)x(\d+)x(\d+)x(\d)/.exec(url) ?? [0, speed, quitMs, late, silent]).slice(1).map(Number);
   close('stop');
   idle = false;
   const f = (file = { id, url, open: false, added: [], at: 0, from: 0, to: 0, duration: 0, seeking: false, starved: false, eof: false });
@@ -137,13 +138,17 @@ function seek(f, to) {
 }
 
 const TICK = 10;
+let ticked = performance.now();
 setInterval(() => {
   const f = file;
+  const passed = (performance.now() - ticked) / 1000;
+  ticked += passed * 1000;
   if (f?.open && !f.seeking && !f.eof) {
     if (f.starved && (f.to > f.at + 1 || f.done)) f.starved = false;
     if (!options.pause && !f.starved) {
-      f.at = Math.min(f.to, f.at + (TICK / 1000) * speed);
-      if (options.profile !== 'marquee-lightest') dropped += (TICK / 1000) * 24 * (late / 100);
+      const share = options.profile === 'marquee-lightest' ? 0 : late / 100;
+      f.at = Math.min(f.to, f.at + passed * speed * (silent ? 1 - share : 1));
+      if (!silent) dropped += passed * 24 * share;
       if (f.at >= f.to) f.done ? (f.eof = true) : (f.starved = true);
     }
   }

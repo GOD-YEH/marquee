@@ -312,7 +312,7 @@ Same controls and behaviour on every client; only the engine differs (mpv on Win
 
 **Statistics** (I): one box under the title, a fact per line, the same lines and words in every player: how it plays, picture, size on screen, what decodes it, sound, what's loaded ahead, dropped frames, picture mode and upscaling. It stays for the next episode.
 
-**Slow graphics (Windows):** when more than a fifth of the frames come too late for three seconds, mpv draws more lightly (`marquee-lighter`, then `marquee-lightest` in `mpv.conf`) until Marquee quits. At the lightest our shaders are taken out, picture modes that are on excepted, and the controls use their plain material instead of glass.
+**Slow graphics (Windows):** when more than a fifth of the frames come too late for three seconds (left out, or without sound shown in slow motion), mpv draws more lightly (`marquee-lighter`, then `marquee-lightest` in `mpv.conf`) until Marquee quits. At the lightest our shaders are taken out, picture modes that are on excepted, and the controls use their plain material instead of glass.
 
 **Progress** reports to Jellyfin on start, every 10 s, pause, seek and stop, so resume points match across clients. A report the server doesn't answer is given up after 10 s, so the ones behind it get through. Quitting or closing the window during a video saves the place first (2 s at most).
 

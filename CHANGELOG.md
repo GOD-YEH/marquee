@@ -39,7 +39,7 @@ A full pass over all four apps: every screen and the player reworked, one set of
 - **Styled subtitles (ASS)** move out of the way of the controls on the web and the Mac, and turn into plain ones when no font has their letters, instead of showing boxes.
 - **Updates look after themselves.** On Android a new version waits for Wi-Fi and then downloads by itself. A check that fails is tried again after 15 minutes instead of 6 hours, on Windows too.
 - **The Mac app stays open when you close its window**, as Mac apps do, and its menus have the usual commands.
-- **The Windows player suits the computer it's on.** When the graphics can't keep up, the picture is drawn more lightly by itself until Marquee quits, and at the lightest the controls use a plain dark material instead of glass. The glass and the picture modes cost nothing while they aren't on screen.
+- **The Windows player suits the computer it's on.** When the graphics can't keep up (also when a video without sound plays in slow motion), the picture is drawn more lightly by itself until Marquee quits, and at the lightest the controls use a plain dark material instead of glass. The glass and the picture modes cost nothing while they aren't on screen.
 - **The Windows player looks like part of Marquee:** a dark title bar, Marquee's icon, one button on the taskbar for the app and its player, dark tooltips and dialogs, and playback statistics in the same box as on the web instead of mpv's own text over the title.
 - **Everything reads better with large text** on Android, up to twice the usual size.
 

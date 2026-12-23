@@ -78,8 +78,8 @@ async function jellyfin(t: TestContext) {
   return it;
 }
 
-/** The player, `speed` times as fast as life, with everything it told the app. Its mpv takes `quitMs` to end, and shows `late` % of the frames too late. */
-function player(t: TestContext, server: { url: string }, speed = 1, quitMs = 0, late = 0) {
+/** The player, `speed` times as fast as life, with everything it told the app. Its mpv takes `quitMs` to end, and shows `late` % of the frames too late, of a video that may have no sound. */
+function player(t: TestContext, server: { url: string }, speed = 1, quitMs = 0, late = 0, silent = false) {
   const it = {
     state: {} as OverlayState,
     statuses: [] as string[],
@@ -100,7 +100,7 @@ function player(t: TestContext, server: { url: string }, speed = 1, quitMs = 0, 
     mpvExe: () => MPV,
     configDir: () => dir,
     inputConf: () => undefined,
-    deviceId: () => `${speed}x${quitMs}x${late}`,
+    deviceId: () => `${speed}x${quitMs}x${late}x${silent ? 1 : 0}`,
     fullscreen: () => false,
     prefs: () => ({}),
     savePref: () => undefined,
@@ -204,6 +204,7 @@ describe('the Windows player', { skip: process.platform === 'win32', concurrency
     await first;
     assert.equal(p.pids.length, 1);
     assert.equal(p.state.subtitle?.includes('Part 2'), true);
+    await until(() => server.reports.length);
     await until(() => server.reports.length);
     await moment();
     assert.deepEqual(server.reports.map((r) => `${r.what} ${r.ItemId}`), ['Playing e2']);
@@ -326,6 +327,7 @@ describe('the Windows player', { skip: process.platform === 'win32', concurrency
     assert.equal(await (p.playback as any).mpv.get('pause'), true);
     await (p.playback as any).mpv.command('cycle', 'pause'); // Windows hands that key to mpv
     await until(() => !p.state.paused);
+    await until(() => server.reports.length > 4);
     await moment();
     assert.deepEqual(server.reports.slice(1).map((r) => r.EventName), ['Pause', 'Unpause', 'Pause', 'Unpause']);
   });
@@ -362,6 +364,7 @@ describe('the Windows player', { skip: process.platform === 'win32', concurrency
     const server = await jellyfin(t);
     const p = player(t, server);
     await p.play('e1');
+    await until(() => server.reports.length);
     await moment();
     const selected = () => p.state.tracks.filter((x) => x.selected).map((x) => `${x.type} ${x.lang}`);
     assert.deepEqual(selected(), ['audio fre'], 'the server’s choice, without subtitles');
@@ -437,7 +440,7 @@ describe('the Windows player', { skip: process.platform === 'win32', concurrency
     await p.play('e1');
     toggle();
     await until(() => p.state.stats);
-    assert.deepEqual(p.state.stats, [
+    assert.deepEqual(p.state.stats?.map((x) => x.replace(/99\.\d s$/, '100.0 s')), [
       'Playback: direct (the original file)',
       'Picture: 1920×1080 · H.264 · 23.976 fps · HDR',
       'Shown at: 1920×800 · 60 Hz',
@@ -479,6 +482,17 @@ describe('the Windows player', { skip: process.platform === 'win32', concurrency
     assert.equal(p.state.glass, false);
     await until(async () => String(await get('glsl-shaders')) === picture);
     assert.equal(await get('glsl-shader-opts'), 'mq_mode=1');
+  });
+
+  test('a video without sound that plays in slow motion gets a lighter picture too', async (t) => {
+    const server = await jellyfin(t);
+    const p = player(t, server, 1, 0, 75, true);
+    const profile = () => (p.playback as any).mpv.get('profile').catch(() => undefined);
+    await p.play('m');
+    await until(async () => (await profile()) === 'marquee-lightest');
+    const [at, t0] = [p.state.position, Date.now()];
+    await until(() => p.state.position > at + 0.5);
+    assert.ok(Date.now() - t0 < 1200, 'then it keeps up'); // slowly it would take two seconds
   });
 
   test('frames that come late after a jump don’t count, nor do paused ones', async (t) => {

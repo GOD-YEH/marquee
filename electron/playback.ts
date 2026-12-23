@@ -310,6 +310,7 @@ export class Playback {
   private onProp(name: string, v: any) {
     if (name in PLAYER_DEFAULTS) {
       if (name === 'sub-pos') v = this.subPosBase;
+      if (name === 'speed') this.jumped = true;
       if (v != null) this.pushState({ props: { ...this.state.props, [name]: v } });
       return;
     }
@@ -329,6 +330,7 @@ export class Playback {
       case 'seeking':
         if (name === 'seeking') this.seeking = !!v;
         else this.starved = !!v;
+        this.jumped = true;
         // mpv has got through again by itself, before reconnect() had to do it.
         if (this.loaded && this.lost && !this.lost.ended && !this.waiting) this.goOn(this.mpv!, this.lost.at);
         this.showWaiting();
@@ -648,28 +650,33 @@ export class Playback {
   // ---------- Slow graphics ----------
 
   /**
-   * Counts the frames that came too late to be shown. When they're many, and it isn't a jump or the
-   * connection, this computer's graphics can't keep up, and the picture is drawn in a lighter way
-   * until Marquee quits.
+   * Counts the frames that came too late: mpv leaves them out to keep up with the sound, and without
+   * sound it plays in slow motion instead. When they're many, and it isn't a jump or the connection,
+   * this computer's graphics can't keep up, and the picture is drawn in a lighter way until Marquee quits.
    */
   private watchDrawing(mpv: Mpv) {
-    let last: { at: number; dropped: number } | undefined;
+    let last: { at: number; dropped: number; position: number } | undefined;
     let slow = 0;
     const timer = setInterval(async () => {
       if (this.mpv !== mpv || this.drawing === LIGHTEST) return clearInterval(timer);
       const playing = this.ready && !this.state.paused && !this.waiting && !this.atEnd;
-      const [dropped, fps, screen, minimized] = await Promise.all(
-        ['frame-drop-count', 'container-fps', 'display-fps', 'window-minimized'].map((p) => mpv.get<any>(p).catch(() => undefined)),
+      const [dropped, position, fps, screen, minimized] = await Promise.all(
+        ['frame-drop-count', 'time-pos', 'container-fps', 'display-fps', 'window-minimized'].map((p) => mpv.get<any>(p).catch(() => undefined)),
       );
       const was = this.jumped ? undefined : last;
       this.jumped = false;
-      last = playing && !minimized && typeof dropped === 'number' ? { at: Date.now(), dropped } : undefined;
+      last = playing && !minimized && typeof dropped === 'number' && typeof position === 'number' ? { at: Date.now(), dropped, position } : undefined;
       if (!was || !last || last.dropped < was.dropped) return void (slow = 0);
       const seconds = (last.at - was.at) / 1000;
-      const rate = (fps || 24) * (this.state.props.speed || 1);
+      const speed = this.state.props.speed || 1;
+      const rate = (fps || 24) * speed;
       // A screen slower than the video leaves some out, however fast they're drawn.
       const shown = Math.min(rate, screen || rate);
-      const late = last.dropped - was.dropped - (rate - shown) * seconds;
+      const leftOut = last.dropped - was.dropped - (rate - shown) * seconds;
+      // Standing still isn't slow motion: some videos show one picture for a long time.
+      const moved = last.position - was.position;
+      const behind = moved > 0 ? (seconds - moved / speed) * shown : 0;
+      const late = Math.max(leftOut, behind >= 1 ? behind : 0);
       slow = late > shown * seconds * TOO_SLOW.share ? slow + 1 : 0;
       if (slow < TOO_SLOW.times) return;
       // Hopelessly slow: straight to the lightest.
@@ -879,6 +886,7 @@ export class Playback {
   /** Shows whether it's paused, and tells the server. */
   private setPaused(paused: boolean) {
     if (this.state.paused === paused) return;
+    this.jumped = true;
     this.pushState({ paused });
     if (this.ready && this.cur?.started) this.report('/Sessions/Playing/Progress', this.progressBody({ EventName: paused ? 'Pause' : 'Unpause' }));
   }

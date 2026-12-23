@@ -290,6 +290,32 @@ const checks = {
     await close();
   },
 
+  async silent() {
+    // To keep up with the sound mpv leaves frames out. Without sound it plays in slow motion instead.
+    await open('m-2');
+    const m = await mpv();
+    await m.command('set_property', 'aid', 'no');
+    await cmd({ type: 'seek', to: 60 });
+    await sleep(500);
+    /** How fast it plays: 1 is as it should. */
+    const pace = async (what) => {
+      const [at, dropped, t] = [await m.get('time-pos'), await m.get('frame-drop-count'), Date.now()];
+      await sleep(2000);
+      const fast = (((await m.get('time-pos')) - at) * 1000) / (Date.now() - t);
+      say(`     ${what}: ${fast.toFixed(2)} times as fast as it should, ${(await m.get('frame-drop-count')) - dropped} frames left out`);
+      return fast;
+    };
+    const before = await pace('without sound');
+    if (before < 0.75) {
+      ok('slow motion: the picture is drawn more lightly by itself', await until(async () => (await m.get('dscale')) === 'bilinear', 15_000));
+      await sleep(1000);
+      const after = await pace('drawn as lightly as possible');
+      ok('then it’s faster', after > 0.9 || after > before * 2);
+    }
+    m.close();
+    await close();
+  },
+
   async drawing() {
     // GitHub's machine has no graphics card, so the best scaling is far too much for it.
     await open('m-2');
@@ -438,11 +464,15 @@ const checks = {
     ok('the app is in front again', await inFront(), front());
 
     await ask('m-2', { startTicks: 300_000_000 });
-    const alone = await until(() => pipes().length && front()?.cls === 'mpv' && !controlsWindow(), 10_000, 5);
+    await until(() => front()?.cls === 'mpv', 10_000, 5);
+    await sleep(50); // Windows puts mpv's window in front a few milliseconds before mpv takes its keys
+    const alone = !controlsWindow();
     await key('Space');
     await plays('m-2');
-    ok('a key pressed before the controls are up counts', !alone || (await when((s) => s.paused, 2000)), alone ? '' : 'they were up at once');
+    const counted = await when((s) => s.paused, 2000);
+    ok('a key pressed before the controls are up counts', counted, alone ? 'before them' : 'they were up by then');
     await close();
+    if (!counted) fs.copyFileSync(path.join(OUT, 'mpv.log'), path.join(OUT, 'mpv-lost-key.log'));
 
     await open('m-6');
     const t = Date.now();
@@ -511,6 +541,7 @@ const checks = {
     ok('Up Next can be sent away', await when((s) => !s.prompt));
     await cmd({ type: 'seek', to: 176 });
     const t = Date.now();
+    // Without a graphics card the last of it can play in slow motion, once the sound is over (see `silent`).
     ok('and then the player closes at the end', await gone(25_000), `${Date.now() - t} ms`);
     ok('the app is in front again', await inFront(), front());
 
@@ -677,7 +708,7 @@ fs.rmSync(OUT, { recursive: true, force: true });
 fs.mkdirSync(OUT, { recursive: true });
 fs.mkdirSync(path.join(PROFILE, 'saved'));
 fs.writeFileSync(path.join(PROFILE, 'settings.json'), JSON.stringify({ downloadFolder: path.join(PROFILE, 'saved') }));
-const names = Object.keys(checks).filter((n) => n === 'sign-in' || !only.length || only.includes(n));
+const names = only.length ? ['sign-in', ...only] : Object.keys(checks);
 try {
   await startServer();
   await startLine();
