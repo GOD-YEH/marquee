@@ -41,6 +41,20 @@ export default function Timeline({ s, visible, onScrub, scrub }: { s: OverlaySta
   });
   const [hover, setHover] = useState<number | null>(null);
   const [drag, setDrag] = useState<number | null>(null);
+  /** Where it was let go of. A pointer that rests there has nothing more to ask, so the preview goes until it moves on. */
+  const letGo = useRef<number | null>(null);
+
+  // The preview is right where the lines are, and shows another moment: they step aside meanwhile. A click is over
+  // sooner than that, and so is a pointer on its way to a button.
+  const previews = visible && (drag ?? hover) !== null;
+  useEffect(() => {
+    if (!previews) return;
+    const wait = window.setTimeout(() => cmd({ type: 'sub-hide', on: true }), 150);
+    return () => {
+      clearTimeout(wait);
+      cmd({ type: 'sub-hide', on: false });
+    };
+  }, [previews]);
 
   const estimate = (now: number) => {
     const L = live.current;
@@ -174,13 +188,19 @@ export default function Timeline({ s, visible, onScrub, scrub }: { s: OverlaySta
         // A click doesn't take keyboard focus, like the sliders (bits.tsx).
         onMouseDown={(e) => e.preventDefault()}
         onPointerMove={(e) => {
+          if (letGo.current !== null && Math.abs(e.clientX - letGo.current) < 4) return;
+          letGo.current = null;
           const f = frac(e.clientX);
           setHover(f);
           if (live.current.drag != null) dragTo(f);
         }}
-        onPointerLeave={() => setHover(null)}
+        onPointerLeave={() => {
+          letGo.current = null;
+          setHover(null);
+        }}
         onPointerDown={(e) => {
           if (e.button !== 0) return;
+          letGo.current = null;
           (e.target as HTMLElement).setPointerCapture(e.pointerId);
           dragTo(frac(e.clientX));
           onScrub(true);
@@ -188,6 +208,8 @@ export default function Timeline({ s, visible, onScrub, scrub }: { s: OverlaySta
         onPointerUp={(e) => {
           if (live.current.drag != null) live.current.drag = frac(e.clientX);
           endDrag(true);
+          letGo.current = e.clientX;
+          setHover(null);
         }}
         // The system took the finger over (a notification, a gesture): the video stays where it was.
         onPointerCancel={() => {

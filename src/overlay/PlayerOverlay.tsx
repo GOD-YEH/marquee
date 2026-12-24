@@ -323,17 +323,6 @@ export default function PlayerOverlay() {
   const wait = useExit(waiting ? { status: s?.status } : undefined, '--t-fast');
   const osd = useExit(note, '--t-fast');
 
-  // The preview above the timeline is right where the lines are, and shows another moment: they step
-  // aside while it's dragged. A click there is over sooner than that.
-  useEffect(() => {
-    if (!scrubbing) return;
-    const wait = window.setTimeout(() => cmd({ type: 'sub-hide', on: true }), 150);
-    return () => {
-      clearTimeout(wait);
-      cmd({ type: 'sub-hide', on: false });
-    };
-  }, [scrubbing]);
-
   const fill = !!s && s.props.panscan > 0;
   const setFill = (on: boolean) => {
     if (on === fill) return;

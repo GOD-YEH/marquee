@@ -6,6 +6,10 @@ Releases are on [GitHub Releases](https://github.com/GOD-YEH/marquee/releases): 
 
 ## [Unreleased]
 
+### Changed
+
+- **Mac, Windows and web: subtitles step aside while you point at the timeline,** as they already did while you drag it. The preview used to cover the middle of the line. After a click the preview goes, and the subtitles are back until you move the pointer again.
+
 ## [0.7.3] - 2026-12-24
 
 A picture of every moment above the timeline, a Windows player without a title bar, and quicker movement everywhere.
