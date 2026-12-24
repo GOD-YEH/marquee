@@ -321,7 +321,8 @@ const checks = {
     await key('Escape');
     await sleep(300);
     await key('Escape');
-    ok('Esc leaves full screen first', (await when((s) => !s.fullscreen)) && mpvWindows().length === 1);
+    // Without a graphics card that can take a few seconds.
+    ok('Esc leaves full screen first', (await when((s) => !s.fullscreen, 8000)) && mpvWindows().length === 1);
     await sleep(700);
     await key('Escape');
     ok('then closes the player', await gone());
@@ -340,7 +341,8 @@ const checks = {
     const m = await mpv();
     await m.command('set_property', 'aid', 'no');
     await cmd({ type: 'seek', to: 60 });
-    await sleep(500);
+    // Right after a jump mpv doesn't say yet where it is.
+    await until(async () => (await m.get('time-pos')) > 60, 5000);
     /** How fast it plays: 1 is as it should. */
     const pace = async (what) => {
       const [at, dropped, t] = [await m.get('time-pos'), await m.get('frame-drop-count'), Date.now()];
@@ -724,10 +726,11 @@ const checks = {
     if (!counted) fs.copyFileSync(path.join(OUT, 'mpv.log'), path.join(OUT, 'mpv-lost-key.log'));
 
     await open('m-6');
+    await moving(); // without a graphics card these machines are busy with the first pictures for a while
     const t = Date.now();
     closeWindow(mpvWindows()[0]);
     const off = await until(() => !mpvWindows().length && Date.now() - t, 5000, 10);
-    ok('the window’s own close button closes the player at once', off && off < 400, `${off} ms`);
+    ok('the window’s own close button closes the player at once', off && off < 1000, `${off} ms`);
     ok('and mpv ends', await gone());
     ok('the app is in front again', await inFront(), front());
     ok('and says nothing about it', !(await message()), await message());
@@ -803,6 +806,116 @@ const checks = {
     await close();
     ok('the server heard of each', ['s-1-s1-e3', 's-1-s1-e4'].every((id) => told(new RegExp(`Start +item=${id}`)).length && told(new RegExp(`Stopped +item=${id}`)).length), told(/Start|Stopped/).slice(-8));
     await settings({ skip: {}, fullscreen: false });
+  },
+
+  async quality() {
+    /** Has the server make its smaller one first: these machines have enough to do with playing it. */
+    const ready = async (id, bitrate, height) => {
+      const t = Date.now();
+      const DeviceProfile = { CodecProfiles: [{ Type: 'Video', Conditions: [{ Condition: 'LessThanEqual', Property: 'Height', Value: String(height) }] }] };
+      const headers = { Authorization: `MediaBrowser Token="${await app.eval('window.marquee.session.get().then((s) => s.token)')}"` };
+      const asked = await fetch(`http://${SERVER}/Items/${id}/PlaybackInfo`, { method: 'POST', headers, body: JSON.stringify({ MaxStreamingBitrate: bitrate, DeviceProfile }) });
+      const made = (await asked.json()).MediaSources[0].TranscodingUrl;
+      ok(`the server makes a ${height}p one`, made && (await fetch(`http://${SERVER}${made}`)).ok, `${Date.now() - t} ms`);
+    };
+    /** Opens the sheet's page with the mouse, or finds it open. */
+    const list = async () => {
+      if (await controls.eval(`document.querySelector('.sheet-title')?.innerText === 'Quality'`)) return;
+      await wake();
+      await press('button[title="Audio & Video"]');
+      await controls.until(`!!document.querySelector('.sheet .seg.big')`, 2000);
+      await sleep(500);
+      await press('.sheet .seg.big button:last-of-type');
+      await sleep(500);
+      await press('.sheet .row-btn');
+      await controls.until(`document.querySelector('.sheet-title')?.innerText === 'Quality'`, 2000);
+      await sleep(500);
+    };
+    const option = (name) => controls.eval(`[...document.querySelectorAll('.sheet .opt')].findIndex((o) => o.querySelector('.opt-main').innerText === '${name}') + 1`);
+    const pick = async (name) => {
+      await list();
+      const n = await option(name);
+      const { x, y } = await controls.eval(`(() => { const r = document.querySelectorAll('.sheet .opt')[${n} - 1].getBoundingClientRect(); return { x: r.x + r.width / 2, y: r.y + r.height / 2 }; })()`);
+      const w = controlsWindow();
+      await mouse.click(w.x + x, w.y + y);
+    };
+    /** What plays now: its lines, and whether it's one that the server makes. */
+    const plays = async (m) => {
+      // While it opens there's no picture and no place yet.
+      const [height, path, at] = await Promise.all(['height', 'path', 'time-pos'].map((p) => m.get(p).catch(() => undefined)));
+      return { height, made: !!path?.includes('/hls/'), at };
+    };
+    // Another stream starts slowly on these machines: they have no graphics card.
+    const goes = () => until(() => moving(), 10_000);
+    /** Picks one and waits until it plays: from the same place, and playing on. */
+    const change = async (m, name, height, made, ms = 20_000) => {
+      const [from, t] = [(await state()).position, Date.now()];
+      await pick(name);
+      const now = await until(async () => ((p) => p.height === height && p.made === made && p.at > from && p)(await plays(m)), ms);
+      ok(`${name} comes, from the same place`, now && now.at < from + 6 && (await goes()), [from, now ?? (await plays(m)), `${Date.now() - t} ms`]);
+    };
+
+    await ready('m-1', 1_500_000, 480);
+    await open('m-1', { startTicks: 300_000_000 });
+    const m = await mpv();
+    ok('it plays as it is at first', (await state()).quality?.chosen === 'auto' && !(await plays(m)).made, [(await state()).quality, await plays(m)]);
+    await list();
+    await screen('quality');
+    await change(m, '480p', 480, true);
+    ok('the list says so', await controls.eval(`document.querySelector('.sheet .opt.on .opt-main')?.innerText === '480p'`));
+    await screen('quality-480p');
+    // What there is to choose from is still what the file has, and the lines come beside the video.
+    const has = (await state()).tracks;
+    ok('it keeps its sound and subtitles to choose from', has.filter((x) => x.type === 'audio').length > 1 && has.filter((x) => x.type === 'sub').length > 1, has.map((x) => `${x.type} ${x.selected ? 'on' : ''}`));
+    await cmd({ type: 'seek', to: 60 });
+    ok('a jump goes there', await until(async () => near(await m.get('time-pos'), 61, 1.5), 10_000), await m.get('time-pos'));
+    ok('its subtitles show', await until(async () => (await m.get('sub-text'))?.length > 0, 15_000), await m.get('sub-text').catch((e) => e.message));
+    await key('Escape');
+    await sleep(500);
+    await key('i');
+    const says = await controls.until(`document.querySelector('.ov-stats')?.innerText.replace(/\\s+/g, ' ')`, 3000);
+    ok('the statistics say what it is', /Converted by the server to 480p, at most 1.5 Mbps/.test(says), says);
+    await key('i');
+    await key('Space');
+    await when((s) => s.paused);
+    await pick('Original');
+    ok('Original comes back while it’s paused', await until(async () => ((p) => p.height === 720 && !p.made)(await plays(m)), 15_000), await plays(m));
+    ok('and stays paused', (await sleep(700), (await state()).paused && (await m.get('pause'))));
+    ok('the server can stop converting', await until(() => told(/converter freed/).length, 5000));
+    m.close();
+    await close();
+
+    await mock('convert=no');
+    await open('m-2');
+    const m2 = await mpv();
+    await cmd({ type: 'quality', quality: 4_000_000 });
+    ok('a server that can’t convert: it says so', await when((s) => /can’t convert/.test(s.notice?.text), 8000), (await state()).notice);
+    ok('and it plays on as it is', !(await plays(m2)).made && (await state()).quality.chosen === 'original' && (await moving()), await plays(m2));
+    m2.close();
+    await close();
+
+    // A line that's too slow for the film, which really takes 8 Mbit/s, and has room for the 4 of the smaller one: on a
+    // machine that has too much to do it carries a good deal less than it says.
+    await mock('file=m-4:big.mp4');
+    await ready('m-4', 4_000_000, 720);
+    await mock('file=m-4:big.mp4&line=6500');
+    const t = Date.now();
+    await open('m-4');
+    const m3 = await mpv();
+    ok('a slow line: the film plays as it is at first', !(await plays(m3)).made, await plays(m3));
+    const less = await when((s) => s.quality?.now && s.notice, 60_000);
+    ok('then it comes down by itself, and says so', less?.notice.text === 'Switching to 720p for your connection', [less?.notice, less?.quality.now, `${Date.now() - t} ms`]);
+    const now = await until(async () => ((p) => p.made && p.at > 0 && p)(await plays(m3)), 30_000);
+    ok('the smaller one plays', now?.height === 720 && (await goes()), now);
+    const from = (await state()).position;
+    await sleep(10_000);
+    const then = await state();
+    ok('and goes on, at that quality', then.position - from > 6 && then.quality.now?.height === 720, [from, then.position, then.quality.now]);
+    await wake();
+    await screen('quality-auto');
+    m3.close();
+    await close();
+    await mock();
   },
 
   async connection() {

@@ -25,10 +25,12 @@ import androidx.compose.ui.unit.dp
 import io.github.godyeh.marquee.BuildConfig
 import io.github.godyeh.marquee.R
 import io.github.godyeh.marquee.core.PublicUser
+import io.github.godyeh.marquee.core.Quality
 import io.github.godyeh.marquee.core.SegmentType
 import io.github.godyeh.marquee.core.SkipMode
 import io.github.godyeh.marquee.core.countLabel
 import io.github.godyeh.marquee.core.formatBytes
+import io.github.godyeh.marquee.core.name
 import io.github.godyeh.marquee.ui.LocalApp
 import io.github.godyeh.marquee.ui.LocalJf
 import io.github.godyeh.marquee.ui.LocalNav
@@ -63,7 +65,7 @@ fun SettingsScreen() {
         item("settings") {
             Column(Modifier.padding(horizontal = pad).widthIn(max = 720.dp).fillMaxWidth()) {
                 PageTitle("Settings", padded = false)
-                Column(verticalArrangement = Arrangement.spacedBy(MqSpace.sp8)) { Account(); Playback(); Skipping(); Downloads(); About() }
+                Column(verticalArrangement = Arrangement.spacedBy(MqSpace.sp8)) { Account(); Playback(); StreamingQuality(); Skipping(); Downloads(); About() }
             }
         }
     }
@@ -91,6 +93,18 @@ private fun Playback() {
     MqGroup("Playback", note = "Videos play in Marquee’s built-in player. When it can’t play a file as it is, your server converts it, which can take a moment to start.") {
         MqSwitchRow("Play the Next Episode", next, { next = it; prefs.autoplayNext = it }, sub = "When one ends, after a short countdown")
         MqSwitchRow("Keep the Sound Playing", background, { background = it; prefs.backgroundAudio = it }, sub = "When you leave Marquee during a video")
+    }
+}
+
+/** What videos start with (core/Quality.kt); in the player it's chosen for that time. */
+@Composable
+private fun StreamingQuality() {
+    val prefs = LocalApp.current.graph.prefs
+    MqGroup("Streaming Quality", note = "Auto plays the original, or something smaller when your connection can’t keep up. Your server converts it as you watch.") {
+        for ((label, metered) in listOf("On Wi-Fi" to false, "On Mobile Data" to true)) {
+            var chosen by remember { mutableStateOf(prefs.quality(metered)) }
+            PickerRow(label, Quality.all.map { it.name }, Quality.all.indexOf(chosen), { i -> Quality.all[i].let { chosen = it; prefs.setQuality(metered, it) } }, height = 56.dp)
+        }
     }
 }
 

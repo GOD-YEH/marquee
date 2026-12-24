@@ -46,27 +46,34 @@ import io.github.godyeh.marquee.core.DownloadEntry
 import io.github.godyeh.marquee.core.ITEM_FIELDS
 import io.github.godyeh.marquee.core.Item
 import io.github.godyeh.marquee.core.Jellyfin
+import io.github.godyeh.marquee.core.Limit
+import io.github.godyeh.marquee.core.Look
 import io.github.godyeh.marquee.core.MediaSource
 import io.github.godyeh.marquee.core.MediaStream
+import io.github.godyeh.marquee.core.NOT_CONVERTED
 import io.github.godyeh.marquee.core.PictureMode
 import io.github.godyeh.marquee.core.PlayMethod
 import io.github.godyeh.marquee.core.PlaybackEvent
+import io.github.godyeh.marquee.core.PlaybackInfoResponse
 import io.github.godyeh.marquee.core.PlaybackReport
+import io.github.godyeh.marquee.core.Quality
+import io.github.godyeh.marquee.core.QualityState
 import io.github.godyeh.marquee.core.ReportQueue
 import io.github.godyeh.marquee.core.Segment
 import io.github.godyeh.marquee.core.SegmentAction
 import io.github.godyeh.marquee.core.StreamPlan
 import io.github.godyeh.marquee.core.SubtitleStyle
 import io.github.godyeh.marquee.core.Thumbs
-import io.github.godyeh.marquee.core.givesStills
 import io.github.godyeh.marquee.core.TrackMemory
 import io.github.godyeh.marquee.core.carryOn
 import io.github.godyeh.marquee.core.channelsName
 import io.github.godyeh.marquee.core.chapterAt
 import io.github.godyeh.marquee.core.chapterStarts
 import io.github.godyeh.marquee.core.codecName
+import io.github.godyeh.marquee.core.comingDown
 import io.github.godyeh.marquee.core.english
 import io.github.godyeh.marquee.core.fromServer
+import io.github.godyeh.marquee.core.givesStills
 import io.github.godyeh.marquee.core.howItPlays
 import io.github.godyeh.marquee.core.isHdr
 import io.github.godyeh.marquee.core.languageName
@@ -291,6 +298,32 @@ class PlayerModel(app: Application) : AndroidViewModel(app) {
     /** "Cancel" on Up Next: this one plays to its end, and nothing follows. */
     private var stay = false
 
+    // ---- Quality (core/Quality.kt): the file as it is, or something smaller that the server makes of it
+
+    private val keeper = graph.quality.apply { picked = null }
+
+    /** For the sheet: what's chosen, and what there is to choose from. Null when there's nothing smaller. */
+    var quality by mutableStateOf<QualityState?>(null)
+        private set
+
+    /** What the server keeps to: the quality that was chosen, or what Auto has come down to. Null for the file as it is. */
+    private var limit: Limit? = null
+
+    /** Until when it stays as it is, because something smaller couldn't be had: [FOR_GOOD] while this video is on. */
+    private var wholeUntil = 0L
+
+    /** This phone has played the file as it is, so without a limit there's nothing to convert. */
+    private var asIs = false
+
+    /** How fast it comes from the server. */
+    private var arrivals: Arrivals? = null
+
+    /** When Marquee last looked whether the connection keeps up, where the video was, and whether it has waited for more of it since. */
+    private class Seen(val at: Long, val ms: Long, var waited: Boolean)
+
+    /** Null when it starts to look. */
+    private var looked: Seen? = null
+
     // ---- The sheet with subtitles, sound and picture
 
     /** The page of the sheet that's open; null while it's closed. */
@@ -302,7 +335,7 @@ class PlayerModel(app: Application) : AndroidViewModel(app) {
 
     fun openSheet(tab: SheetTab?) {
         sheet = tab
-        if (tab != null && tab != SheetTab.Subtitles) gearTab = tab
+        if (tab == SheetTab.Audio || tab == SheetTab.Video) gearTab = tab
         poke()
     }
 
@@ -310,10 +343,15 @@ class PlayerModel(app: Application) : AndroidViewModel(app) {
     private var extras: Job? = null
     private var reporter: Job? = null
 
-    /** The tracks that last played, to go back to when others won't. */
-    private data class Plays(val audio: Int?, val subtitle: Int, val convert: Convert)
+    /** What a stream was asked for with: the tracks, and the quality. */
+    private data class Plays(val audio: Int?, val subtitle: Int, val convert: Convert, val limit: Limit?, val picked: Quality?)
 
+    /** What has played, to go back to when something else won't. */
     private var plays: Plays? = null
+    private val wanted get() = Plays(audioIndex, subtitleIndex, convert, limit, keeper.picked)
+
+    /** The server has been asked for another stream. What plays meanwhile is the one before. */
+    private val asking get() = loader?.isActive == true
 
     /** Tracks that were chosen and couldn't be had: the keys that step through them go on from there. */
     private data class Tried(val audio: Int?, val subtitle: Int?)
@@ -329,6 +367,7 @@ class PlayerModel(app: Application) : AndroidViewModel(app) {
 
         override fun onPlaybackStateChanged(state: Int) {
             buffering = state == Player.STATE_BUFFERING
+            if (buffering) looked?.waited = true
             if (state == Player.STATE_READY) onReady()
             if (state == Player.STATE_ENDED) onEnded()
         }
@@ -385,15 +424,16 @@ class PlayerModel(app: Application) : AndroidViewModel(app) {
             if (loaded > bufferedMs) lost = false
             bufferedMs = loaded
             player.duration.let { d -> if (d != C.TIME_UNSET && d > 0) durationMs = d }
-            if (chosenAt > 0 && player.isPlaying && SystemClock.elapsedRealtime() - chosenAt > SETTLED_MS) {
+            if (chosenAt > 0 && !asking && player.isPlaying && SystemClock.elapsedRealtime() - chosenAt > SETTLED_MS) {
                 chosenAt = 0
-                plays = Plays(audioIndex, subtitleIndex, convert)
+                plays = wanted
             }
         }
         positionMs = if (durationMs > 0) at.coerceAtMost(durationMs) else at
         updatePrompt()
         watchPicture()
         watchConnection()
+        keepUp()
         if (stats != null) stats = statsLines()
     }
 
@@ -433,6 +473,9 @@ class PlayerModel(app: Application) : AndroidViewModel(app) {
         plan = null
         playSessionId = null
         convert = Convert.Needed
+        quality = null
+        limit = null
+        asIs = false
         plays = null
         tried = null
         moved = false
@@ -460,6 +503,7 @@ class PlayerModel(app: Application) : AndroidViewModel(app) {
         val told = if (started) report(PlaybackEvent.Stopped) else null
         started = false
         makeSource = null
+        arrivals = null
         player.stop()
         player.clearMediaItems()
         feed.clear()
@@ -513,6 +557,8 @@ class PlayerModel(app: Application) : AndroidViewModel(app) {
                 audioIndex = req.audioIndex ?: pickAudio(streams, memory) ?: first?.defaultAudioStreamIndex
                 subtitleIndex = req.subtitleIndex ?: pickSubtitle(streams, memory) ?: first?.defaultSubtitleStreamIndex ?: -1
                 rememberTracks(audio = req.rememberAudio, subtitle = req.rememberSubtitle)
+                wholeUntil = 0
+                limit = first?.let { s -> keeper.limitFor(place, s) }
 
                 findExtras(jf, it, online)
                 if (onPhone == null) return@launch stream(jf, it, req.mediaSourceId ?: first?.id)
@@ -579,14 +625,28 @@ class PlayerModel(app: Application) : AndroidViewModel(app) {
      */
     private suspend fun stream(jf: Jellyfin, it: Item, sourceId: String?) {
         while (true) {
-            val (audio, subtitle, how) = Triple(audioIndex, subtitleIndex, convert)
-            val info = jf.playbackInfo(it.id, playbackInfoRequest(jf.session.userId, graph.caps, sourceId, now() * 10_000, audio, subtitle, how))
+            val asked = wanted
+            val info = try {
+                jf.playbackInfo(it.id, playbackInfoRequest(jf.session.userId, graph.caps, sourceId, now() * 10_000, asked.audio, asked.subtitle, asked.convert, asked.limit))
+            } catch (e: ApiException) {
+                // One that fails at making something smaller may still have the file.
+                if (asked.limit == null || unreached(e)) throw e else PlaybackInfoResponse()
+            }
             // Chosen again while the server was thinking: that's another question.
-            if (audio != audioIndex || subtitle != subtitleIndex || how != convert) continue
+            if (asked != wanted) continue
+            val found = info.mediaSources.firstOrNull { s -> s.id == sourceId } ?: info.mediaSources.firstOrNull()
+            if (asked.limit != null && (info.errorCode != null || found?.transcodingUrl == null)) {
+                asItIs()
+                // Which is what's on already, unless it has only been asked for.
+                if (local == null && heldMs == null && plays?.copy(picked = keeper.picked) == wanted) {
+                    plays = wanted
+                    return
+                }
+                continue
+            }
             info.errorCode?.let { code -> throw IllegalStateException(refusal(code)) }
-            val src = info.mediaSources.firstOrNull { s -> s.id == sourceId } ?: info.mediaSources.firstOrNull()
-                ?: throw IllegalStateException("This title has no playable file.")
-            if (how != Convert.Needed && src.transcodingUrl == null) throw IllegalStateException("This phone can’t play this as it is, and the server didn’t offer to convert it.")
+            val src = found ?: throw IllegalStateException("This title has no playable file.")
+            if (asked.convert != Convert.Needed && src.transcodingUrl == null) throw IllegalStateException("This phone can’t play this as it is, and the server didn’t offer to convert it.")
 
             if (info.playSessionId != playSessionId) freeConverter()
             local = null
@@ -594,7 +654,9 @@ class PlayerModel(app: Application) : AndroidViewModel(app) {
             plan = streamPlan(jf, it.id, src, info.playSessionId)
             playSessionId = info.playSessionId
             thumbs = thumbsFor(it, src.id)
-            makeStills(src, src.id) { PartsFromServer(graph.ok, jf.streamUrl(it.id, src.id, null), jf.authorization) }
+            showQuality()
+            // While a smaller one plays, the connection has nothing left for the file itself.
+            if (asked.limit != null) noStills() else makeStills(src, src.id) { PartsFromServer(graph.ok, jf.streamUrl(it.id, src.id, null), jf.authorization) }
             val address = plan!!
             val media = MediaItem.Builder()
                 .setUri(address.url)
@@ -603,7 +665,8 @@ class PlayerModel(app: Application) : AndroidViewModel(app) {
                 .setSubtitleConfigurations(externalSubtitles(jf, src))
                 .apply { if (address.isHls) setMimeType(MimeTypes.APPLICATION_M3U8) }
                 .build()
-            play(media, OkHttpDataSource.Factory(graph.ok).setDefaultRequestProperties(mapOf("Authorization" to jf.authorization)), Patience { lost = true })
+            val came = Arrivals(inPieces = address.isHls).also { arrivals = it }
+            play(media, OkHttpDataSource.Factory(graph.ok).setDefaultRequestProperties(mapOf("Authorization" to jf.authorization)).setTransferListener(came), Patience { lost = true })
             return
         }
     }
@@ -629,6 +692,8 @@ class PlayerModel(app: Application) : AndroidViewModel(app) {
         thumbs = if (online) thumbsFor(it, src.id) else null
         makeStills(src, file.path) { PartsOnPhone(file) }
         local = e
+        arrivals = null
+        showQuality()
         val media = MediaItem.Builder()
             .setUri(file.toUri())
             .setMediaId(it.id)
@@ -671,6 +736,8 @@ class PlayerModel(app: Application) : AndroidViewModel(app) {
         val make = makeSource ?: return
         lost = false
         dryMs = 0
+        keeper.opened()
+        looked = null
         player.setMediaSource(make(engine), at)
         player.prepare()
         heldMs = null
@@ -678,7 +745,10 @@ class PlayerModel(app: Application) : AndroidViewModel(app) {
 
     private fun onReady() {
         loading = false
-        plays = Plays(audioIndex, subtitleIndex, convert)
+        if (!asking) {
+            plays = wanted
+            if (local == null && plan?.method != PlayMethod.Transcode) asIs = true
+        }
         calm()
         if (started) return
         started = true
@@ -791,14 +861,15 @@ class PlayerModel(app: Application) : AndroidViewModel(app) {
         if (local != null && alone) fail(why, lost = true) else anotherWay(decoding = true, why)
     }
 
-    /** The video didn't play this way ([why]): back to the tracks that did, or the server converts it, or it's over. */
+    /** The video didn't play this way ([why]): back to what did, or the server converts it, or it's over. */
     private fun anotherWay(decoding: Boolean, why: String) {
         val jf = jf
         val it = item ?: return
-        if (undoTracks()) {
+        val played = plays != null
+        if (undo()) {
             say("Couldn’t switch. $why")
             // The tracks of a converted stream are the server's work; any others are all in the file.
-            if (plan?.method != PlayMethod.Transcode && convert == Convert.Needed) return load(now())
+            if (plan?.method != PlayMethod.Transcode && convert == Convert.Needed && limit == null) return load(now())
         } else when {
             // A download that won't play may still come from the server, as it is or converted.
             local != null -> {
@@ -806,7 +877,9 @@ class PlayerModel(app: Application) : AndroidViewModel(app) {
                 saved = null
             }
             // The server forgot the stream it was converting (it restarted, say): it can make another.
-            plan?.method == PlayMethod.Transcode && !decoding && again() -> Unit
+            plan?.method == PlayMethod.Transcode && !decoding && (played || limit == null) && again() -> Unit
+            // It says it makes something smaller, and nothing comes of it.
+            limit != null -> asItIs()
             convert == Convert.All -> return fail(why)
             else -> convert = if (decoding || convert == Convert.Container) Convert.All else Convert.Container
         }
@@ -823,17 +896,22 @@ class PlayerModel(app: Application) : AndroidViewModel(app) {
         }
     }
 
-    /** Back to the tracks that played before the ones just chosen. False when it isn't about those. */
-    private fun undoTracks(): Boolean {
+    /** Back to the tracks and the quality that played before the ones just chosen. False when it isn't about those. */
+    private fun undo(): Boolean {
         val was = plays ?: return false
         val audio = was.audio != audioIndex
         val subtitle = was.subtitle != subtitleIndex
+        val sized = was.limit != limit
         plays = null
-        if (!audio && !subtitle) return false
-        tried = Tried(audioIndex.takeIf { audio }, subtitleIndex.takeIf { subtitle })
+        if (!audio && !subtitle && !sized) return false
+        if (audio || subtitle) tried = Tried(audioIndex.takeIf { audio }, subtitleIndex.takeIf { subtitle })
         audioIndex = was.audio
         subtitleIndex = was.subtitle
         convert = was.convert
+        limit = was.limit
+        keeper.picked = was.picked
+        if (sized) wholeUntil = FOR_GOOD
+        showQuality()
         rememberTracks(audio, subtitle)
         return true
     }
@@ -1102,7 +1180,7 @@ class PlayerModel(app: Application) : AndroidViewModel(app) {
         val src = source ?: return
         audioIndex = standIn(src.fileAudio, audioIndex) { soundGroup(src, it.index)?.isTrackSupported(0) == true } ?: NO_SOUND
         convert = Convert.Needed
-        plays = Plays(audioIndex, subtitleIndex, convert)
+        plays = wanted
         if (audioIndex == NO_SOUND) say("This phone can’t play this sound without the server")
         applyTracks()
     }
@@ -1172,14 +1250,87 @@ class PlayerModel(app: Application) : AndroidViewModel(app) {
             } catch (e: Exception) {
                 val why = e.message ?: "The server didn’t say why."
                 // The one before still plays; without one there's nothing to go back to.
-                if (undoTracks() && heldMs == null) {
+                if (undo() && heldMs == null) {
                     say("Couldn’t switch. $why")
-                    plays = Plays(audioIndex, subtitleIndex, convert)
+                    plays = wanted
                     applyTracks()
+                    // Something smaller may be had once the server is there again.
+                    if (unreached(e)) wholeUntil = SystemClock.elapsedRealtime() + AGAIN_MS
                 } else if (local != null && heldMs == null) makeDo()
                 else fail(why, lost = unreached(e))
             }
         }
+    }
+
+    // ---- Another quality
+
+    /** Which connection it comes over: Wi-Fi and mobile data aren't equally fast. */
+    private val place get() = jf?.session?.server.orEmpty() + if (graph.connection.metered) " mobile" else " wifi"
+
+    private fun showQuality() {
+        quality = source?.takeIf { local == null }?.let { keeper.state(it, limit) }
+        if (quality == null && sheet == SheetTab.Quality) sheet = SheetTab.Video
+    }
+
+    /** Picked in the player: for this one and the episodes after it, until the player is closed. */
+    fun setQuality(q: Quality) {
+        if (quality?.chosen == q) return
+        keeper.picked = q
+        wholeUntil = 0
+        limitTo(source?.let { keeper.limitFor(place, it) })
+    }
+
+    /** At another quality, from where it is. What plays now plays on until the server has answered. */
+    private fun limitTo(to: Limit?) {
+        val same = to == limit
+        limit = to
+        showQuality()
+        when {
+            error != null -> retry()
+            // Still opening: it opens with that.
+            same || plan == null -> Unit
+            else -> restream(if (asIs && convert == Convert.All) Convert.Needed else convert)
+        }
+    }
+
+    /** The server makes nothing smaller of this video. */
+    private fun asItIs() {
+        limit = null
+        wholeUntil = FOR_GOOD
+        showQuality()
+        // Auto says nothing of what it tries before there's a picture.
+        if (pictured || keeper.chosen != Quality.Auto) say(NOT_CONVERTED)
+    }
+
+    /** Once a second: whether the connection keeps up with the video, and what then, when that's left to Marquee. */
+    private fun keepUp() {
+        val now = SystemClock.elapsedRealtime()
+        val before = looked
+        if (before != null && now - before.at < 1_000) return
+        val src = source
+        val came = arrivals
+        if (src == null || came == null || loading || heldMs != null || asking || reconnecting || lost) {
+            keeper.moved()
+            looked = null
+            return
+        }
+        val at = player.currentPosition
+        looked = Seen(now, at, waited = buffering)
+        val passed = (now - (before?.at ?: now)) / 1000.0
+        val bits = came.perSecond(passed)
+        if (limit != null) came.news()?.let(keeper::brings)
+        showQuality()
+        if (now < wholeUntil) return
+        // Mobile data has a choice of its own, and it counts as soon as the phone is on that; a larger one only where
+        // it has to load anyway (seekTo).
+        val most = if (keeper.picked == null && keeper.chosen is Quality.Most) keeper.limitFor(place, src) else null
+        val to = when {
+            most != null && most.bitrate < (limit?.bitrate ?: Long.MAX_VALUE) -> most
+            before == null || paused -> null
+            else -> keeper.second(place, src, limit, Look(passed, (at - before.ms) / 1000.0, speed, (player.bufferedPosition - at) / 1000.0, before.waited, bits))
+        } ?: return
+        say(comingDown(to))
+        limitTo(to)
     }
 
     fun cycleAudio() {
@@ -1283,7 +1434,13 @@ class PlayerModel(app: Application) : AndroidViewModel(app) {
             heldMs = to
             moved = true
         } else {
+            // Where it has to load anyway it comes as good as it can be had by now.
+            val better = if (to in player.currentPosition..player.bufferedPosition) null else limit?.let { l -> source?.let { keeper.better(place, it, l) } }
+            // What it waits for there says nothing about the connection yet.
+            keeper.moved()
+            looked = null
             player.seekTo(to)
+            if (better != null) limitTo(better.limit)
         }
         positionMs = to
         updatePrompt()
@@ -1392,7 +1549,7 @@ class PlayerModel(app: Application) : AndroidViewModel(app) {
         val counters = p.videoDecoderCounters?.also { it.ensureUpdated() }
         fun line(name: String, vararg parts: String?) = parts.filter { !it.isNullOrEmpty() }.joinToString(" · ").ifEmpty { null }?.let { "$name: $it" }
         return listOfNotNull(
-            "Playback: " + howItPlays(src, plan, local != null, convert, burnedIn(src?.subtitleStreams?.firstOrNull { it.index == subtitleIndex })),
+            "Playback: " + howItPlays(src, plan, local != null, convert, burnedIn(src?.subtitleStreams?.firstOrNull { it.index == subtitleIndex }), limit),
             line(
                 "Picture", videoSize.takeIf { it.width > 0 }?.let { "${it.width}×${it.height}" },
                 picture?.codec?.let { "source ${codecName(it)} ${picture.width ?: ""}×${picture.height ?: ""}" },
@@ -1480,6 +1637,7 @@ class PlayerModel(app: Application) : AndroidViewModel(app) {
 
         /** The same thing is tried again at most this often. */
         const val AGAIN_MS = 30_000L
+        const val FOR_GOOD = Long.MAX_VALUE
     }
 }
 

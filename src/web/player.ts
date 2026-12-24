@@ -30,14 +30,17 @@
 import { authHeader } from '../api/jellyfin';
 import { answers, fetchJson, isUnreachable, unreachable } from '../../electron/http';
 import { PLAYER_DEFAULTS, REMEMBERED_PROPS } from '../../electron/types';
-import type { LocalMedia, OverlayCommand, OverlayState, PictureMode, PictureModeState, PlayRequest, PlayerEvent, PlayerProp, PlayerProps, Session, TrackInfo, UpscalingState } from '../../electron/types';
+import type { LocalMedia, OverlayCommand, OverlayState, PictureMode, PictureModeState, PlayRequest, PlayerEvent, PlayerProp, PlayerProps, Session, UpscalingState } from '../../electron/types';
 // HDR video: a canvas can only show it in standard range, so it isn't upscaled or given a picture mode.
-import { codecName, fileLine, pictureModeLine, soundLine, streamTrack, trackNotice } from '../../electron/names';
+import { codecName, fileLine, pictureModeLine, soundLine, trackNotice } from '../../electron/names';
 import {
-  blankState as sharedBlankState, carryOn, chapterAt, chapterFrom, chaptersOf, fileForStills, followsOn, isHdr, previewOf, QUIET_MS, RECONNECTING, REPORT_MS, ReportQueue,
-  RETRY_MS, shapeOf, STALL_MS, Superseded, TICKS, titles, trickplayFor,
+  blankState as sharedBlankState, carryOn, chapterAt, chapterFrom, chaptersOf, fileForStills, followsOn, isHdr, noteOf, previewOf, QUIET_MS, RECONNECTING, REPORT_MS,
+  ReportQueue, RETRY_MS, shapeOf, STALL_MS, Superseded, TICKS, titles, trickplayFor,
 } from '../../electron/playerInfo';
-import { audioChoice, pickAudio, pickSub, placeInFile, standIn, subChoice, trackAfter, type AudioChoice, type SubChoice, type TrackMemory } from '../../electron/tracks';
+import {
+  audioChoice, isImageSub, pickAudio, pickSub, placeInFile, sourceTracks, standIn, subChoice, trackAfter, type AudioChoice, type SubChoice, type TrackMemory,
+} from '../../electron/tracks';
+import { bitrateOf, comingDown, convertedTo, NOT_CONVERTED, QualityKeeper, within, type Limit, type Quality } from '../../electron/quality';
 import { parseAssText, parseVtt, type Cue } from './vtt';
 import { segmentAt, segmentKey, segmentsFrom, skipLabel, skippedLabel, type Segment, type SkipPrefs } from '../../electron/segments';
 import { Upscaler, type UpscaleStatus, type UpscaleView } from './upscaler';
@@ -61,10 +64,6 @@ export interface AssTrack {
   content: string;
   fonts: string[];
 }
-
-/** Subtitle formats that are pictures, not text: the server has to burn them into the video for a browser. */
-const IMAGE_SUBS = new Set(['pgs', 'pgssub', 'hdmv_pgs_subtitle', 'dvdsub', 'dvd_subtitle', 'dvbsub', 'dvb_subtitle', 'vobsub', 'xsub']);
-const isImageSub = (codec?: string) => IMAGE_SUBS.has((codec || '').toLowerCase());
 
 /** How long a downloaded title waits for the server's fresh details before playing with the saved ones. */
 const LOCAL_DETAILS_MS = 4_000;
@@ -104,14 +103,20 @@ interface Current {
   at: number;
   /** Direct play failed once already; the server converts from now on. */
   forceTranscode: boolean;
-  /** The tracks that have played, and whether converted: gone back to when newly chosen ones can't be. */
-  plays?: { audio?: number; sub?: number; converted: boolean };
+  /** What the server keeps to for it: the quality that was chosen, or what Auto has come down to. Undefined for the file as it is. */
+  limit?: Limit;
+  /** The server can't make this one smaller. */
+  whole?: boolean;
+  /** The tracks and the quality that have played, and whether converted: gone back to when newly chosen ones can't be. */
+  plays?: { audio?: number; sub?: number; converted: boolean; limit?: Limit; picked?: Quality };
   /** Tracks that were chosen and couldn't be had: the keys that step through them go on from there. */
   tried?: { audio?: number; sub?: number };
   /** The file has played here as it is: other tracks don't have to be converted because the last ones were. */
   playsAsIs?: boolean;
   /** The file's sound tracks can't be told apart here, so the server has to send a chosen one. */
   mixedUp?: boolean;
+  /** How fast the pieces of a converted stream come, in bits a second. */
+  pieces?: number;
   /** Whether the playing stream has a subtitle burned into the picture. */
   burnedIn: boolean;
   /** The downloaded copy on this computer (Mac app), played instead of the server's. */
@@ -144,6 +149,8 @@ export interface EngineOptions {
   saveUpscaling?: (on: boolean) => void;
   /** Picture mode (Standard unless changed), and saving the choice. */
   pictureMode?: () => PictureMode;
+  /** What videos start with (electron/quality.ts). */
+  quality?: () => Quality;
   savePictureMode?: (mode: PictureMode) => void;
   /** What to do in intros, credits and the rest (Settings > Skipping). */
   skipPrefs?: () => SkipPrefs;
@@ -208,6 +215,10 @@ export class WebPlayer {
   private retryAt = 0;
   private retryAfresh = false;
   private stallTimer?: number;
+  private quality = new QualityKeeper(() => this.opts.quality?.());
+  /** For Auto: how much was played and loaded a second ago. */
+  private keepTimer?: number;
+  private before?: { now: number; played: number; loaded: number; waited: boolean };
   /** When the browser last had to start decoding afresh (HLS), so it isn't tried over and over. */
   private decodedAfresh = -Infinity;
   private wake?: WakeLockSentinel;
@@ -380,8 +391,9 @@ export class WebPlayer {
     // The last picture stays under the new artwork as it fades in; with none, it goes.
     if (!p?.backdrop) this.showPicture();
     const vol = this.opts.volume();
-    // The speed someone picked stays for the episodes that follow, until they close the player.
+    // The speed and the quality someone picked stay for the episodes that follow, until they close the player.
     const speed = this.active ? this.state.props.speed : PLAYER_DEFAULTS.speed;
+    if (!this.active) this.quality.picked = undefined;
     this.state = {
       ...blankState(),
       volume: vol.volume,
@@ -431,6 +443,7 @@ export class WebPlayer {
       burnedIn: false,
       local,
     };
+    c.limit = this.quality.limitFor(c.req.session.server, c.source);
     this.cur = c;
     // The window takes the picture's shape while it opens, not once it plays with the controls already up.
     const shape = shapeOf(guess);
@@ -457,6 +470,8 @@ export class WebPlayer {
     this.progressTimer = window.setInterval(() => {
       if (this.cur?.started) this.report('/Sessions/Playing/Progress', this.progressBody({ EventName: 'TimeUpdate' }));
     }, 10_000);
+    window.clearInterval(this.keepTimer);
+    this.keepTimer = window.setInterval(() => this.keepUp(), 1000);
     this.setMediaSession(c);
     this.emit({ type: 'started', itemId: item.Id, title });
   }
@@ -484,7 +499,7 @@ export class WebPlayer {
     c.burnedIn = false;
     c.playingLocal = true;
     this.canvasBlocked = isHdr(c.source) ? 'hdr' : undefined;
-    this.pushState({ upscaling: this.upscalingState(), pictureMode: this.pictureModeState(), loading: true, tracks: tracksOf(c), trickplay: undefined, file: fileForStills(c.source, local.url) });
+    this.pushState({ upscaling: this.upscalingState(), pictureMode: this.pictureModeState(), ...this.atQuality(c), loading: true, tracks: tracksOf(c), trickplay: undefined });
 
     const video = await this.videoReady();
     if (seq !== this.loadSeq) return;
@@ -538,8 +553,10 @@ export class WebPlayer {
       }
       if (seq !== this.loadSeq) return;
     }
-    c.plays = { audio: c.audioIndex, sub: c.subtitleIndex, converted: c.forceTranscode };
+    c.plays = this.playsNow(c);
     if (c.method === 'DirectPlay') c.playsAsIs = true;
+    this.quality.opened();
+    this.moved();
     this.pushState({ loading: false, buffering: false, status: undefined, tracks: tracksOf(c), duration: this.duration(video) });
     this.keepAwake();
     this.syncUpscaler();
@@ -629,13 +646,13 @@ export class WebPlayer {
         StartTimeTicks: 0,
         IsPlayback: true,
         AutoOpenLiveStream: true,
-        EnableDirectPlay: !c.forceTranscode && !otherAudio,
+        EnableDirectPlay: !c.forceTranscode && !otherAudio && !c.limit,
         EnableDirectStream: !c.forceTranscode,
         EnableTranscoding: true,
         AllowVideoStreamCopy: !c.forceTranscode,
         AllowAudioStreamCopy: !c.forceTranscode,
-        MaxStreamingBitrate: MAX_BITRATE,
-        DeviceProfile: browserProfile(),
+        MaxStreamingBitrate: c.limit?.bitrate ?? MAX_BITRATE,
+        DeviceProfile: within(browserProfile(), c.limit),
       }),
     });
   }
@@ -645,6 +662,8 @@ export class WebPlayer {
     const sources: any[] = info?.MediaSources || [];
     const source = sources.find((m) => m.Id === (c.req.mediaSourceId ?? c.source?.Id)) || sources[0];
     if (!source) throw new Error('This video has nothing this browser can play.');
+    // It doesn't convert, or not for this account.
+    if (c.limit && !source.TranscodingUrl) return this.loadWhole(c, at);
     c.source = { ...c.source, ...source, MediaStreams: source.MediaStreams || c.source?.MediaStreams };
     c.playSessionId = info?.PlaySessionId;
     const sub = (c.source.MediaStreams || []).find((x: any) => x.Type === 'Subtitle' && x.Index === c.subtitleIndex);
@@ -677,13 +696,13 @@ export class WebPlayer {
     this.pushState({
       upscaling: this.upscalingState(),
       pictureMode: this.pictureModeState(),
+      ...this.atQuality(c),
       loading: true,
       tracks: tracksOf(c),
       trickplay: tp && {
         ...tp.view,
         url: this.signed(`${s.server}/Videos/${c.item.Id}/Trickplay/${tp.width}/{sheet}.jpg?mediaSourceId=${encodeURIComponent(tp.sourceId)}`, s.token),
       },
-      file: fileForStills(c.source, c.local?.url || this.signed(`${s.server}/Videos/${c.item.Id}/stream?static=true&mediaSourceId=${encodeURIComponent(c.source.Id)}`, s.token)),
     });
 
     const video = await this.videoReady();
@@ -745,6 +764,7 @@ export class WebPlayer {
             void this.reload(this.state.position);
           } else this.fail(error.message);
         });
+        h.on(Hls.Events.FRAG_LOADED, (_e, { frag }) => this.hls === h && this.pieceCame(c, frag.stats));
         this.hls = h;
         h.loadSource(url);
         h.attachMedia(video);
@@ -763,6 +783,8 @@ export class WebPlayer {
       if (!hls && lacksPicture(c, video)) throw new Error(`This ${this.where()} can’t show this video’s format.`);
     } catch (e) {
       if (seq !== this.loadSeq) return;
+      // Nothing has played yet, and it's only the smaller one that can't be had.
+      if (c.limit && !c.plays && !isUnreachable(e)) return this.loadWhole(c, c.at);
       // The browser couldn't open what was sent as it is: have the server convert it (Jellyfin's own web app does the same).
       if (!c.forceTranscode && !isUnreachable(e)) {
         c.forceTranscode = true;
@@ -772,6 +794,15 @@ export class WebPlayer {
     }
     if (seq !== this.loadSeq) return;
     return this.begin(c, video, at, seq);
+  }
+
+  /** The server can't make a smaller one of it: the file as it is, then. */
+  private loadWhole(c: Current, at: number): Promise<void> {
+    c.limit = undefined;
+    c.whole = true;
+    // Auto says nothing of what it tries at the start, but it has said that it's switching when something played before.
+    if (this.quality.chosen !== 'auto' || c.plays) this.notice(NOT_CONVERTED);
+    return this.load(c, at);
   }
 
   /** What's playing the video, for messages. */
@@ -916,6 +947,8 @@ export class WebPlayer {
         if (!mine()) return;
         // The browser's own controls (picture in picture, an iPhone's full screen) can move it too.
         if (ev === 'seeking' && !this.state.loading) this.state.position = v.currentTime;
+        if (ev === 'seeking') this.moved();
+        else if (this.before) this.before.waited = true;
         this.pushState({ buffering: true, status: this.retries ? RECONNECTING : undefined });
         this.watchStall();
       });
@@ -1016,6 +1049,66 @@ export class WebPlayer {
     });
   }
 
+  // ---------- Quality (electron/quality.ts) ----------
+
+  /** For the controls: the quality, and the file to make the timeline's pictures of. While a smaller one plays the connection has nothing left for those. */
+  private atQuality(c: Current): Pick<OverlayState, 'quality' | 'file'> {
+    const { server, token } = c.req.session;
+    const file = c.local?.url || (c.limit ? undefined : this.signed(`${server}/Videos/${c.item.Id}/stream?static=true&mediaSourceId=${encodeURIComponent(c.source?.Id)}`, token));
+    return { quality: c.playingLocal ? undefined : this.quality.state(c.source, c.limit), file: file && fileForStills(c.source, file) };
+  }
+
+  private setQuality(q: Quality) {
+    const c = this.cur;
+    if (!c || this.state.quality?.chosen === q) return;
+    this.quality.picked = q;
+    c.whole = false;
+    this.setLimit(c, this.quality.limitFor(c.req.session.server, c.source));
+  }
+
+  /** At another quality, from where it is now. */
+  private setLimit(c: Current, limit: Limit | undefined, at = this.now()) {
+    const same = c.limit === limit;
+    c.limit = limit;
+    this.pushState(this.atQuality(c));
+    if (same) return undefined;
+    if (c.playsAsIs) c.forceTranscode = false;
+    return this.reload(at);
+  }
+
+  /** The video is in another place now, or another stream: what it waits for there says nothing about the connection yet. */
+  private moved() {
+    this.quality.moved();
+    this.before = undefined;
+  }
+
+  /** A piece of a converted video is here. Its speed counts from its first byte: before that the server was making it. */
+  private pieceCame(c: Current, { loaded, loading }: { loaded: number; loading: { first: number; end: number } }) {
+    const speed = (loaded * 8000) / Math.max(1, loading.end - loading.first);
+    const was = c.pieces;
+    c.pieces = was ? was + (speed - was) * 0.3 : speed;
+    if (c.limit) this.quality.brings(c.pieces);
+  }
+
+  /** Once a second: whether the connection keeps up with the video, and what then, when that's left to Marquee. */
+  private keepUp() {
+    const [c, v] = [this.cur, this.video];
+    if (!c?.started || !v || this.opening() || this.retryTimer || c.playingLocal) return this.moved();
+    if (c.whole) return;
+    const [at, before] = [{ now: performance.now(), played: v.currentTime, loaded: bufferedEnd(v) ?? v.currentTime, waited: this.state.buffering }, this.before];
+    this.before = at;
+    if (!before || this.state.paused) return;
+    // A page in the background is asked less often than once a second.
+    const passed = (at.now - before.now) / 1000;
+    const came = this.hls ? (c.pieces ?? 0) : (Math.max(0, at.loaded - before.loaded) * (bitrateOf(c.source) ?? 0)) / passed;
+    const look = { passed, played: at.played - before.played, rate: v.playbackRate, ahead: at.loaded - at.played, waited: before.waited, came };
+    const limit = this.quality.second(c.req.session.server, c.source, c.limit, look);
+    if (!limit) return;
+    this.notice(comingDown(limit));
+    // It couldn't be had: this one stays as it is.
+    void this.setLimit(c, limit)?.then(() => c.limit !== limit && (c.whole = true));
+  }
+
   /** The stream is still being opened, or waiting to be tried again: Play, Pause and seeking set how it starts. */
   private opening() {
     return this.state.loading || (!!this.retryTimer && this.retryAfresh);
@@ -1025,7 +1118,7 @@ export class WebPlayer {
 
   /** A short note over the video, shown once. */
   private notice(text: string) {
-    this.pushState({ notice: { text, id: Date.now() } });
+    this.pushState({ notice: noteOf(text) });
   }
 
   /**
@@ -1118,25 +1211,31 @@ export class WebPlayer {
       // A download goes on without the server; it's only the change that can't be made.
       if (isUnreachable(e) && !c.playingLocal) return this.reconnect(c.at, true);
       const why = e?.message || String(e);
-      if (!this.undoTracks(c)) return this.fail(why);
+      if (!this.undo(c)) return this.fail(why);
       this.notice(`Couldn’t switch. ${why}`);
       // Still playing: nothing was taken away yet.
-      if (c.playingLocal && !this.state.loading) return void (c.plays = { audio: c.audioIndex, sub: c.subtitleIndex, converted: c.forceTranscode });
+      if (c.playingLocal && !this.state.loading) return void (c.plays = this.playsNow(c));
       return this.reload(c.at);
     }
   }
 
-  /** Back to the tracks that played before the ones just chosen. False when it isn't about those. */
-  private undoTracks(c: Current): boolean {
+  private playsNow(c: Current): Current['plays'] {
+    return { audio: c.audioIndex, sub: c.subtitleIndex, converted: c.forceTranscode, limit: c.limit, picked: this.quality.picked };
+  }
+
+  /** Back to the tracks and the quality that played before the ones just chosen. False when it isn't about those. */
+  private undo(c: Current): boolean {
     const was = c.plays;
     c.plays = undefined;
     const [audio, sub] = [was?.audio !== c.audioIndex, (was?.sub ?? -1) !== (c.subtitleIndex ?? -1)];
-    if (!was || !(audio || sub)) return false;
+    if (!was || !(audio || sub || was.limit !== c.limit)) return false;
     c.tried = { audio: audio ? c.audioIndex : undefined, sub: sub ? c.subtitleIndex : undefined };
     c.audioIndex = was.audio;
     c.subtitleIndex = was.sub;
     c.forceTranscode = was.converted;
-    this.pushState({ tracks: tracksOf(c) });
+    c.limit = was.limit;
+    this.quality.picked = was.picked;
+    this.pushState({ tracks: tracksOf(c), ...this.atQuality(c) });
     this.rememberTracks(c, { audio, sub });
     return true;
   }
@@ -1192,6 +1291,7 @@ export class WebPlayer {
     this.cur = undefined;
     this.setSubtitles([]);
     window.clearInterval(this.statsTimer);
+    window.clearInterval(this.keepTimer);
     this.statsTimer = undefined;
     if (this.video) this.teardownStream(this.video);
     if (document.fullscreenElement) document.exitFullscreen().catch(() => undefined);
@@ -1312,6 +1412,9 @@ export class WebPlayer {
       case 'stats':
         this.toggleStats();
         break;
+      case 'quality':
+        this.setQuality(c.quality);
+        break;
       case 'upscaling':
       case 'picture-mode':
         if (c.type === 'upscaling') this.opts.saveUpscaling?.(c.on);
@@ -1338,8 +1441,12 @@ export class WebPlayer {
   private seek(to: number) {
     const v = this.running();
     const t = clamp(to, 0, (v ? this.duration(v) : this.state.duration) || Infinity);
-    if (v) v.currentTime = t;
-    else if (this.cur) this.cur.at = this.retryAt = t;
+    const c = this.cur;
+    // Where it has to be loaded from anyway, it comes at a better quality, if the connection has become fast enough.
+    const better = v && c?.limit && !isLoaded(v, t) && this.quality.better(c.req.session.server, c.source, c.limit);
+    if (better) void this.setLimit(c, better.limit, t);
+    else if (v) v.currentTime = t;
+    else if (c) c.at = this.retryAt = t;
     this.pushState({ position: t });
   }
 
@@ -1480,7 +1587,7 @@ export class WebPlayer {
     this.trackChanged(c, 'audio');
     // Another track of the file that's playing: at once, with nothing to open again.
     if (c.method === 'DirectPlay' && !this.opening() && this.video && !this.needsServer(c) && this.takeSound(c, this.video)) {
-      c.plays = { audio: id, sub: c.subtitleIndex, converted: false };
+      c.plays = this.playsNow(c);
       return;
     }
     void this.reload(this.now());
@@ -1499,8 +1606,10 @@ export class WebPlayer {
     if (wasBurnedIn || (sub && isImageSub(sub.Codec))) {
       if (c.playsAsIs) c.forceTranscode = false;
       this.setSubtitles([]);
-      void this.reload(this.now());
-    } else void this.loadSubtitles(c);
+      return void this.reload(this.now());
+    }
+    if (c.plays) c.plays.sub = id;
+    void this.loadSubtitles(c);
   }
 
   /** Report a track change, and keep it as the show's choice (a change during playback is the user's pick). */
@@ -1642,6 +1751,7 @@ export class WebPlayer {
 
   private howLine(c: Current): string {
     if (c.method === 'DirectPlay') return c.playingLocal ? 'The downloaded file' : 'Direct (the original file)';
+    if (c.limit) return convertedTo(c.limit);
     // The server says in the stream's address what this player couldn't take as it is.
     const why = new URLSearchParams(String(c.source?.TranscodingUrl || '').split('?')[1]).get('TranscodeReasons') || '';
     const reasons = why.split(',').filter(Boolean);
@@ -1714,13 +1824,15 @@ export class WebPlayer {
 
 const clamp = (n: number, lo: number, hi: number) => Math.min(hi, Math.max(lo, n));
 
+/** Whether the picture at `t` is here already. */
+const isLoaded = (v: HTMLVideoElement, t: number) => Array.from({ length: v.buffered.length }, (_, i) => i).some((i) => v.buffered.start(i) <= t && t < v.buffered.end(i));
+
 function bufferedEnd(v: HTMLVideoElement) {
   const t = v.currentTime;
   for (let i = 0; i < v.buffered.length; i++) if (v.buffered.start(i) <= t + 0.5 && v.buffered.end(i) >= t) return v.buffered.end(i);
   return undefined;
 }
 
-/** Why the <video> failed, in words. `where`: "browser" or "player". */
 /** The sound tracks inside the file, in its order. */
 const soundsIn = (source: any): any[] => (source?.MediaStreams || []).filter((x: any) => x.Type === 'Audio' && !x.IsExternal);
 /** The chosen one, when it's inside the file. */
@@ -1730,6 +1842,7 @@ const hears = (x: any) => !x?.Codec || browserProfile().DirectPlayProfiles.some(
 /** The file opened, but its picture isn't one this player can show: it would play as sound over black. */
 const lacksPicture = (c: Current, v: HTMLVideoElement) => !v.videoWidth && (c.source?.MediaStreams || []).some((x: any) => x.Type === 'Video');
 
+/** Why the <video> failed, in words. `where`: "browser" or "player". */
 function mediaError(v: HTMLVideoElement, where: string) {
   const code = v.error?.code;
   if (code === MediaError.MEDIA_ERR_NETWORK) return unreachable('The connection to the server was lost.');
@@ -1777,27 +1890,8 @@ function withTimeout<T>(p: Promise<T>, ms: number, message: string) {
   });
 }
 
-/** Audio and subtitle tracks for the settings sheet, from Jellyfin's stream list. `id` is the Jellyfin stream index. */
-function tracksOf(c: Current): TrackInfo[] {
-  const streams: any[] = c.source?.MediaStreams || [];
-  const out: TrackInfo[] = [];
-  for (const x of streams) {
-    if (x.Type !== 'Audio' && x.Type !== 'Subtitle') continue;
-    const audio = x.Type === 'Audio';
-    out.push({
-      id: x.Index,
-      type: audio ? 'audio' : 'sub',
-      ...streamTrack(x),
-      selected: audio ? x.Index === c.audioIndex : x.Index === c.subtitleIndex,
-    });
-  }
-  // With no audio choice made yet, the first track is what plays.
-  if (c.audioIndex == null) {
-    const first = out.find((t) => t.type === 'audio');
-    if (first) first.selected = true;
-  }
-  return out;
-}
+/** Audio and subtitle tracks for the settings sheet. */
+const tracksOf = (c: Current) => sourceTracks(c.source, c.audioIndex, c.subtitleIndex);
 
 /** What the server is told this player can take (Jellyfin's DeviceProfile). */
 interface Profile {

@@ -163,14 +163,7 @@ fun mediaBadges(src: MediaSource?): List<String> {
     if (src == null || src.mediaStreams.isEmpty()) return emptyList()
     val out = mutableListOf<String>()
     val v = src.videoStream
-    v?.width?.let { w ->
-        out += when {
-            w >= 3800 -> "4K"
-            w >= 1900 -> "1080p"
-            w >= 1260 -> "720p"
-            else -> "SD"
-        }
-    }
+    sizeName(v?.width).ifEmpty { null }?.let { out += it }
     val range = (v?.videoRangeType ?: v?.videoRange ?: "").uppercase()
     when {
         range.contains("DOVI") -> out += "Dolby Vision"

@@ -94,6 +94,10 @@ export function chaptersOf(item: any): Pick<OverlayState, 'chapters' | 'chapterN
   return { chapters: list.map((c) => (c.StartPositionTicks || 0) / TICKS), chapterNames: list.map((c) => String(c.Name || '')) };
 }
 
+let notes = 0;
+/** A short note over the video (OverlayState.notice). Each is one of its own, two in the same moment too. */
+export const noteOf = (text: string) => ({ text, id: ++notes });
+
 /** The controls' state before a video has loaded. `extra` is what one player adds or changes. */
 export function blankState(extra: Partial<OverlayState> = {}): OverlayState {
   return {

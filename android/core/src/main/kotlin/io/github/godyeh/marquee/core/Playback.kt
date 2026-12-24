@@ -1,6 +1,7 @@
 package io.github.godyeh.marquee.core
 
 import kotlinx.serialization.Serializable
+import kotlinx.serialization.json.JsonArrayBuilder
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.addJsonObject
 import kotlinx.serialization.json.buildJsonObject
@@ -69,11 +70,12 @@ fun videoRanges(caps: DeviceCaps): Map<String, List<String>> {
 /**
  * The Jellyfin DeviceProfile for ExoPlayer: direct play what the phone decodes, otherwise ask the
  * server for HLS (H.264 + AAC), which every Android device plays. STANDARDS §11 (Android).
+ * Nothing the server sends is above [limit].
  */
-fun deviceProfile(caps: DeviceCaps): JsonObject = buildJsonObject {
+fun deviceProfile(caps: DeviceCaps, limit: Limit? = null): JsonObject = buildJsonObject {
     put("Name", "Marquee (Android)")
-    put("MaxStreamingBitrate", caps.maxBitrate)
-    put("MaxStaticBitrate", caps.maxBitrate)
+    put("MaxStreamingBitrate", limit?.bitrate ?: caps.maxBitrate)
+    put("MaxStaticBitrate", limit?.bitrate ?: caps.maxBitrate)
     val video = caps.videoCodecs.joinToString(",")
     val audio = caps.audioCodecs.joinToString(",")
     putJsonArray("DirectPlayProfiles") {
@@ -93,23 +95,29 @@ fun deviceProfile(caps: DeviceCaps): JsonObject = buildJsonObject {
     }
     putJsonArray("ContainerProfiles") {}
     putJsonArray("CodecProfiles") {
+        fun JsonArrayBuilder.cond(c: String, prop: String, value: String) = addJsonObject {
+            put("Condition", c); put("Property", prop); put("Value", value); put("IsRequired", false)
+        }
+        fun JsonArrayBuilder.atMost(width: Int, height: Int) {
+            cond("LessThanEqual", "Width", width.toString())
+            cond("LessThanEqual", "Height", height.toString())
+        }
         val ranges = videoRanges(caps)
         for (codec in caps.videoCodecs + "h264") {
             addJsonObject {
                 put("Type", "Video"); put("Codec", codec)
                 putJsonArray("Conditions") {
-                    fun cond(c: String, prop: String, value: String) = addJsonObject {
-                        put("Condition", c); put("Property", prop); put("Value", value); put("IsRequired", false)
-                    }
                     ranges[codec]?.let { cond("EqualsAny", "VideoRangeType", it.joinToString("|")) }
                     for (profile in caps.refuses[codec].orEmpty()) cond("NotEquals", "VideoProfile", profile)
-                    caps.maxSize[codec]?.let {
-                        cond("LessThanEqual", "Width", it.width.toString())
-                        cond("LessThanEqual", "Height", it.height.toString())
-                    }
+                    caps.maxSize[codec]?.let { atMost(it.width, it.height) }
                     if (codec !in caps.tenBit) cond("LessThanEqual", "VideoBitDepth", "8")
                 }
             }
+        }
+        // Without a codec it's for all of them.
+        if (limit != null) addJsonObject {
+            put("Type", "Video")
+            putJsonArray("Conditions") { atMost(limit.width, limit.height) }
         }
     }
     // Text subtitles are fetched as separate files so they can be styled and turned off;
@@ -133,7 +141,10 @@ enum class Convert {
     All,
 }
 
-/** [subtitleIndex] is -1 for none: left out, the server would pick its own, and burn it in when it converts the picture. */
+/**
+ * [subtitleIndex] is -1 for none: left out, the server would pick its own, and burn it in when it converts the picture.
+ * With a [limit] the file as it is takes too much, whatever this phone could play of it.
+ */
 fun playbackInfoRequest(
     userId: String,
     caps: DeviceCaps,
@@ -142,6 +153,7 @@ fun playbackInfoRequest(
     audioIndex: Int?,
     subtitleIndex: Int?,
     convert: Convert = Convert.Needed,
+    limit: Limit? = null,
 ): JsonObject = buildJsonObject {
     put("UserId", userId)
     mediaSourceId?.let { put("MediaSourceId", it) }
@@ -150,13 +162,13 @@ fun playbackInfoRequest(
     subtitleIndex?.let { put("SubtitleStreamIndex", it) }
     put("IsPlayback", true)
     put("AutoOpenLiveStream", true)
-    put("EnableDirectPlay", convert == Convert.Needed)
+    put("EnableDirectPlay", convert == Convert.Needed && limit == null)
     put("EnableDirectStream", convert != Convert.All)
     put("EnableTranscoding", true)
     put("AllowVideoStreamCopy", convert != Convert.All)
     put("AllowAudioStreamCopy", convert != Convert.All)
-    put("MaxStreamingBitrate", caps.maxBitrate)
-    putJsonObject("DeviceProfile") { deviceProfile(caps).forEach { (k, v) -> put(k, v) } }
+    put("MaxStreamingBitrate", limit?.bitrate ?: caps.maxBitrate)
+    putJsonObject("DeviceProfile") { deviceProfile(caps, limit).forEach { (k, v) -> put(k, v) } }
 }
 
 /**

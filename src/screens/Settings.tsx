@@ -11,6 +11,7 @@ import { SHOW_IN } from './Downloads';
 import Facts from '../components/Facts';
 import { Group, LinkRow, SetRow, SwitchRow } from '../components/Group';
 import Picker from '../components/Picker';
+import { QUALITIES, qualityName, savedQuality } from '../../electron/quality';
 import { SEGMENT_NAMES, SEGMENT_TYPES, skipMode, type SkipMode } from '../../electron/segments';
 import { saveSettings, useSettings } from '../settings';
 import { notify } from '../toast';
@@ -20,6 +21,8 @@ const SKIP_CHOICES: { value: SkipMode; label: string }[] = [
   { value: 'auto', label: 'Skip Automatically' },
   { value: 'off', label: 'Don’t Skip' },
 ];
+
+const QUALITY_CHOICES = QUALITIES.map((value) => ({ value, label: qualityName(value) }));
 
 const MOD = document.documentElement.classList.contains('platform-mac') ? '⌘' : 'Ctrl +';
 const APP_KEYS: { label: string; sub?: string; keys: string[] }[] = [
@@ -175,6 +178,9 @@ export default function Settings() {
           on={s?.autoplayNext ?? true}
           onChange={(autoplayNext) => void saveSettings({ autoplayNext })}
         />
+        <SetRow label="Streaming Quality" sub="Auto plays the original, or something smaller when your connection can’t keep up">
+          <Picker label="Streaming Quality" value={savedQuality(s?.quality)} choices={QUALITY_CHOICES} onChange={(quality) => void saveSettings({ quality })} />
+        </SetRow>
         {!IN_PAGE_PLAYER && <MpvSettings />}
       </Group>
 

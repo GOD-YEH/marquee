@@ -45,6 +45,9 @@ export function codecName(codec?: string, profile?: string): string {
   return p.includes('atmos') ? `${name} Atmos` : name;
 }
 
+/** "4K", "1080p", "720p" or "SD", by how wide a picture is: a film in cinema format has fewer lines than its size is called. */
+export const sizeName = (width?: number): string => (!width ? '' : width >= 3800 ? '4K' : width >= 1900 ? '1080p' : width >= 1260 ? '720p' : 'SD');
+
 /** "5.1" for six channels. */
 export function channelsName(n?: number): string {
   if (!n || n < 1) return '';

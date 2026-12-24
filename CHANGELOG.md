@@ -6,9 +6,18 @@ Releases are on [GitHub Releases](https://github.com/GOD-YEH/marquee/releases): 
 
 ## [Unreleased]
 
+### Added
+
+- **Quality, in the player and in Settings,** in all four apps: Auto, the original, or a smaller version that your server makes as you watch, from 4K at 40 Mbps down to 360p. Auto plays the original and changes to something smaller by itself when your connection can’t keep up, instead of stopping every few seconds. On Android there’s a choice for Wi-Fi and one for mobile data.
+
 ### Changed
 
 - **Mac, Windows and web: subtitles step aside while you point at the timeline,** as they already did while you drag it. The preview used to cover the middle of the line. After a click the preview goes, and the subtitles are back until you move the pointer again.
+- **Windows: the player closes quicker.** Its own console, statistics and YouTube helper, which Marquee never used, aren't started any more. The address of a video that doesn't open no longer goes to `yt-dlp` either, on a PC that has it.
+
+### Fixed
+
+- **Android: the player's sheet can be used with a keyboard or a remote.** It opens on what's chosen now, and not on its Close button, and Tab moves through the player's controls.
 
 ## [0.7.3] - 2026-12-24
 

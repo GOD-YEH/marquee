@@ -351,6 +351,12 @@ class PlayerActivity : ComponentActivity() {
                 model.say("Volume ${((levels.volume ?: 0f) * 100).roundToInt()}%")
                 return true
             }
+            KeyEvent.KEYCODE_TAB -> {
+                // From one control to the next, once they're there to go to.
+                if (onControls || model.controlsVisible) return pokes()
+                model.focusControls()
+                return true
+            }
             KeyEvent.KEYCODE_Z -> model.nudgeSubtitles(-1)
             KeyEvent.KEYCODE_X -> model.nudgeSubtitles(1)
             KeyEvent.KEYCODE_SPACE -> if (onControls) return pokes() else once(e) { model.togglePlay() }

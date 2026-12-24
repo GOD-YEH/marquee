@@ -4,6 +4,7 @@
 // imports, shared by the main process (next episode, playing from a list) and
 // the detail page (so its pickers show what will actually play).
 
+import { streamTrack } from './names';
 import type { TrackInfo } from './types';
 
 /** The fields of a Jellyfin MediaStream that matching looks at. */
@@ -25,6 +26,20 @@ export function trackAfter(tracks: TrackInfo[], now: number | undefined): number
   if (!tracks.length) return undefined;
   const ids = tracks[0].type === 'sub' ? [-1, ...tracks.map((t) => t.id)] : tracks.map((t) => t.id);
   return ids.length < 2 ? undefined : ids[(ids.indexOf(now ?? -1) + 1) % ids.length];
+}
+
+/** Subtitles that are pictures. In a converted video the server draws them into the picture. */
+const IMAGE_SUBS = new Set(['pgs', 'pgssub', 'hdmv_pgs_subtitle', 'dvdsub', 'dvd_subtitle', 'dvbsub', 'dvb_subtitle', 'vobsub', 'xsub']);
+export const isImageSub = (codec?: string) => IMAGE_SUBS.has((codec || '').toLowerCase());
+
+/** The sound and subtitles of a Jellyfin media source, for the player's lists. A track's `id` is the server's number for it. */
+export function sourceTracks(source: any, audioIndex: number | undefined, subtitleIndex: number | undefined): TrackInfo[] {
+  const streams: any[] = source?.MediaStreams || [];
+  // With no choice made yet, the first sound track is what plays.
+  const sound = audioIndex ?? streams.find((x) => x.Type === 'Audio')?.Index;
+  return streams
+    .filter((x) => x.Type === 'Audio' || x.Type === 'Subtitle')
+    .map((x) => (x.Type === 'Audio' ? { id: x.Index, type: 'audio', ...streamTrack(x), selected: x.Index === sound } : { id: x.Index, type: 'sub', ...streamTrack(x), selected: x.Index === subtitleIndex }));
 }
 
 export interface AudioChoice {

@@ -148,13 +148,16 @@ export class Mpv extends EventEmitter {
     }
   }
 
-  /** Send a command; `cmd` is either a positional array or a named-argument object. */
-  send<T = unknown>(cmd: unknown[] | Record<string, unknown>): Promise<T> {
+  /**
+   * Send a command; `cmd` is either a positional array or a named-argument object. mpv does one after the other, so one
+   * that may take long goes beside them (`aside`).
+   */
+  send<T = unknown>(cmd: unknown[] | Record<string, unknown>, aside = false): Promise<T> {
     if (!this.sock || !this.alive) return Promise.reject(new Error('mpv not running'));
     const request_id = ++this.reqId;
     return new Promise<T>((resolve, reject) => {
       this.pending.set(request_id, { resolve: resolve as (v: unknown) => void, reject });
-      this.sock!.write(JSON.stringify({ command: cmd, request_id }) + '\n');
+      this.sock!.write(JSON.stringify({ command: cmd, request_id, ...(aside && { async: true }) }) + '\n');
     });
   }
 

@@ -2,6 +2,7 @@
 import type { KeyMap } from './keys';
 import type { TrackMemory } from './tracks';
 import type { SkipPrefs } from './segments';
+import type { Limit, Quality } from './quality';
 
 export interface Session {
   server: string;
@@ -52,6 +53,8 @@ export interface Settings {
   upscaling?: boolean;
   /** Picture mode, every player (Standard unless changed). */
   pictureMode?: PictureMode;
+  /** What videos start with (electron/quality.ts); Auto unless changed. The player's own choice is for what's playing. */
+  quality?: Quality;
   /** The next episode plays by itself when one ends. On unless turned off. */
   autoplayNext?: boolean;
   /** Windows' player: the volume it was left at (the in-page player keeps its own). */
@@ -242,6 +245,16 @@ export interface TrackInfo {
   src?: string;
 }
 
+export interface QualityState {
+  chosen: Quality;
+  /** What the server keeps to now; undefined while it sends the file as it is. */
+  now?: Limit;
+  /** The smaller ones there are for this file. */
+  limits: Limit[];
+  /** The file as it is: "4K HEVC · 52 Mbps". */
+  file: string;
+}
+
 export interface UpscalingState {
   on: boolean;
   /** While it's enlarging: the video's size and the size it's drawn at, in device pixels. */
@@ -306,6 +319,8 @@ export interface OverlayState {
   upscaling?: UpscalingState;
   /** Picture mode, for players that can apply it; undefined hides the setting. */
   pictureMode?: PictureModeState;
+  /** Undefined hides the setting: a download, or a file there's nothing smaller than. */
+  quality?: QualityState;
 }
 
 /** Where updating Marquee stands (see electron/updater.ts). */
@@ -400,4 +415,5 @@ export type OverlayCommand =
   | { type: 'stats' }
   | { type: 'upscaling'; on: boolean }
   | { type: 'picture-mode'; mode: PictureMode }
+  | { type: 'quality'; quality: Quality }
   | { type: 'stop' };
