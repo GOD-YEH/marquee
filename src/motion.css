@@ -1,7 +1,8 @@
 /* ==========================================================================
    Motion (docs/STANDARDS.md §2.6): the lengths and curves everything that moves
    uses, in the app and in the player's controls. Android has the same ones in
-   ui/theme/Tokens.kt (MqMotion).
+   ui/theme/Tokens.kt (MqMotion), and what the desktop app's windows do in
+   electron/motion.ts; tests/motion.test.ts keeps them alike.
 
    - Arriving uses --ease-out: quick off the mark, then settling.
    - Leaving uses --ease-in and is shorter than arriving: what's going shouldn't hold anything up.
@@ -14,13 +15,13 @@
      words over words are a blur.
    ========================================================================== */
 :root {
-  --t-press: 0.1s; /* a press giving way */
-  --t-fast: 0.16s; /* hover and colour; small things leaving */
-  --t-base: 0.24s; /* menus, sheets, notes; the player's controls */
-  --t-slow: 0.38s; /* one thing turning into another; what turns up after its screen */
-  --t-screen: 0.56s; /* one screen turning into another, and the artwork that goes along */
-  --t-spring: 0.5s; /* how long --spring takes to settle */
-  --t-gap: 0.06s; /* how long the next screen lets the last one go first */
+  --t-press: 0.07s; /* a press giving way */
+  --t-fast: 0.12s; /* hover and colour; small things leaving */
+  --t-base: 0.17s; /* menus, sheets, notes; the player's controls */
+  --t-slow: 0.27s; /* one thing turning into another; what turns up after its screen */
+  --t-screen: 0.4s; /* one screen turning into another, and the artwork that goes along */
+  --t-spring: 0.36s; /* how long --spring takes to settle */
+  --t-gap: 0.04s; /* how long the next screen lets the last one go first */
   --ease-out: cubic-bezier(0.16, 1, 0.3, 1);
   --ease-in: cubic-bezier(0.5, 0, 0.9, 0.4);
   --ease-move: cubic-bezier(0.3, 0, 0.1, 1);
@@ -30,9 +31,9 @@
   --trail: cubic-bezier(0.3, 0.9, 0.4, 1);
   --lively: cubic-bezier(0.2, 1.7, 0.4, 1);
 }
-/* Real springs where the browser can draw them. --spring: response 0.34 s, 3 % past the mark and back.
-   --lead: 0.26 s, never past it. --trail: 0.4 s, 3 % past it. --lively: 0.3 s, 16 % past it.
-   --ease-screen: 0.48 s, never past it. */
+/* Real springs where the browser can draw them. --spring: response 0.24 s, 3 % past the mark and back.
+   --lead: 0.19 s, never past it. --trail: 0.29 s, 3 % past it. --lively: 0.21 s, 16 % past it.
+   --ease-screen: 0.34 s, never past it. */
 @supports (transition-timing-function: linear(0, 1)) {
   :root {
     --ease-screen: linear(

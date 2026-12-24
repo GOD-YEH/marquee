@@ -2,22 +2,27 @@
 // themselves, or at a click. One with something to do about it waits for an answer.
 import { useEffect, useSyncExternalStore } from 'react';
 import { AlertIcon, CloseIcon } from './components/Icons';
-import { useExit } from './motion';
+import { useExit, whenStill } from './motion';
 
 type Kind = 'info' | 'error';
 type Action = { label: string; run: () => void };
 type Msg = { id: number; text: string; kind: Kind; action?: Action };
 
 const STAY_MS: Record<Kind, number> = { info: 3500, error: 7000 };
-/** How long it takes to leave (styles.css, .toast.leaving). */
-const LEAVE_MS = 160;
 
 let current: Msg | null = null;
 let count = 0;
 const listeners = new Set<() => void>();
+let unwait: (() => void) | undefined;
 const set = (m: Msg | null) => {
-  current = m;
-  listeners.forEach((l) => l());
+  unwait?.();
+  const put = () => {
+    current = m;
+    listeners.forEach((l) => l());
+  };
+  // One that came up during a page change would move along with the page.
+  if (m) unwait = whenStill(put);
+  else put();
 };
 
 /** One sentence goes without its full stop, as a heading does. Two or more keep theirs. */
@@ -34,7 +39,7 @@ export default function Toast() {
     },
     () => current,
   );
-  const { shown, leaving } = useExit(now, LEAVE_MS);
+  const { shown, leaving } = useExit(now, '--t-fast');
   useEffect(() => {
     if (!now || now.action) return;
     const t = window.setTimeout(clearToast, STAY_MS[now.kind]);

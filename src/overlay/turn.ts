@@ -1,9 +1,8 @@
 // Into full screen and out of it, one thing at a time: the controls step aside, the picture goes alone, and they come
 // back once they're where they belong. Moved while they show they'd jump, since the window has its new size at once.
 import { useCallback, useEffect, useRef, useState } from 'react';
+import { motionToken } from '../motion';
 
-/** How long the controls take to be gone (overlay.css, .turning). The Mac's window waits as long when it was asked itself (electron/main.ts). */
-const ASIDE_MS = 160;
 /** How long after it's there the window may take to get its new size. */
 const RESIZE_MS = 250;
 /** Nothing came of it (a browser may refuse): the controls are back after this. */
@@ -36,7 +35,8 @@ export function useTurn(full: boolean, go: () => void, after: () => void): [Turn
     (seen: boolean) => {
       if (from.current) return;
       begin('aside');
-      window.setTimeout(go, seen ? ASIDE_MS : 0);
+      // Until the controls are gone (overlay.css, .turning). The Mac's window waits as long when it was asked itself (electron/main.ts).
+      window.setTimeout(go, seen ? motionToken('--t-fast') : 0);
     },
     [begin, go],
   );

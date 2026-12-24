@@ -332,7 +332,7 @@ fun rememberFlight(corner: Dp = 0.dp): Flight {
         label = "card’s picture",
     ) { if (it == EnterExitState.Visible) 0f else 1f }
     val words = t.animateFloat(
-        { if (targetState == EnterExitState.Visible) MqMotion.arriving(delay = 100) else MqMotion.fading(MqMotion.press) },
+        { if (targetState == EnterExitState.Visible) MqMotion.arriving(delay = MqMotion.press) else MqMotion.fading(MqMotion.press) },
         label = "words",
     ) { if (it == EnterExitState.Visible) 1f else 0f }
     val lines = List(LINES) { n ->
@@ -372,7 +372,7 @@ fun rememberFlight(corner: Dp = 0.dp): Flight {
 /** The lines that follow a picture: a head's five or so, and then all that's under it ([REST]). */
 private const val LINES = 7
 internal const val REST = LINES - 1
-private const val LINE_GAP_MS = 35
+private const val LINE_GAP_MS = 25
 
 /** One of the page's lines, [n] from the top: it rises into place after the picture and the lines over it. */
 fun Modifier.follows(f: Flight, n: Int): Modifier = if (f.carried == null) this else graphicsLayer {

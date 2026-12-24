@@ -6,12 +6,9 @@ import type { OverlayState } from '../../electron/types';
 import { useExit } from '../motion';
 import type { FromPage } from '../web/fromPage';
 
-/** How long it takes to fade into the picture (overlay.css, .ov-art). */
-const LEAVE_MS = 380;
-
 /** `from`: the same picture on the page the player opens from. Only the first one comes from there. */
 export default function Artwork({ s, from }: { s: OverlayState | null; from?: FromPage }) {
-  const { shown, leaving } = useExit(s?.opening ? s.backdrop : undefined, LEAVE_MS);
+  const { shown, leaving } = useExit(s?.opening ? s.backdrop : undefined, '--t-slow');
   const first = useRef(from);
   useEffect(() => void (first.current = undefined), []);
   return shown ? <Picture key={shown} src={shown} leaving={leaving} from={first.current} /> : null;

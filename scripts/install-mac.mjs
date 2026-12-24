@@ -3,8 +3,7 @@
 //
 // The Mac app plays video with the web version's player (src/macPlayer.ts). It's not signed with a
 // developer ID: it's for this Mac only. It's signed with this Mac's own "Marquee Local Signing"
-// certificate if  npm run mac:signing  has made one (so the keychain doesn't ask for your password
-// after every update), and ad hoc otherwise.
+// certificate if  npm run mac:signing  has made one, and ad hoc otherwise.
 import { execFileSync, spawnSync } from 'node:child_process';
 import fs from 'node:fs';
 import path from 'node:path';
@@ -45,7 +44,15 @@ if (!built) {
 if (isRunning()) {
   console.log('\nQuitting the open Marquee…');
   spawnSync('osascript', ['-e', `tell application id "${bundleId}" to quit`], { stdio: 'ignore' });
-  for (let i = 0; i < 50 && isRunning(); i++) execFileSync('sleep', ['0.2']);
+  const wait = () => {
+    for (let i = 0; i < 50 && isRunning(); i++) execFileSync('sleep', ['0.2']);
+  };
+  wait();
+  // Up to 0.7.2 it could hang there, while macOS waited for the answer to its question about the keychain.
+  if (isRunning()) {
+    spawnSync('pkill', ['-KILL', '-f', `${dest}/Contents/MacOS/`]);
+    wait();
+  }
   if (isRunning()) {
     console.error('Marquee is still open. Quit it, then run npm run mac again.');
     process.exit(1);
@@ -57,7 +64,7 @@ fs.rmSync(dest, { recursive: true, force: true });
 execFileSync('ditto', [built, dest]);
 const identity = signingIdentity();
 if (identity) console.log(`\nSigning with "${IDENTITY}"…`);
-else console.log('\nSigning ad hoc. Run  npm run mac:signing  once so updates stop asking for your keychain password.');
+else console.log('\nSigning ad hoc. Run  npm run mac:signing  once to have a certificate for it.');
 execFileSync('codesign', ['--force', '--deep', '--sign', identity || '-', dest], { stdio: identity ? 'inherit' : 'ignore' });
 
 const version = JSON.parse(fs.readFileSync(path.join(root, 'package.json'), 'utf8')).version;
@@ -68,4 +75,5 @@ try {
   /* not a git checkout */
 }
 console.log(`\nInstalled Marquee ${version}${commit ? ` (${commit})` : ''} in ${dest}.`);
+console.log('macOS asks for your password once, before it may read its saved sign-in: choose Always Allow.');
 if (open) execFileSync('open', [dest]);

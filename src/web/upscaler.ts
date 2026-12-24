@@ -31,6 +31,7 @@
 //   OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.
 
 import type { PictureMode } from '../../electron/types';
+import { motionToken } from '../motion';
 
 /** How much RCAS sharpens, in AMD's stops: 0 is the most, each +1 halves it. */
 const SHARPNESS_STOPS = 0.4;
@@ -39,8 +40,6 @@ const MIN_SCALE = 1.05;
 const MODES: Record<PictureMode, number> = { standard: 0, vivid: 1, cinema: 2 };
 /** A size that has been the same for this long is the one to draw for. Until then the picture there is, is stretched. */
 const SETTLED_MS = 90;
-/** How long the canvas takes to come over the <video>, or to go from it (.web-upscale in web.css). */
-const FADE_MS = 160;
 /** Linear BT.709/sRGB to linear Display P3 (same white), column by column for WebGL. */
 const SRGB_TO_P3 = [0.8224621, 0.0331941, 0.0170827, 0.177538, 0.9668058, 0.0723974, 0, 0, 0.9105199];
 const IDENTITY = [1, 0, 0, 0, 1, 0, 0, 0, 1];
@@ -376,7 +375,7 @@ export class Upscaler {
       this.going = window.setTimeout(() => {
         this.going = 0;
         style.visibility = 'hidden';
-      }, FADE_MS + 40);
+      }, motionToken('--t-fast') + 40);
   }
 
   /** Vivid draws in Display P3, where the browser can (the strongest colours of a wide-colour screen). */

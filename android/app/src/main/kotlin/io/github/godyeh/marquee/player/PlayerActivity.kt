@@ -392,7 +392,7 @@ class PlayerActivity : ComponentActivity() {
         private const val TURNED_MS = 120L
 
         /** The picture and the controls go black this fast before the phone turns back. */
-        private const val LEAVE_MS = 200
+        private const val LEAVE_MS = 140
 
         private const val PIP_SHAPE = 2.39f
         private const val PIP_KEY = "io.github.godyeh.marquee.PIP_KEY"

@@ -8,7 +8,7 @@ import type { OverlayState, PlayerProps } from '../../electron/types';
 import Artwork from '../overlay/Artwork';
 import PlayerOverlay from '../overlay/PlayerOverlay';
 import { restsAt } from '../overlay/bits';
-import { reducedMotion, useExit } from '../motion';
+import { motionToken, reducedMotion, useExit } from '../motion';
 import { NO_FONT } from './assLift';
 import type { Lifting } from './assWorker';
 import type { AssTrack, WebPlayer } from './player';
@@ -16,14 +16,11 @@ import { IS_MAC_APP } from '../platform';
 import { onPage } from './fromPage';
 import { cuesAt, type Cue } from './vtt';
 
-/** How long closing keeps the player on screen to fade it away (web.css, .web-player.leaving). */
-const LEAVE_MS = 240;
-
 /** `controls` false: the Mac app draws them in their own view over real Liquid Glass (electron/macControls.ts). */
 export default function PlayerHost({ engine, controls = true }: { engine: WebPlayer; controls?: boolean }) {
   const [active, setActive] = useState(engine.active);
   useEffect(() => engine.onActive(setActive), [engine]);
-  const { shown, leaving } = useExit(active || undefined, LEAVE_MS);
+  const { shown, leaving } = useExit(active || undefined, '--t-base');
   return shown ? <Player engine={engine} controls={controls} leaving={leaving} /> : null;
 }
 
@@ -164,7 +161,7 @@ function AssSubtitles({ engine, video, delay }: { engine: WebPlayer; video: Reac
     change(engine.ass);
     const off = engine.onSubtitles(() => {
       change(engine.ass);
-      lift(LIFT_MS);
+      lift(motionToken('--t-slow')); // as the text subtitles move
     });
     const resized = () => lift(0);
     window.addEventListener('resize', resized);
@@ -187,8 +184,6 @@ function AssSubtitles({ engine, video, delay }: { engine: WebPlayer; video: Reac
 }
 
 type Jassub = import('jassub').default;
-/** --t-slow, as the text subtitles move. */
-const LIFT_MS = 380;
 
 async function startAss(video: HTMLVideoElement, track: AssTrack, timeOffset: number, noFont: () => void): Promise<Jassub | null> {
   try {

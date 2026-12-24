@@ -475,12 +475,12 @@ private fun shaking(times: Int): State<Float> {
         if (times == 0 || reduced) return@LaunchedEffect
         x.snapTo(0f)
         x.animateTo(0f, keyframes {
-            durationMillis = 420
+            durationMillis = 300
             0f at 0 using MqMotion.easeMove
-            -7f at 84 using MqMotion.easeMove
-            7f at 168 using MqMotion.easeMove
-            -7f at 252 using MqMotion.easeMove
-            7f at 336 using MqMotion.easeMove
+            -7f at 60 using MqMotion.easeMove
+            7f at 120 using MqMotion.easeMove
+            -7f at 180 using MqMotion.easeMove
+            7f at 240 using MqMotion.easeMove
         })
     }
     return x.asState()
