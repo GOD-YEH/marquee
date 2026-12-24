@@ -69,6 +69,9 @@ data class DownloadEntry(
     /** The title as it was left on this phone. */
     val asLeft: Item get() = item.copy(userData = (item.userData ?: UserData()).copy(playbackPositionTicks = positionTicks, played = played))
 
+    /** How much of the phone it takes. */
+    val here: Long get() = if (done) total else bytes
+
     /** 0–1 while downloading; null when the size isn't known yet. */
     val fraction: Float? get() = if (total > 0) (bytes.toFloat() / total).coerceIn(0f, 1f) else null
 }

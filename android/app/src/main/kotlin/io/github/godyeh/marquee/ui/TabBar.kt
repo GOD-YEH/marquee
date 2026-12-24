@@ -35,6 +35,7 @@ import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.drawBehind
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.res.painterResource
@@ -93,14 +94,16 @@ val TabBarSpace: Dp = TabBarHeight + MqSpace.sp2 * 2
  * thumb. A floating capsule of glass with each place's icon and name; the one you're in is white on a
  * lighter pill 4 dp inside it, which glides over to the tab you choose. Tapping the tab you're in goes
  * back to its first screen, or to the top once there. The page fades out behind the bar ([TabBarFade]),
- * and the bar steps aside while the keyboard is open.
+ * and the bar steps aside while the keyboard is open. While several things are being [choosing] on the
+ * page it says how many, and what can be done with them ([PhoneBar]).
  */
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
-fun TabBar(modifier: Modifier = Modifier) {
+fun TabBar(choosing: Selection?, modifier: Modifier = Modifier) {
     val nav = LocalNav.current
     val entry by nav.controller.currentBackStackEntryAsState()
     val current = Tab.of(entry)
+    val bar = rememberBar(choosing)
     Floats(!WindowInsets.isImeVisible, modifier, from = DpOffset(0.dp, TabBarHeight / 2), already = true) {
         BoxWithConstraints(
             Modifier
@@ -115,14 +118,21 @@ fun TabBar(modifier: Modifier = Modifier) {
             val gaps = MqSpace.sp1 * (Tab.entries.size - 1)
             // The names sit where the capsule's ends curve in, so they keep a little off its sides.
             val size = nameSize((maxWidth - MqSpace.sp1 * 2 - gaps) / Tab.entries.size - 10.dp)
-            Row(
-                Modifier.fillMaxSize().padding(MqSpace.sp1).glides(choices, current).selectableGroup(),
-                horizontalArrangement = Arrangement.spacedBy(MqSpace.sp1),
-            ) {
-                Tab.entries.forEach { t ->
-                    TabItem(t, size, selected = t == current, onClick = { nav.tab(t) }, modifier = Modifier.weight(1f).choice(choices, t))
-                }
-            }
+            val room = maxWidth
+            Either(
+                bar?.there == true, Modifier.fillMaxSize(), fills = true,
+                one = {
+                    Row(
+                        Modifier.padding(MqSpace.sp1).glides(choices, current).selectableGroup(),
+                        horizontalArrangement = Arrangement.spacedBy(MqSpace.sp1),
+                    ) {
+                        Tab.entries.forEach { t ->
+                            TabItem(t, size, selected = t == current, onClick = { nav.tab(t) }, modifier = Modifier.weight(1f).choice(choices, t))
+                        }
+                    }
+                },
+                other = { if (bar != null) PhoneBar(bar, room) },
+            )
         }
     }
 }
@@ -157,7 +167,17 @@ private fun nameSize(room: Dp): TextUnit {
 }
 
 @Composable
-private fun TabItem(tab: Tab, size: TextUnit, selected: Boolean, onClick: () -> Unit, modifier: Modifier) {
+private fun TabItem(tab: Tab, size: TextUnit, selected: Boolean, onClick: () -> Unit, modifier: Modifier) =
+    BarItem(tab.icon, tab.label, size, if (selected) MqColor.text else MqColor.muted, modifier, strong = selected) {
+        selectable(selected = selected, interactionSource = it, indication = null, role = Role.Tab, onClick = onClick)
+    }
+
+/** An icon with its name under it, as the bar at the bottom of a phone has them: a tab, or something to do. [press] is what makes it one. */
+@Composable
+internal fun BarItem(
+    @DrawableRes icon: Int, label: String, size: TextUnit, color: Color, modifier: Modifier = Modifier,
+    strong: Boolean = true, enabled: Boolean = true, press: Modifier.(MutableInteractionSource) -> Modifier,
+) {
     val source = remember { MutableInteractionSource() }
     val pressed by source.collectIsHeldAsState()
     val focused by source.collectIsFocusedAsState()
@@ -167,27 +187,30 @@ private fun TabItem(tab: Tab, size: TextUnit, selected: Boolean, onClick: () -> 
         if (pressed) MqMotion.arriving(MqMotion.press) else MqMotion.lively(),
         label = "tab press",
     )
-    val tint by animateColorAsState(if (selected) MqColor.text else MqColor.muted, MqMotion.fading(), label = "tab tint")
+    val tint by animateColorAsState(color, MqMotion.fading(), label = "tab tint")
+    val dim by animateFloatAsState(if (enabled) 1f else 0.4f, MqMotion.fading(), label = "tab enabled")
     Column(
         modifier
             .fillMaxHeight()
             .focusRing(focused, MqShape.full)
-            .selectable(selected = selected, interactionSource = source, indication = null, role = Role.Tab, onClick = onClick),
+            .press(source)
+            .graphicsLayer { alpha = dim },
         horizontalAlignment = Alignment.CenterHorizontally,
         verticalArrangement = Arrangement.Center,
     ) {
         Icon(
-            painterResource(tab.icon), contentDescription = null, tint = tint,
+            painterResource(icon), contentDescription = null, tint = tint,
             modifier = Modifier.size(22.dp).graphicsLayer { scaleX = small; scaleY = small },
         )
         Spacer(Modifier.height(2.dp))
         Text(
-            tab.label,
+            label,
             color = tint,
             fontSize = size,
-            fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Medium,
+            fontWeight = if (strong) FontWeight.SemiBold else FontWeight.Medium,
             maxLines = 1,
-            overflow = TextOverflow.Ellipsis,
+            softWrap = false,
+            overflow = TextOverflow.Visible,
         )
     }
 }

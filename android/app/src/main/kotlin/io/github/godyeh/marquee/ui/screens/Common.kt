@@ -1,5 +1,6 @@
 package io.github.godyeh.marquee.ui.screens
 
+import androidx.compose.foundation.gestures.BringIntoViewSpec
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -31,11 +32,14 @@ import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
+import androidx.lifecycle.viewmodel.compose.viewModel
 import io.github.godyeh.marquee.ui.LocalNav
 import io.github.godyeh.marquee.ui.LocalScreen
 import io.github.godyeh.marquee.ui.LocalTabBarSpace
 import io.github.godyeh.marquee.ui.ScreenHeader
+import io.github.godyeh.marquee.ui.ScreenStore
 import io.github.godyeh.marquee.ui.Tab
+import io.github.godyeh.marquee.ui.selectBarRoom
 import io.github.godyeh.marquee.ui.theme.LocalMqLayout
 import io.github.godyeh.marquee.ui.theme.LocalReducedMotion
 import io.github.godyeh.marquee.ui.theme.MqColor
@@ -43,6 +47,7 @@ import io.github.godyeh.marquee.ui.theme.MqSize
 import io.github.godyeh.marquee.ui.theme.MqSpace
 import io.github.godyeh.marquee.ui.theme.MqType
 import io.github.godyeh.marquee.ui.theme.textScale
+import kotlin.math.roundToInt
 
 /** Space the header takes at the top: the status bar and the header itself. */
 @Composable
@@ -51,6 +56,27 @@ fun headerTop(): Dp = WindowInsets.statusBars.asPaddingValues().calculateTopPadd
 /** Room at the bottom: the navigation bar, plus the tab bar on a phone. */
 @Composable
 fun bottomInset(): Dp = WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding() + LocalTabBarSpace.current
+
+/**
+ * How a list moves for what a keyboard or a remote comes to: out from under the header and the bar at the bottom, and
+ * not only just onto the screen. That's for lists as high as the window; a row moves for its cards as it would anywhere.
+ */
+@Composable
+fun rememberInView(): BringIntoViewSpec {
+    val floats = !LocalMqLayout.current.compact && viewModel<ScreenStore>().selection.on
+    val top = headerTop() + MqSpace.sp2
+    val bottom = bottomInset() + if (floats) selectBarRoom() + MqSpace.sp8 else MqSpace.sp3
+    val height = LocalWindowInfo.current.containerSize.height
+    val density = LocalDensity.current
+    return remember(top, bottom, height, density) {
+        val (over, under) = with(density) { top.toPx() to bottom.toPx() }
+        object : BringIntoViewSpec {
+            override fun calculateScrollDistance(offset: Float, size: Float, containerSize: Float): Float =
+                if (containerSize.roundToInt() != height) super.calculateScrollDistance(offset, size, containerSize)
+                else super.calculateScrollDistance(offset - over, size, containerSize - over - under)
+        }
+    }
+}
 
 /** The height of the app's window, behind the system's bars too. */
 @Composable

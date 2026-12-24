@@ -105,7 +105,7 @@ fun HeaderFade(info: HeaderInfo) {
 fun headerOf(entry: NavBackStackEntry): HeaderInfo = viewModel<ScreenStore>(viewModelStoreOwner = entry).header
 
 /** For two things that take turns in one place. */
-private fun swapping(comes: Boolean) = if (comes) MqMotion.fading<Float>(MqMotion.base, MqMotion.gap) else MqMotion.fading(MqMotion.press)
+internal fun swapping(comes: Boolean) = if (comes) MqMotion.fading<Float>(MqMotion.base, MqMotion.gap) else MqMotion.fading(MqMotion.press)
 
 @Composable
 private fun PhoneHeader(entry: NavBackStackEntry) {

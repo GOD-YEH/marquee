@@ -9,6 +9,7 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.FlowRow
+import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.aspectRatio
 import androidx.compose.foundation.layout.fillMaxSize
@@ -26,6 +27,7 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -37,6 +39,7 @@ import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.heading
@@ -46,20 +49,32 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.em
 import io.github.godyeh.marquee.R
+import io.github.godyeh.marquee.core.Act
 import io.github.godyeh.marquee.core.Art
 import io.github.godyeh.marquee.core.DownloadEntry
 import io.github.godyeh.marquee.core.DownloadState
 import io.github.godyeh.marquee.core.countLabel
+import io.github.godyeh.marquee.core.downloadGroups
 import io.github.godyeh.marquee.core.downloadLine
 import io.github.godyeh.marquee.core.episodeLabel
 import io.github.godyeh.marquee.core.formatBytes
 import io.github.godyeh.marquee.core.inProgress
+import io.github.godyeh.marquee.core.removedLine
 import io.github.godyeh.marquee.core.sortDownloads
 import io.github.godyeh.marquee.player.PlayRequest
+import io.github.godyeh.marquee.ui.AppViewModel
+import io.github.godyeh.marquee.ui.BarAction
+import io.github.godyeh.marquee.ui.BarInfo
+import io.github.godyeh.marquee.ui.Either
+import io.github.godyeh.marquee.ui.Groups
 import io.github.godyeh.marquee.ui.LocalApp
 import io.github.godyeh.marquee.ui.LocalNav
+import io.github.godyeh.marquee.ui.PickMark
 import io.github.godyeh.marquee.ui.Routes
+import io.github.godyeh.marquee.ui.SelectButton
+import io.github.godyeh.marquee.ui.Selection
 import io.github.godyeh.marquee.ui.Tab
+import io.github.godyeh.marquee.ui.choosable
 import io.github.godyeh.marquee.ui.components.ArtMarks
 import io.github.godyeh.marquee.ui.components.Artwork
 import io.github.godyeh.marquee.ui.components.ButtonKind
@@ -71,8 +86,11 @@ import io.github.godyeh.marquee.ui.components.Pressable
 import io.github.godyeh.marquee.ui.components.SheetItem
 import io.github.godyeh.marquee.ui.components.SheetLine
 import io.github.godyeh.marquee.ui.makesRoom
+import io.github.godyeh.marquee.ui.rememberSelection
 import io.github.godyeh.marquee.ui.theme.LocalMqLayout
+import io.github.godyeh.marquee.ui.theme.LocalReducedMotion
 import io.github.godyeh.marquee.ui.theme.MqColor
+import io.github.godyeh.marquee.ui.theme.MqMotion
 import io.github.godyeh.marquee.ui.theme.MqShape
 import io.github.godyeh.marquee.ui.theme.MqSize
 import io.github.godyeh.marquee.ui.theme.MqSpace
@@ -93,18 +111,25 @@ fun DownloadsScreen() {
     ListHeader(list, "Downloads")
     val entries = sortDownloads(downloads.entries)
     var sheetFor by remember { mutableStateOf<String?>(null) }
+    val picks = rememberSelection(entries.map { it.itemId })
+    val device = thisDevice()
+    SideEffect { picks.bar = { downloadsBar(app, picks, device) } }
+    // The last of them has gone.
+    LaunchedEffect(entries.isEmpty()) { if (entries.isEmpty()) picks.end() }
     // The server may answer now: send it positions from offline watching, fetch missing subtitles.
     LaunchedEffect(app.jf) { app.jf?.let { downloads.sync(it) } }
 
-    LazyColumn(state = list, contentPadding = listPadding(), modifier = Modifier.fillMaxSize()) {
+    // A tablet's bar needs more room under the last of them than there is. It's there from the start, so the page's end doesn't move with it.
+    val more = if (LocalMqLayout.current.compact) 0.dp else MqSpace.sp10
+    LazyColumn(state = list, contentPadding = PaddingValues(top = pageStart(), bottom = pageEnd() + more), modifier = Modifier.fillMaxSize()) {
         item("title") {
             val sub = if (entries.isEmpty()) null else listOfNotNull(
                 "Offline".takeIf { !app.graph.connection.network },
                 entries.count { it.done }.takeIf { it > 0 }?.let { countLabel(it, "title") },
-                "${formatBytes(downloads.usedBytes())} on ${thisDevice()}",
+                "${formatBytes(downloads.usedBytes())} on $device",
                 "${formatBytes(downloads.freeBytes())} free",
             ).joinToString(" · ")
-            PageTitle("Downloads", sub)
+            PageTitle("Downloads", sub, action = if (entries.isEmpty()) null else ({ DownloadsSide(entries, picks) }))
         }
         if (entries.any { it.state == DownloadState.WaitingForWifi }) {
             item("wifi") {
@@ -128,15 +153,49 @@ fun DownloadsScreen() {
         // One that comes or goes makes the others move over. One that's done is another one to the list, so it fades in
         // at its place rather than travelling there across the others.
         items(entries, key = { if (it.done) it.itemId else "coming-${it.itemId}" }, contentType = { "download" }) { e ->
-            DownloadRow(e, Modifier.makesRoom(this), onMore = { sheetFor = e.itemId })
+            DownloadRow(e, picks, first = e === entries[0], Modifier.makesRoom(this), onMore = { sheetFor = e.itemId })
         }
     }
     val shown = sheetFor?.let(downloads::entry)
-    if (shown != null) DownloadSheet(shown) { sheetFor = null }
+    if (shown != null) DownloadSheet(shown, picks) { sheetFor = null }
+}
+
+/** Starts choosing; and while that goes on, what chooses several at once. */
+@Composable
+private fun DownloadsSide(entries: List<DownloadEntry>, picks: Selection) {
+    val layout = LocalMqLayout.current
+    Either(
+        picks.on, if (layout.compact) Modifier else Modifier.widthIn(max = layout.width / 2), align = if (layout.compact) Alignment.Start else Alignment.End,
+        one = { SelectButton(picks) },
+        other = { Groups(downloadGroups(entries), picks) },
+    )
+}
+
+/** What can be done with the downloads chosen. */
+private fun downloadsBar(app: AppViewModel, picks: Selection, device: String): BarInfo {
+    val downloads = app.graph.downloads
+    val some = downloads.entries.filter { it.itemId in picks.chosen.orEmpty() }
+    val size = some.sumOf { it.here }
+    val actions = ArrayList<BarAction>()
+    fun offer(act: Act, asks: String? = null, run: (List<DownloadEntry>) -> Unit) {
+        if (downloads.entries.none { act.on(it.state) }) return
+        val those = some.filter { act.on(it.state) }
+        actions += BarAction(act, those.size, asks) {
+            run(those)
+            picks.end()
+        }
+    }
+    offer(Act.Pause) { those -> downloads.pause(those.map { it.itemId }) }
+    offer(Act.Resume) { those -> downloads.resume(those.map { it.itemId }) }
+    offer(Act.Remove, asks = if (size > 0) "Frees ${formatBytes(size)}" else "") { those ->
+        downloads.remove(those.map { it.itemId })
+        app.notify(removedLine(those, device))
+    }
+    return BarInfo("download", some.size, if (size > 0) formatBytes(size) else "", actions = actions)
 }
 
 @Composable
-private fun DownloadRow(e: DownloadEntry, modifier: Modifier, onMore: () -> Unit) {
+private fun DownloadRow(e: DownloadEntry, picks: Selection, first: Boolean, modifier: Modifier, onMore: () -> Unit) {
     val app = LocalApp.current
     val nav = LocalNav.current
     val layout = LocalMqLayout.current
@@ -144,12 +203,22 @@ private fun DownloadRow(e: DownloadEntry, modifier: Modifier, onMore: () -> Unit
     val title = if (it.type == "Episode") it.seriesName ?: it.name else it.name
     val line = downloadLine(e, app.graph.downloads.perSecond)
     val sub = if (it.type == "Episode") listOf(episodeLabel(it), it.name).filter { s -> s.isNotEmpty() }.joinToString(" · ") else it.productionYear?.toString()
+    val chosen = picks.chosen?.contains(e.itemId)
+    // What can be done with this one alone steps aside while several are being chosen.
+    val alone by animateFloatAsState(if (picks.on) 0f else 1f, if (picks.on) MqMotion.leaving(MqMotion.press) else MqMotion.arriving(MqMotion.base), label = "alone")
+    val still = LocalReducedMotion.current
+    val steps = Modifier.graphicsLayer {
+        alpha = alone
+        scaleX = if (still) 1f else 0.4f + 0.6f * alone
+        scaleY = scaleX
+    }
     Pressable(
-        onClick = { if (e.done) nav.play(it) else onMore() },
+        onClick = { if (picks.on) picks.press(e.itemId) else if (e.done) nav.play(it) else onMore() },
         label = listOfNotNull(title, sub, line).joinToString(", "),
         shape = MqShape.box, scale = 1f, lit = MqColor.panel2,
-        onLongClick = onMore, longClickLabel = "Actions",
-        modifier = modifier.fillMaxWidth().pictureRow(),
+        onLongClick = { if (picks.on) picks.through(e.itemId) else onMore() }, longClickLabel = if (picks.on) "Select up to here" else "Actions",
+        checked = chosen,
+        modifier = modifier.fillMaxWidth().pictureRow().choosable(picks, first),
     ) {
         Row(
             Modifier.fillMaxWidth().padding(ROW_PAD),
@@ -162,10 +231,11 @@ private fun DownloadRow(e: DownloadEntry, modifier: Modifier, onMore: () -> Unit
                 Artwork(art, Modifier.fillMaxSize(), wide = true, fallback = "")
                 if (e.done) {
                     ArtMarks(it, Modifier.clip(MqShape.art))
-                    Box(Modifier.align(Alignment.Center).size(MqSize.ctlHSm).background(PlayFill, MqShape.full), contentAlignment = Alignment.Center) {
+                    Box(Modifier.align(Alignment.Center).then(steps).size(MqSize.ctlHSm).background(PlayFill, MqShape.full), contentAlignment = Alignment.Center) {
                         Icon(painterResource(R.drawable.ic_play), contentDescription = null, tint = Color.White, modifier = Modifier.size(18.dp))
                     }
                 }
+                PickMark(e.itemId, chosen)
             }
             Column(Modifier.weight(1f).clearAndSetSemantics {}, verticalArrangement = Arrangement.spacedBy(2.dp)) {
                 Text(
@@ -179,7 +249,8 @@ private fun DownloadRow(e: DownloadEntry, modifier: Modifier, onMore: () -> Unit
                 )
                 if (!e.done && e.state != DownloadState.Failed) DownloadBar(e.fraction)
             }
-            MqIconButton(R.drawable.ic_more, "More for $title", onMore)
+            // Its place stays.
+            Box(Modifier.size(MqSize.ctlHSm)) { if (!picks.on || alone > 0f) MqIconButton(R.drawable.ic_more, "More for $title", onMore, steps) }
         }
     }
 }
@@ -212,7 +283,7 @@ private fun DownloadBar(fraction: Float?) {
 
 /** What can be done with one download. */
 @Composable
-private fun DownloadSheet(e: DownloadEntry, onDismiss: () -> Unit) {
+private fun DownloadSheet(e: DownloadEntry, picks: Selection, onDismiss: () -> Unit) {
     val app = LocalApp.current
     val nav = LocalNav.current
     val downloads = app.graph.downloads
@@ -226,19 +297,20 @@ private fun DownloadSheet(e: DownloadEntry, onDismiss: () -> Unit) {
         }
         when (e.state) {
             DownloadState.Done -> Unit
-            DownloadState.Paused -> SheetItem("Resume Download", R.drawable.ic_download) { sheet.close { downloads.resume(it.id) } }
-            DownloadState.Failed -> SheetItem("Try Again", R.drawable.ic_restart) { sheet.close { downloads.resume(it.id) } }
+            DownloadState.Paused -> SheetItem("Resume Download", R.drawable.ic_download) { sheet.close { downloads.resume(listOf(it.id)) } }
+            DownloadState.Failed -> SheetItem("Try Again", R.drawable.ic_restart) { sheet.close { downloads.resume(listOf(it.id)) } }
             else -> {
-                if (e.state == DownloadState.Retrying) SheetItem("Try Now", R.drawable.ic_restart) { sheet.close { downloads.resume(it.id) } }
-                SheetItem("Pause Download", R.drawable.ic_pause) { sheet.close { downloads.pause(it.id) } }
+                if (e.state == DownloadState.Retrying) SheetItem("Try Now", R.drawable.ic_restart) { sheet.close { downloads.resume(listOf(it.id)) } }
+                SheetItem("Pause Download", R.drawable.ic_pause) { sheet.close { downloads.pause(listOf(it.id)) } }
             }
         }
         SheetItem("Open", R.drawable.ic_info) { sheet.close { nav.go(Routes.detail(it.id)) } }
         SheetLine()
+        SheetItem("Select", R.drawable.ic_select) { sheet.close { picks.begin(it.id) } }
         SheetItem(if (e.done || e.state == DownloadState.Failed) "Remove Download" else "Cancel Download", R.drawable.ic_delete, danger = true) {
             sheet.close {
-                downloads.remove(it.id)
-                app.notify(if (e.done) "Removed ${it.name} from $device" else "Cancelled ${it.name}")
+                downloads.remove(listOf(it.id))
+                app.notify(removedLine(listOf(e), device))
             }
         }
     }

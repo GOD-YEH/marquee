@@ -3,6 +3,7 @@ package io.github.godyeh.marquee.ui
 import android.Manifest
 import android.content.pm.PackageManager
 import android.os.Build
+import androidx.activity.compose.BackHandler
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.animation.AnimatedContent
@@ -14,6 +15,8 @@ import androidx.compose.animation.fadeOut
 import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.focusGroup
+import androidx.compose.foundation.gestures.LocalBringIntoViewSpec
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxScope
@@ -35,6 +38,7 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
@@ -42,6 +46,14 @@ import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.drawBehind
+import androidx.compose.ui.focus.FocusDirection
+import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.focus.focusRequester
+import androidx.compose.ui.input.key.Key
+import androidx.compose.ui.input.key.KeyEventType
+import androidx.compose.ui.input.key.key
+import androidx.compose.ui.input.key.onKeyEvent
+import androidx.compose.ui.input.key.type
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
@@ -54,6 +66,7 @@ import androidx.compose.ui.unit.DpOffset
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.em
 import androidx.core.content.ContextCompat
+import androidx.lifecycle.viewmodel.compose.viewModel
 import androidx.navigation.NamedNavArgument
 import androidx.navigation.NavBackStackEntry
 import androidx.navigation.NavGraphBuilder
@@ -68,6 +81,7 @@ import io.github.godyeh.marquee.core.DownloadState
 import io.github.godyeh.marquee.core.Item
 import io.github.godyeh.marquee.core.inProgress
 import io.github.godyeh.marquee.core.itemLabel
+import io.github.godyeh.marquee.core.removedLine
 import io.github.godyeh.marquee.player.PlayRequest
 import io.github.godyeh.marquee.ui.components.MqSheet
 import io.github.godyeh.marquee.ui.components.SheetItem
@@ -82,6 +96,7 @@ import io.github.godyeh.marquee.ui.screens.LoginScreen
 import io.github.godyeh.marquee.ui.screens.PersonScreen
 import io.github.godyeh.marquee.ui.screens.SearchScreen
 import io.github.godyeh.marquee.ui.screens.SettingsScreen
+import io.github.godyeh.marquee.ui.screens.rememberInView
 import io.github.godyeh.marquee.ui.theme.LocalMqLayout
 import io.github.godyeh.marquee.ui.theme.LocalReducedMotion
 import io.github.godyeh.marquee.ui.theme.MqColor
@@ -130,15 +145,18 @@ private fun Signed() {
     val motion = remember(slide, reduced, nav) { ScreenMotion(slide, reduced, nav.carries) }
     val top by controller.currentBackStackEntryAsState()
     val header = top?.let { headerOf(it) }
+    val selection = top?.let { viewModel<ScreenStore>(viewModelStoreOwner = it).selection }
+    val choosing = selection?.on == true
     // The whole window takes on the page's colour, and goes over to the next page's with it.
     val page = animateColorAsState(header?.tone ?: MqColor.bg, MqMotion.settling(), label = "page")
+    val toPage = remember { FocusRequester() }
     CompositionLocalProvider(LocalNav provides nav, LocalPage provides page, LocalTabBarSpace provides if (compact) TabBarSpace else 0.dp) {
         // What the glass over it shows: the page, and how it fades out under the header and the tab bar.
         BehindGlass(Modifier.fillMaxSize().drawBehind { drawRect(page.value) }) {
             NavHost(
                 controller,
                 startDestination = Routes.HOME,
-                modifier = Modifier.fillMaxSize(),
+                modifier = Modifier.fillMaxSize().focusRequester(toPage).focusGroup(),
                 enterTransition = { motion.enter(this, back = false) },
                 exitTransition = { motion.exit(this, back = false) },
                 popEnterTransition = { motion.enter(this, back = true) },
@@ -162,9 +180,16 @@ private fun Signed() {
             if (compact) TabBarFade(Modifier.align(Alignment.BottomCenter))
         }
         Box(Modifier.fillMaxSize()) {
-            Header(Modifier.align(Alignment.TopCenter))
+            Header(Modifier.align(Alignment.TopCenter).leadsTo(toPage, Key.DirectionDown, FocusDirection.Down))
             // Phones: the places you switch between, at the bottom (§7).
-            if (compact) TabBar(Modifier.align(Alignment.BottomCenter))
+            if (compact) TabBar(selection, Modifier.align(Alignment.BottomCenter).leadsTo(toPage, Key.DirectionUp, FocusDirection.Up))
+            else SelectBar(selection, Modifier.align(Alignment.BottomCenter))
+        }
+        // Back ends that first, and doesn't leave the page as well.
+        BackHandler(choosing) { selection?.back() }
+        DisposableEffect(choosing) {
+            app.choosing = choosing
+            onDispose { app.choosing = false }
         }
         nav.actionsFor?.let { ActionsSheet(it) { nav.actionsFor = null } }
         LaunchedEffect(controller) {
@@ -180,6 +205,13 @@ private fun Signed() {
     }
 }
 
+/**
+ * The way into the [page] with a keyboard or a remote from what floats over it. The page goes on under that, so by its
+ * place nothing of it is below the header or above the tab bar.
+ */
+private fun Modifier.leadsTo(page: FocusRequester, key: Key, way: FocusDirection) =
+    onKeyEvent { it.key == key && it.type == KeyEventType.KeyDown && page.requestFocus(way) }
+
 private fun text(name: String, default: String? = null) = navArgument(name) {
     type = NavType.StringType
     if (default != null) defaultValue = default
@@ -191,7 +223,7 @@ private fun NavBackStackEntry.arg(name: String): String = arguments?.getString(n
 private fun NavGraphBuilder.screen(route: String, arguments: List<NamedNavArgument> = emptyList(), content: @Composable (NavBackStackEntry) -> Unit) =
     composable(route, arguments) { entry ->
         val screen = remember(entry, transition) { Screen(entry, transition) }
-        CompositionLocalProvider(LocalScreen provides screen, LocalPlace provides entry.id) {
+        CompositionLocalProvider(LocalScreen provides screen, LocalPlace provides entry.id, LocalBringIntoViewSpec provides rememberInView()) {
             Box(Modifier.fillMaxSize().goesWhole(screen)) {
                 content(entry)
                 if (transition.targetState == EnterExitState.PostExit) Box(Modifier.matchParentSize().pointerInput(Unit) { swallowTouches() })
@@ -227,13 +259,17 @@ private fun AskForDownloadNotifications() {
     }
 }
 
-/** Short messages and the note about a new version, at the bottom: over a phone's tab bar, or over the keyboard. */
+/** Short messages and the note about a new version, at the bottom: over the bar that's there, or over the keyboard. */
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
 private fun BoxScope.Notes(signedIn: Boolean) {
-    val compact = LocalMqLayout.current.compact
-    val overBar = signedIn && compact && !WindowInsets.isImeVisible
-    val lift by animateDpAsState(if (overBar) TabBarSpace else 0.dp, MqMotion.arriving(MqMotion.base), label = "over the tab bar")
+    val under = when {
+        !signedIn || WindowInsets.isImeVisible -> 0.dp
+        LocalMqLayout.current.compact -> TabBarSpace
+        LocalApp.current.choosing -> selectBarRoom()
+        else -> 0.dp
+    }
+    val lift by animateDpAsState(under, MqMotion.arriving(MqMotion.base), label = "over the bar")
     Column(
         Modifier.align(Alignment.BottomCenter).windowInsetsPadding(WindowInsets.navigationBars.union(WindowInsets.ime)).padding(bottom = lift),
         horizontalAlignment = Alignment.CenterHorizontally,
@@ -298,6 +334,7 @@ private fun ActionsSheet(item: Item, onDismiss: () -> Unit) {
     val now = app.titles.current(item)
     val it = remember { now }
     val saved = remember { downloads.entry(item.id) }
+    val select = remember { nav.actionsSelect }
     val here = thisDevice()
     val canDownload = it.type in Item.DIRECT_PLAY_TYPES && it.canDownload != false
     MqSheet(itemLabel(it), onDismiss) { sheet ->
@@ -319,7 +356,10 @@ private fun ActionsSheet(item: Item, onDismiss: () -> Unit) {
                 sheet.close { app.setFavorite(it, !it.isFavorite) }
             }
         }
-        if (saved != null || canDownload) SheetLine()
+        if (saved != null || canDownload) {
+            SheetLine()
+            if (select != null) SheetItem("Select", R.drawable.ic_select) { sheet.close(select) }
+        }
         if (canDownload && saved == null) {
             SheetItem("Download", R.drawable.ic_download) {
                 sheet.close {
@@ -334,8 +374,8 @@ private fun ActionsSheet(item: Item, onDismiss: () -> Unit) {
             val over = saved.done || saved.state == DownloadState.Failed
             SheetItem(if (over) "Remove Download" else "Cancel Download", R.drawable.ic_delete, danger = true) {
                 sheet.close {
-                    downloads.remove(it.id)
-                    app.notify(if (saved.done) "Removed ${it.name} from $here" else "Cancelled ${it.name}")
+                    downloads.remove(listOf(it.id))
+                    app.notify(removedLine(listOf(saved), here))
                 }
             }
         }

@@ -70,8 +70,10 @@ class Navigator(private val context: Context, val controller: NavHostController,
     /** Screens listen for this to scroll to the top. */
     val scrollTop = MutableSharedFlow<String>(extraBufferCapacity = 1)
 
-    /** Item whose actions sheet is open. */
+    /** Item whose actions sheet is open; and in a list that several can be chosen in, what starts that with it. */
     var actionsFor by mutableStateOf<Item?>(null)
+    internal var actionsSelect: (() -> Unit)? = null
+        private set
 
     /** The large pictures on the pages that are there: the player takes over the one it opens with. */
     internal val pictures = LinkedHashSet<PagePicture>()
@@ -155,7 +157,8 @@ class Navigator(private val context: Context, val controller: NavHostController,
         context.startActivity(PlayerActivity.intent(context, request.copy(itemId = it.id, preview = preview)), options.toBundle())
     }
 
-    fun showActions(it: Item) {
+    fun showActions(it: Item, select: (() -> Unit)? = null) {
+        actionsSelect = select
         actionsFor = it
     }
 

@@ -17,6 +17,7 @@
 //   curl "http://127.0.0.1:8097/mock?kbps=200"   (downloads come at 200 KB a second)
 //   curl "http://127.0.0.1:8097/mock?line=5000"  (what's played comes at 5000 kbit a second in all. The titles claim more
 //      than the sample takes; with file=m-4:big.mp4, which is made then, one takes what it says: 1080p at 8 Mbit/s)
+//   curl "http://127.0.0.1:8097/mock?kept=s-2-s1-e4"  (this one may not be downloaded)
 //   curl "http://127.0.0.1:8097/mock?convert=no" (nothing is converted, as for an account that may not)
 //   curl "http://127.0.0.1:8097/mock?replaced=m-4"  (m-4's file is another one now, to a download half done)
 //   curl "http://127.0.0.1:8097/mock"            (back to normal)
@@ -648,7 +649,7 @@ function withUserData(it) {
   delete out._palette;
   if (['Movie', 'Episode'].includes(it.Type)) {
     const u = ud(it.Id);
-    out.CanDownload = !NO_DOWNLOADS;
+    out.CanDownload = !NO_DOWNLOADS && !slow.kept.includes(it.Id);
     out.UserData = { ...u, PlayedPercentage: u.PlaybackPositionTicks && it.RunTimeTicks ? (u.PlaybackPositionTicks / it.RunTimeTicks) * 100 : undefined };
   } else if (it.Type === 'Series' || it.Type === 'Season') {
     const eps = it.Type === 'Series' ? episodesOf(it.Id) : episodesOf(it.SeriesId).filter((e) => e.SeasonId === it.Id);
@@ -795,7 +796,7 @@ function nextUpFor(seriesId, resumable) {
 }
 
 // Set while it runs, at /mock (see the top of this file).
-const slow = { latency: 0, fail: [], junk: [], files: new Map(), replaced: [], kbps: DOWNLOAD_KBPS, line: 0, converts: true };
+const slow = { latency: 0, fail: [], junk: [], files: new Map(), replaced: [], kept: [], kbps: DOWNLOAD_KBPS, line: 0, converts: true };
 /** Sends what's played, over a line that carries so much and no more for all of it together. */
 let busyUntil = 0;
 const play = async (res, file, range) => {
@@ -846,6 +847,7 @@ const server = http.createServer(async (req, res) => {
       return send(res, 400, { error: `ffprobe couldn't read that: ${e.message}` });
     }
     slow.replaced = (q.get('replaced') || '').split(',').filter(Boolean);
+    slow.kept = (q.get('kept') || '').split(',').filter(Boolean);
     slow.kbps = Number(q.get('kbps') || DOWNLOAD_KBPS);
     slow.line = Number(q.get('line') || 0);
     slow.converts = q.get('convert') !== 'no';
