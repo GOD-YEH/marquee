@@ -6,6 +6,10 @@ Releases are on [GitHub Releases](https://github.com/GOD-YEH/marquee/releases): 
 
 ## [Unreleased]
 
+## [0.7.3] - 2026-12-24
+
+A picture of every moment above the timeline, a Windows player without a title bar, and quicker movement everywhere.
+
 ### Added
 
 - **A picture of the moment above the timeline, for every video,** in all four apps: point at the timeline, or drag along it. Marquee takes the pictures from the video itself when the server hasn't made any, and from the downloaded file for a downloaded title, so they're there without a connection too. (Only the time shows for a file without an index, for a format your device can't decode, and for Dolby Vision without an HDR10 layer.)
@@ -393,7 +397,8 @@ The first public release: a Jellyfin player for Windows 10 and 11 that plays vid
 - Skip Intro (Enter), Up Next (N) and the next episode playing on its own.
 - Subtitle styling: any installed font (including Chinese, Japanese and Korean), colour, outline, position and delay.
 
-[Unreleased]: https://github.com/GOD-YEH/marquee/compare/v0.7.2...HEAD
+[Unreleased]: https://github.com/GOD-YEH/marquee/compare/v0.7.3...HEAD
+[0.7.3]: https://github.com/GOD-YEH/marquee/compare/v0.7.2...v0.7.3
 [0.7.2]: https://github.com/GOD-YEH/marquee/compare/v0.7.1...v0.7.2
 [0.7.1]: https://github.com/GOD-YEH/marquee/compare/v0.7.0...v0.7.1
 [0.7.0]: https://github.com/GOD-YEH/marquee/compare/v0.6.2...v0.7.0
