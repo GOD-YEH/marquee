@@ -50,7 +50,7 @@ data class Toast(val id: Long, val message: String, val error: Boolean)
  */
 class TitleStates {
     private val cells = ConcurrentHashMap<String, MutableState<UserData?>>()
-    val store = Titles { id, data -> cells[id]?.value = data }
+    val store = Titles(SystemClock::elapsedRealtimeNanos) { id, data -> cells[id]?.value = data }
 
     /** [item] as it stands now. */
     @Composable

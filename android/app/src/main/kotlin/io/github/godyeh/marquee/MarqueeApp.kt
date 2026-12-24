@@ -1,5 +1,6 @@
 package io.github.godyeh.marquee
 
+import android.app.ActivityManager
 import android.app.Application
 import android.content.Context
 import android.os.Build
@@ -7,8 +8,10 @@ import android.os.SystemClock
 import coil3.ImageLoader
 import coil3.PlatformContext
 import coil3.SingletonImageLoader
+import coil3.memory.MemoryCache
 import coil3.network.okhttp.OkHttpNetworkFetcherFactory
 import coil3.request.crossfade
+import io.github.godyeh.marquee.core.BreakOff
 import io.github.godyeh.marquee.core.ClientInfo
 import io.github.godyeh.marquee.core.Jellyfin
 import io.github.godyeh.marquee.core.JellyfinAuth
@@ -22,6 +25,7 @@ import io.github.godyeh.marquee.data.offlineApiClient
 import io.github.godyeh.marquee.data.Prefs
 import io.github.godyeh.marquee.data.SessionStore
 import io.github.godyeh.marquee.download.Downloads
+import io.github.godyeh.marquee.player.Ready
 import io.github.godyeh.marquee.ui.theme.MqMotion
 import io.github.godyeh.marquee.update.Updater
 import kotlinx.coroutines.CoroutineScope
@@ -44,6 +48,8 @@ class MarqueeApp : Application(), SingletonImageLoader.Factory {
     override fun newImageLoader(context: PlatformContext): ImageLoader =
         ImageLoader.Builder(context)
             .components { add(OkHttpNetworkFetcherFactory(callFactory = { graph.ok })) }
+            // A fifth of what an app usually gets. The large heap is for the video that's kept ready (player/Reserve.kt).
+            .memoryCache { MemoryCache.Builder().maxSizeBytes(getSystemService(ActivityManager::class.java).memoryClass * (1L shl 20) / 5).build() }
             .crossfade(MqMotion.slow)
             .build()
 }
@@ -57,6 +63,9 @@ class AppGraph(context: Context) {
         .connectTimeout(15, TimeUnit.SECONDS)
         .readTimeout(30, TimeUnit.SECONDS)
         .build()
+
+    /** The same, for videos: they're seldom read from their start to their end. */
+    val okForVideo: OkHttpClient = ok.newBuilder().addInterceptor(BreakOff).build()
 
     val client = ClientInfo(
         deviceName = Build.MODEL ?: "Android",
@@ -85,10 +94,13 @@ class AppGraph(context: Context) {
     /** For work that must finish even when the screen that started it closes (e.g. the stop report). */
     val appScope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
 
-    fun jellyfin(session: Session, titles: Titles = Titles(), onUnauthorized: () -> Unit = {}) = Jellyfin(session, http, titles, onUnauthorized)
+    fun jellyfin(session: Session, titles: Titles = Titles(SystemClock::elapsedRealtimeNanos), onUnauthorized: () -> Unit = {}) = Jellyfin(session, http, titles, onUnauthorized)
 
     /** Titles saved on the phone to watch without a connection. */
     val downloads = Downloads(context.applicationContext, ok, prefs, appScope, sessions.userId)
+
+    /** What the server says about videos that are likely to be played next. */
+    val ready = Ready(this)
 
     /** Updates from GitHub releases, for copies installed from the APK. */
     val updater = Updater(context.applicationContext, ok, appScope)

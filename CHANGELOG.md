@@ -8,15 +8,17 @@ Releases are on [GitHub Releases](https://github.com/GOD-YEH/marquee/releases): 
 
 ### Changed
 
-- **A video starts sooner, on the Mac, Windows and the web.** Marquee gets it ready as soon as the pointer rests on Play: what the server knows of it, its subtitles and, on the Mac, its first seconds. The next episode is ready the same way before the one that plays is over. A title you’ve downloaded doesn’t wait for the server at all any more.
-- **Windows: a slow subtitle file doesn’t hold up the picture.** The video starts without it, and the lines come as soon as they’re there.
-- **Mac: a video plays on for minutes when the connection is gone.** Marquee now has up to five minutes of it ready (less of a very large file: 100 seconds at 40 Mbps), where it was some ten seconds. The timeline shows how far. A jump within that is there at once, and a connection that comes back is picked up without a break. A Mac with 8 GB of memory keeps half as much.
+- **A video starts sooner, in all four apps.** Marquee gets it ready as soon as the pointer rests on Play, or a finger touches it: what the server knows of it, its subtitles and, on the Mac, its first seconds. The next episode is ready the same way before the one that plays is over. A title you’ve downloaded doesn’t wait for the server at all any more.
+- **Android: the first picture is there in about half the time.** The player asks for a file in two or three places before it can begin, and lost a tenth of a second after each. Jumps are quicker by as much.
+- **Windows and Android: a slow subtitle file doesn’t hold up the picture.** The video starts without it, and the lines come as soon as they’re there.
+- **Mac and Android: a video plays on for minutes when the connection is gone.** Marquee now has up to five minutes of it ready, where it was some ten seconds on the Mac and less than one minute on Android. The timeline shows how far. A jump within that is there at once, and a connection that comes back is picked up without a break. A very large file takes more memory, so there’s less of it: at 40 Mbps 100 seconds on a Mac (half as much with 8 GB of memory), and up to 50 on a phone.
 - **Mac and web: subtitles inside a video are there with its picture.** Marquee now reads them out of the file itself, a few minutes ahead. Until now it waited for the server to read the whole film first, which took a large one minutes. Changing to another subtitle, and back, is as quick.
 - **A new front page on GitHub:** short, with pictures of the apps. Building, hosting the web version, the shortcuts and how the players work have pages of their own in `docs/`.
 
 ### Fixed
 
 - **Mac and web: a video goes on by itself after a lost connection.** Sometimes it was left paused, though it was loaded again.
+- **Android: subtitles that can’t be loaded don’t stop the video any more.** It says so and plays on, and choosing them again tries once more.
 - **Mac: a file that’s replaced on the server while you watch** carries on with the new one, after what was loaded has played.
 - **Mac and web: a styled subtitle chosen while the video is paused shows at once,** not only once it plays on.
 - **Web: styled subtitles in a language the browser has no font for** turn into plain ones, as they were meant to. Sometimes they stayed a row of boxes.

@@ -27,29 +27,26 @@ import androidx.media3.common.Tracks
 import androidx.media3.common.VideoSize
 import androidx.media3.common.text.Cue
 import androidx.media3.common.util.UnstableApi
-import androidx.media3.datasource.DataSource
 import androidx.media3.datasource.DefaultDataSource
 import androidx.media3.datasource.okhttp.OkHttpDataSource
 import androidx.media3.effect.SingleColorLut
 import androidx.media3.exoplayer.DecoderReuseEvaluation
 import androidx.media3.exoplayer.ExoPlayer
 import androidx.media3.exoplayer.analytics.AnalyticsListener
-import androidx.media3.exoplayer.source.MediaSource as ExoSource
 import androidx.media3.exoplayer.upstream.DefaultLoadErrorHandlingPolicy
-import androidx.media3.exoplayer.upstream.LoadErrorHandlingPolicy
 import io.github.godyeh.marquee.MarqueeApp
 import io.github.godyeh.marquee.core.ApiException
 import io.github.godyeh.marquee.core.Art
 import io.github.godyeh.marquee.core.Chapter
 import io.github.godyeh.marquee.core.Convert
 import io.github.godyeh.marquee.core.DownloadEntry
-import io.github.godyeh.marquee.core.ITEM_FIELDS
 import io.github.godyeh.marquee.core.Item
 import io.github.godyeh.marquee.core.Jellyfin
 import io.github.godyeh.marquee.core.Limit
 import io.github.godyeh.marquee.core.Look
 import io.github.godyeh.marquee.core.MediaSource
 import io.github.godyeh.marquee.core.MediaStream
+import io.github.godyeh.marquee.core.NEXT_AGAIN_MS
 import io.github.godyeh.marquee.core.NOT_CONVERTED
 import io.github.godyeh.marquee.core.PictureMode
 import io.github.godyeh.marquee.core.PlayMethod
@@ -65,6 +62,7 @@ import io.github.godyeh.marquee.core.StreamPlan
 import io.github.godyeh.marquee.core.SubtitleStyle
 import io.github.godyeh.marquee.core.Thumbs
 import io.github.godyeh.marquee.core.TrackMemory
+import io.github.godyeh.marquee.core.bitrateOf
 import io.github.godyeh.marquee.core.carryOn
 import io.github.godyeh.marquee.core.channelsName
 import io.github.godyeh.marquee.core.chapterAt
@@ -72,18 +70,17 @@ import io.github.godyeh.marquee.core.chapterStarts
 import io.github.godyeh.marquee.core.codecName
 import io.github.godyeh.marquee.core.comingDown
 import io.github.godyeh.marquee.core.english
+import io.github.godyeh.marquee.core.fetchSubtitles
 import io.github.godyeh.marquee.core.fromServer
 import io.github.godyeh.marquee.core.givesStills
 import io.github.godyeh.marquee.core.howItPlays
 import io.github.godyeh.marquee.core.isHdr
 import io.github.godyeh.marquee.core.languageName
 import io.github.godyeh.marquee.core.nameAt
+import io.github.godyeh.marquee.core.nearNext
 import io.github.godyeh.marquee.core.nextChapter
 import io.github.godyeh.marquee.core.nextDownloadedEpisode
-import io.github.godyeh.marquee.core.pickAudio
-import io.github.godyeh.marquee.core.pickSubtitle
 import io.github.godyeh.marquee.core.pictureModeLut
-import io.github.godyeh.marquee.core.playbackInfoRequest
 import io.github.godyeh.marquee.core.playerTitles
 import io.github.godyeh.marquee.core.previousChapter
 import io.github.godyeh.marquee.core.segmentAt
@@ -98,12 +95,15 @@ import java.io.File
 import kotlin.math.abs
 import kotlin.math.sign
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 import kotlinx.coroutines.withTimeoutOrNull
+import okhttp3.Request
 
 /** A word about what just changed (§8): "Forward 20 s", "Muted". [side] is -1 or 1 for a double tap's, beside the finger. */
 data class Note(val id: Long, val text: String, val side: Int = 0)
@@ -267,8 +267,8 @@ class PlayerModel(app: Application) : AndroidViewModel(app) {
     val player: ExoPlayer get() = engine.player
     private var session: SessionPlayer? = null
 
-    /** Makes the source of the video that's on, for a player that takes over to carry on with. */
-    private var makeSource: ((Engine) -> ExoSource)? = null
+    /** The video that's on, for a player that takes over to carry on with. */
+    private var playing: ToPlay? = null
 
     /** Where the video starts, or starts again, for as long as the player doesn't have it. */
     private var heldMs: Long? = 0L
@@ -338,6 +338,9 @@ class PlayerModel(app: Application) : AndroidViewModel(app) {
         if (tab == SheetTab.Audio || tab == SheetTab.Video) gearTab = tab
         poke()
     }
+
+    /** What the server says about videos, asked for ahead or now. */
+    private val ready = graph.ready
 
     private var loader: Job? = null
     private var extras: Job? = null
@@ -433,7 +436,9 @@ class PlayerModel(app: Application) : AndroidViewModel(app) {
         updatePrompt()
         watchPicture()
         watchConnection()
+        watchSubtitles()
         keepUp()
+        lookAhead()
         if (stats != null) stats = statsLines()
     }
 
@@ -465,6 +470,7 @@ class PlayerModel(app: Application) : AndroidViewModel(app) {
         chapters = emptyList()
         thumbs = null
         next = null
+        lookedAhead = -NEXT_AGAIN_MS
         segments = emptyList()
         skipped.clear()
         stay = false
@@ -499,20 +505,24 @@ class PlayerModel(app: Application) : AndroidViewModel(app) {
         extras?.cancel()
         reporter?.cancel()
         calm()
-        val was = item?.id
+        val was = item
+        val jf = jf
         val told = if (started) report(PlaybackEvent.Stopped) else null
+        if (told != null && was != null && jf != null) ready.played(jf, was)
         started = false
-        makeSource = null
+        playing = null
         arrivals = null
         player.stop()
         player.clearMediaItems()
         feed.clear()
         noStills()
+        noFiles()
         // The screens refresh resume points and watched marks on this: asking before the server has
         // heard would show the old ones.
         if (was != null) graph.appScope.launch {
             told?.join()
-            PlaybackBus.ended.tryEmit(listOf(was))
+            if (told != null && jf != null) ready.played(jf, was)
+            PlaybackBus.ended.tryEmit(listOf(was.id))
         }
         local = null
     }
@@ -527,48 +537,39 @@ class PlayerModel(app: Application) : AndroidViewModel(app) {
         loader = viewModelScope.launch {
             try {
                 graph.downloads.ready()
-                // A download plays from the phone, with or without a connection; the server, if it
-                // answers in time, brings the latest details (resume point, watched).
-                fun find(id: String) = graph.downloads.playable(id)?.takeIf { (e, _) -> req.mediaSourceId == null || req.mediaSourceId == e.sourceId }
-                val here = find(req.itemId)
-                // It was gone a moment ago, so it isn't asked for the details; it may be back by now.
-                val gone = graph.connection.offline
-                val given = if (here != null) details(jf, req.itemId) ?: here.first.item else jf.item(req.itemId, DETAILS)
-                val online = !graph.connection.offline && given !== here?.first?.item
-                val it = resolvePlayable(jf, given)
-                val onPhone = here ?: find(it.id)
-                saved = onPhone
+                // A download plays from the phone with the details saved with it: nothing waits for the server.
+                val it = graph.downloads.playable(req.itemId, req)?.first?.item ?: ready.title(jf, req.itemId)
+                val here = graph.downloads.playable(it.id, req)
+                saved = here
 
                 item = it
                 playerTitles(it).let { (name, under) -> title = name; line = under }
                 if (backdrop == null) backdrop = previewOf(jf, graph.downloads, it).backdrop
                 it.runTimeTicks?.let { t -> if (t > 0) durationMs = t / 10_000 }
                 chapters = it.chapters
-                if (!moved) {
-                    // Where it was left on this phone counts when the server hasn't heard about it yet.
-                    val left = onPhone?.first?.takeIf { e -> e.unsynced || !online }?.positionTicks ?: it.resumeTicks
-                    heldMs = if (req.fromStart) 0 else carryOn(left, it.runTimeTicks) / 10_000
+                // The page a download was opened from knows where it was left, by the server and on this phone.
+                if (!moved && !(here != null && req.preview != null && req.itemId == it.id)) {
+                    heldMs = if (req.fromStart) 0 else carryOn(here?.first?.positionTicks ?: it.resumeTicks, it.runTimeTicks) / 10_000
                 }
 
-                val first = onPhone?.first?.source ?: it.mediaSources.firstOrNull { s -> s.id == req.mediaSourceId } ?: it.mediaSources.firstOrNull()
-                val streams = first?.mediaStreams.orEmpty()
-                val memory = it.seriesId?.let(prefs::tracks)
+                val choice = ready.choose(jf, it, req, here?.first?.source)
+                val first = choice.source
                 source = first
-                audioIndex = req.audioIndex ?: pickAudio(streams, memory) ?: first?.defaultAudioStreamIndex
-                subtitleIndex = req.subtitleIndex ?: pickSubtitle(streams, memory) ?: first?.defaultSubtitleStreamIndex ?: -1
+                audioIndex = choice.audio
+                subtitleIndex = choice.subtitle
+                limit = choice.limit
                 rememberTracks(audio = req.rememberAudio, subtitle = req.rememberSubtitle)
                 wholeUntil = 0
-                limit = first?.let { s -> keeper.limitFor(place, s) }
 
-                findExtras(jf, it, online)
-                if (onPhone == null) return@launch stream(jf, it, req.mediaSourceId ?: first?.id)
+                findExtras(jf, it, fresh = it !== here?.first?.item)
+                if (here == null) return@launch stream(jf, it, req.mediaSourceId ?: first?.id)
                 // Sound this phone can't play is often in the file in another form too.
                 if (req.audioIndex == null && first != null && !decodes(soundIn(first))) audioIndex = standIn(first.fileAudio, audioIndex, ::decodes) ?: audioIndex
                 // Where it isn't, and for a picture it can't show, the server converts the title if it's there.
-                val stuck = !playsFrom(onPhone.first)
-                if (stuck && (online || gone) && attempt { withTimeoutOrNull(LOCAL_DETAILS_MS) { stream(jf, it, first?.id) } } != null) return@launch
-                alone = !online || stuck
-                playLocal(jf, it, onPhone.first, onPhone.second, online)
+                val stuck = !playsFrom(here.first)
+                if (stuck && attempt { withTimeoutOrNull(CONVERT_WAIT_MS) { stream(jf, it, first?.id) } } != null) return@launch
+                alone = stuck || graph.connection.offline
+                playLocal(jf, it, here.first, here.second)
             } catch (e: CancellationException) {
                 throw e
             } catch (e: Exception) {
@@ -577,36 +578,29 @@ class PlayerModel(app: Application) : AndroidViewModel(app) {
         }
     }
 
-    /** The title's details from the server, or null when it doesn't answer soon. */
-    private suspend fun details(jf: Jellyfin, id: String): Item? = if (graph.connection.offline) null else withTimeoutOrNull(LOCAL_DETAILS_MS) {
-        try {
-            fromServer { jf.item(id, DETAILS) }
-        } catch (e: CancellationException) {
-            throw e
-        } catch (_: Exception) {
-            null
-        }
-    }
-
-    /** A show or season plays its next episode (or its first). */
-    private suspend fun resolvePlayable(jf: Jellyfin, it: Item): Item {
-        val episode = when (it.type) {
-            "Series" -> jf.nextEpisode(it.id)
-            "Season" -> jf.nextInSeason(it)
-            else -> return it
-        } ?: throw IllegalStateException("There’s nothing to play here yet.")
-        return jf.item(episode.id, DETAILS)
-    }
-
-    /** What can be skipped, and what comes after. Playing doesn't wait for either. */
-    private fun findExtras(jf: Jellyfin, it: Item, online: Boolean) {
+    /**
+     * What can be skipped, and what comes after. Playing doesn't wait for either. The details of a title that aren't
+     * [fresh] were saved with its download, and the server may know more by now.
+     */
+    private fun findExtras(jf: Jellyfin, it: Item, fresh: Boolean) {
         extras?.cancel()
         extras = viewModelScope.launch {
-            // Offline a download has its own.
-            launch { segments = segmentsFrom(attempt { jf.segments(it.id) } ?: graph.downloads.entry(it.id)?.segments.orEmpty()) }
+            launch {
+                // A download has its own, for without the server.
+                graph.downloads.entry(it.id)?.segments?.let { s -> segments = segmentsFrom(s) }
+                attempt { jf.segments(it.id) }?.let { s -> segments = segmentsFrom(s) }
+            }
+            if (!fresh) launch {
+                val now = attempt { fromServer { jf.item(it.id) } } ?: return@launch
+                // What's in the file is what was downloaded, whatever the server has by now.
+                item = now.copy(mediaSources = it.mediaSources)
+                playerTitles(now).let { (name, under) -> title = name; line = under }
+                chapters = now.chapters
+                source?.let { src -> thumbs = thumbsFor(now, src.id) }
+            }
             if (it.type != "Episode") return@launch
             // Without the server, Up Next is the next episode on the phone.
-            next = (if (online) attempt { jf.episodeAfter(it) } else null) ?: nextDownloadedEpisode(graph.downloads.entries, it)
+            next = (if (graph.connection.offline) null else attempt { fromServer { jf.episodeAfter(it) } }) ?: nextDownloadedEpisode(graph.downloads.entries, it)
             session?.changed()
         }
     }
@@ -627,7 +621,7 @@ class PlayerModel(app: Application) : AndroidViewModel(app) {
         while (true) {
             val asked = wanted
             val info = try {
-                jf.playbackInfo(it.id, playbackInfoRequest(jf.session.userId, graph.caps, sourceId, now() * 10_000, asked.audio, asked.subtitle, asked.convert, asked.limit))
+                ready.stream(jf, Ask(it.id, sourceId, asked.audio, asked.subtitle, asked.convert, asked.limit), now() * 10_000)
             } catch (e: ApiException) {
                 // One that fails at making something smaller may still have the file.
                 if (asked.limit == null || unreached(e)) throw e else PlaybackInfoResponse()
@@ -662,11 +656,16 @@ class PlayerModel(app: Application) : AndroidViewModel(app) {
                 .setUri(address.url)
                 .setMediaId(it.id)
                 .setMediaMetadata(metadata(it, jf.backdrop(it, 960)?.url?.toUri()))
-                .setSubtitleConfigurations(externalSubtitles(jf, src))
                 .apply { if (address.isHls) setMimeType(MimeTypes.APPLICATION_M3U8) }
                 .build()
             val came = Arrivals(inPieces = address.isHls).also { arrivals = it }
-            play(media, OkHttpDataSource.Factory(graph.ok).setDefaultRequestProperties(mapOf("Authorization" to jf.authorization)).setTransferListener(came), Patience { lost = true })
+            play(
+                ToPlay(
+                    media, if (address.method == PlayMethod.Transcode) From.Converted else From.Server,
+                    OkHttpDataSource.Factory(graph.okForVideo).setDefaultRequestProperties(mapOf("Authorization" to jf.authorization)).setTransferListener(came),
+                    Patience { lost = true }, servedSubtitles(jf, src), asked.limit?.bitrate?.toDouble() ?: bitrateOf(src),
+                ),
+            )
             return
         }
     }
@@ -683,13 +682,13 @@ class PlayerModel(app: Application) : AndroidViewModel(app) {
     private fun playsFrom(e: DownloadEntry) = decodes(soundIn(e.source)) && decodes(e.source?.videoStream)
 
     /** Plays a download from the phone's storage, with the subtitles saved beside it. */
-    private fun playLocal(jf: Jellyfin, it: Item, e: DownloadEntry, file: File, online: Boolean) {
+    private fun playLocal(jf: Jellyfin, it: Item, e: DownloadEntry, file: File) {
         val src = e.source ?: throw IllegalStateException("This download has no video.")
         freeConverter()
         source = src
         plan = StreamPlan(file.toUri().toString(), PlayMethod.DirectPlay, false)
         playSessionId = null
-        thumbs = if (online) thumbsFor(it, src.id) else null
+        thumbs = thumbsFor(it, src.id)
         makeStills(src, file.path) { PartsOnPhone(file) }
         local = e
         arrivals = null
@@ -698,9 +697,8 @@ class PlayerModel(app: Application) : AndroidViewModel(app) {
             .setUri(file.toUri())
             .setMediaId(it.id)
             .setMediaMetadata(metadata(it, graph.downloads.artFile(e)?.toUri() ?: jf.backdrop(it, 960)?.url?.toUri()))
-            .setSubtitleConfigurations(savedSubtitles(e, src))
             .build()
-        play(media, DefaultDataSource.Factory(getApplication()), DefaultLoadErrorHandlingPolicy())
+        play(ToPlay(media, From.Phone, DefaultDataSource.Factory(getApplication()), DefaultLoadErrorHandlingPolicy(), savedSubtitles(e, src)))
     }
 
     /** Gets ready to make the timeline's pictures out of a file, unless it's the same [one] as before. */
@@ -722,9 +720,9 @@ class PlayerModel(app: Application) : AndroidViewModel(app) {
         return MediaMetadata.Builder().setTitle(name).setSubtitle(under).setArtist(under).setArtworkUri(art).build()
     }
 
-    private fun play(media: MediaItem, data: DataSource.Factory, patience: LoadErrorHandlingPolicy) {
+    private fun play(video: ToPlay) {
         val at = now()
-        makeSource = { e -> e.source(data, media, patience) }
+        playing = video
         // The effects go only on SDR video with a picture mode; anything else plays as it always has.
         if (wantsEffects() != (engine.effects != null)) swap(wantsEffects())
         else if (engine.effects != null) player.setVideoEffects(videoEffects())
@@ -733,14 +731,15 @@ class PlayerModel(app: Application) : AndroidViewModel(app) {
 
     /** Gives the player the video that's on, from [at]. */
     private fun load(at: Long) {
-        val make = makeSource ?: return
+        val video = playing ?: return
         lost = false
         dryMs = 0
         keeper.opened()
         looked = null
-        player.setMediaSource(make(engine), at)
+        player.setMediaSource(engine.source(video), at)
         player.prepare()
         heldMs = null
+        loadSubtitles()
     }
 
     private fun onReady() {
@@ -750,6 +749,7 @@ class PlayerModel(app: Application) : AndroidViewModel(app) {
             if (local == null && plan?.method != PlayMethod.Transcode) asIs = true
         }
         calm()
+        loadSubtitles()
         if (started) return
         started = true
         report(PlaybackEvent.Start)
@@ -771,6 +771,19 @@ class PlayerModel(app: Application) : AndroidViewModel(app) {
     fun playNext() {
         val n = next ?: return
         open(PlayRequest(n.id, preview = previewOf(jf, graph.downloads, n)))
+    }
+
+    private var lookedAhead = -NEXT_AGAIN_MS
+
+    /** The next episode is made ready before this one ends. */
+    private fun lookAhead() {
+        val n = next ?: return
+        val jf = jf ?: return
+        val now = SystemClock.elapsedRealtime()
+        if (paused || heldMs != null || now - lookedAhead < NEXT_AGAIN_MS) return
+        if (!nearNext(positionMs / 1000.0, durationMs / 1000.0, bufferedMs / 1000.0, offered = prompt == SegmentAction.Next)) return
+        lookedAhead = now
+        ready.prepare(jf, PlayRequest(n.id))
     }
 
     /** Cancel on Up Next: this one plays to its end, and nothing follows. */
@@ -1087,23 +1100,78 @@ class PlayerModel(app: Application) : AndroidViewModel(app) {
         old.release()
     }
 
-    // ---- Subtitle files beside the video
+    // ---- Subtitle files beside the video (SubtitleFile.kt)
 
-    /** Text subtitles the server serves as separate files (§11: styled and switchable on the phone). Loaded only once chosen. */
-    private fun externalSubtitles(jf: Jellyfin, src: MediaSource): List<MediaItem.SubtitleConfiguration> =
-        src.subtitleStreams.mapNotNull { s ->
-            val url = s.deliveryUrl?.takeIf { s.deliveryMethod == "External" } ?: return@mapNotNull null
-            val ext = url.toUri().lastPathSegment?.substringAfterLast('.', "")?.lowercase().orEmpty()
-            subtitleConfig(jf.absolute(url).toUri(), ext.ifEmpty { s.codec?.lowercase().orEmpty() }, s)
+    /** Those of this title, by where they are. What came is kept while it's open. */
+    private val files = HashMap<Uri, SubtitleFile>()
+
+    /** The ones beside the video that's on, by the number of their stream. */
+    private val beside get() = playing?.beside.orEmpty()
+
+    /** The file of the subtitles that are chosen, since when the video has played without them, and what has been said about that. */
+    private var wordsOf: SubtitleFile? = null
+    private var waitsSince = 0L
+    private var saidOf: SubtitleFile.State? = null
+
+    /** Text subtitles the server serves as separate files (§11: styled and switchable on the phone). */
+    private fun servedSubtitles(jf: Jellyfin, src: MediaSource): Map<Int, SubtitleFile> = src.subtitleStreams.mapNotNull { s ->
+        val address = s.deliveryUrl?.takeIf { s.deliveryMethod == "External" }?.let { jf.absolute(it).toUri() } ?: return@mapNotNull null
+        val ext = address.lastPathSegment?.substringAfterLast('.', "")?.lowercase().orEmpty()
+        subtitleFile(address, ext.ifEmpty { s.codec?.lowercase().orEmpty() }, s) {
+            fetchSubtitles(graph.ok, Request.Builder().url(address.toString()).header("Authorization", jf.authorization).build())
         }
+    }.toMap()
 
     /** The subtitle files saved with a download; the same ids as from the server, so track choices match. */
-    private fun savedSubtitles(e: DownloadEntry, src: MediaSource): List<MediaItem.SubtitleConfiguration> =
-        e.subtitles.mapNotNull { saved ->
-            val s = src.subtitleStreams.firstOrNull { it.index == saved.index } ?: return@mapNotNull null
-            val f = File(e.folder, saved.file).takeIf { it.isFile } ?: return@mapNotNull null
-            subtitleConfig(f.toUri(), saved.file.substringAfterLast('.').lowercase(), s)
+    private fun savedSubtitles(e: DownloadEntry, src: MediaSource): Map<Int, SubtitleFile> = e.subtitles.mapNotNull { saved ->
+        val s = src.subtitleStreams.firstOrNull { it.index == saved.index } ?: return@mapNotNull null
+        val f = File(e.folder, saved.file).takeIf { it.isFile } ?: return@mapNotNull null
+        subtitleFile(f.toUri(), saved.file.substringAfterLast('.').lowercase(), s) { withContext(Dispatchers.IO) { runCatching { f.readBytes() }.getOrNull() } }
+    }.toMap()
+
+    private fun subtitleFile(address: Uri, format: String, s: MediaStream, read: suspend () -> ByteArray?): Pair<Int, SubtitleFile>? {
+        val about = subtitleConfig(address, format, s) ?: return null
+        return s.index to files.getOrPut(address) { SubtitleFile(about, viewModelScope, read) }
+    }
+
+    /**
+     * Loads the file of the subtitles that are chosen, if they have one. One that the server has to read out of the whole
+     * video first waits until that plays: it has enough to do until then.
+     */
+    private fun loadSubtitles() {
+        val file = beside[subtitleIndex] ?: return
+        if (showing || local != null || subtitleList.firstOrNull { it.index == subtitleIndex }?.isExternal == true) file.load()
+    }
+
+    /** The video has what it needs to play. */
+    private val showing get() = player.playbackState == Player.STATE_READY
+
+    /** Says so when they take their time, or can't be had. */
+    private fun watchSubtitles() {
+        val file = beside[subtitleIndex]
+        val now = SystemClock.elapsedRealtime()
+        if (file !== wordsOf) {
+            wordsOf = file
+            waitsSince = now
+            saidOf = null
         }
+        val state = file?.state ?: return
+        // Nobody misses the words of a video that isn't there yet.
+        if (!showing && saidOf == null) waitsSince = now
+        if (state == saidOf) return
+        when (state) {
+            SubtitleFile.State.Gone -> say("Couldn’t load those subtitles")
+            SubtitleFile.State.Coming -> if (now - waitsSince > SLOW_MS) say("Loading subtitles…") else return
+            else -> return
+        }
+        saidOf = state
+    }
+
+    private fun noFiles() {
+        files.values.forEach { it.close() }
+        files.clear()
+        wordsOf = null
+    }
 
     private fun subtitleConfig(uri: Uri, format: String, s: MediaStream): MediaItem.SubtitleConfiguration? {
         val mime = when (format) {
@@ -1206,7 +1274,12 @@ class PlayerModel(app: Application) : AndroidViewModel(app) {
 
     fun setSubtitle(index: Int) {
         tried = null
-        if (index == subtitleIndex) return
+        wordsOf = null
+        if (index == subtitleIndex) {
+            // Asked for once more, for they couldn't be had.
+            if (beside[index]?.state == SubtitleFile.State.Gone) loadSubtitles()
+            return
+        }
         val before = subtitleList.firstOrNull { it.index == subtitleIndex }
         val after = subtitleList.firstOrNull { it.index == index }
         subtitleIndex = index
@@ -1219,6 +1292,7 @@ class PlayerModel(app: Application) : AndroidViewModel(app) {
         // Still opening: it opens with these.
         if (plan == null) return
         chosenAt = SystemClock.elapsedRealtime()
+        loadSubtitles()
         val it = item
         val jf = jf
         val (entry, file) = saved ?: (null to null)
@@ -1228,7 +1302,7 @@ class PlayerModel(app: Application) : AndroidViewModel(app) {
             it != null && jf != null && entry != null && file != null && playsFrom(entry) -> {
                 loader?.cancel()
                 convert = Convert.Needed
-                playLocal(jf, it, entry, file, online = true)
+                playLocal(jf, it, entry, file)
             }
             // Whether the sound has to be converted is a new question for every track.
             else -> restream(if (convert == Convert.Container) Convert.Needed else convert)
@@ -1265,7 +1339,7 @@ class PlayerModel(app: Application) : AndroidViewModel(app) {
     // ---- Another quality
 
     /** Which connection it comes over: Wi-Fi and mobile data aren't equally fast. */
-    private val place get() = jf?.session?.server.orEmpty() + if (graph.connection.metered) " mobile" else " wifi"
+    private val place get() = ready.way(jf)
 
     private fun showQuality() {
         quality = source?.takeIf { local == null }?.let { keeper.state(it, limit) }
@@ -1603,6 +1677,8 @@ class PlayerModel(app: Application) : AndroidViewModel(app) {
         // Closed some other way than stop() (by the system): the server and the screens still hear.
         if (!finished) close()
         if (PlaybackBus.player.value === session) PlaybackBus.player.value = null
+        // What was picked here goes with the player.
+        keeper.picked = null
         engine.release()
     }
 
@@ -1611,12 +1687,14 @@ class PlayerModel(app: Application) : AndroidViewModel(app) {
         const val NO_SOUND = -1
 
         const val TAG = "MarqueePlayer"
-        const val DETAILS = "$ITEM_FIELDS,Chapters,Trickplay"
         const val TICK_MS = 250L
         const val REPORT_MS = 10_000L
 
-        /** How long a download waits for the server: for its latest details, and for sound this phone can't play. */
-        const val LOCAL_DETAILS_MS = 4_000L
+        /** How long a download this phone can't play waits for the server to convert it. */
+        const val CONVERT_WAIT_MS = 4_000L
+
+        /** When subtitles haven't come for so long, it says that they're on their way. */
+        const val SLOW_MS = 1_500L
 
         /** Seeks closer together than this add up. */
         const val BURST_MS = 900L

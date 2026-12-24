@@ -36,6 +36,21 @@ fun nextChapter(starts: List<Double>, seconds: Double): Double? = starts.firstOr
 /** Where Previous chapter goes: the start of this one, or of the one before when this one has only just begun. */
 fun previousChapter(starts: List<Double>, seconds: Double): Double = starts.lastOrNull { it < seconds - 3 } ?: 0.0
 
+// ---- The next episode
+
+/** The next episode is made ready with so many seconds left of this one, or as soon as it's offered. */
+private const val NEXT_S = 60
+
+/** That doesn't keep, so it's done again after a while. */
+const val NEXT_AGAIN_MS = 30_000L
+
+/**
+ * Whether it's time for that. The one that plays comes first: it has to be here to its end, or a little ahead. All in
+ * seconds; [offered]: Up Next shows.
+ */
+fun nearNext(at: Double, duration: Double, loaded: Double, offered: Boolean): Boolean =
+    duration > 0 && (offered || duration - at < NEXT_S) && loaded >= minOf(duration - 1, at + 10)
+
 // ---- Subtitles
 
 /**

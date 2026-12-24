@@ -158,18 +158,19 @@ fun ItemCard(
     val spot = rememberArtSpot(item.id, art)
     val away by spot.away()
     val marks by animateFloatAsState(if (away) 0f else 1f, MqMotion.fading(), label = "marks")
+    val plays = playOnClick && item.isPlayable
     Column(
-        modifier
+        (if (plays) modifier.onWay { nav.ready(now) } else modifier)
             .combinedClickable(
                 interactionSource = source,
                 indication = null,
                 role = Role.Button,
-                onClickLabel = if (playOnClick) "Play" else "Open",
+                onClickLabel = if (plays) "Play" else "Open",
                 onLongClickLabel = "Actions",
                 onLongClick = { nav.showActions(now) },
                 onClick = {
                     opened()
-                    if (playOnClick && item.isPlayable) nav.play(now) else nav.open(now, spot)
+                    if (plays) nav.play(now) else nav.open(now, spot)
                 },
             )
             .semantics(mergeDescendants = true) {

@@ -340,8 +340,13 @@ private fun ActionsSheet(item: Item, onDismiss: () -> Unit) {
     MqSheet(itemLabel(it), onDismiss) { sheet ->
         if (it.isPlayable) {
             val resume = it.inProgress
-            SheetItem(if (resume) "Resume" else "Play", R.drawable.ic_play) { sheet.close { nav.play(it) } }
-            if (resume) SheetItem("Play from Start", R.drawable.ic_restart) { sheet.close { nav.play(it, PlayRequest(it.id, fromStart = true)) } }
+            // The sheet goes first. What it takes to play is asked for by then.
+            fun play(request: PlayRequest) {
+                nav.ready(it, request)
+                sheet.close { nav.play(it, request) }
+            }
+            SheetItem(if (resume) "Resume" else "Play", R.drawable.ic_play) { play(PlayRequest(it.id)) }
+            if (resume) SheetItem("Play from Start", R.drawable.ic_restart) { play(PlayRequest(it.id, fromStart = true)) }
         }
         SheetItem("Open", R.drawable.ic_info) { sheet.close { nav.open(it) } }
         if (it.type == "Episode" && it.seriesId != null) {

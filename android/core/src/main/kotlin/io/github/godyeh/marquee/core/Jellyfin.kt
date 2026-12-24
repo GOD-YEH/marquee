@@ -199,7 +199,7 @@ private const val REPORT_MS = 10_000L
 /** A Jellyfin server, at the address to use from now on. */
 data class FoundServer(val server: String, val info: PublicInfo)
 
-private suspend fun Call.await(): Response = suspendCancellableCoroutine { cont ->
+internal suspend fun Call.await(): Response = suspendCancellableCoroutine { cont ->
     enqueue(object : Callback {
         override fun onResponse(call: Call, response: Response) = cont.resume(response)
         override fun onFailure(call: Call, e: IOException) {
@@ -281,9 +281,9 @@ class JellyfinAuth(private val http: JellyfinHttp) {
     }
 }
 
-/** Fields the title page needs. */
-const val ITEM_FIELDS: String =
-    "Overview,PrimaryImageAspectRatio,Genres,Taglines,Studios,ChildCount,MediaSources,MediaStreams,People,ParentId,CanDownload,ProductionLocations"
+/** Fields the title page needs, and the player after it. */
+private const val ITEM_FIELDS =
+    "Overview,PrimaryImageAspectRatio,Genres,Taglines,Studios,ChildCount,MediaSources,MediaStreams,People,ParentId,CanDownload,ProductionLocations,Chapters,Trickplay"
 private const val LIST_FIELDS = "Overview,PrimaryImageAspectRatio,ChildCount,Genres,Taglines"
 
 /** A picture's address, and the soft version of it (BlurHash) to show until it's there. */
@@ -403,8 +403,8 @@ class Jellyfin(
     /** Titles by id, a hundred at a time (longer addresses are refused by some proxies). */
     suspend fun byIds(ids: List<String>): List<Item> = ids.chunked(100).flatMap { some -> items(mapOf("ids" to some.joinToString(","))).items }
 
-    suspend fun item(id: String, fields: String = ITEM_FIELDS): Item =
-        learning("Items/$id", mapOf("userId" to uid, "fields" to fields), Item.serializer(), everything = true) { listOf(it) }
+    suspend fun item(id: String): Item =
+        learning("Items/$id", mapOf("userId" to uid, "fields" to ITEM_FIELDS), Item.serializer(), everything = true) { listOf(it) }
 
     suspend fun seasons(seriesId: String) = items("Shows/$seriesId/Seasons", mapOf("userId" to uid, "fields" to LIST_FIELDS, "isMissing" to false))
 
