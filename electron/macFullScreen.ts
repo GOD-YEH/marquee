@@ -41,6 +41,8 @@ const HELD_MS = 25;
 const SHOWN = 2;
 /** And one to spare. A strip beside a page that's too small shows; what's cut off from one that's too large doesn't. */
 const SPARE = 1;
+/** The page is as large as the screen so long before the window's edges are there, so a Mac that stalls on the last bit of their way still shows no strip. */
+const EARLY_MS = 100;
 /** A page that takes longer than this for a new size can't keep up with an edge that moves: milliseconds. */
 const SLOW_MS = 100;
 
@@ -219,13 +221,13 @@ export class MacFullScreen {
     if (this.win.isDestroyed()) return DRAWN_MS;
     const from = Date.now();
     const page = this.win.webContents;
-    // It may have another size first, for a moment.
+    // It may have another size first, for a moment. A frame more, to be sure, and longer where all of it took longer.
     const seen: Promise<number> = page.executeJavaScript(`new Promise((done) => {
       let shown = 0, frames = 0;
       const look = () => {
         if (Math.abs(innerWidth - ${width / page.getZoomFactor()}) >= 2) frames = 0;
         else if (frames++ === ${SHOWN}) shown = Date.now();
-        frames > ${SHOWN + 1} ? done(shown) : requestAnimationFrame(look);
+        frames > ${SHOWN + 1} && Date.now() - shown >= (shown - ${from}) / 4 ? done(shown) : requestAnimationFrame(look);
       };
       requestAnimationFrame(look);
     })`);
@@ -274,7 +276,7 @@ export class MacFullScreen {
     // AppKit took so long to start that it's as it was: it just gets its size.
     if (!look) return this.finish();
     r.later(...this.shows(look, wholly(to), there, wait));
-    if (look.page) this.follows(look.page, to, to, there - wait);
+    if (look.page) this.follows(look.page, to, to, there - wait - EARLY_MS);
   }
 
   leave(ms: number) {
