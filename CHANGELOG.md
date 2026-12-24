@@ -8,7 +8,13 @@ Releases are on [GitHub Releases](https://github.com/GOD-YEH/marquee/releases): 
 
 ### Changed
 
+- **Mac and web: subtitles inside a video are there with its picture.** Marquee now reads them out of the file itself, a few minutes ahead. Until now it waited for the server to read the whole film first, which took a large one minutes. Changing to another subtitle, and back, is as quick.
 - **A new front page on GitHub:** short, with pictures of the apps. Building, hosting the web version, the shortcuts and how the players work have pages of their own in `docs/`.
+
+### Fixed
+
+- **Mac and web: a styled subtitle chosen while the video is paused shows at once,** not only once it plays on.
+- **Web: styled subtitles in a language the browser has no font for** turn into plain ones, as they were meant to. Sometimes they stayed a row of boxes.
 
 ## [0.8.0] - 2026-12-24
 

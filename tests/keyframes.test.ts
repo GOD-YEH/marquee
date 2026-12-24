@@ -3,42 +3,21 @@ import assert from 'node:assert/strict';
 import { deflateSync } from 'node:zlib';
 import { keyFrames, type KeyFrames } from '../src/keyframes';
 import { lastBefore, roomFor } from '../src/overlay/stills';
+import { big, block, box, el, flat, full, HEAD, id, num, reading, table, u16, u32, type Bytes } from './support/films';
 
-type Bytes = number | string | Uint8Array | Bytes[];
-const flat = (x: Bytes): number[] => (typeof x === 'number' ? [x] : typeof x === 'string' ? [...x].map((c) => c.charCodeAt(0)) : x instanceof Uint8Array ? [...x] : x.flatMap(flat));
-const big = (n: number, bytes: number) => Array.from({ length: bytes }, (_, i) => Math.floor(n / 256 ** (bytes - 1 - i)) % 256);
-const u16 = (n: number) => big(n, 2);
-const u32 = (n: number) => big(n < 0 ? n + 2 ** 32 : n, 4);
 /** A frame's bytes: they say which one it is. */
 const frame = (n: number, length = 40) => new Uint8Array(length).fill(n);
 
 /** How the picture is turned: a member TypeScript doesn't know yet. */
 const turned = (f: KeyFrames | undefined) => (f!.config as { rotation?: number }).rotation;
 
-/** Reads a file that's in memory, counting how often and how much. */
-function reading(file: number[], end = 0) {
-  const all = new Uint8Array(file.length + end);
-  all.set(file);
-  const asked: [from: number, to: number][] = [];
-  return { asked, read: async (from: number, to: number) => (asked.push([from, to]), all.slice(from, to)) };
-}
-
 const AVC = [1, 0x64, 0, 0x28, 0xff, 0xe1, 0, 4, 1, 2, 3, 4];
 
 // ---------------------------------------------------------------- Matroska
 
-const id = (n: number) => big(n, Math.ceil(Math.log2(n + 1) / 8));
-const el = (n: number, ...body: Bytes[]): number[] => {
-  const b = flat(body);
-  return [...id(n), 1, ...big(b.length, 7), ...b];
-};
-const num = (n: number, value: number) => el(n, big(value, 4));
-/** A block of a track: when, counted from its cluster, and what's in it. */
-const block = (track: number, time: number, data: Uint8Array, flags = 0x80) => [0x80 | track, ...u16(time & 0xffff), flags, ...data];
 const video = (more: Bytes = [], size: Bytes = [num(0xb0, 1920), num(0xba, 1080)]) =>
   el(0xae, num(0xd7, 1), num(0x83, 1), el(0x86, 'V_MPEG4/ISO/AVC'), el(0x63a2, AVC), el(0xe0, size), more);
 const audio = el(0xae, num(0xd7, 2), num(0x83, 2), el(0x86, 'A_AAC'));
-const HEAD = el(0x1a45dfa3, el(0x4282, 'matroska'));
 
 /** The clusters start 5 s apart; in each a sound block, a picture from before the key frame, the key frame and the one after. */
 function matroska({ first = false, near = false, group = false, tracks = [audio, video()] as Bytes, pack = (x: Uint8Array): Uint8Array => x, flags = 0x80 } = {}) {
@@ -128,12 +107,6 @@ test('Matroska: none from files that can’t give any', async () => {
 
 // ---------------------------------------------------------------- MP4
 
-const box = (type: string, ...body: Bytes[]): number[] => {
-  const b = flat(body);
-  return [...u32(b.length + 8), ...flat(type), ...b];
-};
-const full = (type: string, version: number, ...body: Bytes[]) => box(type, version, 0, 0, 0, body);
-const table = (type: string, rows: number[][], word: (n: number) => Bytes = u32) => full(type, 0, u32(rows.length), rows.flat().map(word));
 const FRAMES = 12;
 /** 12 frames of 20 + n bytes in five chunks, of which 1, 5 and 9 can stand alone. */
 function mp4({ last = false, long = false, all = false, more = [] as Bytes, matrix = [0x10000, 0, 0, 0, 0x10000, 0, 0, 0, 0x40000000], shifts = [] as Bytes, edits = [] as Bytes, kind = 'vide' } = {}) {

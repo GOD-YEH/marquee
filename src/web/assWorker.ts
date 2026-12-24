@@ -1,16 +1,25 @@
-// The subtitle renderer's worker (JASSUB: libass in WebAssembly), with two things added: its lowest
-// lines can be lifted clear of the controls, as mpv lifts them on Windows, and it says when no font
-// it can get has the letters to draw. Importing JASSUB's worker starts it.
+// The subtitle renderer's worker (JASSUB: libass in WebAssembly), with three things added: its lines can
+// come a few at a time, its lowest ones can be lifted clear of the controls, as mpv lifts them on Windows,
+// and it says when no font it can get has the letters to draw. Importing JASSUB's worker starts it.
 import { ASSRenderer } from 'jassub/dist/worker/worker.js';
+import type { Line } from '../filmsubs';
 import { liftLowest, NO_FONT } from './assLift';
 
 /** What this file adds to the renderer the page talks to. */
-export interface Lifting {
+export interface Added {
+  /** Takes more of the track's lines, as Matroska keeps them. */
+  addLines(lines: Line[]): void;
   /** Lifts the lowest lines by `to`, a part of the picture's height, over `ms`. */
   liftLines(to: number, ms: number): void;
 }
 
-const proto = ASSRenderer.prototype as ASSRenderer & Lifting;
+const proto = ASSRenderer.prototype as ASSRenderer & Added;
+
+proto.addLines = function (this: ASSRenderer, lines) {
+  for (const { start, end, said } of lines) this._wasm.processChunk(said, Math.round(start * 1000), Math.round((end - start) * 1000));
+  // One of them may be on now.
+  drawAgain(this);
+};
 
 // ---------- Clear of the controls ----------
 
@@ -59,7 +68,7 @@ const OWN = 'liberation sans';
 const SETTLE_MS = 100;
 
 interface Fonts {
-  /** Letters asked for in vain, and how many fonts there were when the first was. */
+  /** Letters asked for in vain, and how many fonts there were then. */
   missing: Set<string>;
   count: number;
   /** Fonts being looked for (this computer's, in the Mac app). */
@@ -74,7 +83,9 @@ proto._log = async function (this: ASSRenderer, text) {
   if (!f) fonts.set(this, (f = { missing: new Set(), count: 0, looking: 0 }));
   const code = NO_GLYPH.exec(text)?.[1];
   if (code && (code === ANY || /\p{L}/u.test(String.fromCodePoint(parseInt(code, 16))))) {
-    if (!f.missing.size) f.count = this._fontId;
+    // What was missing before another font came may be in that one.
+    if (f.count !== this._fontId) f.missing.clear();
+    f.count = this._fontId;
     f.missing.add(code);
     f.timer ??= setTimeout(() => settle(this, f), SETTLE_MS);
   }

@@ -52,7 +52,9 @@ STANDARDS says how things should behave; the files themselves say at the top wha
 | What's known about titles, watched, favourites, places | `src/titles.ts`, `src/marks.ts` | core `Titles.kt`, `ui/AppState.kt` |
 | The server is gone, and back | `src/reach.ts`, `useAsync` in `src/ctx.ts` | `data/Offline.kt` (`Connection`), `ui/AppState.kt` |
 | Player controls | `src/overlay/` | `player/PlayerScreen.kt`, `Dock.kt`, `Frame.kt` (every size), `Touch.kt`, `Prompts.kt`, `PlayerSheet.kt` |
-| Pictures over the timeline | `src/overlay/Preview.tsx` (which ones), `stills.ts` (making them), `src/keyframes.ts` (the index of an MKV, WebM or MP4) | `player/Stills.kt`, `Film.kt` (reading), `Dock.kt` |
+| Pictures over the timeline | `src/overlay/Preview.tsx` (which ones), `stills.ts` (making them), `src/keyframes.ts` (which key frames there are) | `player/Stills.kt`, `Film.kt` (reading), `Dock.kt` |
+| Reading a video's file in parts | `src/film.ts` (the index of an MKV, WebM or MP4), `parts.ts` (fetching) | `player/Film.kt` |
+| Subtitles | `src/web/subtitles.ts` (where they come from), `src/filmsubs.ts` (out of the file), `PlayerHost.tsx` and `assWorker.ts` (drawing); on Windows mpv does all of it | `player/Subtitles.kt` |
 | Engines | `electron/playback.ts` (mpv), `src/web/player.ts` with `PlayerHost.tsx` (web and Mac) | `player/PlayerModel.kt`, `Engine.kt`, `SessionPlayer.kt` |
 | Rules both sides share, with the same tests | `electron/{tracks,segments,playerInfo,names,downloadRules,fileFetch,http}.ts` | core `Playback.kt`, `Player.kt`, `Segments.kt`, `Names.kt`, `Downloads.kt`, `Fetch.kt` |
 | Downloads | `electron/downloads.ts`, `src/downloads.ts`, `src/screens/Downloads.tsx` | `download/` |

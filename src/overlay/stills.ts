@@ -2,6 +2,7 @@
 // The index in the file says where its key frames are (keyframes.ts). One is fetched and decoded at a time, so a picture
 // costs the server about as much as a moment of playing.
 import { keyFrames, type KeyFrames } from '../keyframes';
+import { NoParts, partsOf } from '../parts';
 
 /** The most room a picture has over the timeline, in CSS pixels. An upright video's is narrower. */
 const ROOM = { width: 200, height: 150 };
@@ -15,7 +16,7 @@ export function roomFor({ width, height }: { width: number; height: number }) {
 const KEPT = 60;
 /** Some computers have few decoders to give away, so it's let go when nobody has pointed at the timeline for so long. */
 const IDLE_MS = 10_000;
-/** An answer has to come within this, and a server that gave none is asked again after that. */
+/** What the browser's second video is asked has to come within this, and a server that gave no answer is asked again after that. */
 const ANSWER_MS = 15_000;
 const AGAIN_MS = 5_000;
 /** After so many pictures in a row that came to nothing, there are none. */
@@ -35,7 +36,7 @@ export class Stills {
   private over = false;
   private failures = 0;
   private notBefore = 0;
-  private request?: AbortController;
+  private reading = new AbortController();
   private idle?: number;
 
   /** `changed`: there's something new to show. */
@@ -57,7 +58,7 @@ export class Stills {
 
   close() {
     this.over = true;
-    this.request?.abort();
+    this.reading.abort();
     this.rest();
     this.kept.forEach((x) => x.close());
     this.kept.clear();
@@ -68,7 +69,7 @@ export class Stills {
     this.busy = true;
     try {
       if (!this.film) {
-        const film = await keyFrames(this.read);
+        const film = await keyFrames(partsOf(this.url, this.reading.signal));
         if (this.over) return;
         if (!film || !(await canTake(film))) return this.giveUp();
         this.film = film;
@@ -93,7 +94,7 @@ export class Stills {
         this.changed();
       }
     } catch (e) {
-      if (e instanceof NoPieces) this.giveUp();
+      if (e instanceof NoParts) this.giveUp();
       else this.notBefore = performance.now() + AGAIN_MS;
     } finally {
       this.busy = false;
@@ -130,25 +131,7 @@ export class Stills {
     this.camera?.close();
     this.camera = undefined;
   }
-
-  private read = async (from: number, to: number) => {
-    const request = (this.request = new AbortController());
-    const timer = setTimeout(() => request.abort(), ANSWER_MS);
-    try {
-      const r = await fetch(this.url, { headers: { Range: `bytes=${from}-${to - 1}` }, cache: 'no-store', signal: request.signal });
-      if (r.status === 206) return new Uint8Array(await r.arrayBuffer());
-      if (r.status === 416) return new Uint8Array(); // the file ends before this
-      request.abort(); // it may be sending the whole file
-      if (r.status >= 500) throw new Error(`The server answered ${r.status}`);
-      throw new NoPieces();
-    } finally {
-      clearTimeout(timer);
-    }
-  };
 }
-
-/** The server doesn't give parts of this file. */
-class NoPieces extends Error {}
 
 /** Which key frame a moment is shown by: the last one up to it, as it's mostly of the same shot. */
 export function lastBefore(times: number[], t: number) {

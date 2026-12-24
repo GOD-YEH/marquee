@@ -23,9 +23,10 @@
 // - Turning on a picture-based subtitle (PGS, VobSub) restarts the stream at the
 //   same moment, because the server has to burn it in. Text subtitles switch
 //   instantly.
-// - Text subtitles are fetched as WebVTT and drawn by the page (see
-//   Subtitles in PlayerHost.tsx), so size, colour, outline, position and delay
-//   all work, and they lift above the controls like on desktop.
+// - A browser shows no subtitles that are inside a file. Text ones are read out
+//   of it here, or come from the server (subtitles.ts), and the page draws them
+//   (see Subtitles in PlayerHost.tsx), so size, colour, outline, position and
+//   delay all work, and they lift above the controls like on desktop.
 // - Volume tops out at 100%, and a few mpv-only settings are hidden.
 import { authHeader } from '../api/jellyfin';
 import { answers, fetchJson, isUnreachable, unreachable } from '../../electron/http';
@@ -41,7 +42,7 @@ import {
   audioChoice, isImageSub, pickAudio, pickSub, placeInFile, sourceTracks, standIn, subChoice, trackAfter, type AudioChoice, type SubChoice, type TrackMemory,
 } from '../../electron/tracks';
 import { bitrateOf, comingDown, convertedTo, NOT_CONVERTED, QualityKeeper, within, type Limit, type Quality } from '../../electron/quality';
-import { parseAssText, parseVtt, type Cue } from './vtt';
+import { Subtitles, STYLED, type AssTrack, type Wanted } from './subtitles';
 import { segmentAt, segmentKey, segmentsFrom, skipLabel, skippedLabel, type Segment, type SkipPrefs } from '../../electron/segments';
 import { Upscaler, type UpscaleStatus, type UpscaleView } from './upscaler';
 
@@ -54,22 +55,12 @@ const blankState = () => sharedBlankState({ unsupported: UNSUPPORTED, maxVolume:
 /** Ceiling for what the server may send, in bits per second. High enough that it never limits a home network. */
 const MAX_BITRATE = 120_000_000;
 
-/** Styled subtitle formats drawn by libass (PlayerHost's AssSubtitles) with their own fonts and placement. */
-const ASS_SUBS = new Set(['ass', 'ssa']);
 /** Attachments that are fonts, by codec, MIME type or file name (MKVs label them inconsistently). */
 const isFontAttachment = (a: any) => /ttf|otf|woff|truetype|opentype|font/i.test(`${a?.Codec} ${a?.MimeType} ${a?.FileName}`);
-
-/** An ASS/SSA subtitle as the file has it, and the addresses of the fonts attached to the video. */
-export interface AssTrack {
-  content: string;
-  fonts: string[];
-}
 
 /** How long a downloaded title waits for the server's fresh details before playing with the saved ones. */
 const LOCAL_DETAILS_MS = 4_000;
 
-/** The server may have to read a whole film to take a subtitle out of it. The video plays meanwhile. */
-const SUBTITLE_TIMEOUT_MS = 120_000;
 /** The system's media keys and lock-screen controls the player answers. */
 const MEDIA_ACTIONS: MediaSessionAction[] = ['play', 'pause', 'seekbackward', 'seekforward', 'seekto', 'nexttrack', 'stop'];
 
@@ -170,10 +161,6 @@ type HlsLike = { destroy(): void; recoverMediaError(): void; startLoad(at?: numb
 
 export class WebPlayer {
   active = false;
-  /** The text subtitle cues of the chosen track (empty when off, burned in, or drawn by libass). */
-  cues: Cue[] = [];
-  /** The chosen track when it's ASS/SSA shown as styled, for libass to draw; null otherwise. */
-  ass: AssTrack | null = null;
   /** How far subtitles are lifted to clear the controls, in % of the player's height. */
   subLift = 0;
   /** And how far from its top the ones up there are, to clear the title. */
@@ -223,6 +210,10 @@ export class WebPlayer {
   private decodedAfresh = -Infinity;
   private wake?: WakeLockSentinel;
   private subtitleListeners = new Set<() => void>();
+  private subtitles = new Subtitles(
+    () => this.subtitlesChanged(),
+    (notice) => this.notice(notice),
+  );
 
   constructor(private opts: EngineOptions) {
     // Closing the tab mid-video still saves where you were.
@@ -256,17 +247,24 @@ export class WebPlayer {
     this.subtitleListeners.add(cb);
     return () => void this.subtitleListeners.delete(cb);
   }
-  private setSubtitles(cues: Cue[], ass: AssTrack | null = null) {
-    if (!cues.length && !this.cues.length && ass === this.ass) return;
-    this.cues = cues;
-    this.ass = ass;
+  private subtitlesChanged() {
     for (const cb of this.subtitleListeners) cb();
   }
-  /** Nothing here can draw what a styled track says (Chinese without its font, in a browser): its words, in the page's own fonts. */
+  /** The text subtitles of the chosen track (none when it's off, burned in, or drawn by libass). */
+  get cues() {
+    return this.subtitles.cues;
+  }
+  /** The chosen track when it's a styled one, for libass to draw. */
+  get ass() {
+    return this.subtitles.ass;
+  }
+  /** The video element isn't where the video is yet: its stream is being opened. */
+  get finding() {
+    return !!this.state.loading;
+  }
+  /** Nothing here can draw what a styled track says: its words, in the page's own fonts. */
   plainSubtitles(track: AssTrack) {
-    if (this.ass !== track) return;
-    this.setSubtitles(parseAssText(track.content));
-    this.notice(`Plain subtitles: this ${this.where()} has no font for the styled ones`);
+    if (this.subtitles.plain(track)) this.notice(`Plain subtitles: this ${this.where()} has no font for the styled ones`);
   }
   private emit(e: PlayerEvent) {
     for (const cb of this.eventListeners) cb(e);
@@ -385,7 +383,7 @@ export class WebPlayer {
     this.loadSeq++;
     this.endRetries();
     this.cur = undefined;
-    this.setSubtitles([]);
+    this.subtitles.close();
     const p = req.preview;
     if (this.video) this.teardownStream(this.video);
     // The last picture stays under the new artwork as it fades in; with none, it goes.
@@ -458,6 +456,9 @@ export class WebPlayer {
       ...chaptersOf(item),
     });
     this.loadExtras(c);
+    // They're looked for while the stream opens, so the first ones are there with the picture.
+    this.subtitles.at(c.at);
+    this.showSubtitles(c);
 
     await this.load(c, c.at);
     this.still(seq);
@@ -543,7 +544,7 @@ export class WebPlayer {
     video.volume = Math.min(1, this.state.volume / 100);
     video.muted = this.state.muted;
     video.playbackRate = this.state.props.speed || 1;
-    void this.loadSubtitles(c);
+    this.showSubtitles(c);
     if (!this.state.paused) {
       try {
         await video.play();
@@ -558,6 +559,8 @@ export class WebPlayer {
     this.quality.opened();
     this.moved();
     this.pushState({ loading: false, buffering: false, status: undefined, tracks: tracksOf(c), duration: this.duration(video) });
+    this.subtitles.started();
+    this.subtitlesChanged();
     this.keepAwake();
     this.syncUpscaler();
     void firstPicture(video).then(() => {
@@ -810,67 +813,29 @@ export class WebPlayer {
     return this.opts.signsRequests ? 'player' : 'browser';
   }
 
-  /**
-   * Fetches the chosen text subtitle. ASS/SSA comes as the file has it, for libass to draw with the
-   * video's attached fonts, unless "Use my style" is on; everything else as WebVTT (the server
-   * converts SRT and the rest), drawn with the player's subtitle settings.
-   */
-  private async loadSubtitles(c: Current) {
-    this.setSubtitles([]);
-    const idx = c.subtitleIndex ?? -1;
-    const sub = (c.source.MediaStreams || []).find((x: any) => x.Type === 'Subtitle' && x.Index === idx);
-    if (!sub || isImageSub(sub.Codec)) return;
-    // Say why they aren't there yet when the server has to read them out of the video first.
-    const slow = window.setTimeout(() => this.cur === c && c.subtitleIndex === idx && this.notice('Loading subtitles…'), 1500);
-    try {
-      await this.fetchSubtitles(c, idx, sub);
-    } finally {
-      window.clearTimeout(slow);
-    }
+  /** Shows the chosen subtitle, unless it's off or part of the picture. */
+  private showSubtitles(c: Current) {
+    this.subtitles.show(this.subtitlesOf(c));
   }
 
-  private async fetchSubtitles(c: Current, idx: number, sub: any) {
+  private subtitlesOf(c: Current): Wanted | undefined {
+    const index = c.subtitleIndex ?? -1;
+    const sub = (c.source.MediaStreams || []).find((x: any) => x.Type === 'Subtitle' && x.Index === index);
+    if (!sub || isImageSub(sub.Codec)) return undefined;
     const s = c.req.session;
-    // A download's subtitles are beside it: ASS as the file has it, the rest as SRT.
-    const saved = c.local?.subtitles.find((x) => x.index === idx);
-    if (saved) {
-      try {
-        const text = await (await fetch(saved.url)).text();
-        if (this.cur !== c || c.subtitleIndex !== idx) return;
-        if (saved.format === 'ass' && this.state.props['sub-ass-override'] !== 'force') {
-          // The fonts attached to the video come from the server, so they're there only while it answers.
-          this.setSubtitles([], { content: text, fonts: navigator.onLine ? this.fontUrls(c) : [] });
-        } else this.setSubtitles(saved.format === 'ass' ? parseAssText(text) : parseVtt(text));
-        return;
-      } catch {
-        // Try the server's copy.
-      }
-    }
-    if (ASS_SUBS.has(String(sub.Codec).toLowerCase()) && this.state.props['sub-ass-override'] !== 'force') {
-      try {
-        const res = await fetch(`${s.server}/Videos/${c.item.Id}/${c.source.Id}/Subtitles/${idx}/0/Stream.ass`, {
-          headers: { Authorization: authHeader(s.token) },
-          signal: AbortSignal.timeout(SUBTITLE_TIMEOUT_MS),
-        });
-        if (!res.ok) throw new Error(`HTTP ${res.status}`);
-        const content = await res.text();
-        if (this.cur === c && c.subtitleIndex === idx) this.setSubtitles([], { content, fonts: this.fontUrls(c) });
-        return;
-      } catch {
-        // Fall through to the plain-text version, which every server can make.
-      }
-    }
-    try {
-      const res = await fetch(`${s.server}/Videos/${c.item.Id}/${c.source.Id}/Subtitles/${idx}/0/Stream.vtt`, {
-        headers: { Authorization: authHeader(s.token) },
-        signal: AbortSignal.timeout(SUBTITLE_TIMEOUT_MS),
-      });
-      if (!res.ok) throw new Error(`HTTP ${res.status}`);
-      const cues = parseVtt(await res.text());
-      if (this.cur === c && c.subtitleIndex === idx) this.setSubtitles(cues);
-    } catch {
-      if (this.cur === c && c.subtitleIndex === idx) this.notice('Couldn’t load those subtitles');
-    }
+    const codec = String(sub.Codec).toLowerCase();
+    return {
+      key: `${c.source.Id} ${index}`,
+      index,
+      codec,
+      styled: STYLED.has(codec) && this.state.props['sub-ass-override'] !== 'force',
+      saved: c.local?.subtitles.find((x) => x.index === index),
+      // One the server gets from elsewhere itself it passes on only as a whole.
+      file: sub.IsExternal ? undefined : c.local?.url || (c.source.IsRemote ? undefined : this.fileOf(c)),
+      server: (format, stopped) => fetch(`${s.server}/Videos/${c.item.Id}/${c.source.Id}/Subtitles/${index}/0/Stream.${format}`, { headers: { Authorization: authHeader(s.token) }, signal: stopped }),
+      // They come from the server, so a download has them only while there's a connection.
+      fonts: () => (c.local && !navigator.onLine ? [] : this.fontUrls(c)),
+    };
   }
 
   /** The fonts attached to the video. The renderer's worker fetches them itself and can't send headers. */
@@ -929,6 +894,7 @@ export class WebPlayer {
     v.addEventListener('timeupdate', () => {
       if (!mine() || this.state.loading) return;
       this.state.position = v.currentTime;
+      this.subtitles.at(v.currentTime);
       // Playing past where the connection dropped: the next drop starts counting afresh.
       if (this.retries && !this.retryTimer && v.currentTime > this.retryAt + 3) this.retries = 0;
       this.updatePrompt();
@@ -946,7 +912,10 @@ export class WebPlayer {
       v.addEventListener(ev, () => {
         if (!mine()) return;
         // The browser's own controls (picture in picture, an iPhone's full screen) can move it too.
-        if (ev === 'seeking' && !this.state.loading) this.state.position = v.currentTime;
+        if (ev === 'seeking' && !this.state.loading) {
+          this.state.position = v.currentTime;
+          this.subtitles.at(v.currentTime);
+        }
         if (ev === 'seeking') this.moved();
         else if (this.before) this.before.waited = true;
         this.pushState({ buffering: true, status: this.retries ? RECONNECTING : undefined });
@@ -1053,9 +1022,14 @@ export class WebPlayer {
 
   /** For the controls: the quality, and the file to make the timeline's pictures of. While a smaller one plays the connection has nothing left for those. */
   private atQuality(c: Current): Pick<OverlayState, 'quality' | 'file'> {
-    const { server, token } = c.req.session;
-    const file = c.local?.url || (c.limit ? undefined : this.signed(`${server}/Videos/${c.item.Id}/stream?static=true&mediaSourceId=${encodeURIComponent(c.source?.Id)}`, token));
+    const file = c.local?.url || (c.limit ? undefined : this.fileOf(c));
     return { quality: c.playingLocal ? undefined : this.quality.state(c.source, c.limit), file: file && fileForStills(c.source, file) };
+  }
+
+  /** The server's file as it is. */
+  private fileOf(c: Current) {
+    const { server, token } = c.req.session;
+    return this.signed(`${server}/Videos/${c.item.Id}/stream?static=true&mediaSourceId=${encodeURIComponent(c.source?.Id)}`, token);
   }
 
   private setQuality(q: Quality) {
@@ -1289,7 +1263,7 @@ export class WebPlayer {
     // kept the video playing for as long as a slow server took to reply.
     const reported = this.reportStopped();
     this.cur = undefined;
-    this.setSubtitles([]);
+    this.subtitles.close();
     window.clearInterval(this.statsTimer);
     window.clearInterval(this.keepTimer);
     this.statsTimer = undefined;
@@ -1470,7 +1444,7 @@ export class WebPlayer {
   }
 
   private applyProp(p: PlayerProp) {
-    if (p === 'sub-ass-override' && this.cur) void this.loadSubtitles(this.cur);
+    if (p === 'sub-ass-override' && this.cur) this.showSubtitles(this.cur);
     const v = this.video;
     if (!v) return;
     if (p === 'speed') v.playbackRate = Number(this.state.props.speed) || 1;
@@ -1605,11 +1579,13 @@ export class WebPlayer {
     // Picture subtitles are burned in by the server, so turning one on or off restarts the stream.
     if (wasBurnedIn || (sub && isImageSub(sub.Codec))) {
       if (c.playsAsIs) c.forceTranscode = false;
-      this.setSubtitles([]);
+      this.subtitles.show();
+      const next = this.subtitlesOf(c);
+      if (next) this.subtitles.prepare(next);
       return void this.reload(this.now());
     }
     if (c.plays) c.plays.sub = id;
-    void this.loadSubtitles(c);
+    this.showSubtitles(c);
   }
 
   /** Report a track change, and keep it as the show's choice (a change during playback is the user's pick). */

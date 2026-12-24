@@ -34,10 +34,9 @@ const decode = (s: string) => s.replace(/&(#x?[0-9a-f]+|\w+);/gi, (all, e: strin
   return ENTITIES[e.toLowerCase()] ?? all;
 });
 
-/** One cue line with its tags read: b, i and u kept, every other tag (c, v, lang, ruby, timestamps) dropped. */
-function spans(line: string): Span[] {
+/** One cue line with its tags read: b, i and u kept, every other tag (c, v, lang, ruby, timestamps) dropped. `style`: what's still on from the lines before it. */
+function spans(line: string, style: { b: number; i: number; u: number }): Span[] {
   const out: Span[] = [];
-  const style = { b: 0, i: 0, u: 0 };
   const re = /<(\/?)([a-z]+|\d[^>]*)[^>]*>|([^<]+)/gi;
   let m: RegExpExecArray | null;
   while ((m = re.exec(line))) {
@@ -70,6 +69,16 @@ function placeOf(text: string, settings: string): Cue['at'] {
 /** The text without the ASS tags some SRT files carry ({\an8}, {\i1}, \h). */
 const plain = (line: string) => line.replace(/\{\\[^}]*\}/g, '').replace(/\\h/g, ' ');
 
+/** What one subtitle says (its lines, as SRT or WebVTT have them) as a cue, or nothing. */
+export function cueOf(start: number, end: number, said: string, settings = ''): Cue | undefined {
+  const style = { b: 0, i: 0, u: 0 };
+  const lines = said
+    .split(/\r\n?|\n/)
+    .map((l) => spans(plain(l), style))
+    .filter((l) => l.some((x) => x.text.trim()));
+  return end > start && lines.length ? { start, end, at: placeOf(said, settings), lines } : undefined;
+}
+
 export function parseVtt(text: string): Cue[] {
   const cues: Cue[] = [];
   const blocks = text.replace(/^﻿/, '').replace(/\r\n?/g, '\n').split(/\n{2,}/);
@@ -81,10 +90,8 @@ export function parseVtt(text: string): Cue[] {
     const start = time(a);
     const [until, ...settings] = (rest || '').trim().split(/\s+/);
     const end = time(until || '');
-    if (!(end > start)) continue;
-    const said = lines.slice(at + 1);
-    const body = said.map(plain).filter((l) => l.trim() !== '').map(spans).filter((l) => l.length);
-    if (body.length) cues.push({ start, end, at: placeOf(said.join('\n'), settings.join(' ')), lines: body });
+    const cue = cueOf(start, end, lines.slice(at + 1).join('\n'), settings.join(' '));
+    if (cue) cues.push(cue);
   }
   return cues.sort((x, y) => x.start - y.start);
 }

@@ -19,6 +19,9 @@
 //      than the sample takes; with file=m-4:big.mp4, which is made then, one takes what it says: 1080p at 8 Mbit/s)
 //   curl "http://127.0.0.1:8097/mock?kept=s-2-s1-e4"  (this one may not be downloaded)
 //   curl "http://127.0.0.1:8097/mock?convert=no" (nothing is converted, as for an account that may not)
+//   curl "http://127.0.0.1:8097/mock?subs=8000&file=m-4:subs.mkv"  (m-4's subtitles are inside its video, and take 8 s the
+//      first time they're asked for: a real server reads the whole file for them, which takes it minutes with a large one.
+//      The titles' own are files beside the video. subs.mkv, made here, has English, Chinese and a styled one inside)
 //   curl "http://127.0.0.1:8097/mock?replaced=m-4"  (m-4's file is another one now, to a download half done)
 //   curl "http://127.0.0.1:8097/mock"            (back to normal)
 // Two movies have the sound tracks they say, and are converted for a player that doesn't list the one
@@ -228,6 +231,15 @@ ${Array.from({ length: Math.floor(DURATION / 5) }, (_, i) => `Dialogue: 0,${assT
 );
 
 // ---------------------------------------------------------------- library
+/** The sample with those subtitles inside. */
+const SUBS = path.join(ROOT, 'subs.mkv');
+if (ffmpeg && !SHOWCASE && !fs.existsSync(SUBS)) {
+  console.log('Generating subs.mkv with ffmpeg…');
+  const files = ['en.srt', 'zh.srt', 'styled.ass'].map((f) => path.join(ROOT, f));
+  const names = [['eng', 'English'], ['chi', 'Chinese'], ['eng', 'Styled']].flatMap(([language, title], i) => [`-metadata:s:s:${i}`, `language=${language}`, `-metadata:s:s:${i}`, `title=${title}`]);
+  spawnSync(ffmpeg, ['-y', '-loglevel', 'error', '-i', VIDEO, ...files.flatMap((f) => ['-i', f]), '-map', '0', '-map', '1', '-map', '2', '-map', '3', '-c', 'copy', ...names, '-disposition:s:0', 'default', SUBS], { stdio: 'inherit' });
+}
+
 const now = Date.now();
 const day = 86400000;
 let seq = 0;
@@ -361,7 +373,7 @@ const describe = (id, file) => {
         Bitrate: Number(found.format.bit_rate),
         MediaStreams,
         DefaultAudioStreamIndex: MediaStreams.find((s) => s.Type === 'Audio')?.Index,
-        DefaultSubtitleStreamIndex: -1,
+        DefaultSubtitleStreamIndex: MediaStreams.find((s) => s.Type === 'Subtitle' && s.IsDefault)?.Index ?? -1,
       },
     ],
   };
@@ -836,12 +848,24 @@ function nextUpFor(seriesId, resumable) {
 }
 
 // Set while it runs, at /mock (see the top of this file).
-const slow = { latency: 0, fail: [], junk: [], files: new Map(), replaced: [], kept: [], kbps: DOWNLOAD_KBPS, line: 0, converts: true };
-/** Sends what's played, over a line that carries so much and no more for all of it together. */
+const slow = { latency: 0, fail: [], junk: [], files: new Map(), replaced: [], kept: [], kbps: DOWNLOAD_KBPS, line: 0, converts: true, subs: 0 };
+const TEXT_SUBS = ['subrip', 'srt', 'ass', 'ssa', 'vtt', 'webvtt', 'mov_text', 'ttml'];
+/** The videos whose subtitles have been read out of them, or are being. */
+const readOut = new Map();
+/** A subtitle's file: what the title's own file has there or, where it only claims to have one, one of ours. */
+const subtitlesOf = (id, track) => {
+  const film = fileOf(id);
+  const kind = ['ass', 'ssa'].includes(track.Codec) ? 'ass' : 'srt';
+  if (!ffmpeg || !slow.files.has(id) || track.IsExternal) return path.join(ROOT, kind === 'ass' ? 'styled.ass' : track.Language === 'chi' ? 'zh.srt' : 'en.srt');
+  const file = path.join(ROOT, `${path.parse(film).name}-${track.Index}.${kind}`);
+  if (!fs.existsSync(file)) execFileSync(ffmpeg, ['-y', '-loglevel', 'error', '-i', film, '-map', `0:${track.Index}`, ...(kind === 'ass' ? ['-c', 'copy'] : []), file]);
+  return file;
+};
+/** Sends what's played, over a line that carries so much and no more for all of it together. It may change while a video plays. */
 let busyUntil = 0;
+let lineChanges = Promise.withResolvers();
 const play = async (res, file, range) => {
   const stream = fs.createReadStream(file, { ...range, highWaterMark: slow.line ? 16_384 : 65_536 });
-  if (!slow.line) return stream.pipe(res);
   const closed = new Promise((r) => res.once('close', r));
   void closed.then(() => stream.destroy());
   try {
@@ -849,7 +873,7 @@ const play = async (res, file, range) => {
       if (slow.line) {
         // A timer that's a little late is made up for.
         busyUntil = Math.max(busyUntil, Date.now() - 100) + (chunk.length * 8) / slow.line;
-        await new Promise((r) => setTimeout(r, busyUntil - Date.now()));
+        await Promise.race([new Promise((r) => setTimeout(r, Math.min(busyUntil - Date.now(), 1e9))), lineChanges.promise, closed]);
       }
       if (!res.write(chunk)) await Promise.race([new Promise((r) => res.once('drain', r)), closed]);
     }
@@ -890,7 +914,12 @@ const server = http.createServer(async (req, res) => {
     slow.kept = (q.get('kept') || '').split(',').filter(Boolean);
     slow.kbps = Number(q.get('kbps') || DOWNLOAD_KBPS);
     slow.line = Number(q.get('line') || 0);
+    busyUntil = 0;
+    lineChanges.resolve();
+    lineChanges = Promise.withResolvers();
     slow.converts = q.get('convert') !== 'no';
+    slow.subs = Number(q.get('subs') || 0);
+    readOut.clear();
     return send(res, 200, { ...slow, files: [...slow.files] });
   }
   const picture = parts[0] === 'Items' && parts[2] === 'Images';
@@ -1027,11 +1056,18 @@ const server = http.createServer(async (req, res) => {
         TranscodingSubProtocol: 'hls',
         TranscodingContainer: 'mp4',
       }),
-      MediaStreams: m.MediaStreams.map((st) =>
-        st.Type === 'Subtitle' && st.IsExternal
-          ? { ...st, DeliveryMethod: 'External', IsTextSubtitleStream: true, DeliveryUrl: `/Videos/${it.Id}/${m.Id}/Subtitles/${st.Index}/0/Stream.${st.Codec === 'ass' ? 'ass' : 'srt'}` }
-          : st,
-      ),
+      MediaStreams: m.MediaStreams.map((st) => {
+        if (st.Type !== 'Subtitle') return st;
+        // As Jellyfin decides it: in the stream when the player takes them there and it's the file itself, else beside it
+        // in a form the player takes, else drawn into the picture.
+        const text = TEXT_SUBS.includes(st.Codec);
+        const offers = ask.DeviceProfile?.SubtitleProfiles ?? [];
+        if (!st.IsExternal && !converted && offers.some((o) => o.Method === 'Embed' && o.Format === st.Codec)) return { ...st, DeliveryMethod: 'Embed', IsTextSubtitleStream: text };
+        const beside = offers.filter((o) => o.Method === 'External' && TEXT_SUBS.includes(o.Format));
+        const as = st.IsExternal ? (st.Codec === 'ass' ? 'ass' : 'srt') : text && (beside.find((o) => o.Format === st.Codec) ?? beside[0])?.Format;
+        if (!as) return { ...st, DeliveryMethod: 'Encode', IsTextSubtitleStream: text };
+        return { ...st, DeliveryMethod: 'External', IsTextSubtitleStream: true, DeliveryUrl: `/Videos/${it.Id}/${m.Id}/Subtitles/${st.Index}/0/Stream.${as}` };
+      }),
     }));
     return send(res, 200, { MediaSources, PlaySessionId: `ps-${Date.now()}` });
   }
@@ -1162,10 +1198,15 @@ const server = http.createServer(async (req, res) => {
   }
   if (parts[0] === 'Videos' && parts[3] === 'Subtitles') {
     const track = items.get(parts[1])?.MediaSources?.[0].MediaStreams.find((s) => s.Type === 'Subtitle' && s.Index === Number(parts[4]));
-    const file = track && (track.Codec === 'ass' ? 'styled.ass' : track.Language === 'chi' ? 'zh.srt' : 'en.srt');
-    if (!file) return send(res, 404);
+    if (!track) return send(res, 404);
     log(`subtitle item=${parts[1]} index=${parts[4]}`);
-    return send(res, 200, fs.readFileSync(path.join(ROOT, file)), file.endsWith('.ass') ? 'text/x-ssa; charset=utf-8' : 'application/x-subrip; charset=utf-8');
+    if (!track.IsExternal && slow.subs) {
+      // All of them are read out at once, and kept: whoever asks meanwhile, or later, gets what's already on its way.
+      if (!readOut.has(parts[1])) readOut.set(parts[1], new Promise((r) => setTimeout(r, slow.subs)));
+      await readOut.get(parts[1]);
+    }
+    const file = subtitlesOf(parts[1], track);
+    return send(res, 200, fs.readFileSync(file), file.endsWith('.ass') ? 'text/x-ssa; charset=utf-8' : 'application/x-subrip; charset=utf-8');
   }
 
   log(`404 ${req.method} ${p}${url.search}`);
