@@ -30,7 +30,8 @@ export function scrollBar(list: HTMLElement, host: HTMLElement): () => void {
   };
   const measure = () => {
     [all, view] = [list.scrollHeight, list.clientHeight];
-    bar.hidden = all <= view + 1;
+    // Out of sight, but still there: the browser drops a page change when something that takes part in it goes.
+    bar.classList.toggle('none', all <= view + 1);
     track = bar.clientHeight;
     size = Math.min(track, Math.max(LEAST, (track * view) / all));
     thumb.style.height = `${size}px`;

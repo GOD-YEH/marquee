@@ -17,6 +17,7 @@ import { glide, NEARLY_THERE_MS, restingBounds } from './glide';
 import { saveFile } from './saveFile';
 import { keepMainWindow, MacControls } from './macControls';
 import { MacFullScreen, moveIntoFullScreen } from './macFullScreen';
+import { T_FAST } from './motion';
 import { inShape, within } from './place';
 import { glassAvailable } from './macGlass';
 
@@ -575,7 +576,8 @@ function createWindow() {
     const aside = () => {
       if (!fitRatio || !buttonsShown) return;
       (macControls?.page ?? w.webContents).send('overlay:turning', 'aside');
-      return new Promise((done) => setTimeout(done, ASIDE_MS));
+      // As long as they take to (src/overlay/turn.ts).
+      return new Promise((done) => setTimeout(done, T_FAST));
     };
     const going = (to: Electron.Rectangle | null, drawn?: Promise<unknown>) => {
       if (macControls) to && macControls.going(to, drawn);
@@ -811,8 +813,6 @@ ipcMain.on('window:fit-video', (e, size: { width: number; height: number } | nul
 });
 /** macOS: whether the window's own buttons show. While a video plays they come and go with its controls. */
 let buttonsShown = true;
-/** How long the controls take to step aside (src/overlay/turn.ts). */
-const ASIDE_MS = 160;
 ipcMain.on('window:buttons', (e, show: boolean) => {
   const w = process.platform === 'darwin' && appWindow(BrowserWindow.fromWebContents(e.sender));
   if (!w) return;

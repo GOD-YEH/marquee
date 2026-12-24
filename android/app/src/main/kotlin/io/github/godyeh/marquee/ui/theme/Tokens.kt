@@ -185,42 +185,42 @@ object MqShape {
  */
 object MqMotion {
     /** A press giving way. */
-    const val press = 100
+    const val press = 70
 
     /** Colour changes, and small things leaving. */
-    const val fast = 160
+    const val fast = 120
 
     /** Menus, sheets, notes; the player's controls. */
-    const val base = 240
+    const val base = 170
 
     /** One thing turning into another; what turns up after its screen. */
-    const val slow = 380
+    const val slow = 270
 
     /** One screen turning into another, and the artwork that goes along. */
-    const val screen = 560
+    const val screen = 400
 
     /** How long the next screen lets the last one go first (it's gone after [press]): words over words are a blur. */
-    const val gap = 60
+    const val gap = 40
 
     val easeOut = CubicBezierEasing(0.16f, 1f, 0.3f, 1f)
     val easeIn = CubicBezierEasing(0.5f, 0f, 0.9f, 0.4f)
     val easeMove = CubicBezierEasing(0.3f, 0f, 0.1f, 1f)
 
-    /** A spring that never passes its mark, response 0.48 s: most of the way in the first third, then it settles. */
+    /** A spring that never passes its mark, response 0.34 s: most of the way in the first third, then it settles. */
     val easeScreen = Easing { t -> settled(t) / settled(1f) }
-    private fun settled(t: Float): Float = (2 * PI.toFloat() / 0.48f * screen / 1000 * t).let { x -> 1f - (1f + x) * exp(-x) }
+    private fun settled(t: Float): Float = (2 * PI.toFloat() / 0.343f * screen / 1000 * t).let { x -> 1f - (1f + x) * exp(-x) }
 
-    /** Response 0.34 s, 3 % past the mark and back. */
-    fun <T> spring(visibilityThreshold: T? = null): FiniteAnimationSpec<T> = springSpec(dampingRatio = 0.745f, stiffness = 341f, visibilityThreshold)
+    /** Response 0.24 s, 3 % past the mark and back. */
+    fun <T> spring(visibilityThreshold: T? = null): FiniteAnimationSpec<T> = springSpec(dampingRatio = 0.745f, stiffness = 669f, visibilityThreshold)
 
-    /** The front edge of what glides to another place: response 0.26 s, never past its mark. */
-    fun <T> lead(visibilityThreshold: T? = null): FiniteAnimationSpec<T> = springSpec(dampingRatio = 1f, stiffness = 584f, visibilityThreshold)
+    /** The front edge of what glides to another place: response 0.19 s, never past its mark. */
+    fun <T> lead(visibilityThreshold: T? = null): FiniteAnimationSpec<T> = springSpec(dampingRatio = 1f, stiffness = 1145f, visibilityThreshold)
 
-    /** Its back edge, which follows: response 0.4 s, 3 % past the mark and back. */
-    fun <T> trail(visibilityThreshold: T? = null): FiniteAnimationSpec<T> = springSpec(dampingRatio = 0.745f, stiffness = 247f, visibilityThreshold)
+    /** Its back edge, which follows: response 0.29 s, 3 % past the mark and back. */
+    fun <T> trail(visibilityThreshold: T? = null): FiniteAnimationSpec<T> = springSpec(dampingRatio = 0.745f, stiffness = 484f, visibilityThreshold)
 
-    /** Small icons, and nothing bigger: response 0.3 s, 16 % past the mark and back. */
-    fun <T> lively(visibilityThreshold: T? = null): FiniteAnimationSpec<T> = springSpec(dampingRatio = 0.5f, stiffness = 439f, visibilityThreshold)
+    /** Small icons, and nothing bigger: response 0.21 s, 16 % past the mark and back. */
+    fun <T> lively(visibilityThreshold: T? = null): FiniteAnimationSpec<T> = springSpec(dampingRatio = 0.5f, stiffness = 860f, visibilityThreshold)
 
     fun <T> arriving(ms: Int = slow, delay: Int = 0): FiniteAnimationSpec<T> = tween(ms, delay, easeOut)
     fun <T> leaving(ms: Int = fast): FiniteAnimationSpec<T> = tween(ms, 0, easeIn)

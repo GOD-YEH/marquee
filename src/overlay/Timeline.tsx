@@ -9,13 +9,11 @@
 import { useEffect, useImperativeHandle, useLayoutEffect, useRef, useState, type Ref } from 'react';
 import { chapterAt } from '../../electron/playerInfo';
 import type { OverlayState, TrickplayView } from '../../electron/types';
-import { reducedMotion } from '../motion';
+import { motionToken, reducedMotion } from '../motion';
 import { cmd, fmt } from './bits';
 
 /** Width of the scrubbing preview on screen, in CSS pixels. */
 const PREVIEW_W = 200;
-/** How long the bar takes to where a jump lands (10 s, a chapter). */
-const GLIDE_MS = 240;
 
 /** Which thumbnail shows time `t` (seconds): its sheet, and its column and row in that sheet. */
 export function thumbAt(tp: TrickplayView, t: number) {
@@ -118,7 +116,7 @@ export default function Timeline({ s, visible, onScrub, scrub }: { s: OverlaySta
     const d = L.duration || 1;
     const now = performance.now();
     const pos = L.drag != null ? L.drag * d : estimate(now);
-    const way = L.from && L.drag == null ? (now - L.from.since) / GLIDE_MS : 1;
+    const way = L.from && L.drag == null ? (now - L.from.since) / motionToken('--t-base') : 1;
     if (way >= 1) L.from = null;
     L.at = L.from ? pos + (L.from.at - pos) * (1 - way) ** 3 : pos;
     const frac = Math.min(1, L.at / d);

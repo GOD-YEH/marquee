@@ -121,6 +121,50 @@ const checks = {
     await main(`(win.setBounds(${JSON.stringify(WINDOW)}), true)`);
   },
 
+  async pages() {
+    // A change of page is over at once when the browser drops it, as it does if something that takes part in it goes.
+    await app.eval(`(() => {
+      const start = document.startViewTransition.bind(document);
+      window.changes = [];
+      document.startViewTransition = (update) => {
+        const change = start(update);
+        void change.ready.then(() => {
+          const from = performance.now();
+          void change.finished.then(() => window.changes.push(Math.round(performance.now() - from)));
+        });
+        return change;
+      };
+    })()`);
+    // The header is where it was on every page, also with a mouse, for which macOS would keep a strip for its scroll bar.
+    const header = () => app.eval(`(({ left, right }) => [left, right].map(Math.round).join('–') + (innerWidth > document.documentElement.clientWidth ? ' beside a scroll bar' : ''))(document.querySelector('.nav-tools').getBoundingClientRect())`);
+    const was = await header();
+    const [cut, moved, took] = [[], [], []];
+    const here = 'main:not([hidden])';
+    const steps = [
+      ['a title', `${here} .card.poster`, 1],
+      ['a person', `${here} .person`, 1],
+      ['one of their titles', `${here} .card.poster`, 0],
+      ['back', '.nav-back', 0],
+      ['back', '.nav-back', 0],
+      ['back to Home', '.nav-back', 0],
+      ['a library', '.nav-tabs button', 1],
+      ['Home', '.nav-tabs button', 0],
+    ];
+    for (const [name, selector, n] of steps) {
+      if (!(await app.until(`document.querySelectorAll(${JSON.stringify(selector)}).length > ${n}`, 5000))) throw new Error(`${name}: there’s nothing to press`);
+      await sleep(600);
+      await app.eval(`(window.changes.length = 0, document.querySelectorAll(${JSON.stringify(selector)})[${n}].click())`);
+      await app.until('window.changes.length', 3000);
+      const ms = (await app.eval('window.changes[0]')) ?? 0;
+      took.push(ms);
+      if (ms < 300) cut.push(`${name}: ${ms} ms`);
+      const now = await header();
+      if (now !== was) moved.push(`${name}: ${now}`);
+    }
+    ok('every page comes with its whole movement', !cut.length, cut.length ? cut : took);
+    ok('and the header stays where it is', !moved.length && !was.includes('beside'), moved.length ? moved : was);
+  },
+
   async 'full screen'() {
     // GitHub's Macs ask for less movement; the app is to do what it does for everyone else.
     await main('(electron.systemPreferences.getAnimationSettings = () => ({ prefersReducedMotion: false }), true)');

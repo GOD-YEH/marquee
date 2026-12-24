@@ -9,7 +9,7 @@ import Img from './Img';
 import Logo from './Logo';
 
 /** How long the fade from one pick to the next takes (styles.css, .hero.changing). */
-const FADE_MS = 900;
+const FADE_MS = 640;
 /** How long a pick may take to load before it's shown without its picture. */
 const LOAD_MS = 2500;
 /** How far a finger goes sideways to turn to the next one. */

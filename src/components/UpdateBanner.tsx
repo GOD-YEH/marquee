@@ -2,9 +2,6 @@ import { useEffect, useState } from 'react';
 import type { UpdateState } from '../../electron/types';
 import { useExit } from '../motion';
 
-/** How long the note takes to leave (styles.css, .update-banner.leaving). */
-const LEAVE_MS = 160;
-
 /** Where updating Marquee stands, kept current. */
 export function useUpdateState() {
   const [s, setS] = useState<UpdateState>({ status: 'off' });
@@ -50,7 +47,7 @@ export default function UpdateBanner({ quiet }: { quiet: boolean }) {
   const s = useUpdateState();
   const [notNow, setNotNow] = useState<string | null>(null);
   const news = (s.status === 'ready' || s.status === 'available') && notNow !== s.version && !quiet;
-  const { shown, leaving } = useExit(news ? s : null, LEAVE_MS);
+  const { shown, leaving } = useExit(news ? s : null, '--t-fast');
   if (!shown) return null;
   const ready = shown.status === 'ready';
   return (

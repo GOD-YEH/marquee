@@ -8,7 +8,6 @@ import { Ctx, Now, Opened, Shown, type AppCtx, type Route, type Views } from './
 import Nav from './components/Nav';
 import UpdateBanner from './components/UpdateBanner';
 import ItemMenu, { type MenuAt } from './components/ItemMenu';
-import { MENU_LEAVE_MS } from './components/Menu';
 import ErrorBoundary from './components/ErrorBoundary';
 import TabBar from './components/TabBar';
 import { SUPPORTED_LIBS } from './components/LibraryTiles';
@@ -259,7 +258,7 @@ function SignedIn({ session, onSignOut, onExpired }: { session: Session; onSignO
   const [menu, setMenu] = useState<MenuAt | null>(null);
   const openMenu = useCallback((item: Item, x: number, y: number) => setMenu({ item, x, y }), []);
   const closeMenu = useCallback(() => setMenu(null), []);
-  const menuShown = useExit(menu, MENU_LEAVE_MS);
+  const menuShown = useExit(menu, '--t-fast');
 
   // A library opened from a link has only an id; its name and kind come with the libraries.
   useEffect(() => {

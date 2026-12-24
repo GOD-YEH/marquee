@@ -2,9 +2,6 @@ import { useEffect, useLayoutEffect, useRef, useState, type CSSProperties, type 
 import { useBackCloses } from '../back';
 import { useScrollBar } from '../scrollbars';
 
-/** How long a menu takes to leave (styles.css, .menu.leaving): keep it in the page that long, with useExit. */
-export const MENU_LEAVE_MS = 160;
-
 /** Room between a menu and the window's edge, and between it and the button it's under. */
 const EDGE = 8;
 const GAP = 6;
@@ -15,7 +12,8 @@ const WORD_MS = 700;
  * A menu (STANDARDS §4), growing from a point in the window, or from the button it's `under`, and kept
  * inside the window; on a phone, a sheet at the bottom. The first item has the focus, or the one that's
  * ticked. The arrow keys move, and so do letters, to what starts with them. Esc, Tab, Back, a click
- * elsewhere, scrolling, resizing or leaving the window closes it.
+ * elsewhere, scrolling, resizing or leaving the window closes it. It takes --t-fast to leave: keep it in
+ * the page that long, with useExit.
  */
 export default function Menu({
   x,

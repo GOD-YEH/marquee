@@ -147,6 +147,10 @@ h2 {
 .bar.held i {
   background: rgba(255, 255, 255, 0.8);
 }
+/* Nothing to scroll. */
+.bar.none {
+  visibility: hidden;
+}
 @media (hover: hover) and (pointer: fine) {
   :is(html, .menu-list, .login-people) {
     scrollbar-width: none;
@@ -163,7 +167,8 @@ h2 {
 
 /* ---------- Between screens (src/transition.ts; STANDARDS §2.6) ---------- */
 /* The browser plays from a picture of the old screen to the new one. What floats over the page stays
-   where it is; only the screen under it moves. */
+   where it is; only the screen under it moves. What has a name here has to be there until the end: the
+   browser drops the whole change when something of the new screen's goes (`whenStill` in src/motion.tsx). */
 :root[data-nav] .nav {
   view-transition-name: nav;
 }
@@ -442,7 +447,7 @@ h2 {
   animation: none;
 }
 :root[data-lines] :is(.detail-head > *, .detail-body > :not(.detail-head), .person-head > :not(.person-photo), .person-page > :not(.person-head)) {
-  animation: rise var(--t-slow) var(--ease-out) calc(var(--t-fast) + var(--nth, 0) * 0.035s) backwards;
+  animation: rise var(--t-slow) var(--ease-out) calc(var(--t-fast) + var(--nth, 0) * 0.025s) backwards;
 }
 :root[data-lines] :is(.detail-head, .person-head) {
   & > :nth-child(2) {
@@ -511,7 +516,7 @@ h2 {
 }
 /* What's only on the page can come at once: there's nothing to make way for it. */
 :root[data-lines='pick'] :is(.detail-head > :not(.logo, .facts, .words, .btns), .btns > :not(.primary), .detail-body > :not(.detail-head)) {
-  animation: rise var(--t-slow) var(--ease-out) calc(var(--t-press) + var(--nth, 0) * 0.035s) backwards;
+  animation: rise var(--t-slow) var(--ease-out) calc(var(--t-press) + var(--nth, 0) * 0.025s) backwards;
 }
 /* But the line over what it's about waits until that has gone down. */
 :root[data-lines='pick'] .words > .tagline {
@@ -1861,7 +1866,7 @@ div.picker {
 }
 /* The next pick fades in over the last one while the picture settles slowly the whole time it's up. */
 .hero.changing .hero-bg.on {
-  animation: fade-in 0.9s linear;
+  animation: fade-in 0.64s linear; /* FADE_MS in components/Hero.tsx */
 }
 .hero-bg .img {
   animation: hero-settle calc(var(--hero-stay) + 2s) linear both;
@@ -1934,16 +1939,16 @@ div.picker {
   animation: none;
 }
 .hero.changing .hero-body.on > * {
-  animation: rise 0.6s var(--ease-out) 0.16s both;
+  animation: rise 0.43s var(--ease-out) 0.12s both;
 }
 .hero.changing .hero-body.on > :nth-child(2) {
-  animation-delay: 0.21s;
+  animation-delay: 0.155s;
 }
 .hero.changing .hero-body.on > :nth-child(3) {
-  animation-delay: 0.26s;
+  animation-delay: 0.19s;
 }
 .hero.changing .hero-body.on > :nth-child(4) {
-  animation-delay: 0.31s;
+  animation-delay: 0.225s;
 }
 /* A title's name: its own logo, or in letters without one (components/Logo.tsx). */
 .logo {
@@ -2906,7 +2911,7 @@ input.switch:focus:not(:focus-visible) {
 }
 /* What didn't work shakes its head. */
 .login-card.shake {
-  animation: shake 0.42s var(--ease-move);
+  animation: shake 0.3s var(--ease-move);
 }
 @keyframes shake {
   20%,
@@ -3369,7 +3374,7 @@ input.switch:focus:not(:focus-visible) {
   }
   /* Here they're at the edge themselves, and the way through the list. */
   :root:has(.screen:not([hidden]) .letters) .page-bar {
-    display: none;
+    visibility: hidden;
   }
   .letters {
     right: 0;

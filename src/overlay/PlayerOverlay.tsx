@@ -24,7 +24,7 @@ import {
   SubtitlesIcon,
 } from '../components/Icons';
 import { useBackCloses } from '../back';
-import { act, enter, useExit, useHeld } from '../motion';
+import { act, enter, motionToken, useExit, useHeld } from '../motion';
 import { IN_PAGE_PLAYER, IS_MAC_APP, IS_WEB } from '../platform';
 import { actionFor, comboLabel, comboOf, FIXED_KEYS, HELD, playerKeys, type PlayerAction } from '../../electron/keys';
 import '../shared.css';
@@ -55,14 +55,12 @@ const NOTE_MS = 1100;
 /** Seeks this close together count as one, and the note adds them up ("Forward 30 s"). */
 const ADD_UP_MS = 900;
 /** How long after the player the title comes, and the bar `--t-gap` after that. The Mac's page is still fading out until then, with its header at the same place. */
-const HEAD_MS = NATIVE_GLASS ? 240 : 120;
+const headAfter = () => motionToken('--t-base') * (NATIVE_GLASS ? 1 : 0.5);
 /** The spinner comes up only after a wait this long, so a quick seek doesn't flash it. */
 const WAIT_MS = 300;
-/** How long the parts that leave take to (overlay.css). */
-const LEAVE_MS = 160;
 /** How far into the bar's fade the subtitles come back down, and into the sheet's or an offer's. */
-const LOWER_AFTER_MS = 240;
-const LOWER_TO_BAR_AFTER_MS = 120;
+const lowerAfter = () => motionToken('--t-base');
+const lowerToBarAfter = () => motionToken('--t-base') / 2;
 
 /** A short note over the video. `side`: beside the finger that double-tapped there, else at the top. */
 interface Note {
@@ -115,11 +113,11 @@ export default function PlayerOverlay() {
   useLayoutEffect(() => {
     if (!here) return;
     openedAt.current = performance.now();
-    enter(rootRef.current?.querySelector('.ov-head'), stateRef.current?.glass ? 'none' : '0 -8px', HEAD_MS); // mpv's glass can't follow
+    enter(rootRef.current?.querySelector('.ov-head'), stateRef.current?.glass ? 'none' : '0 -8px', headAfter()); // mpv's glass can't follow
   }, [here]);
   useLayoutEffect(() => {
     if (!here || settling) return;
-    enter(rootRef.current?.querySelector('.ov-dock'), stateRef.current?.glass ? 'none' : '0 12px', Math.max(0, openedAt.current + HEAD_MS + 60 - performance.now()));
+    enter(rootRef.current?.querySelector('.ov-dock'), stateRef.current?.glass ? 'none' : '0 12px', Math.max(0, openedAt.current + headAfter() + motionToken('--t-gap') - performance.now()));
   }, [here, settling]);
 
   useGlassSync(rootRef, !!s && (!!s.glass || NATIVE_GLASS));
@@ -313,15 +311,15 @@ export default function PlayerOverlay() {
   }, []);
 
   // What leaves with an animation stays a moment after it's over.
-  const sheet = useExit(panel, LEAVE_MS);
+  const sheet = useExit(panel, '--t-fast');
   useBackCloses(!!panel, () => setPanel(null));
-  const prompt = useExit(panel ? undefined : s?.prompt, LEAVE_MS);
+  const prompt = useExit(panel ? undefined : s?.prompt, '--t-fast');
   // On its way out Up Next says what it did: by then the next episode has begun.
   const left = useRef(0);
   if (s?.prompt) left.current = s.duration - s.position;
   const waiting = useHeld(!!s && (s.loading || s.buffering), WAIT_MS);
-  const wait = useExit(waiting ? { status: s?.status } : undefined, LEAVE_MS);
-  const osd = useExit(note, LEAVE_MS);
+  const wait = useExit(waiting ? { status: s?.status } : undefined, '--t-fast');
+  const osd = useExit(note, '--t-fast');
 
   // The preview above the timeline is right where the lines are, and shows another moment: they step
   // aside while it's dragged. A click there is over sooner than that.
@@ -374,7 +372,7 @@ export default function PlayerOverlay() {
     };
     // Down again only once the bar, the sheet or the offer has almost faded, or they'd fall through it.
     const { sheet, offer } = stoodOn.current;
-    const after = !visible ? LOWER_AFTER_MS : !overSheet && (sheet || (offer && !asking)) ? LOWER_TO_BAR_AFTER_MS : 0;
+    const after = !visible ? lowerAfter() : !overSheet && (sheet || (offer && !asking)) ? lowerToBarAfter() : 0;
     stoodOn.current = { sheet: overSheet, offer: !!asking };
     const wait = after ? window.setTimeout(apply, after) : undefined;
     if (!after) apply();

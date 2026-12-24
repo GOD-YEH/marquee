@@ -3,19 +3,41 @@ import { useEffect, useLayoutEffect, useRef, useState, type RefObject } from 're
 
 export const reducedMotion = () => typeof matchMedia === 'function' && matchMedia('(prefers-reduced-motion: reduce)').matches;
 
-/** A length (in milliseconds) or a curve from motion.css, for animations started from here. */
-export function motionToken(name: `--t-${string}`): number;
+type Length = `--t-${string}`;
+/** What has been looked up: none of it changes while the app runs. */
+const tokens = new Map<string, string>();
+
+/** A length (in milliseconds) or a curve from motion.css, for what's started or waited for from here. */
+export function motionToken(name: Length): number;
 export function motionToken(name: `--ease-${string}` | '--lively'): string;
 export function motionToken(name: string) {
-  const v = getComputedStyle(document.documentElement).getPropertyValue(name).trim();
+  let v = tokens.get(name);
+  if (!v) {
+    v = getComputedStyle(document.documentElement).getPropertyValue(name).trim();
+    tokens.set(name, v);
+  }
   return name.startsWith('--t-') ? parseFloat(v) * 1000 : v;
 }
 
 /**
- * Keeps the last `value` for `ms` after it goes away, so what shows it can leave with an animation
+ * Calls `then`, at once or when the page change that's running is over, and returns how to call that off. What takes
+ * part in a change has to be there until its end (styles.css, "Between screens").
+ */
+export function whenStill(then: () => void): () => void {
+  let t = 0;
+  const look = () => {
+    if (document.documentElement.dataset.nav) t = window.setTimeout(look, 50);
+    else then();
+  };
+  look();
+  return () => window.clearTimeout(t);
+}
+
+/**
+ * Keeps the last `value` for as long as `takes` says after it goes away, so what shows it can leave with an animation
  * instead of vanishing: render `shown` while there is one, with a "leaving" class while `leaving`.
  */
-export function useExit<T>(value: T | null | undefined, ms: number): { shown?: T; leaving: boolean } {
+export function useExit<T>(value: T | null | undefined, takes: Length): { shown?: T; leaving: boolean } {
   const here = value != null;
   // Kept outside the state, which lags a render behind when something opens and closes at once.
   const last = useRef<T>();
@@ -23,12 +45,18 @@ export function useExit<T>(value: T | null | undefined, ms: number): { shown?: T
   const [, redraw] = useState(0);
   useEffect(() => {
     if (here || last.current === undefined) return;
+    let stop: (() => void) | undefined;
     const t = window.setTimeout(() => {
-      last.current = undefined;
-      redraw((n) => n + 1);
-    }, ms);
-    return () => window.clearTimeout(t);
-  }, [here, ms]);
+      stop = whenStill(() => {
+        last.current = undefined;
+        redraw((n) => n + 1);
+      });
+    }, motionToken(takes));
+    return () => {
+      window.clearTimeout(t);
+      stop?.();
+    };
+  }, [here, takes]);
   return { shown: last.current, leaving: !here && last.current !== undefined };
 }
 

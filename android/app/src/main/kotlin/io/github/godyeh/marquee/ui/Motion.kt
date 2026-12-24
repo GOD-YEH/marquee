@@ -207,7 +207,7 @@ class Acting internal constructor(private val scope: CoroutineScope, private val
     }
 
     private companion object {
-        const val ACT_MS = 124
+        const val ACT_MS = (MqMotion.slow + MqMotion.base) / 5
     }
 }
 

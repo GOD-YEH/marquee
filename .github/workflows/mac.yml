@@ -39,8 +39,10 @@ jobs:
           path: .mock-media
           key: media-mac-${{ hashFiles('scripts/mock-jellyfin.mjs') }}
 
-      # They ask for less movement, and come with a colourful desktop.
+      # They ask for less movement, and come with a colourful desktop. With a mouse connected, as these are without one,
+      # macOS keeps a strip of every page for its scroll bar.
       - run: |
+          defaults write -g AppleShowScrollBars -string Always
           defaults write com.apple.universalaccess reduceMotion -bool false
           defaults write com.apple.Accessibility ReduceMotionEnabled -int 0
           osascript -e 'tell application "System Events" to set picture of every desktop to "/System/Library/Desktop Pictures/Solid Colors/Teal.png"'
