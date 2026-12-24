@@ -34,8 +34,8 @@ import type { LocalMedia, OverlayCommand, OverlayState, PictureMode, PictureMode
 // HDR video: a canvas can only show it in standard range, so it isn't upscaled or given a picture mode.
 import { codecName, fileLine, pictureModeLine, soundLine, trackNotice } from '../../electron/names';
 import {
-  blankState as sharedBlankState, carryOn, chapterAt, chapterFrom, chaptersOf, fileForStills, followsOn, isHdr, previewOf, QUIET_MS, RECONNECTING, REPORT_MS, ReportQueue,
-  RETRY_MS, shapeOf, STALL_MS, Superseded, TICKS, titles, trickplayFor,
+  blankState as sharedBlankState, carryOn, chapterAt, chapterFrom, chaptersOf, fileForStills, followsOn, isHdr, noteOf, previewOf, QUIET_MS, RECONNECTING, REPORT_MS,
+  ReportQueue, RETRY_MS, shapeOf, STALL_MS, Superseded, TICKS, titles, trickplayFor,
 } from '../../electron/playerInfo';
 import {
   audioChoice, isImageSub, pickAudio, pickSub, placeInFile, sourceTracks, standIn, subChoice, trackAfter, type AudioChoice, type SubChoice, type TrackMemory,
@@ -1117,7 +1117,7 @@ export class WebPlayer {
 
   /** A short note over the video, shown once. */
   private notice(text: string) {
-    this.pushState({ notice: { text, id: Date.now() } });
+    this.pushState({ notice: noteOf(text) });
   }
 
   /**

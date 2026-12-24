@@ -14,6 +14,10 @@ Releases are on [GitHub Releases](https://github.com/GOD-YEH/marquee/releases): 
 
 - **Mac, Windows and web: subtitles step aside while you point at the timeline,** as they already did while you drag it. The preview used to cover the middle of the line. After a click the preview goes, and the subtitles are back until you move the pointer again.
 
+### Fixed
+
+- **Android: the player's sheet can be used with a keyboard or a remote.** It opens on what's chosen now, and not on its Close button, and Tab moves through the player's controls.
+
 ## [0.7.3] - 2026-12-24
 
 A picture of every moment above the timeline, a Windows player without a title bar, and quicker movement everywhere.

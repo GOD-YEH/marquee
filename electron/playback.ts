@@ -9,7 +9,7 @@ import { segmentAt, segmentKey, segmentsFrom, skipLabel, skippedLabel, type Segm
 import { codecName, fileLine, pictureModeLine, soundLine, trackNotice } from './names';
 import { comingDown, convertedTo, NOT_CONVERTED, QualityKeeper, within, type Limit, type Quality } from './quality';
 import {
-  blankState, carryOn, chapterAt, chapterFrom, chaptersOf, fileForStills, followsOn, isHdr, previewOf, QUIET_MS, RECONNECTING, REPORT_MS, ReportQueue, RETRY_MS, STALL_MS,
+  blankState, carryOn, chapterAt, chapterFrom, chaptersOf, fileForStills, followsOn, isHdr, noteOf, previewOf, QUIET_MS, RECONNECTING, REPORT_MS, ReportQueue, RETRY_MS, STALL_MS,
   Superseded, TICKS, titles, trickplayFor,
 } from './playerInfo';
 import type { PlayerWindows } from './playerWindow';
@@ -1669,7 +1669,7 @@ export class Playback {
 
   /** A short note over the video, shown once. */
   private notice(text: string) {
-    this.pushState({ notice: { text, id: Date.now() } });
+    this.pushState({ notice: noteOf(text) });
   }
 
   // ---------- Skipping (electron/segments.ts) and the next episode ----------

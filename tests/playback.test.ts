@@ -704,7 +704,7 @@ describe('the quality a video plays in on Windows', { skip: process.platform ===
 
   test('Auto comes down when the connection doesn’t keep up, starts the next one there, and is back up at a jump', async (t) => {
     const server = await jellyfin(t);
-    server.line = 5_000_000;
+    server.line = 6_000_000;
     const p = player(t, server, 20);
     await p.play('e1');
     await until(() => p.state.quality?.now);
@@ -739,7 +739,7 @@ describe('the quality a video plays in on Windows', { skip: process.platform ===
   test('Auto on a server that doesn’t convert: it says so, and plays on', async (t) => {
     const server = await jellyfin(t);
     server.converts = false;
-    server.line = 5_000_000;
+    server.line = 6_000_000;
     const p = player(t, server, 20);
     await p.play('e1');
     await until(() => p.notes.length === 2);
