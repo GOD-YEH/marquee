@@ -1,7 +1,7 @@
 // Pictures of a video's moments for the timeline, made here out of its own file, for videos the server has made none of.
 // The index in the file says where its key frames are (keyframes.ts). One is fetched and decoded at a time, so a picture
 // costs the server about as much as a moment of playing.
-import { keyFrames, type KeyFrames } from '../keyframes';
+import { keyFrames, lastBefore, type KeyFrames } from '../keyframes';
 import { NoParts, partsOf } from '../parts';
 
 /** The most room a picture has over the timeline, in CSS pixels. An upright video's is narrower. */
@@ -131,17 +131,6 @@ export class Stills {
     this.camera?.close();
     this.camera = undefined;
   }
-}
-
-/** Which key frame a moment is shown by: the last one up to it, as it's mostly of the same shot. */
-export function lastBefore(times: number[], t: number) {
-  let [from, to] = [0, times.length];
-  while (to - from > 1) {
-    const middle = (from + to) >> 1;
-    if (times[middle]! <= t) from = middle;
-    else to = middle;
-  }
-  return from;
 }
 
 // ---------------------------------------------------------------- what turns a key frame into a picture

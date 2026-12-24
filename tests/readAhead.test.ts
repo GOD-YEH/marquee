@@ -265,6 +265,52 @@ test('two places read by turns don’t have it run from one to the other all the
   assert.ok(server.asked.length < 30, `${server.asked.length} requests for 80 turns`);
 });
 
+const looksAt = async (a: ReadAhead, from: number, bits = 0, session = '1') => new Player(await a.serve(URL_ + session, bits, `bytes=${from}-${from + 99}`, true), from);
+
+test('one that isn’t playing yet: the start of it is made ready, and is there when it plays', async () => {
+  const server = new Server(200 * MB);
+  const a = make(server);
+  for (const from of [0, 199 * MB, 90 * MB]) await (await looksAt(a, from, 8_000_000)).read(100);
+  await until(() => server.open === 0);
+  assert.deepEqual(server.asked, [0, 199 * MB, 90 * MB]);
+  assert.ok(server.sent < 16 * MB, `${server.sent / MB} MB for that`);
+  assert.equal(a.kept.bytes, 0, 'nothing plays');
+
+  // With the server gone it still begins.
+  server.held = true;
+  for (const [from, length] of [[0, 100_000], [199 * MB, 100_000], [90 * MB, 4 * MB]] as const) {
+    const p = await plays(a, from, 8_000_000, '2');
+    await p.read(length);
+    void p.close();
+  }
+  assert.ok(a.kept.bytes < 2 * MB, `${a.kept.bytes / MB} MB left`);
+  server.goOn();
+  // (Its share: the player was at three places.)
+  await until(() => a.kept.bytes >= 8 * MB);
+});
+
+test('what plays goes on beside one that’s made ready, until that takes its place', async () => {
+  const server = new Server(200 * MB);
+  const a = make(server);
+  const p = await plays(a);
+  await p.read(MB);
+  await until(() => server.open === 0);
+  const next = URL_.replace('mediaSourceId=a', 'mediaSourceId=b');
+  await a.serve(next, 8_000_000, 'bytes=0-99', true);
+  await until(() => server.open === 0);
+  assert.ok(a.kept.bytes > 20 * MB, 'nothing of it was let go');
+  await p.read(5 * MB);
+  // Another look asks for nothing.
+  const { asked } = server;
+  const n = asked.length;
+  await a.serve(next, 8_000_000, 'bytes=0-99', true);
+  await settle();
+  assert.equal(asked.length, n);
+  await (await a.serve(next, 8_000_000, 'bytes=0-')).body!.getReader().read();
+  await until(() => a.kept.bytes > 20 * MB);
+  assert.deepEqual(asked.slice(n).filter((from) => from < MB), [], 'its start was here');
+});
+
 test('another file takes the place of the one before', async () => {
   const server = new Server(100 * MB);
   const a = make(server);

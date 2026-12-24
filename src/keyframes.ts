@@ -25,6 +25,23 @@ export async function keyFrames(read: Read): Promise<KeyFrames | undefined> {
   return undefined;
 }
 
+/** Reads what a player needs first: the file's index, and the key frame it begins from at `at` seconds. */
+export async function readStart(read: Read, at: number) {
+  const film = await keyFrames(read);
+  await film?.frame(lastBefore(film.times, at));
+}
+
+/** Which key frame a moment is shown by: the last one up to it, as it's mostly of the same shot. */
+export function lastBefore(times: number[], t: number) {
+  let [from, to] = [0, times.length];
+  while (to - from > 1) {
+    const middle = (from + to) >> 1;
+    if (times[middle]! <= t) from = middle;
+    else to = middle;
+  }
+  return from;
+}
+
 // ---------------------------------------------------------------- what the codecs are called (RFC 6381)
 
 const hex = (n: number) => n.toString(16).toUpperCase().padStart(2, '0');

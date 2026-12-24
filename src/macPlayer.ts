@@ -39,7 +39,7 @@ export async function installMacPlayer(native: MarqueeApi): Promise<{ engine: We
     signsRequests: true,
     // And it reads the file ahead, minutes of it, for a connection that comes and goes.
     readAhead: {
-      address: (path, bits) => `marquee-media://stream/${Math.round(bits)}${path}`,
+      address: (path, bits, soon) => `marquee-media://${soon ? 'soon' : 'stream'}/${Math.round(bits)}${path}`,
       kept: native.macPlayer.kept,
     },
     deviceId: () => settings.deviceId,

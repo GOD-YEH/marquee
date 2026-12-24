@@ -2,6 +2,7 @@ import { useEffect, useRef, useState } from 'react';
 import { formatRuntime, type Item } from '../api/jellyfin';
 import { useApp } from '../ctx';
 import { reducedMotion } from '../motion';
+import { onWay } from '../play';
 import { useOpen } from './Card';
 import Facts, { seasonsLabel, stars } from './Facts';
 import { PlayIcon } from './Icons';
@@ -34,7 +35,7 @@ const loaded = (urls: (string | undefined)[]) =>
  * time runs, and waits while the pointer or the keyboard is on the pick, or when it's out of sight.
  */
 export default function Hero({ items }: { items: Item[] }) {
-  const { jf, play } = useApp();
+  const { jf, play, ready } = useApp();
   const open = useOpen();
   const ref = useRef<HTMLElement>(null);
   const [at, setAt] = useState(0);
@@ -115,7 +116,7 @@ export default function Hero({ items }: { items: Item[] }) {
           />
           {it.Overview && <p className="words">{it.Overview}</p>}
           <div className="btns">
-            <button className="btn primary" onClick={() => play(it)}>
+            <button className="btn primary" onClick={() => play(it)} {...onWay(() => ready(it))}>
               <PlayIcon size={18} /> Play
             </button>
             <button className="btn glass" onClick={() => open(it, ref.current?.querySelector('.hero-pics'))}>

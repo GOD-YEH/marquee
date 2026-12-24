@@ -24,6 +24,7 @@
 //      The titles' own are files beside the video. subs.mkv, made here, has English, Chinese and a styled one inside)
 //   curl "http://127.0.0.1:8097/mock?replaced=m-4"  (m-4's file is another one now, to a download half done or a video that plays)
 //   curl "http://127.0.0.1:8097/mock?gone=m-4"   (m-4's file isn't there any more)
+//   curl "http://127.0.0.1:8097/mock?closed=yes"   (a page on another address may play its videos, but not read their pictures)
 //   curl "http://127.0.0.1:8097/mock?away=yes"   (the server is off: every connection is cut, but for /mock)
 //   curl "http://127.0.0.1:8097/mock"            (back to normal)
 // Two movies have the sound tracks they say, and are converted for a player that doesn't list the one
@@ -850,7 +851,7 @@ function nextUpFor(seriesId, resumable) {
 }
 
 // Set while it runs, at /mock (see the top of this file).
-const slow = { latency: 0, fail: [], junk: [], files: new Map(), replaced: [], gone: [], away: false, kept: [], kbps: DOWNLOAD_KBPS, line: 0, converts: true, subs: 0 };
+const slow = { latency: 0, fail: [], junk: [], files: new Map(), replaced: [], gone: [], away: false, closed: false, kept: [], kbps: DOWNLOAD_KBPS, line: 0, converts: true, subs: 0 };
 const TEXT_SUBS = ['subrip', 'srt', 'ass', 'ssa', 'vtt', 'webvtt', 'mov_text', 'ttml'];
 /** The videos whose subtitles have been read out of them, or are being. */
 const readOut = new Map();
@@ -920,6 +921,7 @@ const server = http.createServer(async (req, res) => {
     slow.replaced = (q.get('replaced') || '').split(',').filter(Boolean);
     slow.gone = (q.get('gone') || '').split(',').filter(Boolean);
     slow.away = q.get('away') === 'yes';
+    slow.closed = q.get('closed') === 'yes';
     if (slow.away) for (const s of sockets) if (s !== req.socket) s.destroy();
     slow.kept = (q.get('kept') || '').split(',').filter(Boolean);
     slow.kbps = Number(q.get('kbps') || DOWNLOAD_KBPS);
@@ -1156,10 +1158,10 @@ const server = http.createServer(async (req, res) => {
     if (m) {
       const start = m[1] ? Number(m[1]) : 0;
       const end = m[2] ? Math.min(Number(m[2]), size - 1) : size - 1;
-      res.writeHead(206, { 'Content-Type': typeOf(file), 'Content-Range': `bytes ${start}-${end}/${size}`, 'Content-Length': end - start + 1, 'Accept-Ranges': 'bytes', 'Last-Modified': modified, ...CORS });
+      res.writeHead(206, { 'Content-Type': typeOf(file), 'Content-Range': `bytes ${start}-${end}/${size}`, 'Content-Length': end - start + 1, 'Accept-Ranges': 'bytes', 'Last-Modified': modified, ...(!slow.closed && CORS) });
       return play(res, file, { start, end });
     }
-    res.writeHead(200, { 'Content-Type': typeOf(file), 'Content-Length': size, 'Accept-Ranges': 'bytes', 'Last-Modified': modified, ...CORS });
+    res.writeHead(200, { 'Content-Type': typeOf(file), 'Content-Length': size, 'Accept-Ranges': 'bytes', 'Last-Modified': modified, ...(!slow.closed && CORS) });
     return play(res, file);
   }
   // The original file, for downloads (the server checks the account may download). Like the real one,

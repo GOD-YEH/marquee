@@ -8,6 +8,8 @@ Releases are on [GitHub Releases](https://github.com/GOD-YEH/marquee/releases): 
 
 ### Changed
 
+- **A video starts sooner, on the Mac, Windows and the web.** Marquee gets it ready as soon as the pointer rests on Play: what the server knows of it, its subtitles and, on the Mac, its first seconds. The next episode is ready the same way before the one that plays is over. A title you’ve downloaded doesn’t wait for the server at all any more.
+- **Windows: a slow subtitle file doesn’t hold up the picture.** The video starts without it, and the lines come as soon as they’re there.
 - **Mac: a video plays on for minutes when the connection is gone.** Marquee now has up to five minutes of it ready (less of a very large file: 100 seconds at 40 Mbps), where it was some ten seconds. The timeline shows how far. A jump within that is there at once, and a connection that comes back is picked up without a break. A Mac with 8 GB of memory keeps half as much.
 - **Mac and web: subtitles inside a video are there with its picture.** Marquee now reads them out of the file itself, a few minutes ahead. Until now it waited for the server to read the whole film first, which took a large one minutes. Changing to another subtitle, and back, is as quick.
 - **A new front page on GitHub:** short, with pictures of the apps. Building, hosting the web version, the shortcuts and how the players work have pages of their own in `docs/`.

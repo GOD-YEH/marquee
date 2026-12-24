@@ -53,6 +53,7 @@ STANDARDS says how things should behave; the files themselves say at the top wha
 | The server is gone, and back | `src/reach.ts`, `useAsync` in `src/ctx.ts` | `data/Offline.kt` (`Connection`), `ui/AppState.kt` |
 | Player controls | `src/overlay/` | `player/PlayerScreen.kt`, `Dock.kt`, `Frame.kt` (every size), `Touch.kt`, `Prompts.kt`, `PlayerSheet.kt` |
 | Pictures over the timeline | `src/overlay/Preview.tsx` (which ones), `stills.ts` (making them), `src/keyframes.ts` (which key frames there are) | `player/Stills.kt`, `Film.kt` (reading), `Dock.kt` |
+| Having a video ready before Play | `onWay` in `src/play.ts` (when), `electron/early.ts` (what was asked ahead), `prepare` in `electron/playback.ts` and `src/web/player.ts` | |
 | Keeping minutes of a video ready | `electron/readAhead.ts` on the Mac; mpv does it on Windows; a browser keeps what it likes | |
 | Reading a video's file in parts | `src/film.ts` (the index of an MKV, WebM or MP4), `parts.ts` (fetching) | `player/Film.kt` |
 | Subtitles | `src/web/subtitles.ts` (where they come from), `src/filmsubs.ts` (out of the file), `PlayerHost.tsx` and `assWorker.ts` (drawing); on Windows mpv does all of it | `player/Subtitles.kt` |

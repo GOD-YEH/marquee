@@ -1,8 +1,8 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { deflateSync } from 'node:zlib';
-import { keyFrames, type KeyFrames } from '../src/keyframes';
-import { lastBefore, roomFor } from '../src/overlay/stills';
+import { keyFrames, lastBefore, readStart, type KeyFrames } from '../src/keyframes';
+import { roomFor } from '../src/overlay/stills';
 import { big, block, box, el, flat, full, HEAD, id, num, reading, table, u16, u32, type Bytes } from './support/films';
 
 /** A frame's bytes: they say which one it is. */
@@ -183,6 +183,18 @@ test('no key frames from other files', async () => {
   assert.equal(asked.length, 1);
   assert.equal(await keyFrames(reading([]).read), undefined);
   assert.equal(await keyFrames(reading(flat('<!DOCTYPE html><html></html>')).read), undefined);
+});
+
+test('what a player needs first is the index and the key frame it begins from', async () => {
+  const film = matroska({ near: true });
+  const { asked, read } = reading(film, 5_000_000);
+  await readStart(read, 7.5);
+  // (The second cluster's key frame says 11.)
+  const place = film.findIndex((_, i) => film.slice(i, i + 300).every((x) => x === 11));
+  assert.ok(asked.length <= 4, `${asked.length} parts`);
+  assert.ok(asked.at(-1)![0] <= place && asked.at(-1)![1] >= place + 300, `${asked.at(-1)} has ${place}`);
+  // One without an index is no trouble.
+  await readStart(reading([1, 2, 3]).read, 7.5);
 });
 
 // ---------------------------------------------------------------- the pictures made of them

@@ -2,7 +2,7 @@
 // controls start from. Plain functions with no Electron or DOM imports, shared by the desktop
 // player (playback.ts, mpv) and the web one (src/web/player.ts).
 
-import { PLAYER_DEFAULTS, type OverlayState, type PlayPreview } from './types';
+import { PLAYER_DEFAULTS, type OverlayState, type PlayPreview, type PlayRequest } from './types';
 
 /** Thrown by a play() that was closed, or overtaken by another one, while it was still opening. Nothing went wrong. */
 export class Superseded extends Error {}
@@ -48,6 +48,9 @@ export function shapeOf(source: any): { width: number; height: number } | null {
   return v?.Width > 0 && v?.Height > 0 && !v.IsAnamorphic && !v.Rotation ? { width: v.Width, height: v.Height } : null;
 }
 
+/** Whether the screen handed over all of the video's details, so the server needn't be asked for them. */
+export const knows = (req: PlayRequest) => !!(req.item?.Chapters && req.item.MediaSources?.length);
+
 /** Jellyfin counts time in ticks of 100 ns. */
 export const TICKS = 10_000_000;
 
@@ -66,6 +69,21 @@ export const RECONNECTING = 'Reconnecting…';
 /** Whether `next`, the one after `episode` in the server's list, follows on from it: a show's specials come before its first season there. */
 export const followsOn = (episode: any, next: any): boolean =>
   !!next && next.Id !== episode.Id && !(episode.ParentIndexNumber === 0 && next.ParentIndexNumber === 1 && next.IndexNumber === 1);
+
+/** The episode after this one, as it's asked for. */
+export const following = (c: { req: PlayRequest; next?: any }): PlayRequest => ({
+  session: c.req.session,
+  itemId: c.next.Id,
+  startTicks: carryOn(c.next),
+  preview: previewOf(c.req.session.server, c.next),
+});
+
+/** The next episode is made ready with so many seconds left of this one, or as soon as it's offered. That doesn't keep, so it's done again after a while. */
+const NEXT_S = 60;
+export const NEXT_AGAIN_MS = 30_000;
+/** Whether it's time for that. The one that plays comes first: it has to be here to its end, or a little ahead. */
+export const nearNext = (s: OverlayState) =>
+  !s.paused && s.duration > 0 && (s.prompt?.kind === 'next' || s.duration - s.position < NEXT_S) && (s.bufferedTo ?? 0) >= Math.min(s.duration - 1, s.position + 10);
 
 /**
  * Where a title carries on, in ticks: where it was left, or undefined (its start) when that's in its

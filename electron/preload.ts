@@ -41,6 +41,8 @@ const api = {
   player: {
     /** `status` is the server's HTTP status when a request failed (401 = signed out). */
     play: (req: PlayRequest): Promise<{ ok: boolean; error?: string; status?: number }> => ipcRenderer.invoke('player:play', req),
+    /** It's likely to be played next: asks the server ahead for what that needs. */
+    prepare: (req: PlayRequest) => ipcRenderer.send('player:prepare', req),
     stop: (): Promise<void> => ipcRenderer.invoke('player:stop'),
     onEvent: (cb: (e: PlayerEvent) => void) => {
       const fn = (_: unknown, e: PlayerEvent) => cb(e);

@@ -5,6 +5,7 @@ import { itemLabel, type Item } from '../api/jellyfin';
 import { useApp } from '../ctx';
 import { HAS_DOWNLOADS, HERE, useDownload } from '../downloads';
 import { useMarks } from '../marks';
+import { onWay } from '../play';
 import { useCurrent } from '../titles';
 import { notify } from '../toast';
 import { isPlayable, useOpen } from './Card';
@@ -15,7 +16,7 @@ export type MenuAt = { item: Item; x: number; y: number; select?: () => void };
 
 /** Right-click (or the Menu key, or a long press) on a title: the common actions without opening it. */
 export default function ItemMenu({ at, leaving, onClose }: { at: MenuAt; leaving: boolean; onClose: () => void }) {
-  const { play, go } = useApp();
+  const { play, ready, go } = useApp();
   const open = useOpen();
   const marks = useMarks(at.item);
   // As things stood when it opened: what the chosen item changes shouldn't rewrite the menu as it leaves.
@@ -36,7 +37,7 @@ export default function ItemMenu({ at, leaving, onClose }: { at: MenuAt; leaving
   return (
     <Menu x={at.x} y={at.y} label={itemLabel(it)} leaving={leaving} onClose={onClose}>
       {playable && (
-        <button role="menuitem" onClick={run(() => play(it))}>
+        <button role="menuitem" onClick={run(() => play(it))} {...onWay(() => ready(it))}>
           <PlayIcon size={16} /> {resume ? 'Resume' : 'Play'}
         </button>
       )}

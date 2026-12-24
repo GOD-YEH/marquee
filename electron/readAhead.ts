@@ -20,6 +20,11 @@ const AHEAD_MOST = Math.min(512 * MB, os.totalmem() / 32);
 const BEHIND_S = 60;
 const BEHIND_MOST = 96 * MB;
 const LEAST = 16 * MB;
+/** So much of a film that isn't playing yet, from where it's going to begin. It's let go when nobody plays it. */
+const SOON_S = 5;
+const SOON_LEAST = 4 * MB;
+const SOON_MOST = 24 * MB;
+const SOON_MS = 120_000;
 /** With less than this part of it left, more is fetched. */
 const LOW = 0.75;
 /** A request that will have come this far soon isn't replaced by one from there. */
@@ -67,6 +72,9 @@ interface Coming {
 
 export class ReadAhead {
   private film?: Film;
+  /** The start of one that's likely to be played next. */
+  private soon?: Film;
+  private forget?: NodeJS.Timeout;
 
   /** `most`: the memory it may take, in bytes. */
   constructor(
@@ -74,19 +82,43 @@ export class ReadAhead {
     private most = AHEAD_MOST,
   ) {}
 
-  /** Answers the player's request for a file. `bits`: how many of them a second of it takes, 0 when nobody knows. */
-  serve(url: string, bits: number, range: string | null): Promise<Response> {
+  /**
+   * Answers the player's request for a file. `bits`: how many of them a second of it takes, 0 when nobody knows.
+   * `soon`: it isn't playing yet. Only what's asked for is fetched then, and a little of what follows.
+   */
+  serve(url: string, bits: number, range: string | null, soon = false): Promise<Response> {
     const from = Number(/^bytes=(\d+)-/.exec(range ?? '')?.[1] ?? 0);
     const key = fileIn(url);
+    const second = bits / 8 || MB;
+    if (soon && this.film?.key !== key) return this.begin(key, url, second).serve(range);
     // One that can't be had any more may be back when it's opened again.
     if (this.film?.key !== key || (this.film.refused && from === 0)) {
+      const begun = this.soon?.key === key && !this.soon.refused ? this.soon : undefined;
+      if (begun) this.soon = undefined;
       this.close();
-      const second = bits / 8 || MB;
-      const [ahead, behind] = [between(LEAST, second * AHEAD_S, this.most), between(LEAST, second * BEHIND_S, Math.min(BEHIND_MOST, this.most))];
-      this.film = new Film(key, url, this.ask, ahead, behind);
+      this.film = begun ?? new Film(key, url, this.ask);
+      this.film.room(between(LEAST, second * AHEAD_S, this.most), between(LEAST, second * BEHIND_S, Math.min(BEHIND_MOST, this.most)));
     }
     this.film.url = url;
     return this.film.serve(range);
+  }
+
+  private begin(key: string, url: string, second: number): Film {
+    if (this.soon?.key !== key || this.soon.refused) {
+      this.soon?.close();
+      this.soon = new Film(key, url, this.ask);
+      this.soon.room(between(SOON_LEAST, second * SOON_S, SOON_MOST), MB);
+    }
+    clearTimeout(this.forget);
+    this.forget = setTimeout(() => this.drop(), SOON_MS);
+    this.forget.unref();
+    return this.soon;
+  }
+
+  private drop() {
+    clearTimeout(this.forget);
+    this.soon?.close();
+    this.soon = undefined;
   }
 
   /** What's ready of the file after what the player has. */
@@ -96,6 +128,7 @@ export class ReadAhead {
 
   /** The player is closed: nothing more is fetched, and the memory is free again. */
   close() {
+    this.drop();
     this.film?.close();
     this.film = undefined;
   }
@@ -124,13 +157,20 @@ class Film {
   private again?: NodeJS.Timeout;
   private closed = false;
 
+  /** How much of it may be here: after the place the player is at, and before it. */
+  private most = 0;
+  private behind = 0;
+
   constructor(
     readonly key: string,
     public url: string,
     private ask: Ask,
-    private most: number,
-    private behind: number,
   ) {}
+
+  room(ahead: number, behind: number) {
+    this.most = ahead;
+    this.behind = behind;
+  }
 
   get ahead() {
     const here = this.readers[0]?.at ?? 0;

@@ -19,6 +19,7 @@ export function inPagePlayerApi(engine: WebPlayer): Pick<MarqueeApi, 'player' | 
           return { ok: false, error: e?.message || String(e), status: e?.status };
         }
       },
+      prepare: (req) => void engine.prepare(req),
       stop: () => engine.stop(),
       onEvent: (cb) => engine.onEvent(cb),
     },

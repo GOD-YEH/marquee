@@ -26,6 +26,8 @@ export interface PlayRequest {
   remember?: { audio?: boolean; sub?: boolean };
   /** What the screen already knows about the video, so the player opens at once and fills in the rest. */
   preview?: PlayPreview;
+  /** The video's details, when the screen has all of them (src/api/jellyfin.ts, ITEM_FIELDS): they needn't be asked for again. */
+  item?: any;
 }
 
 export interface PlayPreview {

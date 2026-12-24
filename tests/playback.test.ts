@@ -8,7 +8,7 @@ import { after, describe, test, type TestContext } from 'node:test';
 import { LOOK, Playback, TOO_SLOW } from '../electron/playback';
 import { RECONNECTING, RETRY_MS, Superseded, TICKS } from '../electron/playerInfo';
 import { comingDown, LIMITS, NOT_CONVERTED, type Quality } from '../electron/quality';
-import type { OverlayState, PictureMode, PlayerEvent, PlayRequest } from '../electron/types';
+import type { LocalMedia, OverlayState, PictureMode, PlayerEvent, PlayRequest } from '../electron/types';
 import { json, serve, until } from './support/server';
 
 const MPV = path.resolve('tests/support/mpv.mjs');
@@ -55,8 +55,13 @@ async function jellyfin(t: TestContext) {
     /** What it was asked to make, "1.5 Mbps, sound 2, subtitle -1", and what of that it was told to stop making, by number. */
     asks: [] as string[],
     freed: [] as string[],
-    /** The subtitles it was asked for by themselves. */
+    /** The subtitles it was asked for by themselves, and how long it takes over them. It has none when that's less than nothing. */
     subtitles: [] as string[],
+    subtitleWait: 0,
+    /** Subtitles that are files beside the video. */
+    beside: [] as object[],
+    /** What it was asked about videos: "details m", "file m". */
+    asked: [] as string[],
     authorization: '',
     reports: [] as { what: string; [field: string]: any }[],
     at: (what: string) => it.reports.filter((r) => r.what === what).map((r) => Math.round(r.PositionTicks / TICKS)),
@@ -73,7 +78,8 @@ async function jellyfin(t: TestContext) {
     }
     if (part[4] === 'Subtitles') {
       it.subtitles.push(`${part[5]} ${part[7]}`);
-      return void res.end('WEBVTT');
+      await moment(it.subtitleWait);
+      return void res.writeHead(it.subtitleWait < 0 ? 404 : 200).end('WEBVTT');
     }
     if (/^videos$/i.test(part[1])) {
       const total = it.length * 1000;
@@ -111,8 +117,9 @@ async function jellyfin(t: TestContext) {
     if (part[1] === 'Shows') return json(res, { Items: [item('e1'), item('e2')].slice(asked.path.includes('startItemId=e2') ? 1 : 0) });
     if (part[1] === 'MediaSegments') return json(res, { Items: [] });
     if (part[3] === 'PlaybackInfo') {
-      const source = { Id: part[2], Container: 'mkv', Bitrate: 8_200_000, MediaStreams: STREAMS, DefaultAudioStreamIndex: 2 };
+      const source = { Id: part[2], Container: 'mkv', Bitrate: 8_200_000, MediaStreams: [...STREAMS, ...it.beside], DefaultAudioStreamIndex: 2 };
       const ask = JSON.parse(asked.body);
+      it.asked.push(`file ${part[2]}`);
       if (ask.EnableDirectPlay) return json(res, { PlaySessionId: 'p', MediaSources: [source] });
       it.asks.push(`${ask.MaxStreamingBitrate / 1e6} Mbps, sound ${ask.AudioStreamIndex}, subtitle ${ask.SubtitleStreamIndex}`);
       const PlaySessionId = `made${it.asks.length}`;
@@ -120,7 +127,7 @@ async function jellyfin(t: TestContext) {
       const TranscodingUrl = it.converts ? `/videos/${part[2]}/master.m3u8?deviceId=${deviceId}&bitrate=${ask.MaxStreamingBitrate}&PlaySessionId=${PlaySessionId}` : undefined;
       return json(res, { PlaySessionId, MediaSources: [{ ...source, TranscodingUrl }] });
     }
-    if (part[1] === 'Items') return json(res, item(part[2]));
+    if (part[1] === 'Items') return it.asked.push(`details ${part[2]}`), json(res, item(part[2]));
     json(res, {});
   });
   it.url = server.url;
@@ -131,7 +138,8 @@ async function jellyfin(t: TestContext) {
  * The player, `speed` times as fast as life, with everything it told the app. Its mpv takes `quitMs` to end, and shows
  * `late` % of the frames too late, of a video that may have no sound (`silent`). `quality`: what Settings says.
  */
-function player(t: TestContext, server: { url: string }, speed = 1, { quitMs = 0, late = 0, silent = false, quality = undefined as Quality | undefined } = {}) {
+function player(t: TestContext, server: { url: string }, speed = 1, { quitMs = 0, late = 0, silent = false, quality = undefined as Quality | undefined, local = undefined as LocalMedia | undefined } = {}) {
+  const session = { server: server.url, token: 'secret', userId: 'u' } as PlayRequest['session'];
   const it = {
     state: {} as OverlayState,
     statuses: [] as string[],
@@ -147,8 +155,8 @@ function player(t: TestContext, server: { url: string }, speed = 1, { quitMs = 0
     mode: 'standard' as PictureMode,
     remembered: [] as object[],
     count: (type: PlayerEvent['type']) => it.events.filter((e) => e.type === type).length,
-    play: (itemId: string, more: Partial<PlayRequest> = {}) =>
-      it.playback.play({ session: { server: server.url, token: 'secret', userId: 'u' } as PlayRequest['session'], itemId, ...more }),
+    play: (itemId: string, more: Partial<PlayRequest> = {}) => it.playback.play({ session, itemId, ...more }),
+    prepare: (itemId: string) => it.playback.prepare({ session, itemId }),
     playback: undefined as unknown as Playback,
   };
   let noted: number | undefined;
@@ -168,6 +176,7 @@ function player(t: TestContext, server: { url: string }, speed = 1, { quitMs = 0
     pictureMode: () => it.mode,
     savePictureMode: (mode) => (it.mode = mode),
     quality: () => quality,
+    local: async (id) => (local?.entry.itemId === id ? local : null),
     autoplayNext: () => true,
     windows: {
       prepare: async () => void (await moment(it.preparing)),
@@ -455,6 +464,131 @@ describe('the Windows player', { skip: process.platform === 'win32', concurrency
     assert.equal(p.pids.length, 1);
     assert.deepEqual(server.reports.filter((r) => /Playing|Stopped/.test(r.what)).map((r) => `${r.what} ${r.ItemId}`), ['Playing e1', 'Stopped e1', 'Playing e2', 'Stopped e2']);
     assert.deepEqual(server.at('Stopped'), [100, 100]);
+  });
+
+  test('what was asked for while the pointer rested on Play isn’t asked for again', async (t) => {
+    const server = await jellyfin(t);
+    const p = player(t, server);
+    await p.prepare('m');
+    await p.prepare('m');
+    assert.deepEqual(server.asked.sort(), ['details m', 'file m']);
+    await p.play('m');
+    assert.equal(p.state.title, 'The Movie');
+    assert.deepEqual(server.asked, ['details m', 'file m']);
+    // The next time it may have changed.
+    await p.play('m');
+    assert.equal(server.asked.length, 4);
+  });
+
+  test('the title page’s own details do', async (t) => {
+    const server = await jellyfin(t);
+    const p = player(t, server);
+    const item = { Id: 'm', Type: 'Movie', Name: 'As the page has it', RunTimeTicks: 100 * TICKS, Chapters: [], MediaSources: [{ Id: 'm' }] };
+    await p.play('m', { item });
+    assert.equal(p.state.title, 'As the page has it');
+    assert.deepEqual(server.asked, ['file m']);
+    // A card on Home has only some of them.
+    await p.play('m', { item: { ...item, Chapters: undefined } });
+    assert.equal(p.state.title, 'The Movie');
+  });
+
+  test('a smaller one is asked for ahead too', async (t) => {
+    const server = await jellyfin(t);
+    const p = player(t, server, 1, { quality: 480 });
+    await p.prepare('m');
+    assert.deepEqual(server.asks, ['0.7 Mbps, sound 2, subtitle -1']);
+    await p.play('m');
+    assert.equal(server.asks.length, 1);
+    assert.deepEqual(server.streams, ['0.7 Mbps 0']);
+  });
+
+  test('a downloaded title doesn’t wait for the server', async (t) => {
+    const server = await jellyfin(t);
+    // (The stand-in for mpv only reads from a server.)
+    const file = `${server.url}/videos/saved?deviceId=1x0x0x0`;
+    const item = { Id: 'm', Type: 'Movie', Name: 'As it was saved', RunTimeTicks: 100 * TICKS, MediaSources: [{ Id: 'm', Container: 'mkv', MediaStreams: STREAMS }] };
+    const p = player(t, server, 1, { local: { path: file, subtitles: [], entry: { itemId: 'm', sourceId: 'm', item } } as unknown as LocalMedia });
+    const opening = p.play('m');
+    await until(() => p.state.title === 'As it was saved');
+    await opening;
+    // What the server has to say of it comes in while it plays.
+    await until(() => p.state.title === 'The Movie');
+    assert.deepEqual(server.asked, ['details m']);
+  });
+
+  const FILE = { ...stream(6, 'Subtitle', 'pgssub', 'ita'), IsExternal: true };
+  const shown = (p: ReturnType<typeof player>) => p.state.tracks.find((x) => x.type === 'sub' && x.selected)?.lang;
+
+  test('subtitles that are a file of their own come with the picture', async (t) => {
+    const server = await jellyfin(t);
+    server.beside = [FILE, { ...FILE, Index: 7, Codec: 'subrip', Language: 'spa' }];
+    const p = player(t, server);
+    await p.play('e1', { subtitleIndex: 6 });
+    assert.equal(shown(p), 'ita');
+    await until(() => server.subtitles.length === 2);
+    assert.deepEqual(server.subtitles, ['6 Stream.pgssub', '7 Stream.srt']);
+    await moment();
+    assert.equal(shown(p), 'ita');
+    assert.deepEqual(p.remembered, []);
+  });
+
+  test('the video doesn’t wait for slow ones, and shows them once they’re there', async (t) => {
+    const server = await jellyfin(t);
+    server.beside = [FILE];
+    server.subtitleWait = 1_200;
+    const p = player(t, server);
+    const began = performance.now();
+    await p.play('e1', { subtitleIndex: 6 });
+    assert.ok(performance.now() - began < 1_100, 'it started without them');
+    assert.equal(shown(p), undefined);
+    await moment(200);
+    assert.deepEqual(p.remembered, [], 'nobody chose to have none');
+    await until(() => shown(p) === 'ita');
+    await moment();
+    assert.deepEqual(p.remembered, []);
+    assert.deepEqual(server.reports.map((r) => r.SubtitleStreamIndex).filter((x) => x !== 6), []);
+  });
+
+  test('ones that can’t be had: the player says so, and that isn’t taken for a choice either', async (t) => {
+    const server = await jellyfin(t);
+    server.beside = [FILE];
+    server.subtitleWait = -1;
+    const p = player(t, server);
+    await p.play('e1', { subtitleIndex: 6 });
+    await until(() => p.notes.includes('Couldn’t load those subtitles'));
+    await moment();
+    assert.equal(shown(p), undefined);
+    assert.deepEqual(p.remembered, []);
+  });
+
+  test('something else picked while they’re on their way', async (t) => {
+    for (const [pick, then, index] of [['no', undefined, -1], [2, 'ger', 4]] as const) {
+      const server = await jellyfin(t);
+      server.beside = [FILE];
+      server.subtitleWait = 900;
+      const p = player(t, server);
+      await p.play('e1', { subtitleIndex: 6 });
+      p.playback.command({ type: 'sid', id: pick });
+      await until(() => p.remembered.length === 1);
+      await until(() => p.state.tracks.some((x) => x.external));
+      await moment();
+      assert.equal(shown(p), then);
+      assert.equal(p.remembered.length, 1);
+      assert.equal(server.reports.at(-1)!.SubtitleStreamIndex, index);
+    }
+  });
+
+  test('the next episode is asked about before this one ends', async (t) => {
+    const server = await jellyfin(t);
+    const p = player(t, server, 10);
+    await p.play('e1', { startTicks: 30 * TICKS });
+    await until(() => p.state.hasNext);
+    assert.equal(server.asked.filter((x) => x.endsWith('e2')).length, 0);
+    await until(() => server.asked.filter((x) => x.endsWith('e2')).length === 2);
+    assert.ok(p.state.position > 39 && p.state.position < 60, `at ${p.state.position} s of 100`);
+    p.playback.command({ type: 'next' });
+    await until(() => p.count('started') === 2);
+    assert.equal(server.asked.filter((x) => x.endsWith('e2')).length, 2, 'and not again');
   });
 
   test('the Stop key of a keyboard closes the player, also while a video opens', async (t) => {

@@ -97,6 +97,15 @@ export function withChoice(
   return next;
 }
 
+/** The tracks a video starts with: those picked for it, else what was chosen earlier in the same show, else the server's default. */
+export function firstTracks(picked: { audioIndex?: number; subtitleIndex?: number }, source: any, memory?: Partial<TrackMemory>) {
+  const streams: StreamInfo[] = source?.MediaStreams || [];
+  return {
+    audioIndex: picked.audioIndex ?? pickAudio(streams, memory?.audio) ?? (source?.DefaultAudioStreamIndex as number | undefined),
+    subtitleIndex: picked.subtitleIndex ?? pickSub(streams, memory?.sub) ?? (source?.DefaultSubtitleStreamIndex as number | undefined) ?? -1,
+  };
+}
+
 /** Jellyfin index of the audio track that matches `want`, or undefined to keep the server's default. */
 export function pickAudio(streams: StreamInfo[], want?: AudioChoice): number | undefined {
   if (!want) return undefined;

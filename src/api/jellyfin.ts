@@ -128,6 +128,9 @@ export const ITEM_FIELDS = [
   'ParentId',
   'CanDownload',
   'ProductionLocations',
+  // For the player, which then needn't ask for the title again (electron/types.ts, PlayRequest).
+  'Chapters',
+  'Trickplay',
 ].join(',');
 
 const LIST_FIELDS = 'Overview,PrimaryImageAspectRatio,ChildCount,Genres,Taglines';
