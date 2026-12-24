@@ -7,6 +7,8 @@
   --nav-h: 64px;
   --tabbar-h: 64px;
   --page-end: 0px; /* what covers the bottom of the window: the phone's tab bar */
+  --select-h: 56px; /* the bar for several chosen, and the room it takes at the bottom of the window */
+  --select-room: calc(var(--sp-6) + var(--select-h));
   /* The bar plus the gaps around it and the phone's home indicator: room left at the bottom of a page. */
   --tabbar-space: calc(var(--tabbar-h) + 2 * var(--sp-2) + env(safe-area-inset-bottom));
   --pad: clamp(24px, 4vw, 64px);
@@ -193,6 +195,9 @@ h2 {
 :root[data-nav] .update-banner {
   view-transition-name: update;
 }
+:root[data-nav] .select-bar {
+  view-transition-name: select-bar;
+}
 ::view-transition {
   background: var(--bg);
   pointer-events: none;
@@ -220,7 +225,8 @@ h2 {
 ::view-transition-group(tabbar),
 ::view-transition-group(page-bar),
 ::view-transition-group(toast),
-::view-transition-group(update) {
+::view-transition-group(update),
+::view-transition-group(select-bar) {
   z-index: 10;
 }
 ::view-transition-old(nav),
@@ -231,7 +237,8 @@ h2 {
 ::view-transition-old(tabbar-fade),
 ::view-transition-old(page-bar),
 ::view-transition-old(toast),
-::view-transition-old(update) {
+::view-transition-old(update),
+::view-transition-old(select-bar) {
   display: none;
 }
 ::view-transition-new(nav),
@@ -242,7 +249,8 @@ h2 {
 ::view-transition-new(tabbar-fade),
 ::view-transition-new(page-bar),
 ::view-transition-new(toast),
-::view-transition-new(update) {
+::view-transition-new(update),
+::view-transition-new(select-bar) {
   animation: none;
 }
 /* What's there on one side only (signing in and out; Back, on a phone) fades. */
@@ -820,6 +828,19 @@ h2 {
     bottom: calc(var(--sp-6) + var(--ctl-h) + var(--sp-3));
   }
 }
+/* What several chosen are for is at the bottom of the window too: notes go over it. */
+:root:has(.select-bar:not(.leaving)) .toast {
+  bottom: calc(var(--select-room) + var(--sp-3));
+}
+/* The bar is wider than a message, so there has to be more room for the note beside it. */
+@media (max-width: 1640px) {
+  :root:has(.select-bar:not(.leaving)) .update-banner {
+    bottom: calc(var(--select-room) + var(--sp-3));
+  }
+  :root:has(.select-bar:not(.leaving)):has(.update-banner) .toast {
+    bottom: calc(var(--select-room) + var(--ctl-h) + 2 * var(--sp-3));
+  }
+}
 /* A part of a page that couldn't be loaded, where it would have been. */
 .error-box {
   display: flex;
@@ -1068,16 +1089,16 @@ h2 {
   --r: 0px;
 }
 /* More to the side: the words fade out there. */
-.tabs-row.more-left {
+:is(.tabs-row, .picks).more-left {
   --l: 28px;
 }
-.tabs-row.more-right {
+:is(.tabs-row, .picks).more-right {
   --r: 28px;
 }
-.tabs-row:is(.more-left, .more-right) {
+:is(.tabs-row, .picks):is(.more-left, .more-right) {
   mask-image: linear-gradient(to right, transparent, #000 var(--l), #000 calc(100% - var(--r)), transparent);
 }
-.tabs-row::-webkit-scrollbar {
+:is(.tabs-row, .picks)::-webkit-scrollbar {
   display: none;
 }
 .tabs button {
@@ -1241,6 +1262,35 @@ h2 {
   padding: 0 var(--sp-4);
   font-size: var(--fs-sm);
 }
+/* Something goes: once it's asked whether it should, that's the one thing to do. */
+.btn.danger {
+  color: var(--danger);
+}
+.btn.danger.yes {
+  background: var(--danger);
+  color: var(--on-accent);
+}
+/* As wide as with the longest words it can have (data-most, and an icon). */
+.btn.keeps {
+  display: inline-grid;
+  align-content: center;
+}
+.btn.keeps > * {
+  grid-area: 1 / 1;
+  justify-self: center;
+}
+.btn.keeps > span:first-child {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--sp-2);
+}
+.btn.keeps::before {
+  content: attr(data-most);
+  grid-area: 1 / 1;
+  height: 0;
+  padding-left: calc(16px + var(--sp-2));
+  visibility: hidden;
+}
 .btn.round {
   width: var(--ctl-h);
   padding: 0;
@@ -1292,6 +1342,9 @@ h2 {
   }
   .btn.glass:hover {
     background: var(--fill-3);
+  }
+  .btn.danger.yes:hover {
+    background: color-mix(in srgb, var(--danger) 80%, #fff);
   }
   .btn.link:hover {
     color: var(--text);
@@ -1418,6 +1471,184 @@ div.picker {
   gap: var(--sp-2);
   align-items: center;
 }
+/* Two things in one place (components/Either.tsx): what goes is gone before what comes can be read. */
+.either {
+  display: grid;
+  align-items: center;
+}
+.either > * {
+  grid-area: 1 / 1;
+  min-width: 0;
+  transition: opacity var(--t-base) var(--ease-out) var(--t-press);
+}
+.either > .away {
+  opacity: 0;
+  visibility: hidden;
+  transition:
+    opacity var(--t-press) linear,
+    visibility 0s var(--t-press);
+}
+
+/* ---------- Choosing several (STANDARDS §4; src/select.ts, components/SelectBar.tsx) ---------- */
+/* At the right end of a list's heading: what goes for all of it, or what chooses several of them at once. */
+.head-side {
+  flex: 0 0 auto;
+  justify-items: end;
+}
+.page-head .head-side {
+  flex: 1 1 0;
+  min-width: min(320px, 100%);
+}
+.head-side > * {
+  max-width: 100%;
+}
+.picks {
+  display: flex;
+  gap: var(--sp-2);
+  overflow: auto hidden;
+  scrollbar-width: none;
+  border-radius: var(--r-full);
+  --l: 0px;
+  --r: 0px;
+}
+.picks > span {
+  flex: 0 0 auto;
+  align-self: center;
+  margin: 0 var(--sp-1) 0 auto;
+  color: var(--muted);
+  font-size: var(--fs-sm);
+  font-weight: 500;
+}
+.picks .chip {
+  display: block;
+  flex: 0 0 auto;
+  max-width: 240px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  outline-offset: -2px;
+}
+/* On its picture, across from the watched tick: a ring, and once it's chosen an amber tick. */
+.pick {
+  position: absolute;
+  z-index: 2;
+  top: var(--sp-2);
+  left: var(--sp-2);
+  width: 24px;
+  height: 24px;
+  display: grid;
+  place-items: center;
+  border-radius: 50%;
+  background: rgba(var(--bg-rgb), 0.4);
+  box-shadow: inset 0 0 0 2px #fff;
+  color: transparent;
+  opacity: 0;
+  scale: 0.4;
+  transition:
+    opacity var(--t-fast) linear,
+    scale var(--t-fast) var(--ease-in);
+}
+.choosing .pick {
+  opacity: 1;
+  scale: 1;
+  transition:
+    opacity var(--t-fast) linear,
+    scale var(--t-spring) var(--lively);
+}
+[aria-checked='true'] .pick {
+  background: var(--accent);
+  box-shadow: none;
+  color: var(--on-accent);
+  animation: pop var(--t-spring) var(--lively);
+}
+/* One gone to with the keyboard isn't under the bar. */
+.choosing > * {
+  scroll-margin-bottom: calc(var(--select-room) + var(--sp-3));
+}
+.choosing > [aria-checked='true'] {
+  background: var(--panel);
+}
+.choosing > [aria-disabled] {
+  opacity: 0.4;
+  pointer-events: none;
+}
+/* What can be done with one of them alone steps aside. */
+.choosing .episode .episode-art > .card-hover {
+  opacity: 0;
+  pointer-events: none;
+}
+.choosing .episode .episode-art > .progress {
+  opacity: 1;
+}
+.choosing .dl-row :is(.dl-art-icon, .icon-btn) {
+  opacity: 0;
+  scale: 0.4;
+  visibility: hidden;
+  transition:
+    opacity var(--t-press) linear,
+    scale var(--t-press) var(--ease-in),
+    visibility 0s var(--t-press);
+}
+@media (hover: hover) {
+  .choosing > [aria-checked='true']:hover:not(:active) {
+    background: var(--panel-2);
+  }
+}
+/* How many, and what can be done with them. */
+.select-bar {
+  position: fixed;
+  z-index: 100;
+  left: 50%;
+  bottom: var(--sp-6);
+  display: flex;
+  align-items: center;
+  gap: var(--sp-2);
+  width: max-content;
+  height: var(--select-h);
+  padding: 6px;
+  border-radius: var(--r-full);
+  transform: translateX(-50%);
+  animation: toast-in var(--t-slow) var(--ease-out);
+}
+.select-bar.leaving {
+  pointer-events: none;
+  animation: toast-out var(--t-fast) var(--ease-in) forwards;
+}
+.select-bar .icon-btn {
+  width: var(--ctl-h);
+  height: var(--ctl-h);
+}
+.select-bar .btn {
+  padding: 0 var(--sp-5);
+  font-size: var(--fs-sm);
+}
+.select-now > * {
+  display: flex;
+  align-items: center;
+  gap: var(--sp-2);
+}
+/* Always as wide, so that nothing in the bar moves as the numbers change. */
+.select-words {
+  flex: 1 0 172px;
+  margin-right: var(--sp-3);
+  font-size: var(--fs-sm);
+  line-height: 1.3;
+  white-space: nowrap;
+  font-variant-numeric: tabular-nums;
+}
+.select-words > * {
+  display: block;
+}
+.select-words b {
+  font-weight: 600;
+}
+.select-words span {
+  color: var(--muted);
+  font-size: var(--fs-xs);
+}
+.select-words .warn {
+  color: var(--warn);
+}
+
 .clamp p {
   margin: 0;
 }
@@ -2799,6 +3030,17 @@ input.switch:focus:not(:focus-visible) {
   border-radius: 50%;
   background: rgba(18, 19, 24, 0.72);
 }
+.dl-row :is(.dl-art-icon, .icon-btn) {
+  transition:
+    opacity var(--t-fast) linear,
+    scale var(--t-spring) var(--lively),
+    background var(--t-fast) linear,
+    color var(--t-fast) linear;
+}
+/* Room for the bar under the last of them, there from the start so the page's end doesn't move with it. */
+.page.downloads {
+  padding-bottom: calc(var(--select-room) + var(--sp-6));
+}
 .dl-info {
   flex: 1 1 auto;
   min-width: 0;
@@ -3592,6 +3834,7 @@ input.switch:focus:not(:focus-visible) {
   .menu,
   .toast,
   .update-banner,
+  .select-bar,
   .boot-wait p,
   .fresh .arrive,
   .letters-now,
@@ -3600,7 +3843,8 @@ input.switch:focus:not(:focus-visible) {
   }
   .menu.leaving,
   .toast.leaving,
-  .update-banner.leaving {
+  .update-banner.leaving,
+  .select-bar.leaving {
     animation-name: fade-out;
   }
   .skel,
@@ -3612,10 +3856,13 @@ input.switch:focus:not(:focus-visible) {
   .btn:is(.now-on, .now-off) :is(svg, path) {
     animation: none;
   }
-  .badge.now-on {
-    animation: none;
+  .badge.now-on,
+  .pick {
+    animation: none !important;
   }
-  .card-hover button {
+  .card-hover button,
+  .pick,
+  .dl-row :is(.dl-art-icon, .icon-btn) {
     scale: none !important;
   }
   .row-arrow svg,

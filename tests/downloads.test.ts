@@ -6,7 +6,7 @@ import os from 'node:os';
 import path from 'node:path';
 import { test, type TestContext } from 'node:test';
 import { Downloads } from '../electron/downloads';
-import type { Session } from '../electron/types';
+import type { DownloadsInfo, Session } from '../electron/types';
 import { setOnline } from './support/electron';
 import { json, serve, until, type Answer } from './support/server';
 
@@ -49,7 +49,7 @@ async function setUp(t: TestContext) {
       session: () => session,
       authHeader: (x) => `Token="${x.token}"`,
       saveEmbeddedSubtitles: false,
-      emit: () => {},
+      emit: (info) => told.push(info),
       patch: () => {},
       busy: (on) => busy.push(on),
     });
@@ -57,9 +57,11 @@ async function setUp(t: TestContext) {
     return d;
   };
   const busy: boolean[] = [];
+  /** Every change to the list that the screens heard of. */
+  const told: DownloadsInfo[] = [];
   const files = (d: Downloads, id = 'm1') => fs.readdirSync(d.entry(id)!.folder).sort();
   const signIn = (x: Session | null) => (session = x);
-  return { it, s, root, folder, make, busy, files, session: session!, signIn };
+  return { it, s, root, folder, make, busy, told, files, session: session!, signIn };
 }
 
 const whole: Answer = (q, res) => {
@@ -97,7 +99,7 @@ test('one that was paused goes on from there, also after a restart', async (t) =
   const d = make();
   await d.start('m1');
   await until(async () => (await fs.promises.stat(path.join(d.entry('m1')!.folder, 'Low Tide (2023).mkv.part')).catch(() => null))?.size === 100_000);
-  d.pause('m1');
+  d.pause(['m1']);
   assert.equal(state(d), 'paused');
   await until(() => d.entry('m1')!.bytes === 100_000);
 
@@ -105,10 +107,43 @@ test('one that was paused goes on from there, also after a restart', async (t) =
   const again = make();
   await again.look();
   assert.equal(state(again), 'paused', 'it waits to be asked');
-  again.resumeOne('m1');
+  again.goOn(['m1']);
   await until(() => state(again) === 'done');
   assert.equal(s.asked.filter((q) => q.path.endsWith('/Download')).pop()!.headers.range, 'bytes=100000-');
   assert.ok(fs.readFileSync(path.join(again.entry('m1')!.folder, 'Low Tide (2023).mkv')).equals(bytes));
+});
+
+test('several at once are one change to the list', async (t) => {
+  const { it, make, folder, told } = await setUp(t);
+  const ids = ['m1', 'm2', 'm3', 'm4'];
+  it.items = ids.map((id) => film(id, { Name: `Film ${id}` }));
+  it.file = (q, res) => (q.path.includes('m2') ? stuck : whole)(q, res);
+  const d = make();
+  for (const id of ids) await d.start(id);
+  const states = () => ids.map((id) => state(d, id));
+  await until(() => state(d) === 'done' && d.entry('m2')!.bytes === 0 && state(d, 'm2') === 'downloading');
+  const changes = (what: () => void) => {
+    const before = told.length;
+    what();
+    return told.length - before;
+  };
+
+  assert.equal(changes(() => d.pause(['m1', 'm2', 'm3'])), 1);
+  assert.deepEqual(states(), ['done', 'paused', 'paused', 'queued'], 'the one that’s here stays here');
+  await until(() => state(d, 'm4') === 'done');
+  assert.deepEqual(states(), ['done', 'paused', 'paused', 'done'], 'the one behind them has gone on');
+  assert.equal(changes(() => d.pause(['m2', 'm4', 'other'])), 0);
+
+  d.goOn(ids);
+  assert.deepEqual(states(), ['done', 'queued', 'queued', 'done']);
+  await until(() => state(d, 'm2') === 'downloading');
+
+  // One that's here, the one that's coming down, and one that waits.
+  assert.equal(changes(() => d.remove(['m1', 'm2', 'm3', 'other'])), 1);
+  assert.deepEqual(d.entries().map((e) => e.itemId), ['m4']);
+  await until(() => fs.readdirSync(folder).length === 1);
+  assert.deepEqual(fs.readdirSync(folder), ['Film m4 (2023)']);
+  assert.equal(changes(() => d.remove(['m1'])), 0);
 });
 
 test('waits for the server, and for a network, as long as it takes', async (t) => {
@@ -164,7 +199,7 @@ test('never touches what isn’t its own', async (t) => {
   const mine = d.entry('m1')!.folder;
   assert.equal(mine, `${theirs} 2`);
   fs.writeFileSync(path.join(mine, 'notes.txt'), 'theirs too');
-  d.remove('m1');
+  d.remove(['m1']);
   await until(() => fs.readdirSync(mine).length === 1);
   assert.deepEqual(fs.readdirSync(mine), ['notes.txt']);
   assert.equal(fs.readFileSync(path.join(theirs, 'Low Tide (2023).mkv'), 'utf8'), 'their own copy');

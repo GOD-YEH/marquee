@@ -32,6 +32,7 @@ const APP_KEYS: { label: string; sub?: string; keys: string[] }[] = [
   { label: 'Move between titles', keys: ['←', '↑', '↓', '→'] },
   { label: 'Open the selected title', keys: ['Enter'] },
   { label: 'Actions for the selected title', sub: 'Or right-click it', keys: ['Shift + F10'] },
+  ...(HAS_DOWNLOADS ? [{ label: 'Select several', sub: 'Episodes of a season, or downloads', keys: [`${MOD} Click`] }] : []),
   { label: 'Go to a letter', sub: 'In a library sorted by title', keys: ['A – Z'] },
 ];
 /** A phone or tablet without a mouse or trackpad most likely has no keyboard either. */

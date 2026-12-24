@@ -4,6 +4,8 @@ import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.aspectRatio
@@ -19,6 +21,7 @@ import androidx.compose.foundation.lazy.items
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.Stable
 import androidx.compose.runtime.State
 import androidx.compose.runtime.getValue
@@ -41,23 +44,39 @@ import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.em
 import io.github.godyeh.marquee.R
+import io.github.godyeh.marquee.core.Act
 import io.github.godyeh.marquee.core.DownloadEntry
 import io.github.godyeh.marquee.core.DownloadState
 import io.github.godyeh.marquee.core.Item
+import io.github.godyeh.marquee.core.Jellyfin
+import io.github.godyeh.marquee.core.Pickable
+import io.github.godyeh.marquee.core.countLabel
 import io.github.godyeh.marquee.core.episodeLabel
 import io.github.godyeh.marquee.core.formatBytes
 import io.github.godyeh.marquee.core.formatDate
 import io.github.godyeh.marquee.core.formatRuntime
 import io.github.godyeh.marquee.core.isDownloadable
 import io.github.godyeh.marquee.core.remaining
+import io.github.godyeh.marquee.core.removedLine
+import io.github.godyeh.marquee.core.roomFor
+import io.github.godyeh.marquee.core.seasonGroups
+import io.github.godyeh.marquee.ui.AppViewModel
+import io.github.godyeh.marquee.ui.BarAction
+import io.github.godyeh.marquee.ui.BarInfo
+import io.github.godyeh.marquee.ui.Either
+import io.github.godyeh.marquee.ui.Groups
 import io.github.godyeh.marquee.ui.Load
 import io.github.godyeh.marquee.ui.LocalApp
 import io.github.godyeh.marquee.ui.LocalJf
 import io.github.godyeh.marquee.ui.LocalNav
+import io.github.godyeh.marquee.ui.PickMark
 import io.github.godyeh.marquee.ui.Routes
+import io.github.godyeh.marquee.ui.SelectButton
+import io.github.godyeh.marquee.ui.Selection
 import io.github.godyeh.marquee.ui.arriving
 import io.github.godyeh.marquee.ui.artSpot
 import io.github.godyeh.marquee.ui.away
+import io.github.godyeh.marquee.ui.choosable
 import io.github.godyeh.marquee.ui.components.ArtMarks
 import io.github.godyeh.marquee.ui.components.Artwork
 import io.github.godyeh.marquee.ui.components.Choice
@@ -69,6 +88,7 @@ import io.github.godyeh.marquee.ui.components.Pressable
 import io.github.godyeh.marquee.ui.components.SkeletonBox
 import io.github.godyeh.marquee.ui.rememberArtSpot
 import io.github.godyeh.marquee.ui.rememberLoad
+import io.github.godyeh.marquee.ui.rememberSelection
 import io.github.godyeh.marquee.ui.rememberSwap
 import io.github.godyeh.marquee.ui.swaps
 import io.github.godyeh.marquee.ui.theme.LocalMqLayout
@@ -79,6 +99,7 @@ import io.github.godyeh.marquee.ui.theme.MqShape
 import io.github.godyeh.marquee.ui.theme.MqSize
 import io.github.godyeh.marquee.ui.theme.MqSpace
 import io.github.godyeh.marquee.ui.theme.MqType
+import io.github.godyeh.marquee.ui.theme.textScale
 import io.github.godyeh.marquee.ui.theme.thisDevice
 
 /** A show's seasons, the one that's chosen, and its episodes: part of the title page's list. */
@@ -93,7 +114,13 @@ internal class SeasonsState(
     val stale: Boolean,
     val come: State<Float>,
     val dim: State<Float>,
+    /** Those of [episodes] that can be chosen, and what's chosen of them and of the other seasons. */
+    val able: List<Item>,
+    val selection: Selection,
 )
+
+/** One that can be downloaded, or is here or on its way already. */
+private fun canChoose(ep: Item, saved: DownloadEntry?): Boolean = saved != null || isDownloadable(ep)
 
 @Composable
 internal fun rememberSeasons(show: Item, first: String?): SeasonsState {
@@ -116,7 +143,48 @@ internal fun rememberSeasons(show: Item, first: String?): SeasonsState {
     val stale = mine == null && last[0] != null && load.error == null
     val dim = animateFloatAsState(if (stale) 0.4f else 1f, MqMotion.fading(MqMotion.base), label = "waits")
     val come = rememberSwap(last[0]?.first)
-    return SeasonsState(seasons, chosen, { picked = it }, load, mine ?: last[0]?.second?.takeIf { stale }, stale, come, dim)
+    val episodes = mine ?: last[0]?.second?.takeIf { stale }
+    val downloads = app.graph.downloads
+    val able = episodes.orEmpty().filter { canChoose(it, downloads.entry(it.id)) }
+    val selection = rememberSelection(able.map { it.id })
+    // What's chosen can be from any of the seasons looked at, and starts in their order.
+    val seen = remember(show.id) { HashMap<String, List<Item>>() }
+    if (chosen != null && mine != null) seen[chosen] = mine
+    val device = thisDevice()
+    SideEffect { selection.bar = { seasonBar(app, jf, selection, show.id, list.flatMap { seen[it.id].orEmpty() }, device) } }
+    return SeasonsState(seasons, chosen, { picked = it }, load, episodes, stale, come, dim, able, selection)
+}
+
+private fun sizeOf(episodes: List<Item>): Long = episodes.sumOf { it.mediaSources.firstOrNull()?.size ?: 0L }
+
+/** What can be done with the episodes chosen; [episodes] are all those there were to choose from. */
+private fun seasonBar(app: AppViewModel, jf: Jellyfin, s: Selection, show: String, episodes: List<Item>, device: String): BarInfo {
+    val downloads = app.graph.downloads
+    val picks = episodes.filter { it.id in s.chosen.orEmpty() }
+    val missing = picks.filter { Act.Download.on(downloads.entry(it.id)?.state) }
+    val saved = picks.mapNotNull { downloads.entry(it.id) }
+    val size = sizeOf(missing)
+    val here = saved.sumOf { it.here }
+    val free = downloads.freeBytes()
+    val actions = ArrayList<BarAction>()
+    actions += BarAction(Act.Download, missing.size) {
+        app.download(jf, missing)
+        s.end()
+    }
+    // Whether it's there goes by the whole show, so the bar stays as it is from season to season.
+    if (downloads.entries.any { it.item.seriesId == show }) {
+        actions += BarAction(Act.Remove, saved.size, asks = if (here > 0) "Frees ${formatBytes(here)}" else "") {
+            downloads.remove(saved.map { it.itemId })
+            s.end()
+            app.notify(removedLine(saved, device))
+        }
+    }
+    return BarInfo(
+        "episode", picks.size,
+        line = if (picks.isNotEmpty() && missing.isEmpty()) (if (here > 0) "${formatBytes(here)} on $device" else "")
+        else listOfNotNull(size.takeIf { it > 0 }?.let(::formatBytes), "${formatBytes(free)} free").joinToString(" · "),
+        warn = size > roomFor(free, downloads.entries), actions = actions,
+    )
 }
 
 /** [rest]: how what's under the page's head comes in with it. */
@@ -135,7 +203,7 @@ internal fun LazyListScope.seasons(s: SeasonsState, quiet: Boolean, rest: Modifi
         return
     }
     val episodes = s.episodes
-    item("seasons") { Box(rest) { SeasonHead(list, s.chosen, s.choose) { if (episodes != null) SeasonDownload(episodes, s) } } }
+    item("seasons") { Box(rest) { SeasonHead(list, s.chosen, s.choose, side = if (episodes != null && s.able.isNotEmpty()) ({ SeasonSide(episodes, s) }) else null) } }
     if (episodes == null) {
         item("episodes") {
             val e = s.load.error
@@ -145,15 +213,15 @@ internal fun LazyListScope.seasons(s: SeasonsState, quiet: Boolean, rest: Modifi
     } else {
         if (episodes.isEmpty()) item("no episodes") { Box(rest) { EmptyState("No episodes yet", text = "Episodes added to this season on the server show up here.") } }
         items(episodes, key = { "ep-" + it.id }, contentType = { "episode" }) { ep ->
-            Box(rest.swaps(this).arriving(s.come, rise = 8.dp).graphicsLayer { alpha = s.dim.value }) { EpisodeRow(ep) }
+            Box(rest.swaps(this).arriving(s.come, rise = 8.dp).graphicsLayer { alpha = s.dim.value }) { EpisodeRow(ep, s) }
         }
     }
     item("after seasons") { Spacer(Modifier.height(if (LocalMqLayout.current.compact) MqSpace.sp10 else MqSpace.sp12)) }
 }
 
-/** What the episodes are under: the seasons to choose from, or the only one's name. [download] is beside it, on a phone under it. */
+/** What the episodes are under: the seasons to choose from, or the only one's name. [side] is beside it, on a phone under it. */
 @Composable
-private fun SeasonHead(seasons: List<Item>, chosen: String, choose: (String) -> Unit, download: @Composable () -> Unit) {
+private fun SeasonHead(seasons: List<Item>, chosen: String, choose: (String) -> Unit, side: (@Composable () -> Unit)?) {
     val app = LocalApp.current
     val layout = LocalMqLayout.current
     val names = @Composable { m: Modifier ->
@@ -165,13 +233,32 @@ private fun SeasonHead(seasons: List<Item>, chosen: String, choose: (String) -> 
     }
     val all = Modifier.fillMaxWidth().padding(horizontal = layout.pad).padding(bottom = MqSpace.sp4)
     if (layout.compact) {
-        Column(all, verticalArrangement = Arrangement.spacedBy(MqSpace.sp3)) { names(Modifier); download() }
+        Column(all, verticalArrangement = Arrangement.spacedBy(MqSpace.sp3)) { names(Modifier); side?.invoke() }
     } else {
         Row(all, verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(MqSpace.sp4)) {
             Box(Modifier.weight(1f)) { names(Modifier) }
-            download()
+            side?.invoke()
         }
     }
+}
+
+/** What goes for all of a season; or, while some are being chosen, what chooses several of them at once. */
+@OptIn(ExperimentalLayoutApi::class)
+@Composable
+private fun SeasonSide(episodes: List<Item>, s: SeasonsState) {
+    val app = LocalApp.current
+    val downloads = app.graph.downloads
+    // While another season is on its way it stays where it is, dimmed like the episodes it's about.
+    Either(
+        s.selection.on, Modifier.heightIn(min = MqSize.ctlHSm).graphicsLayer { alpha = s.dim.value }, align = if (LocalMqLayout.current.compact) Alignment.Start else Alignment.End,
+        one = {
+            FlowRow(horizontalArrangement = Arrangement.spacedBy(MqSpace.sp2), verticalArrangement = Arrangement.spacedBy(MqSpace.sp2), itemVerticalAlignment = Alignment.CenterVertically) {
+                SeasonDownload(episodes, s)
+                if (s.able.size > 1) SelectButton(s.selection, enabled = !s.stale)
+            }
+        },
+        other = { Groups(seasonGroups(s.able.map { ep -> Pickable(ep.id, app.titles.store.current(ep).played, downloads.entry(ep.id)?.state) }), s.selection) },
+    )
 }
 
 /** "Download Season" for the episodes not on the phone yet; once they all are, says so. */
@@ -179,6 +266,7 @@ private fun SeasonHead(seasons: List<Item>, chosen: String, choose: (String) -> 
 private fun SeasonDownload(episodes: List<Item>, s: SeasonsState) {
     val app = LocalApp.current
     val jf = LocalJf.current
+    val layout = LocalMqLayout.current
     val downloads = app.graph.downloads
     val can = remember(episodes) { episodes.filter(::isDownloadable) }
     if (can.isEmpty()) return
@@ -186,40 +274,28 @@ private fun SeasonDownload(episodes: List<Item>, s: SeasonsState) {
     val going = can.count { e -> downloads.entry(e.id)?.active == true }
     val paused = can.count { e -> downloads.entry(e.id)?.state == DownloadState.Paused }
     var starting by remember { mutableStateOf(false) }
-    val episodesLabel = { n: Int -> if (n == 1) "1 episode" else "$n episodes" }
-    // While another season is on its way it stays where it is, dimmed like the episodes it's about.
-    Box(Modifier.heightIn(min = MqSize.ctlHSm).graphicsLayer { alpha = s.dim.value }, contentAlignment = Alignment.CenterStart) {
-        if (missing.isEmpty()) {
-            Text(
-                when {
-                    going > 0 -> "Downloading ${episodesLabel(going)}"
-                    paused > 0 -> "${episodesLabel(paused)} paused"
-                    else -> "This season is on ${thisDevice()}"
-                },
-                color = MqColor.muted, style = MaterialTheme.typography.bodySmall,
-            )
-            return@Box
-        }
-        MqButton(
-            "Download Season",
-            {
-                starting = true
-                app.viewModelScopeLaunch {
-                    var started = 0
-                    var why: String? = null
-                    for (e in missing) {
-                        val r = downloads.start(jf, e)
-                        if (r == null) started++ else if (why == null) why = r
-                    }
-                    starting = false
-                    if (why != null) app.notify(if (started > 0) "Downloading ${episodesLabel(started)}. $why" else why, error = true)
-                    else app.notify("Downloading ${episodesLabel(started)}")
-                }
+    if (missing.isEmpty()) {
+        Text(
+            when {
+                going > 0 -> "Downloading ${countLabel(going, "episode")}"
+                paused > 0 -> "${countLabel(paused, "episode")} paused"
+                else -> "This season is on ${thisDevice()}"
             },
-            small = true, icon = R.drawable.ic_download, enabled = !s.stale, busy = starting,
-            sub = listOfNotNull(episodesLabel(missing.size), missing.sumOf { e -> e.mediaSources.firstOrNull()?.size ?: 0L }.takeIf { b -> b > 0 }?.let(::formatBytes)).joinToString(" · "),
+            color = MqColor.muted, style = MaterialTheme.typography.bodySmall, modifier = Modifier.padding(end = MqSpace.sp2),
         )
+        return
     }
+    val size = sizeOf(missing).takeIf { it > 0 }?.let(::formatBytes)
+    MqButton(
+        "Download Season",
+        {
+            starting = true
+            app.download(jf, missing) { starting = false }
+        },
+        small = true, icon = R.drawable.ic_download, enabled = !s.stale, busy = starting,
+        // On a phone there's room for how large they are beside Select, on a narrow one not even that.
+        sub = if (!layout.compact) listOfNotNull(countLabel(missing.size, "episode"), size).joinToString(" · ") else size?.takeIf { layout.width >= 385.dp * textScale() },
+    )
 }
 
 /** What an episode's line says about its download: "Downloaded", "Downloading 40%". */
@@ -236,7 +312,7 @@ private fun savedLine(e: DownloadEntry?): String? = when {
 private fun episodeArtWidth(): Dp = LocalMqLayout.current.run { if (compact) (width * 0.38f).coerceIn(128.dp, 200.dp) else (width * 0.19f).coerceIn(200.dp, 280.dp) }
 
 @Composable
-private fun EpisodeRow(episode: Item) {
+private fun EpisodeRow(episode: Item, s: SeasonsState) {
     val app = LocalApp.current
     val jf = LocalJf.current
     val nav = LocalNav.current
@@ -247,6 +323,9 @@ private fun EpisodeRow(episode: Item) {
     ).filter { it.isNotEmpty() }.joinToString(" · ")
     val art = remember(jf, episode) { jf.primary(episode, 640) }
     val spot = rememberArtSpot(ep.id, art, corner = MqRadius.art)
+    val picks = s.selection
+    val can = canChoose(ep, app.graph.downloads.entry(ep.id))
+    val chosen = picks.chosen?.contains(ep.id)
     val away by spot.away()
     val marks by animateFloatAsState(if (away) 0f else 1f, MqMotion.fading(), label = "marks")
     val overview = @Composable { m: Modifier ->
@@ -258,6 +337,7 @@ private fun EpisodeRow(episode: Item) {
         Box(m.aspectRatio(16f / 9f).artSpot(spot, nav.carries)) {
             Artwork(art, Modifier.fillMaxSize(), wide = true, fallback = episodeLabel(ep))
             ArtMarks(ep, Modifier.graphicsLayer { alpha = marks })
+            if (can) PickMark(ep.id, chosen)
         }
     }
     val words = @Composable { m: Modifier ->
@@ -272,12 +352,15 @@ private fun EpisodeRow(episode: Item) {
             if (line.isNotEmpty()) Text(line, color = MqColor.muted, style = MaterialTheme.typography.bodySmall, modifier = Modifier.padding(top = 2.dp))
         }
     }
+    val dim by animateFloatAsState(if (picks.on && !can) 0.4f else 1f, MqMotion.fading(), label = "can't be chosen")
     Pressable(
-        onClick = { nav.go(Routes.detail(ep.id), spot) },
+        onClick = { if (picks.on) picks.press(ep.id) else nav.go(Routes.detail(ep.id), spot) },
         label = listOfNotNull("${episodeLabel(ep)}, ${ep.name}", line.ifEmpty { null }, if (ep.played) "Watched" else null).joinToString(", "),
         shape = MqShape.box, scale = 1f, lit = MqColor.panel2,
-        onLongClick = { nav.showActions(ep) }, longClickLabel = "Actions",
-        modifier = Modifier.fillMaxWidth().pictureRow(),
+        onLongClick = { if (picks.on) picks.through(ep.id) else nav.showActions(ep, select = if (can) ({ picks.begin(ep.id) }) else null) },
+        longClickLabel = if (picks.on) "Select up to here" else "Actions",
+        checked = chosen, enabled = !picks.on || can,
+        modifier = Modifier.fillMaxWidth().pictureRow().choosable(picks, first = ep.id == s.able.firstOrNull()?.id).graphicsLayer { alpha = dim },
     ) {
         if (layout.compact) {
             Column(Modifier.fillMaxWidth().padding(ROW_PAD).clearAndSetSemantics {}) {

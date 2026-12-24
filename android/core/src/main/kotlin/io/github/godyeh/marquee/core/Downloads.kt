@@ -69,6 +69,9 @@ data class DownloadEntry(
     /** The title as it was left on this phone. */
     val asLeft: Item get() = item.copy(userData = (item.userData ?: UserData()).copy(playbackPositionTicks = positionTicks, played = played))
 
+    /** How much of the phone it takes. */
+    val here: Long get() = if (done) total else bytes
+
     /** 0–1 while downloading; null when the size isn't known yet. */
     val fraction: Float? get() = if (total > 0) (bytes.toFloat() / total).coerceIn(0f, 1f) else null
 }
@@ -235,4 +238,69 @@ fun nextDownloadedEpisode(entries: List<DownloadEntry>, episode: Item): Item? {
             (season != 0 && s > season) || (s == season && i > index)
         }
         .minWithOrNull(compareBy<Item> { it.parentIndexNumber }.thenBy { it.indexNumber })
+}
+
+/** Kept free on the phone beyond what downloads need. */
+const val SPARE_BYTES = 200_000_000L
+
+/** How large a new download can be: what's [free], less what the others still have to bring. */
+fun roomFor(free: Long, entries: List<DownloadEntry>): Long =
+    free - SPARE_BYTES - entries.filter { it.active || it.state == DownloadState.Paused }.sumOf { (it.total - it.bytes).coerceAtLeast(0) }
+
+// ---- Choosing several at once (docs/STANDARDS.md §4 "Choosing several"; the desktop's are in electron/downloadRules.ts)
+
+/** Some of a list that one press chooses, or lets go again. */
+data class Group(val name: String, val ids: List<String>)
+
+/** Everything there is, then what sets some of it apart: a group with none or all of it doesn't. */
+private fun groupsIn(all: List<String>, some: List<Group>): List<Group> = listOf(Group("All", all)) + some.filter { it.ids.isNotEmpty() && it.ids.size < all.size }
+
+/** On the Downloads screen: what's watched, and each show with more than one. */
+fun downloadGroups(entries: List<DownloadEntry>): List<Group> {
+    val shows = entries.filter { it.item.type == "Episode" && !it.item.seriesName.isNullOrEmpty() }.groupBy { it.item.seriesId ?: it.item.seriesName }.values
+        .filter { it.size > 1 }.map { of -> Group(of[0].item.seriesName!!, of.map { it.itemId }) }.sortedBy { it.name.lowercase() }
+    return groupsIn(entries.map { it.itemId }, listOf(Group("Watched", entries.filter { it.done && it.played }.map { it.itemId })) + shows)
+}
+
+/** An episode as a season's groups see it. [state]: how its download stands, null when there's none. */
+class Pickable(val id: String, val played: Boolean, val state: DownloadState?)
+
+/** In a season: what isn't watched yet, and what's here. */
+fun seasonGroups(episodes: List<Pickable>): List<Group> = groupsIn(
+    episodes.map { it.id },
+    listOf(
+        Group("Unwatched", episodes.filter { !it.played }.map { it.id }),
+        Group("Downloaded", episodes.filter { it.state == DownloadState.Done }.map { it.id }),
+    ),
+)
+
+/** What's chosen after a press on one of them, or on a group: those too, or without them when they all were. */
+fun pressed(chosen: Set<String>, ids: Collection<String>): Set<String> = if (chosen.containsAll(ids)) chosen - ids.toSet() else chosen + ids
+
+/** From one to another in a list, whichever comes first; only [to] when [from] isn't in it. */
+fun stretch(ids: List<String>, from: String?, to: String): List<String> {
+    val a = ids.indexOf(from)
+    val b = ids.indexOf(to)
+    return if (a < 0 || b < 0) listOf(to) else ids.subList(minOf(a, b), maxOf(a, b) + 1)
+}
+
+/** What can be done with those chosen, and which of them each is for, by how their download stands (null: there's none). */
+enum class Act(val on: (DownloadState?) -> Boolean) {
+    Download({ it == null || it == DownloadState.Failed }),
+    Pause({ it != null && it != DownloadState.Done && it != DownloadState.Failed && it != DownloadState.Paused }),
+    Resume({ it == DownloadState.Paused || it == DownloadState.Failed }),
+    Remove({ it != null });
+
+    /** What its button says: how many it's for, when that isn't all of those [chosen]. */
+    fun label(of: Int, chosen: Int): String = if (of in 1 until chosen) "$name $of" else name
+}
+
+/** What's said once downloads were removed, or cancelled on their way. [here]: "this phone". */
+fun removedLine(gone: List<DownloadEntry>, here: String): String {
+    val e = gone.singleOrNull() ?: return "Removed ${countLabel(gone.size, "download")}"
+    return when {
+        e.done -> "Removed ${e.item.name} from $here"
+        e.state == DownloadState.Failed -> "Removed ${e.item.name}"
+        else -> "Cancelled ${e.item.name}"
+    }
 }

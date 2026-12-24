@@ -2,7 +2,7 @@
 // comes with a video, what a download's line says, whose place counts. The same rules as Android's
 // core/Downloads.kt. No Node or browser APIs here, so both sides can use it.
 import { httpMessage } from './http';
-import type { DownloadEntry, DownloadPlace } from './types';
+import type { DownloadEntry, DownloadPlace, DownloadState } from './types';
 
 /** "740 MB", "9.8 GB", "48 GB". */
 export function formatBytes(bytes: number): string {
@@ -11,6 +11,9 @@ export function formatBytes(bytes: number): string {
   if (bytes >= 1e6) return `${(bytes / 1e6).toFixed(0)} MB`;
   return `${(Math.max(0, bytes) / 1e3).toFixed(0)} KB`;
 }
+
+/** "1 episode", "5 episodes". */
+export const countLabel = (n: number, one: string) => `${n} ${one}${n === 1 ? '' : 's'}`;
 
 /** "S1 · E2" for an episode, else "". */
 function episodeCode(it: any): string {
@@ -89,6 +92,15 @@ export const isComing = (e: Pick<DownloadEntry, 'state'>) => e.state !== 'done' 
 
 /** Goes on by itself, now or once it can. */
 export const isActive = (e: Pick<DownloadEntry, 'state'>) => isComing(e) && e.state !== 'paused';
+
+/** Kept free on the disk beyond what downloads need. */
+export const SPARE_BYTES = 500e6;
+
+/** How large a new download can be: what's free, less what the others still have to bring. */
+export const roomFor = (free: number, entries: DownloadEntry[]) => free - SPARE_BYTES - entries.filter(isComing).reduce((n, e) => n + Math.max(0, e.total - e.bytes), 0);
+
+/** How much of the disk these take. */
+export const sizeHere = (entries: DownloadEntry[]) => entries.reduce((n, e) => n + (e.state === 'done' ? e.total : e.bytes), 0);
 
 /** Won't come right by itself: shown in the warning colour. */
 export const needsHelp = (e: DownloadEntry) => e.state === 'failed' || !!e.away;
@@ -211,4 +223,68 @@ export function nextDownloadedEpisode(entries: DownloadEntry[], episode: any): a
     // After the last special there's nothing, rather than the show from its start.
     .filter((it) => (season !== 0 && it.ParentIndexNumber > season) || (it.ParentIndexNumber === season && it.IndexNumber > index))
     .sort((a, b) => a.ParentIndexNumber - b.ParentIndexNumber || a.IndexNumber - b.IndexNumber)[0];
+}
+
+// ---------- Choosing several at once (docs/STANDARDS.md §4 "Choosing several") ----------
+
+/** Some of a list that one press chooses, or lets go again. */
+export interface Group {
+  name: string;
+  ids: string[];
+}
+
+/** Everything there is, then what sets some of it apart: a group with none or all of it doesn't. */
+const groupsIn = (all: string[], some: Group[]): Group[] => [{ name: 'All', ids: all }, ...some.filter((g) => g.ids.length > 0 && g.ids.length < all.length)];
+
+/** On the Downloads page: what's watched, and each show with more than one. */
+export function downloadGroups(entries: DownloadEntry[]): Group[] {
+  const shows = new Map<string, Group>();
+  for (const { itemId, item } of entries) {
+    if (item?.Type !== 'Episode' || !item.SeriesName) continue;
+    const id = item.SeriesId || item.SeriesName;
+    const show = shows.get(id) ?? { name: item.SeriesName, ids: [] };
+    shows.set(id, { ...show, ids: [...show.ids, itemId] });
+  }
+  const watched = entries.filter((e) => e.state === 'done' && e.played).map((e) => e.itemId);
+  const many = [...shows.values()].filter((g) => g.ids.length > 1).sort((a, b) => a.name.toLowerCase().localeCompare(b.name.toLowerCase()));
+  return groupsIn(entries.map((e) => e.itemId), [{ name: 'Watched', ids: watched }, ...many]);
+}
+
+/** In a season: what isn't watched yet, and what's here. */
+export function seasonGroups(episodes: { id: string; played: boolean; state?: DownloadState }[]): Group[] {
+  const ids = (some: typeof episodes) => some.map((e) => e.id);
+  return groupsIn(ids(episodes), [
+    { name: 'Unwatched', ids: ids(episodes.filter((e) => !e.played)) },
+    { name: 'Downloaded', ids: ids(episodes.filter((e) => e.state === 'done')) },
+  ]);
+}
+
+/** What's chosen after a press on one of them, or on a group: those too, or without them when they all were. */
+export function pressed(chosen: ReadonlySet<string>, ids: string[]): Set<string> {
+  const all = ids.every((id) => chosen.has(id));
+  return new Set(all ? [...chosen].filter((id) => !ids.includes(id)) : [...chosen, ...ids]);
+}
+
+/** From one to another in a list, whichever comes first; only `to` when `from` isn't in it. */
+export function stretch(ids: string[], from: string | undefined, to: string): string[] {
+  const [a, b] = [ids.indexOf(from ?? ''), ids.indexOf(to)];
+  return a < 0 || b < 0 ? [to] : ids.slice(Math.min(a, b), Math.max(a, b) + 1);
+}
+
+/** Which of those chosen each action is for, by how their download stands (undefined: there's none). */
+export const ACTS_ON = {
+  Download: (state?: DownloadState) => !state || state === 'failed',
+  Pause: (state?: DownloadState) => !!state && isActive({ state }),
+  Resume: (state?: DownloadState) => state === 'paused' || state === 'failed',
+  Remove: (state?: DownloadState) => !!state,
+};
+
+/** What an action's button says: how many it's for, when that isn't all of those chosen. */
+export const actionLabel = (name: keyof typeof ACTS_ON, of: number, chosen: number) => (of > 0 && of < chosen ? `${name} ${of}` : name);
+
+/** What's said once downloads were removed, or cancelled on their way. `here`: "this computer". */
+export function removedLine(gone: DownloadEntry[], here: string): string {
+  const [e] = gone;
+  if (gone.length !== 1 || !e) return `Removed ${countLabel(gone.length, 'download')}`;
+  return e.state === 'done' ? `Removed ${e.item?.Name} from ${here}` : `${e.state === 'failed' ? 'Removed' : 'Cancelled'} ${e.item?.Name}`;
 }

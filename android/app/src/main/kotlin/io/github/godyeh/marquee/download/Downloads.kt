@@ -37,6 +37,7 @@ import io.github.godyeh.marquee.core.NO_ROOM
 import io.github.godyeh.marquee.core.PlaybackEvent
 import io.github.godyeh.marquee.core.PlaybackReport
 import io.github.godyeh.marquee.core.PositionSync
+import io.github.godyeh.marquee.core.SPARE_BYTES
 import io.github.godyeh.marquee.core.SavedSubtitle
 import io.github.godyeh.marquee.core.Speed
 import io.github.godyeh.marquee.core.cutLooseEnd
@@ -51,6 +52,7 @@ import io.github.godyeh.marquee.core.partSize
 import io.github.godyeh.marquee.core.positionSync
 import io.github.godyeh.marquee.core.readDownloads
 import io.github.godyeh.marquee.core.retryAfter
+import io.github.godyeh.marquee.core.roomFor
 import io.github.godyeh.marquee.core.subtitlesToSave
 import io.github.godyeh.marquee.data.Prefs
 import io.github.godyeh.marquee.data.unmetered
@@ -69,9 +71,6 @@ import kotlinx.coroutines.withContext
 import kotlinx.coroutines.withTimeoutOrNull
 import okhttp3.OkHttpClient
 import okhttp3.Request
-
-/** Room kept free on the phone beyond what the downloads need. */
-private const val SPARE_BYTES = 200_000_000L
 
 /** Times in a row the server may answer with an error before a download stops and waits for Try Again. */
 private const val MAX_TRIES = 6
@@ -194,7 +193,7 @@ class Downloads(
     fun freeBytes(): Long = root()?.let { runCatching { StatFs(it.path).availableBytes }.getOrNull() } ?: 0L
 
     /** What the downloads take up, those still coming down included. */
-    fun usedBytes(): Long = entries.sumOf { if (it.done) it.total else it.bytes }
+    fun usedBytes(): Long = entries.sumOf { it.here }
 
     fun title(it: Item): String = when (it.type) {
         "Episode" -> listOfNotNull(it.seriesName, episodeLabel(it).ifEmpty { null }, it.name).joinToString(" · ")
@@ -229,10 +228,10 @@ class Downloads(
         entry(item.id)?.let { e ->
             if (e.state != DownloadState.Failed) return null
             if (sourceId == null || sourceId == e.sourceId) {
-                resume(item.id)
+                resume(listOf(item.id))
                 return null
             }
-            remove(e) // another version now
+            remove(listOf(e)) // another version now
         }
         if (!starting.add(item.id)) return null
         return try {
@@ -257,12 +256,10 @@ class Downloads(
         val source = files.firstOrNull { it.id == sourceId } ?: files.first()
         val base = root() ?: return "The storage of $device isn’t available."
 
-        // Room for this one and what the others still have to bring.
         val size = source.size ?: 0L
-        val pending = all.filter { !it.done && it.state != DownloadState.Failed }.sumOf { (it.total - it.bytes).coerceAtLeast(0) }
-        val free = freeBytes()
-        if (size + pending + SPARE_BYTES > free) {
-            return "There isn’t enough space on $device: ${item.name} needs ${formatBytes(size)} and ${formatBytes((free - pending).coerceAtLeast(0))} is free."
+        val room = roomFor(freeBytes(), all)
+        if (size > room) {
+            return "There isn’t enough space on $device: ${item.name} needs ${formatBytes(size)} and ${formatBytes((room + SPARE_BYTES).coerceAtLeast(0))} is free."
         }
         val folder = File(base, downloadFolderName(id) { name -> File(base, name).exists() || all.any { File(it.folder).name == name } })
         if (!folder.mkdirs()) return CANT_SAVE
@@ -298,20 +295,24 @@ class Downloads(
         if (entries.any { it.active }) kick()
     }
 
-    /** Goes on with one that was paused, or stopped, from what's here already. */
-    fun resume(itemId: String) {
-        val e = entry(itemId)?.takeIf { !it.done && it.state != DownloadState.Downloading } ?: return
-        tries.remove(e.key)
-        untell(e)
-        change(e) { it.copy(state = DownloadState.Queued, error = null) }
+    /** Goes on with those that were paused, or stopped, from what's here already. */
+    fun resume(ids: Collection<String>) {
+        val some = entries.filter { it.itemId in ids && !it.done && it.state != DownloadState.Downloading }
+        if (some.isEmpty()) return
+        for (e in some) {
+            tries.remove(e.key)
+            untell(e)
+        }
+        change(some) { it.copy(state = DownloadState.Queued, error = null) }
         kick()
     }
 
-    fun pause(itemId: String) {
-        val e = entry(itemId)?.takeIf { it.active } ?: return
-        change(e) { it.copy(state = DownloadState.Paused, error = null) }
-        if (fetching?.first == e.key) fetching?.second?.cancel()
-        // Another may be waiting behind it.
+    fun pause(ids: Collection<String>) {
+        val some = entries.filter { it.itemId in ids && it.active }
+        if (some.isEmpty()) return
+        change(some) { it.copy(state = DownloadState.Paused, error = null) }
+        if (some.any { it.key == fetching?.first }) fetching?.second?.cancel()
+        // Another may be waiting behind them.
         wake.trySend(Unit)
     }
 
@@ -322,22 +323,23 @@ class Downloads(
         update(all.map { if (it.active) it.copy(state = DownloadState.Stopped, error = why) else it })
     }
 
-    fun remove(itemId: String) {
-        entry(itemId)?.let(::remove)
-    }
+    fun remove(ids: Collection<String>) = remove(entries.filter { it.itemId in ids })
 
-    private fun remove(e: DownloadEntry) {
-        if (fetching?.first == e.key) fetching?.second?.cancel()
-        tries.remove(e.key)
-        untell(e)
-        update(all.filter { it.key != e.key })
+    private fun remove(some: List<DownloadEntry>) {
+        if (some.isEmpty()) return
+        val keys = some.mapTo(HashSet()) { it.key }
+        if (fetching?.first in keys) fetching?.second?.cancel()
+        tries.keys -= keys
+        some.forEach(::untell)
+        update(all.filter { it.key !in keys })
         // Only ever inside the app's own downloads folder.
-        val folder = File(e.folder)
-        if (folder.parentFile?.canonicalPath != root()?.canonicalPath) return
-        // Out of the way at once, so the same title can come down again; what's in it goes in the background.
-        val away = File(folder.parentFile, "${folder.name}.removed-${System.nanoTime()}")
-        val gone = if (folder.renameTo(away)) away else folder
-        scope.launch(Dispatchers.IO) { gone.deleteRecursively() }
+        val base = root()?.canonicalPath ?: return
+        val gone = some.map { File(it.folder) }.filter { it.parentFile?.canonicalPath == base }.map { folder ->
+            // Out of the way at once, so the same title can come down again; what's in it goes in the background.
+            val away = File(folder.parentFile, "${folder.name}.removed-${System.nanoTime()}")
+            if (folder.renameTo(away)) away else folder
+        }
+        scope.launch(Dispatchers.IO) { gone.forEach { it.deleteRecursively() } }
     }
 
     // ---- The worker: one download at a time while any is waiting
@@ -616,8 +618,12 @@ class Downloads(
 
     // ---- The list
 
-    private fun change(e: DownloadEntry, block: (DownloadEntry) -> DownloadEntry) {
-        if (all.any { it.key == e.key }) update(all.map { if (it.key == e.key) block(it) else it })
+    private fun change(e: DownloadEntry, block: (DownloadEntry) -> DownloadEntry) = change(listOf(e), block)
+
+    /** Several at once are one change: written once, and shown once. */
+    private fun change(some: List<DownloadEntry>, block: (DownloadEntry) -> DownloadEntry) {
+        val keys = some.mapTo(HashSet()) { it.key }
+        if (all.any { it.key in keys }) update(all.map { if (it.key in keys) block(it) else it })
     }
 
     private fun update(next: List<DownloadEntry>) {

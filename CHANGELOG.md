@@ -9,6 +9,7 @@ Releases are on [GitHub Releases](https://github.com/GOD-YEH/marquee/releases): 
 ### Added
 
 - **Quality, in the player and in Settings,** in all four apps: Auto, the original, or a smaller version that your server makes as you watch, from 4K at 40 Mbps down to 360p. Auto plays the original and changes to something smaller by itself when your connection can’t keep up, instead of stopping every few seconds. On Android there’s a choice for Wi-Fi and one for mobile data.
+- **Select several downloads at once,** on the Mac, Windows and Android. Select in a season picks the episodes to download, in other seasons too. Select on the Downloads page picks what to pause, resume or remove. All, Unwatched, Watched or everything of one show is one press, and a long press (on a computer Shift and a click) takes all in between. A bar at the bottom says how large they are together and whether they fit, and asks once more before it removes anything.
 
 ### Changed
 
@@ -18,6 +19,7 @@ Releases are on [GitHub Releases](https://github.com/GOD-YEH/marquee/releases): 
 ### Fixed
 
 - **Android: the player's sheet can be used with a keyboard or a remote.** It opens on what's chosen now, and not on its Close button, and Tab moves through the player's controls.
+- **Android: a keyboard or a remote gets from the header into the page,** and from there to the tabs. It used to stay in the header on a tablet, and to skip the page on a phone. What it reaches is no longer half hidden under either.
 
 ## [0.7.3] - 2026-12-24
 

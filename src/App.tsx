@@ -256,7 +256,7 @@ function SignedIn({ session, onSignOut, onExpired }: { session: Session; onSignO
   const changed = useCallback(() => setRefreshKey((k) => k + 1), []);
   const views = useViews(jf, changed);
   const [menu, setMenu] = useState<MenuAt | null>(null);
-  const openMenu = useCallback((item: Item, x: number, y: number) => setMenu({ item, x, y }), []);
+  const openMenu = useCallback((item: Item, x: number, y: number, select?: () => void) => setMenu({ item, x, y, select }), []);
   const closeMenu = useCallback(() => setMenu(null), []);
   const menuShown = useExit(menu, '--t-fast');
 

@@ -100,6 +100,13 @@ export const DownloadedIcon = ({ size }: P) => (
     <path d="M6 10.5l4 4 8-8M5 21h14" />
   </svg>
 );
+/** A tick in a circle: choosing several. */
+export const SelectIcon = ({ size }: P) => (
+  <svg {...base(size)}>
+    <circle cx="12" cy="12" r="9" />
+    <path d="m8 12.2 2.8 2.8L16 9.6" />
+  </svg>
+);
 export const TrashIcon = ({ size }: P) => (
   <svg {...base(size)}>
     <path d="M3 6h18M8 6V4h8v2M19 6l-1 14H6L5 6M10 11v6M14 11v6" />

@@ -4,6 +4,8 @@
 import { reducedMotion } from './motion';
 
 const STOPS = '.card, .episode, .person, .tile, .dl-row';
+/** While several are being chosen, what can be done with them is to the right of every row (components/SelectBar.tsx). */
+const BAR = ['.btn', '.icon-btn'].map((b) => `.select-bar:not(.leaving) ${b}:not(:disabled, .away *)`);
 const WAY: Record<string, [number, number]> = { ArrowLeft: [-1, 0], ArrowRight: [1, 0], ArrowUp: [0, -1], ArrowDown: [0, 1] };
 
 /** Moves the focus for this key press. False when it isn't an arrow key on a title, or there's nothing that way. */
@@ -21,6 +23,7 @@ export function moveFocus(e: KeyboardEvent): boolean {
     // Along the row: whatever overlaps it in height, the nearest that way.
     const gap = (r: DOMRect) => (r.left + r.width / 2 - ax) * way[0];
     to = others.filter(({ r }) => r.top < ay && r.bottom > ay && gap(r) > 1).sort((x, y) => gap(x.r) - gap(y.r))[0]?.el;
+    if (!to && way[0] > 0 && here.getAttribute('role') === 'checkbox') to = BAR.map((b) => document.querySelector<HTMLElement>(b)).find((b) => b) ?? undefined;
   } else {
     // The nearest row that way, and what's closest in it.
     const gap = (r: DOMRect) => (r.top + r.height / 2 - ay) * way[1];

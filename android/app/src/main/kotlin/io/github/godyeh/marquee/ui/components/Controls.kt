@@ -75,6 +75,8 @@ import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.contentType
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.semantics.stateDescription
+import androidx.compose.ui.semantics.toggleableState
+import androidx.compose.ui.state.ToggleableState
 import androidx.compose.ui.text.TextRange
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.ImeAction
@@ -178,6 +180,8 @@ fun MqButton(
     busy: Boolean = false,
     /** What it said on the screen it comes from, while it's on its way from there: that goes first. */
     before: Before? = null,
+    /** Something goes with it. As the primary one it has been asked for: that's the one thing to do now. */
+    danger: Boolean = false,
 ) {
     val source = remember { MutableInteractionSource() }
     val pressed by source.collectIsHeldAsState()
@@ -185,7 +189,7 @@ fun MqButton(
     val scale = pressScale(pressed)
     val fill by animateColorAsState(
         when (kind) {
-            ButtonKind.Primary -> if (pressed) MqColor.primaryPressed else MqColor.primary
+            ButtonKind.Primary -> if (danger) MqColor.danger else if (pressed) MqColor.primaryPressed else MqColor.primary
             ButtonKind.Plain -> if (pressed) MqColor.fill3 else MqColor.fill2
             ButtonKind.Link -> Color.Transparent
         },
@@ -193,7 +197,7 @@ fun MqButton(
     )
     val fg = when (kind) {
         ButtonKind.Primary -> MqColor.onAccent
-        ButtonKind.Plain -> MqColor.text
+        ButtonKind.Plain -> if (danger) MqColor.danger else MqColor.text
         ButtonKind.Link -> if (pressed) MqColor.text else MqColor.muted
     }
     val dim by animateFloatAsState(if (enabled || busy) 1f else 0.5f, MqMotion.fading(), label = "enabled")
@@ -505,6 +509,9 @@ fun Pressable(
     lit: Color = Color.Transparent,
     /** Whether what's in it is cut off at its [shape]. */
     clips: Boolean = true,
+    /** One of several to choose from: whether it's chosen. It keeps a soft panel behind it then. */
+    checked: Boolean? = null,
+    enabled: Boolean = true,
     content: @Composable () -> Unit,
 ) {
     val source = remember { MutableInteractionSource() }
@@ -512,23 +519,32 @@ fun Pressable(
     val focused by source.collectIsFocusedAsState()
     val s = pressScale(pressed, scale)
     val light by animateFloatAsState(if (pressed) 1f else 0f, MqMotion.fading(if (pressed) MqMotion.press else MqMotion.fast), label = "lit")
+    val stays by animateFloatAsState(if (checked == true) 1f else 0f, MqMotion.fading(), label = "chosen")
     Box(
         modifier
             .graphicsLayer { scaleX = s; scaleY = s }
             .focusRing(focused, shape)
             .then(if (clips) Modifier.clip(shape) else Modifier)
             .drawWithContent {
+                if (stays > 0f) drawRect(MqColor.panel, alpha = stays)
                 if (light > 0f && lit != Color.Transparent) drawRect(lit, alpha = light)
                 drawContent()
             }
             .combinedClickable(
                 interactionSource = source,
                 indication = null,
-                role = Role.Button,
+                enabled = enabled,
+                role = if (checked != null) Role.Checkbox else Role.Button,
                 onClick = onClick,
                 onLongClick = onLongClick,
                 onLongClickLabel = longClickLabel,
             )
-            .then(if (label != null) Modifier.semantics { contentDescription = label } else Modifier),
+            .then(
+                if (label == null && checked == null) Modifier
+                else Modifier.semantics {
+                    if (label != null) contentDescription = label
+                    if (checked != null) toggleableState = ToggleableState(checked)
+                },
+            ),
     ) { content() }
 }

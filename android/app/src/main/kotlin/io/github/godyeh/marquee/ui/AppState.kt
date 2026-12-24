@@ -23,6 +23,7 @@ import io.github.godyeh.marquee.core.Jellyfin
 import io.github.godyeh.marquee.core.Session
 import io.github.godyeh.marquee.core.Titles
 import io.github.godyeh.marquee.core.UserData
+import io.github.godyeh.marquee.core.countLabel
 import io.github.godyeh.marquee.core.fromLastTime
 import io.github.godyeh.marquee.core.fromServer
 import io.github.godyeh.marquee.player.PlaybackBus
@@ -97,6 +98,9 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
 
     /** Settings is on top: it says itself what the note about a new version would. */
     var inSettings by mutableStateOf(false)
+
+    /** Several things are being chosen on the page: a tablet has a bar at the bottom then. */
+    var choosing by mutableStateOf(false)
     private var toastId = 0L
     private var viewsJob: Job? = null
     private val shown = MutableStateFlow(false)
@@ -283,6 +287,19 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
         viewModelScope.launch { block() }
     }
 
+    /** Starts downloading these episodes, one after the other, and says how that went. [started]: they've all been asked for. */
+    fun download(client: Jellyfin, episodes: List<Item>, started: () -> Unit = {}) = viewModelScopeLaunch {
+        var going = 0
+        var why: String? = null
+        for (e in episodes) {
+            val r = graph.downloads.start(client, e)
+            if (r == null) going++ else if (why == null) why = r
+        }
+        started()
+        val line = "Downloading ${countLabel(going, "episode")}"
+        if (why == null) notify(line) else notify(if (going > 0) "$line. $why" else why, error = true)
+    }
+
     /** Marks [item] watched or not. It shows at once everywhere, and is taken back if the server says no. */
     fun setPlayed(item: Item, on: Boolean) = change("watched status") { titles.store.setPlayed(it, item, on) }
 
@@ -412,6 +429,7 @@ class Load<T> internal constructor(private val scope: CoroutineScope) {
 class ScreenStore : ViewModel() {
     val loads = HashMap<String, Any>()
     val header = HeaderInfo()
+    val selection = Selection()
 }
 
 /**
