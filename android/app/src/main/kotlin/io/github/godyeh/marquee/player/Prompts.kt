@@ -120,7 +120,8 @@ import kotlinx.coroutines.delay
 // ---- Artwork while a video opens
 
 /**
- * The title's artwork, from Play until the video's first picture, which it fades into. [card] is the
+ * The title's artwork, from Play until the video's first picture, or until the phone has turned if that's
+ * later, which it fades into. [card] is the
  * picture a card showed a moment ago: it's in memory, so it stands in until the wide one has come. Out of
  * focus, because it has its title in it, and letters this large would flash by; where Android can't do that
  * (before 12) it's black until then.

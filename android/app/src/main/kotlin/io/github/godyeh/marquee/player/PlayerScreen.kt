@@ -164,7 +164,8 @@ fun PlayerScreen(model: PlayerModel, levels: Levels, inPip: Boolean, settled: Bo
         val black = if (model.shape > 0) (maxHeight - maxWidth / model.shape) / 2 else 0.dp
         val low = with(LocalDensity.current) { if (black > maxHeight * TALL) black.toPx() else 0f }
         SubtitleLayer(model.cues, model.subtitleStyle, { low * (1 - zoom.at) }, { lift.value }, { under.value }, { up.value }, left, small = bare, Modifier.graphicsLayer { alpha = lines.value * there.value })
-        OpeningArt(model.backdrop, model.card, model.onPage, settled, visible = !model.pictured && !closing)
+        // The video may be there before the phone has turned: it isn't seen before that.
+        OpeningArt(model.backdrop, model.card, model.onPage, settled, visible = !(model.pictured && settled) && !closing)
         if (bare) return@BoxWithConstraints
 
         // Over the controls while they fade away, so a tap then is one on the picture.
