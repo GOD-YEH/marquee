@@ -23,9 +23,9 @@ None of it has been run against a real Jellyfin server from here: running a down
 |---|---|---|---|
 | Web | 0.30 s, words after 6.3 s | 0.17 s, 0.21 s | 0.12 s, 0.13 s |
 | Mac | 0.28 s, words after 6.3 s | 0.19 s, 0.28 s | 0.05 s, 0.05 s |
-| Android (emulator) | 0.66 s, words after 1.4 s | 0.32 s, 0.93 s (the first line is half a second into the film) | |
+| Android (emulator) | 0.66 s, words after 1.4 s | 0.25 s, 1.1 s (the first line is half a second into the film) | |
 
-How: subtitles inside a file are read out of it by the app itself (web, Mac), what the server knows of a video is asked for before Play is pressed (all four), the Mac and Android keep minutes of a video ready instead of seconds, and nothing waits for a subtitle file or, with a download, for the server. Windows hasn't been measured with it yet.
+How: subtitles inside a file are read out of it by the app itself (web, Mac), what the server knows of a video is asked for before Play is pressed (all four), and its file's start and index are read by then too (Mac, Android); those two keep minutes of a video ready instead of seconds, and nothing waits for a subtitle file or, with a download, for the server. Windows hasn't been measured with it yet.
 
 Before that came 0.8, which was these two, and then a stop:
 
@@ -61,7 +61,7 @@ STANDARDS says how things should behave; the files themselves say at the top wha
 | The server is gone, and back | `src/reach.ts`, `useAsync` in `src/ctx.ts` | `data/Offline.kt` (`Connection`), `ui/AppState.kt` |
 | Player controls | `src/overlay/` | `player/PlayerScreen.kt`, `Dock.kt`, `Frame.kt` (every size), `Touch.kt`, `Prompts.kt`, `PlayerSheet.kt` |
 | Pictures over the timeline | `src/overlay/Preview.tsx` (which ones), `stills.ts` (making them), `src/keyframes.ts` (which key frames there are) | `player/Stills.kt`, `Film.kt` (reading), `Dock.kt` |
-| Having a video ready before Play | `onWay` in `src/play.ts` (when), `electron/early.ts` (what was asked ahead), `prepare` in `electron/playback.ts` and `src/web/player.ts` | `ui/components/OnWay.kt` (when), core `Early.kt`, `player/Ready.kt` |
+| Having a video ready before Play | `onWay` in `src/play.ts` (when), `electron/early.ts` (what was asked ahead), `prepare` in `electron/playback.ts` and `src/web/player.ts` | `ui/components/OnWay.kt` (when), core `Early.kt`, `player/Ready.kt`, and `player/Head.kt` for the file itself |
 | Keeping minutes of a video ready | `electron/readAhead.ts` on the Mac; mpv does it on Windows; a browser keeps what it likes | `player/Reserve.kt` |
 | Reading a video's file in parts | `src/film.ts` (the index of an MKV, WebM or MP4), `parts.ts` (fetching) | `player/Film.kt` |
 | Subtitles | `src/web/subtitles.ts` (where they come from), `src/filmsubs.ts` (out of the file), `PlayerHost.tsx` and `assWorker.ts` (drawing); on Windows mpv does all of it | `player/Subtitles.kt` (drawing), `SubtitleFile.kt` (files beside the video) |
@@ -216,7 +216,7 @@ npm run dev         # second terminal: the desktop app with hot reload
 
 - **While it runs**, `curl "http://127.0.0.1:8097/mock?…"` slows it (`latency=800`), makes addresses fail (`fail=/Shows/NextUp,/Videos/`), makes a file unreadable (`junk=m-4`) or another one (`replaced=m-4`), slows downloads (`kbps=200`) or what's played (`line=5000`, in kbit/s), refuses to convert (`convert=no`), says one may not be downloaded (`kept=s-2-s1-e4`), or puts any real file behind a title: copy it to `.mock-media/` and use `file=m-4:name.mkv`. `/mock` alone puts everything back.
 - **Started with** `MOCK_SHOWCASE=1` it has the library in the README's pictures: more titles, run times as long as real ones, several begun. `scripts/readme-pictures.mjs` says which screenshots it needs and puts them together. With `MOCK_BIG=1500` it has a library that size, `MOCK_REAL_SIZES=1` titles that fit on an emulator (they claim 9.8 GB otherwise, handy for the not-enough-space message), `MOCK_REDIRECT_PORT=8098` a port that redirects to it, `MOCK_LEGACY_AUTH=1` an older server's sign-in rules, `MOCK_NO_DOWNLOADS=1` an account that may not download, another `MOCK_TOKEN` an expired sign-in, `MOCK_PORT` another port. Checks that run side by side need a server each: they share what's been watched.
-- Its log, `.mock-media/requests.log`, says what the apps told it: `Stopped item=… pos=…`, `download item=… bytes=N-`, `refused old sign-in method`.
+- Its log, `.mock-media/requests.log`, says what the apps told it: `Stopped item=… pos=…`, `download item=… bytes=N-`, `refused old sign-in method`. With `log=all` it has every request, when it came and how long it took, which shows what waits for what.
 - **A server that goes away:** put a small TCP relay in front of it (Node's `net`), and close it and its connections to cut the server off, or leave them open without passing anything on to make it hang.
 
 **Unit tests:** `npm test` bundles each `tests/*.test.ts` with esbuild and runs Node's test runner; `npm test -- names fetch` runs some. `tests/support/electron.ts` stands in for Electron, `tests/support/server.ts` is a small server that can break off halfway. Android's are in `android/core/src/test`.

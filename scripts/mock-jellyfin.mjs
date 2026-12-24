@@ -26,6 +26,7 @@
 //   curl "http://127.0.0.1:8097/mock?gone=m-4"   (m-4's file isn't there any more)
 //   curl "http://127.0.0.1:8097/mock?closed=yes"   (a page on another address may play its videos, but not read their pictures)
 //   curl "http://127.0.0.1:8097/mock?away=yes"   (the server is off: every connection is cut, but for /mock)
+//   curl "http://127.0.0.1:8097/mock?log=all"    (requests.log has every request, when it came and how long it took)
 //   curl "http://127.0.0.1:8097/mock"            (back to normal)
 // Two movies have the sound tracks they say, and are converted for a player that doesn't list the one
 // it asks for, as on a real server: "After the Rain" (E-AC-3, AAC and DTS), and "Saltwater Hymn", in
@@ -851,7 +852,7 @@ function nextUpFor(seriesId, resumable) {
 }
 
 // Set while it runs, at /mock (see the top of this file).
-const slow = { latency: 0, fail: [], junk: [], files: new Map(), replaced: [], gone: [], away: false, closed: false, kept: [], kbps: DOWNLOAD_KBPS, line: 0, converts: true, subs: 0 };
+const slow = { latency: 0, fail: [], junk: [], files: new Map(), replaced: [], gone: [], away: false, closed: false, kept: [], kbps: DOWNLOAD_KBPS, line: 0, converts: true, subs: 0, all: false };
 const TEXT_SUBS = ['subrip', 'srt', 'ass', 'ssa', 'vtt', 'webvtt', 'mov_text', 'ttml'];
 /** The videos whose subtitles have been read out of them, or are being. */
 const readOut = new Map();
@@ -931,10 +932,16 @@ const server = http.createServer(async (req, res) => {
     lineChanges = Promise.withResolvers();
     slow.converts = q.get('convert') !== 'no';
     slow.subs = Number(q.get('subs') || 0);
+    slow.all = q.get('log') === 'all';
     readOut.clear();
     return send(res, 200, { ...slow, files: [...slow.files] });
   }
   const picture = parts[0] === 'Items' && parts[2] === 'Images';
+  if (slow.all) {
+    const [came, what] = [performance.now(), `${req.method} ${p} ${req.headers.range || ''}`.trimEnd()];
+    log(`asked    ${what}`);
+    res.on('close', () => log(`answered ${what} after ${Math.round(performance.now() - came)} ms${res.writableFinished ? '' : ', broken off'}`));
+  }
   if (slow.latency) await new Promise((r) => setTimeout(r, picture ? slow.latency / 2 : slow.latency));
   if (slow.fail.some((x) => p.includes(x))) return send(res, 500, { error: 'made to fail' });
 

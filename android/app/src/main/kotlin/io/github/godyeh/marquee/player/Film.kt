@@ -175,8 +175,11 @@ class Film private constructor(private val file: Parts) : Closeable {
     }
 
     companion object {
-        /** Null when the file has no video, or no index of it, or is none that Media3 can read. */
-        fun of(file: Parts): Film? = Film(file).takeIf { it.open() }
+        /** Null when the file has no video, or no index of it, or is none that Media3 can read. [ahead]: how much is read of it at a time. */
+        fun of(file: Parts, ahead: Int = AHEAD_LEAST.toInt()): Film? = Film(file).takeIf {
+            it.input.ahead = ahead
+            it.open()
+        }
 
         /** An index can say a little more or less than the frame itself. */
         private const val NEAR_US = 500_000L

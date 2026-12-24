@@ -661,10 +661,13 @@ class PlayerModel(app: Application) : AndroidViewModel(app) {
                 .apply { if (address.isHls) setMimeType(MimeTypes.APPLICATION_M3U8) }
                 .build()
             val came = Arrivals(inPieces = address.isHls).also { arrivals = it }
+            val server = OkHttpDataSource.Factory(graph.okForVideo).setDefaultRequestProperties(jf.signIn(address.url)).setTransferListener(came)
+            val head = ready.head(jf, it.id, src.id)
+            if (address.method != PlayMethod.DirectPlay) head?.close()
             play(
                 ToPlay(
                     media, if (address.method == PlayMethod.Transcode) From.Converted else From.Server,
-                    OkHttpDataSource.Factory(graph.okForVideo).setDefaultRequestProperties(jf.signIn(address.url)).setTransferListener(came),
+                    if (address.method == PlayMethod.DirectPlay) head?.before(server) ?: server else server,
                     Patience { lost = true }, servedSubtitles(jf, src), asked.limit?.bitrate?.toDouble() ?: bitrateOf(src),
                 ),
             )
@@ -1120,7 +1123,7 @@ class PlayerModel(app: Application) : AndroidViewModel(app) {
         val address = s.deliveryUrl?.takeIf { s.deliveryMethod == "External" }?.let(jf::absolute)?.toHttpUrlOrNull() ?: return@mapNotNull null
         val ext = address.pathSegments.last().substringAfterLast('.', "").lowercase()
         subtitleFile(address.toString().toUri(), ext.ifEmpty { s.codec?.lowercase().orEmpty() }, s) {
-            fetchSubtitles(graph.ok, Request.Builder().url(address).headers(jf.signIn(address.toString()).toHeaders()).build())
+            fetchSubtitles(graph.okForVideo, Request.Builder().url(address).headers(jf.signIn(address.toString()).toHeaders()).build())
         }
     }.toMap()
 
