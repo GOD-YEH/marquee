@@ -6,6 +6,10 @@ Releases are on [GitHub Releases](https://github.com/GOD-YEH/marquee/releases): 
 
 ## [Unreleased]
 
+### Changed
+
+- **A new front page on GitHub:** short, with pictures of the apps. Building, hosting the web version, the shortcuts and how the players work have pages of their own in `docs/`.
+
 ## [0.8.0] - 2026-12-24
 
 Choose how much of your connection a video may use, and select several downloads at once.

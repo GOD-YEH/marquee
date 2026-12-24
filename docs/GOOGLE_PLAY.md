@@ -41,7 +41,7 @@ In Play Console: **Create app** ([details](https://support.google.com/googleplay
 | --- | --- |
 | App name | Marquee |
 | Short description (80 characters) | e.g. "A beautiful, fast player for your Jellyfin server." |
-| Full description | What it does, from the README's feature list. Say that Marquee is not made by or affiliated with the Jellyfin project, and that it needs a Jellyfin server. |
+| Full description | What it does, from the README. Say that Marquee is not made by or affiliated with the Jellyfin project, and that it needs a Jellyfin server. |
 | App icon | 512 × 512 PNG, rendered from `docs/logo.svg` |
 | Feature graphic | 1024 × 500 PNG or JPEG, no transparency |
 | Phone screenshots | 2 to 8. 1080 × 1920 or 1920 × 1080 works. Home, a title's page, the player with the dock up, and the track sheet show it best. |
