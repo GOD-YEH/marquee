@@ -148,7 +148,7 @@
     opacity var(--t-fast) linear,
     var(--pushed);
 }
-/* While the timeline is dragged, its preview of another moment is right where the lines are. */
+/* While the timeline shows a preview of another moment, that's right where the lines are. */
 .web-player[data-scrubbing] :is(.web-subs, canvas.JASSUB) {
   opacity: 0;
 }
