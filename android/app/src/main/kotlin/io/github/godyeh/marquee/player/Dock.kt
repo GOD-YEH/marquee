@@ -5,6 +5,7 @@ import androidx.annotation.DrawableRes
 import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.SizeTransform
 import androidx.compose.animation.core.Animatable
+import androidx.compose.animation.core.LinearEasing
 import androidx.compose.animation.core.animateDpAsState
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.snap
@@ -14,6 +15,7 @@ import androidx.compose.animation.fadeOut
 import androidx.compose.animation.scaleIn
 import androidx.compose.animation.scaleOut
 import androidx.compose.animation.togetherWith
+import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.gestures.awaitEachGesture
 import androidx.compose.foundation.gestures.awaitFirstDown
@@ -466,7 +468,7 @@ private fun ChapterTicks(model: PlayerModel, scrub: MutableState<Long?>) {
 @Composable
 private fun Preview(model: PlayerModel, ms: Long?, length: Long) {
     val shown = rememberLast(ms) ?: return
-    val tile = rememberTile(model, ms)
+    val still = rememberStill(model, ms)
     val chapter = chapterAt(model.chapters, shown / 1000.0)
     Floats(
         ms != null,
@@ -480,7 +482,7 @@ private fun Preview(model: PlayerModel, ms: Long?, length: Long) {
         },
         from = DpOffset(0.dp, 4.dp), comes = MqMotion.fast, goes = MqMotion.press,
     ) {
-        val more = tile != null || chapter.isNotEmpty()
+        val more = still != null || chapter.isNotEmpty()
         Column(
             Modifier
                 .clearAndSetSemantics {}
@@ -490,19 +492,20 @@ private fun Preview(model: PlayerModel, ms: Long?, length: Long) {
             horizontalAlignment = Alignment.CenterHorizontally,
             verticalArrangement = Arrangement.spacedBy(2.dp),
         ) {
-            if (tile != null) {
-                val (picture, from, size) = tile
+            if (still != null) {
+                val come by animateFloatAsState(if (still.tile != null) 1f else 0f, tween(MqMotion.fast, easing = LinearEasing), label = "picture")
                 Box(
-                    Modifier
-                        .size(200.dp, 200.dp * size.height / size.width.coerceAtLeast(1))
-                        .clip(MqShape.art)
-                        .drawBehind { drawImage(picture, from, size, dstSize = IntSize(this.size.width.roundToInt(), this.size.height.roundToInt()), filterQuality = FilterQuality.Medium) },
+                    Modifier.size(still.room.width.dp, still.room.height.dp).clip(MqShape.art).background(Color.Black).drawBehind {
+                        val (picture, from, size) = still.tile ?: return@drawBehind
+                        val all = IntSize(this.size.width.roundToInt(), this.size.height.roundToInt())
+                        drawImage(picture, from, size, dstSize = all, alpha = come, filterQuality = FilterQuality.Medium)
+                    },
                 )
             }
             if (chapter.isNotEmpty()) {
                 Text(
                     chapter, color = Over.text2, fontSize = MqType.xs2, fontWeight = FontWeight.SemiBold, maxLines = 1, overflow = TextOverflow.Ellipsis,
-                    modifier = Modifier.widthIn(max = if (tile != null) 200.dp else 260.dp).padding(start = 10.dp, end = 10.dp, top = 2.dp),
+                    modifier = Modifier.widthIn(max = if (still != null) 200.dp else 260.dp).padding(start = 10.dp, end = 10.dp, top = 2.dp),
                 )
             }
             Text(formatClock(shown / 1000), color = Over.text, fontSize = MqType.xs2, fontWeight = FontWeight.SemiBold, style = Digits)
@@ -510,16 +513,35 @@ private fun Preview(model: PlayerModel, ms: Long?, length: Long) {
     }
 }
 
-/** One of the server's preview pictures: which part of which sheet. */
+/** A preview picture: which part of which sheet of the server's, or all of one made here. */
 private data class Tile(val sheet: ImageBitmap, val from: IntOffset, val size: IntSize)
 
+/** The place for a preview picture, and what's in it: nothing yet while the first one is on its way. */
+private class Still(val room: Room, val tile: Tile?)
+
 /**
- * The preview picture for a place in the video, once the sheet it's on is here. Until then the one
- * before stays: a drag across a long film goes from sheet to sheet.
+ * What's shown of a place in the video. A file on the phone goes first, then what the server has ready, then the
+ * server's file. Null when there's no picture to be had.
  */
 @Composable
-private fun rememberTile(model: PlayerModel, ms: Long?): Tile? {
-    val thumbs = model.thumbs ?: return null
+private fun rememberStill(model: PlayerModel, ms: Long?): Still? {
+    val file = model.stills?.takeUnless { it.none }
+    val thumbs = if (file?.onPhone == true) null else model.thumbs
+    var failed by remember(thumbs) { mutableStateOf(false) }
+    val tile = rememberTile(model, thumbs, ms) { failed = it }
+    val own = if (thumbs == null || failed) file else null
+    LaunchedEffect(own, ms) { if (ms != null) own?.want(ms) }
+    if (own != null) return own.room?.let { room -> Still(room, own.shown?.let { Tile(it, IntOffset.Zero, IntSize(it.width, it.height)) }) }
+    return tile?.let { Still(roomFor(it.size.width.toFloat(), it.size.height.toFloat()), it) }
+}
+
+/**
+ * The server's preview picture for a place in the video, once the sheet it's on is here. Until then the one before
+ * stays: a drag across a long film goes from sheet to sheet. [said] hears whether a sheet couldn't be had.
+ */
+@Composable
+private fun rememberTile(model: PlayerModel, thumbs: Thumbs?, ms: Long?, said: (failed: Boolean) -> Unit): Tile? {
+    if (thumbs == null) return null
     val context = LocalPlatformContext.current
     var sheet by remember(thumbs) { mutableStateOf<Pair<Int, ImageBitmap>?>(null) }
     val last = remember(thumbs) { arrayOfNulls<Tile>(1) }
@@ -532,7 +554,9 @@ private fun rememberTile(model: PlayerModel, ms: Long?): Tile? {
         val request = ImageRequest.Builder(context).data(url).memoryCacheKey(url).size(CoilSize.ORIGINAL).bitmapConfig(Bitmap.Config.RGB_565)
             .httpHeaders(NetworkHeaders.Builder().set("Authorization", model.authorization).build())
             .build()
-        SingletonImageLoader.get(context).execute(request).image?.toBitmap()?.let { sheet = n to it.asImageBitmap() }
+        val picture = SingletonImageLoader.get(context).execute(request).image?.toBitmap()
+        picture?.let { sheet = n to it.asImageBitmap() }
+        said(picture == null)
     }
     val here = sheet
     if (want != null && here != null && here.first == want.first) last[0] = tileOf(thumbs, here.second, want.second, want.third)

@@ -137,6 +137,16 @@ export function previewOf(server: string, item: any): PlayPreview {
 }
 
 /**
+ * The video's own file for the controls, which make the timeline's pictures of it when the server hasn't
+ * (src/overlay/stills.ts). Not one the server gets from elsewhere itself, as it passes that on only as a whole; nor one
+ * in Dolby Vision's own colours, which are green and purple to any other decoder.
+ */
+export function fileForStills(source: any, url: string): string | undefined {
+  const video = (source?.MediaStreams || []).find((x: any) => x.Type === 'Video');
+  return video && !source.IsRemote && video.VideoRangeType !== 'DOVI' ? url : undefined;
+}
+
+/**
  * The trickplay thumbnails for this version of the video (Jellyfin 10.9+): the
  * smallest size at least 320px wide. Undefined when the server hasn't made any.
  */

@@ -237,6 +237,14 @@ class PlaybackRulesTest {
         assertEquals(320, thumbsFor(it, "hd")!!.info.width)
         assertNull(thumbsFor(Item(), "hd"))
     }
+
+    @Test fun picturesOutOfTheFileOnlyWhereTheyWouldBeRight() {
+        fun file(range: String?, remote: Boolean? = null) = MediaSource(isRemote = remote, mediaStreams = listOf(MediaStream(type = "Video", videoRangeType = range)))
+        for (range in listOf(null, "SDR", "HDR10", "HLG", "DOVIWithHDR10")) assertTrue(file(range).givesStills())
+        assertFalse("Dolby Vision's own colours", file("DOVI").givesStills())
+        assertFalse("another server's", file("SDR", remote = true).givesStills())
+        assertFalse("no video", MediaSource(mediaStreams = listOf(MediaStream(type = "Audio"))).givesStills())
+    }
 }
 
 class JellyfinClientTest {

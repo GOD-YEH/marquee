@@ -83,6 +83,31 @@ async function wake() {
   await controls.until(`!!document.querySelector('.ov.show')`, 2000);
   await sleep(350);
 }
+/** Points at the timeline in two places. There's a picture of each, which the controls have made out of the video's file. */
+async function previews(what) {
+  // Spots all over it, or nothing: the server's own pictures aren't on a canvas.
+  const picture = () =>
+    controls.eval(`(() => {
+      const c = document.querySelector('canvas.tl-picture');
+      const spot = (x, y) => [...c.getContext('2d').getImageData(x * c.width, y * c.height, 1, 1).data.slice(0, 3)].join();
+      return c && [0.1, 0.5, 0.9].flatMap((y) => [0.1, 0.3, 0.5, 0.7, 0.9].map((x) => spot(x, y)));
+    })()`);
+  await wake();
+  const line = await at('.tl-track');
+  const seen = [];
+  for (const f of [0.35, 0.8]) {
+    const t = Date.now();
+    await mouse.to(line.x + line.width * (f - 0.5), line.y);
+    const now = await until(async () => {
+      const p = await picture();
+      return p && new Set(p).size > 1 && String(p) !== String(seen.at(-1)?.now) && p;
+    }, 5000, 15);
+    seen.push({ now, ms: Date.now() - t });
+    await sleep(300);
+    await screen('preview');
+  }
+  ok(`pictures ${what}`, seen.every((x) => x.now), seen);
+}
 /** The header's buttons that can be pressed now (Back can't on Home), each with its middle on the screen. */
 async function header() {
   const o = pageAt(appWindow());
@@ -450,6 +475,10 @@ const checks = {
     }
     await press('button[title^="Close"]');
     ok('Close closes the player', await gone());
+    // The server has made no pictures of this one.
+    await open('m-1');
+    await previews('over the timeline are made of the film itself');
+    await close();
   },
 
   // The player's window has no title bar. Everything one is for has to work without.
@@ -861,6 +890,7 @@ const checks = {
     ok('and the next one is known', await when((s) => s.hasNext, 35_000));
     await sleep(400);
     await screen('offline');
+    await previews('over the timeline are made of the downloaded file');
     const was = (await state()).subtitle;
     await cmd({ type: 'seek', to: 177 });
     ok('the next downloaded episode follows', await when((s) => s.subtitle !== was && !s.opening && s.position > 0, 20_000), (await state()).subtitle);

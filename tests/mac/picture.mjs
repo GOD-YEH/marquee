@@ -11,8 +11,8 @@ const WIDE = 1920;
 const HIGH = 1080;
 const ROWS = 9;
 /** The mark: how far down it is, and how many seconds it takes across. */
-const MARK = 0.6;
-const LAP = 12;
+export const MARK = 0.6;
+export const LAP = 12;
 /** Seconds: by less than this a picture may be behind the one before it, where two of them pass into each other on a slow machine. */
 const LATE = 0.3;
 const tool = (name) => ['', '/opt/homebrew/bin/', '/usr/local/bin/'].map((at) => at + name).find((x) => spawnSync(x, ['-version'], { stdio: 'ignore' }).status === 0) ?? name;

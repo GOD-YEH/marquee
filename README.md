@@ -78,7 +78,7 @@ In every app: a button or automatic for intros, recaps, previews, commercials an
 | 🔍 **Search** | Movies, shows, episodes, collections and people, and your recent searches |
 | ❤️ **Favorites** | Your favourite movies, shows, episodes, collections and people on one page |
 | ▶️ **Playback** | Opens at once with the title's artwork, carries on by itself after a lost connection, and syncs resume points and watched status back to Jellyfin, so you can stop on one device and carry on with another |
-| 🖼️ **Scrubbing previews** | A thumbnail of each moment above the timeline while you scrub (when the server has made trickplay images), with the chapter's name |
+| 🖼️ **Scrubbing previews** | A picture of each moment above the timeline while you point at it or drag, with the chapter's name: the server's trickplay images, or made from the video itself when there are none |
 | 🎧 **Remembered tracks** | Choose Japanese audio or other subtitles once, and the rest of the show plays the same way |
 | 💬 **Subtitles** | Windows and web: pick from your installed fonts (Chinese, Japanese and Korean included, each previewed in its own typeface), size, colour, outline, shadow, position and delay; *Use my style* even overrides ASS |
 | 🎨 **Styled subtitles** | ASS and SSA subtitles keep their own fonts, colours and signs, using the fonts attached to the video: mpv on Windows, libass in the browser on the web and Mac |

@@ -58,6 +58,7 @@ import io.github.godyeh.marquee.core.SegmentAction
 import io.github.godyeh.marquee.core.StreamPlan
 import io.github.godyeh.marquee.core.SubtitleStyle
 import io.github.godyeh.marquee.core.Thumbs
+import io.github.godyeh.marquee.core.givesStills
 import io.github.godyeh.marquee.core.TrackMemory
 import io.github.godyeh.marquee.core.carryOn
 import io.github.godyeh.marquee.core.channelsName
@@ -137,6 +138,10 @@ class PlayerModel(app: Application) : AndroidViewModel(app) {
         private set
     var thumbs by mutableStateOf<Thumbs?>(null)
         private set
+    /** Pictures for the timeline that are made here, out of the video's own file. */
+    var stills by mutableStateOf<Stills?>(null)
+        private set
+    private var stillsOf: String? = null
     var next by mutableStateOf<Item?>(null)
         private set
 
@@ -458,6 +463,7 @@ class PlayerModel(app: Application) : AndroidViewModel(app) {
         player.stop()
         player.clearMediaItems()
         feed.clear()
+        noStills()
         // The screens refresh resume points and watched marks on this: asking before the server has
         // heard would show the old ones.
         if (was != null) graph.appScope.launch {
@@ -588,6 +594,7 @@ class PlayerModel(app: Application) : AndroidViewModel(app) {
             plan = streamPlan(jf, it.id, src, info.playSessionId)
             playSessionId = info.playSessionId
             thumbs = thumbsFor(it, src.id)
+            makeStills(src, src.id) { PartsFromServer(graph.ok, jf.streamUrl(it.id, src.id, null), jf.authorization) }
             val address = plan!!
             val media = MediaItem.Builder()
                 .setUri(address.url)
@@ -619,8 +626,8 @@ class PlayerModel(app: Application) : AndroidViewModel(app) {
         source = src
         plan = StreamPlan(file.toUri().toString(), PlayMethod.DirectPlay, false)
         playSessionId = null
-        // Its preview pictures come from the server.
         thumbs = if (online) thumbsFor(it, src.id) else null
+        makeStills(src, file.path) { PartsOnPhone(file) }
         local = e
         val media = MediaItem.Builder()
             .setUri(file.toUri())
@@ -629,6 +636,20 @@ class PlayerModel(app: Application) : AndroidViewModel(app) {
             .setSubtitleConfigurations(savedSubtitles(e, src))
             .build()
         play(media, DefaultDataSource.Factory(getApplication()), DefaultLoadErrorHandlingPolicy())
+    }
+
+    /** Gets ready to make the timeline's pictures out of a file, unless it's the same [one] as before. */
+    private fun makeStills(src: MediaSource, one: String, file: () -> Parts) {
+        if (one == stillsOf) return
+        noStills()
+        stillsOf = one
+        if (src.givesStills()) stills = Stills(getApplication(), viewModelScope, file())
+    }
+
+    private fun noStills() {
+        stills?.close()
+        stills = null
+        stillsOf = null
     }
 
     private fun metadata(it: Item, art: Uri?): MediaMetadata {

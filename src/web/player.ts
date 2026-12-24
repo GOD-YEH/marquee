@@ -34,8 +34,8 @@ import type { LocalMedia, OverlayCommand, OverlayState, PictureMode, PictureMode
 // HDR video: a canvas can only show it in standard range, so it isn't upscaled or given a picture mode.
 import { codecName, fileLine, pictureModeLine, soundLine, streamTrack, trackNotice } from '../../electron/names';
 import {
-  blankState as sharedBlankState, carryOn, chapterAt, chapterFrom, chaptersOf, followsOn, isHdr, previewOf, QUIET_MS, RECONNECTING, REPORT_MS, ReportQueue, RETRY_MS,
-  shapeOf, STALL_MS, Superseded, TICKS, titles, trickplayFor,
+  blankState as sharedBlankState, carryOn, chapterAt, chapterFrom, chaptersOf, fileForStills, followsOn, isHdr, previewOf, QUIET_MS, RECONNECTING, REPORT_MS, ReportQueue,
+  RETRY_MS, shapeOf, STALL_MS, Superseded, TICKS, titles, trickplayFor,
 } from '../../electron/playerInfo';
 import { audioChoice, pickAudio, pickSub, placeInFile, standIn, subChoice, trackAfter, type AudioChoice, type SubChoice, type TrackMemory } from '../../electron/tracks';
 import { parseAssText, parseVtt, type Cue } from './vtt';
@@ -484,7 +484,7 @@ export class WebPlayer {
     c.burnedIn = false;
     c.playingLocal = true;
     this.canvasBlocked = isHdr(c.source) ? 'hdr' : undefined;
-    this.pushState({ upscaling: this.upscalingState(), pictureMode: this.pictureModeState(), loading: true, tracks: tracksOf(c), trickplay: undefined });
+    this.pushState({ upscaling: this.upscalingState(), pictureMode: this.pictureModeState(), loading: true, tracks: tracksOf(c), trickplay: undefined, file: fileForStills(c.source, local.url) });
 
     const video = await this.videoReady();
     if (seq !== this.loadSeq) return;
@@ -683,6 +683,7 @@ export class WebPlayer {
         ...tp.view,
         url: this.signed(`${s.server}/Videos/${c.item.Id}/Trickplay/${tp.width}/{sheet}.jpg?mediaSourceId=${encodeURIComponent(tp.sourceId)}`, s.token),
       },
+      file: fileForStills(c.source, c.local?.url || this.signed(`${s.server}/Videos/${c.item.Id}/stream?static=true&mediaSourceId=${encodeURIComponent(c.source.Id)}`, s.token)),
     });
 
     const video = await this.videoReady();
