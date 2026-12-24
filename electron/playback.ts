@@ -45,8 +45,8 @@ interface Current {
   limit?: Limit;
   /** It couldn't be had: the video stays as it is, until something else is picked. */
   whole?: boolean;
-  /** How fast the pieces of a smaller one come, in bits a second. */
-  pieces?: number;
+  /** The bits that came in each of the last seconds in which something of a smaller one came. */
+  pieces?: number[];
   /** What it last played with, to go back to when a change can't be had. */
   plays?: { audio?: number; sub?: number; limit?: Limit; picked?: Quality };
   audioIndex?: number;
@@ -739,9 +739,9 @@ export class Playback {
     if (c.whole || !before || this.state.paused) return;
     let came = (speed ?? 0) * 8;
     if (c.limit) {
-      // The server makes it in pieces, and nothing comes between them: it's as fast as the last ones were.
-      if (came) c.pieces = c.pieces ? c.pieces + (came - c.pieces) * 0.3 : came;
-      came = c.pieces ?? 0;
+      // The server makes it in pieces, and mpv counts the time between them too: the connection is as fast as in the best of those seconds.
+      if (came) c.pieces = [...(c.pieces ?? []), came].slice(-8);
+      came = Math.max(0, ...(c.pieces ?? []));
       // mpv doesn't read more than it needs, so this can only show that the connection carries more than it did.
       this.quality.brings(came, true);
     }

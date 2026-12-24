@@ -6,6 +6,10 @@ Releases are on [GitHub Releases](https://github.com/GOD-YEH/marquee/releases): 
 
 ## [Unreleased]
 
+### Added
+
+- **Quality, in the player and in Settings,** in all four apps: Auto, the original, or a smaller version that your server makes as you watch, from 4K at 40 Mbps down to 360p. Auto plays the original and changes to something smaller by itself when your connection can’t keep up, instead of stopping every few seconds. On Android there’s a choice for Wi-Fi and one for mobile data.
+
 ### Changed
 
 - **Mac, Windows and web: subtitles step aside while you point at the timeline,** as they already did while you drag it. The preview used to cover the middle of the line. After a click the preview goes, and the subtitles are back until you move the pointer again.
@@ -16,7 +20,6 @@ A picture of every moment above the timeline, a Windows player without a title b
 
 ### Added
 
-- **Quality, in the player and in Settings** (Mac and web so far): Auto, the original, or a smaller version that your server makes as you watch, from 4K at 40 Mbps down to 360p. Auto plays the original and changes to something smaller by itself when your connection can’t keep up, instead of stopping every few seconds.
 - **A picture of the moment above the timeline, for every video,** in all four apps: point at the timeline, or drag along it. Marquee takes the pictures from the video itself when the server hasn't made any, and from the downloaded file for a downloaded title, so they're there without a connection too. (Only the time shows for a file without an index, for a format your device can't decode, and for Dolby Vision without an HDR10 layer.)
 
 ### Changed

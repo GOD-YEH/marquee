@@ -321,7 +321,8 @@ const checks = {
     await key('Escape');
     await sleep(300);
     await key('Escape');
-    ok('Esc leaves full screen first', (await when((s) => !s.fullscreen)) && mpvWindows().length === 1);
+    // Without a graphics card that can take a few seconds.
+    ok('Esc leaves full screen first', (await when((s) => !s.fullscreen, 8000)) && mpvWindows().length === 1);
     await sleep(700);
     await key('Escape');
     ok('then closes the player', await gone());
