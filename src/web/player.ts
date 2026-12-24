@@ -218,7 +218,7 @@ export class WebPlayer {
   private quality = new QualityKeeper(() => this.opts.quality?.());
   /** For Auto: how much was played and loaded a second ago. */
   private keepTimer?: number;
-  private before?: { now: number; played: number; loaded: number };
+  private before?: { now: number; played: number; loaded: number; waited: boolean };
   /** When the browser last had to start decoding afresh (HLS), so it isn't tried over and over. */
   private decodedAfresh = -Infinity;
   private wake?: WakeLockSentinel;
@@ -948,6 +948,7 @@ export class WebPlayer {
         // The browser's own controls (picture in picture, an iPhone's full screen) can move it too.
         if (ev === 'seeking' && !this.state.loading) this.state.position = v.currentTime;
         if (ev === 'seeking') this.moved();
+        else if (this.before) this.before.waited = true;
         this.pushState({ buffering: true, status: this.retries ? RECONNECTING : undefined });
         this.watchStall();
       });
@@ -1094,13 +1095,13 @@ export class WebPlayer {
     const [c, v] = [this.cur, this.video];
     if (!c?.started || !v || this.opening() || this.retryTimer || c.playingLocal) return this.moved();
     if (c.whole) return;
-    const [at, before] = [{ now: performance.now(), played: v.currentTime, loaded: bufferedEnd(v) ?? v.currentTime }, this.before];
+    const [at, before] = [{ now: performance.now(), played: v.currentTime, loaded: bufferedEnd(v) ?? v.currentTime, waited: this.state.buffering }, this.before];
     this.before = at;
     if (!before || this.state.paused) return;
     // A page in the background is asked less often than once a second.
     const passed = (at.now - before.now) / 1000;
     const came = this.hls ? (c.pieces ?? 0) : (Math.max(0, at.loaded - before.loaded) * (bitrateOf(c.source) ?? 0)) / passed;
-    const look = { passed, played: at.played - before.played, rate: v.playbackRate, ahead: at.loaded - at.played, came };
+    const look = { passed, played: at.played - before.played, rate: v.playbackRate, ahead: at.loaded - at.played, waited: before.waited, came };
     const limit = this.quality.second(c.req.session.server, c.source, c.limit, look);
     if (!limit) return;
     this.notice(comingDown(limit));
