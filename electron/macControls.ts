@@ -135,7 +135,16 @@ export class MacControls {
       // The first click works even when Marquee isn't the app in front, as it does in the main window.
       acceptFirstMouse: true,
       backgroundColor: '#00000000',
-      webPreferences: { preload: this.preload, contextIsolation: true, sandbox: true, nodeIntegration: false },
+      webPreferences: {
+        preload: this.preload,
+        contextIsolation: true,
+        sandbox: true,
+        nodeIntegration: false,
+        // Its page always draws. Chromium takes it for covered by the main window, which is just as large, whenever that
+        // one is brought to the front (a click on the Dock icon), and never looks again: the controls took clicks but
+        // stood still. There's nothing to save either: while they're away their page is empty.
+        backgroundThrottling: false,
+      },
     });
     child.webContents.setWindowOpenHandler(() => ({ action: 'deny' }));
     child.webContents.on('will-navigate', (e) => e.preventDefault());
