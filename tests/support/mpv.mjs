@@ -38,6 +38,7 @@ const tracks = () =>
     { id: 2, type: 'audio', lang: 'fre', codec: 'ac3' },
     { id: 1, type: 'sub', lang: 'eng', codec: 'subrip' },
     { id: 2, type: 'sub', lang: 'ger', codec: 'ass' },
+    { id: 3, type: 'sub', lang: 'fre', codec: 'hdmv_pgs_subtitle' },
     ...file.added,
   ]).map((t) => (t.type === 'video' ? t : { ...t, selected: options[t.type === 'sub' ? 'sid' : 'aid'] === t.id }));
 
@@ -213,7 +214,7 @@ function run(command) {
         const add = (res) => {
           res.resume();
           if (res.statusCode >= 400) return fail(new Error('error running command'));
-          f?.added.push({ id: 3 + f.added.length, type: 'sub', title: a[2], lang: a[3], external: true, 'external-filename': a[0] });
+          f?.added.push({ id: 1 + tracks().filter((t) => t.type === 'sub').length, type: 'sub', title: a[2], lang: a[3], external: true, 'external-filename': a[0] });
           setTimeout(tellAll);
           done();
         };

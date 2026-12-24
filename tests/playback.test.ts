@@ -5,8 +5,9 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { after, describe, test, type TestContext } from 'node:test';
-import { Playback, TOO_SLOW } from '../electron/playback';
+import { LOOK, Playback, TOO_SLOW } from '../electron/playback';
 import { RECONNECTING, RETRY_MS, Superseded, TICKS } from '../electron/playerInfo';
+import { comingDown, LIMITS, NOT_CONVERTED, type Quality } from '../electron/quality';
 import type { OverlayState, PictureMode, PlayerEvent, PlayRequest } from '../electron/types';
 import { json, serve, until } from './support/server';
 
@@ -21,12 +22,17 @@ after(() => {
 });
 RETRY_MS.splice(0, RETRY_MS.length, 20, 40, 80);
 TOO_SLOW.ms = 100;
+// A second of a video that plays 20 times as fast.
+LOOK.ms = 50;
 
 const stream = (Index: number, Type: string, Codec: string, Language?: string) => ({ Index, Type, Codec, Language, IsExternal: false, ...(Type === 'Audio' && { Channels: 2 }) });
-const STREAMS = [stream(0, 'Video', 'h264'), stream(1, 'Audio', 'aac', 'eng'), stream(2, 'Audio', 'aac', 'fre'), stream(3, 'Subtitle', 'subrip', 'eng'), stream(4, 'Subtitle', 'ass', 'ger')];
+const STREAMS = [stream(0, 'Video', 'h264'), stream(1, 'Audio', 'aac', 'eng'), stream(2, 'Audio', 'aac', 'fre'), stream(3, 'Subtitle', 'subrip', 'eng'), stream(4, 'Subtitle', 'ass', 'ger'), stream(5, 'Subtitle', 'pgssub', 'fre')];
 const episode = (n: number) => ({ Type: 'Episode', Name: `Part ${n}`, SeriesId: 's', SeriesName: 'The Show', ParentIndexNumber: 1, IndexNumber: n });
 
-/** A server with a movie "m" and a show of two episodes, "e1" and "e2". Videos are 1000 bytes a second. */
+/**
+ * A server with a movie "m" and a show of two episodes, "e1" and "e2". Videos are 1000 bytes a second, whatever
+ * their quality, and count as the 8.2 Mbps of the files, or as what the server was told to keep to.
+ */
 async function jellyfin(t: TestContext) {
   const it = {
     url: '',
@@ -34,12 +40,23 @@ async function jellyfin(t: TestContext) {
     length: 100,
     /** The connection breaks here (seconds), the first time or `always`; or goes quiet instead. */
     cut: undefined as undefined | { at: number; always?: boolean; quiet?: boolean; down?: boolean },
-    /** It doesn't answer anything. */
+    /** It doesn't answer anything. How often it was asked meanwhile. */
     down: false,
+    refused: 0,
     /** How long a video takes to begin. */
     wait: 0,
-    /** Where each request for the video began, in seconds. */
+    /** Where each request for the video began, in seconds, and what it was for: "file 40", "1.5 Mbps 40". */
     from: [] as number[],
+    streams: [] as string[],
+    /** Bits a second that the connection carries, for each second of the video. As many as there are unless it's set. */
+    line: undefined as number | undefined,
+    /** Whether it makes something smaller of a video: "badly" is that it says so, and then nothing comes. */
+    converts: true as boolean | 'badly',
+    /** What it was asked to make, "1.5 Mbps, sound 2, subtitle -1", and what of that it was told to stop making, by number. */
+    asks: [] as string[],
+    freed: [] as string[],
+    /** The subtitles it was asked for by themselves. */
+    subtitles: [] as string[],
     authorization: '',
     reports: [] as { what: string; [field: string]: any }[],
     at: (what: string) => it.reports.filter((r) => r.what === what).map((r) => Math.round(r.PositionTicks / TICKS)),
@@ -48,16 +65,39 @@ async function jellyfin(t: TestContext) {
   const item = (id: string) => ({ Id: id, RunTimeTicks: it.length * TICKS, ...items[id] });
   const server = await serve(t, async (asked, res) => {
     const { pathname } = new URL(asked.path, 'http://x');
-    if (it.down) return void res.destroy();
+    if (it.down) return void (it.refused++, res.destroy());
     const part = pathname.split('/');
-    if (part[1] === 'Videos') {
+    if (part[2] === 'ActiveEncodings') {
+      it.freed.push(/playSessionId=(\w+)/.exec(asked.path)![1]);
+      return void res.writeHead(204).end();
+    }
+    if (part[4] === 'Subtitles') {
+      it.subtitles.push(`${part[5]} ${part[7]}`);
+      return void res.end('WEBVTT');
+    }
+    if (/^videos$/i.test(part[1])) {
       const total = it.length * 1000;
       const from = Number(/bytes=(\d+)/.exec(asked.headers.range || '')?.[1] ?? 0);
+      const bitrate = Number(/bitrate=(\d+)/.exec(asked.path)?.[1] ?? 0);
       it.from.push(from / 1000);
+      it.streams.push(`${bitrate ? `${bitrate / 1e6} Mbps` : 'file'} ${Math.round(from / 1000)}`);
+      if (bitrate && it.converts === 'badly') return void res.writeHead(500).end();
       it.authorization = asked.headers.authorization ?? '';
       await new Promise((r) => setTimeout(r, it.wait));
       res.writeHead(206, { 'Content-Range': `bytes ${from}-${total - 1}/${total}`, 'Content-Length': total - from });
       const cut = it.cut;
+      if (it.line) {
+        const speed = Number(/deviceId=(\d+)x/.exec(asked.path)![1]);
+        let [left, last] = [total - from, performance.now()];
+        const timer = setInterval(() => {
+          const passed = (performance.now() - last) / 1000;
+          last += passed * 1000;
+          const now = Math.min(left, Math.round((passed * speed * 1000 * it.line!) / (bitrate || 8_200_000)));
+          res.write(Buffer.alloc(now));
+          if (!(left -= now)) res.end();
+        }, 5);
+        return void res.on('close', () => clearInterval(timer));
+      }
       if (!cut || (from >= cut.at * 1000 && !cut.always)) return void res.end(Buffer.alloc(total - from));
       res.write(Buffer.alloc(Math.max(0, cut.at * 1000 - from)));
       if (cut.down) it.down = true;
@@ -70,7 +110,16 @@ async function jellyfin(t: TestContext) {
     }
     if (part[1] === 'Shows') return json(res, { Items: [item('e1'), item('e2')].slice(asked.path.includes('startItemId=e2') ? 1 : 0) });
     if (part[1] === 'MediaSegments') return json(res, { Items: [] });
-    if (part[3] === 'PlaybackInfo') return json(res, { PlaySessionId: 'p', MediaSources: [{ Id: part[2], Container: 'mkv', Bitrate: 8_200_000, MediaStreams: STREAMS, DefaultAudioStreamIndex: 2 }] });
+    if (part[3] === 'PlaybackInfo') {
+      const source = { Id: part[2], Container: 'mkv', Bitrate: 8_200_000, MediaStreams: STREAMS, DefaultAudioStreamIndex: 2 };
+      const ask = JSON.parse(asked.body);
+      if (ask.EnableDirectPlay) return json(res, { PlaySessionId: 'p', MediaSources: [source] });
+      it.asks.push(`${ask.MaxStreamingBitrate / 1e6} Mbps, sound ${ask.AudioStreamIndex}, subtitle ${ask.SubtitleStreamIndex}`);
+      const PlaySessionId = `made${it.asks.length}`;
+      const deviceId = /DeviceId="([^"]*)"/.exec(asked.headers.authorization!)![1];
+      const TranscodingUrl = it.converts ? `/videos/${part[2]}/master.m3u8?deviceId=${deviceId}&bitrate=${ask.MaxStreamingBitrate}&PlaySessionId=${PlaySessionId}` : undefined;
+      return json(res, { PlaySessionId, MediaSources: [{ ...source, TranscodingUrl }] });
+    }
     if (part[1] === 'Items') return json(res, item(part[2]));
     json(res, {});
   });
@@ -78,11 +127,16 @@ async function jellyfin(t: TestContext) {
   return it;
 }
 
-/** The player, `speed` times as fast as life, with everything it told the app. Its mpv takes `quitMs` to end, and shows `late` % of the frames too late, of a video that may have no sound. */
-function player(t: TestContext, server: { url: string }, speed = 1, quitMs = 0, late = 0, silent = false) {
+/**
+ * The player, `speed` times as fast as life, with everything it told the app. Its mpv takes `quitMs` to end, and shows
+ * `late` % of the frames too late, of a video that may have no sound (`silent`). `quality`: what Settings says.
+ */
+function player(t: TestContext, server: { url: string }, speed = 1, { quitMs = 0, late = 0, silent = false, quality = undefined as Quality | undefined } = {}) {
   const it = {
     state: {} as OverlayState,
     statuses: [] as string[],
+    /** The short notes over the video. */
+    notes: [] as string[],
     events: [] as PlayerEvent[],
     /** Every mpv there has been, by its process. */
     pids: [] as number[],
@@ -95,6 +149,7 @@ function player(t: TestContext, server: { url: string }, speed = 1, quitMs = 0, 
       it.playback.play({ session: { server: server.url, token: 'secret', userId: 'u' } as PlayRequest['session'], itemId, ...more }),
     playback: undefined as unknown as Playback,
   };
+  let noted: number | undefined;
   it.playback = new Playback({
     version: '0',
     mpvExe: () => MPV,
@@ -110,6 +165,7 @@ function player(t: TestContext, server: { url: string }, speed = 1, quitMs = 0, 
     rememberTracks: (_series, patch) => it.remembered.push(patch),
     pictureMode: () => it.mode,
     savePictureMode: (mode) => (it.mode = mode),
+    quality: () => quality,
     autoplayNext: () => true,
     windows: {
       prepare: () => undefined,
@@ -122,6 +178,9 @@ function player(t: TestContext, server: { url: string }, speed = 1, quitMs = 0, 
         it.state = structuredClone(state as OverlayState);
         const status = it.state.status ?? '';
         if (it.statuses.at(-1) !== status) it.statuses.push(status);
+        const { notice } = it.state;
+        if (notice && notice.id !== noted) it.notes.push(notice.text);
+        noted = notice?.id;
       },
       focus: () => undefined,
       close: () => (it.onScreen = false),
@@ -165,7 +224,7 @@ describe('the Windows player', { skip: process.platform === 'win32', concurrency
 
   test('a video started right after closing another one plays', async (t) => {
     const server = await jellyfin(t);
-    const p = player(t, server, 1, 300);
+    const p = player(t, server, 1, { quitMs: 300 });
     await p.play('m');
     p.playback.stop();
     assert.equal(p.onScreen, false, 'the player goes at once');
@@ -181,7 +240,7 @@ describe('the Windows player', { skip: process.platform === 'win32', concurrency
 
   test('closed from its own window, and the next video started before it has quite ended', async (t) => {
     const server = await jellyfin(t);
-    const p = player(t, server, 1, 300);
+    const p = player(t, server, 1, { quitMs: 300 });
     await p.play('m');
     const [mpv] = (p.playback as any).all;
     await mpv.command('quit').catch(() => undefined); // it may be gone before it has answered
@@ -461,7 +520,7 @@ describe('the Windows player', { skip: process.platform === 'win32', concurrency
 
   test('a computer that can’t keep up gets a lighter picture, the next video from its start', async (t) => {
     const server = await jellyfin(t);
-    const p = player(t, server, 1, 0, 30);
+    const p = player(t, server, 1, { late: 30 });
     const get = (name: string) => (p.playback as any).mpv.get(name).catch(() => undefined);
     const [glass, picture] = ['~~/shaders/marquee-glass.glsl', '~~/shaders/marquee-colour.glsl'];
     await p.play('m');
@@ -486,7 +545,7 @@ describe('the Windows player', { skip: process.platform === 'win32', concurrency
 
   test('a video without sound that plays in slow motion gets a lighter picture too', async (t) => {
     const server = await jellyfin(t);
-    const p = player(t, server, 1, 0, 75, true);
+    const p = player(t, server, 1, { late: 75, silent: true });
     const profile = () => (p.playback as any).mpv.get('profile').catch(() => undefined);
     await p.play('m');
     await until(async () => (await profile()) === 'marquee-lightest');
@@ -497,7 +556,7 @@ describe('the Windows player', { skip: process.platform === 'win32', concurrency
 
   test('frames that come late after a jump don’t count, nor do paused ones', async (t) => {
     const server = await jellyfin(t);
-    const p = player(t, server, 1, 0, 30);
+    const p = player(t, server, 1, { late: 30 });
     await p.play('m');
     for (let i = 0; i < 10; i++) {
       p.playback.command({ type: 'seek-rel', by: 1 });
@@ -520,10 +579,216 @@ describe('the Windows player', { skip: process.platform === 'win32', concurrency
 
   test('quitting: nothing stays behind, and the server hears where it was', async (t) => {
     const server = await jellyfin(t);
-    const p = player(t, server, 1, 5_000);
+    const p = player(t, server, 1, { quitMs: 5_000 });
     await p.play('m', { startTicks: 20 * TICKS });
     await p.playback.finish();
     assert.deepEqual(server.at('Stopped'), [20]);
     await until(() => !running(p.pids[0]), 1_000);
+  });
+});
+
+describe('the quality a video plays in on Windows', { skip: process.platform === 'win32', concurrency: true }, () => {
+  type Player = ReturnType<typeof player>;
+  const pick = (p: Player, quality: Quality) => p.playback.command({ type: 'quality', quality });
+  const mpv = (p: Player) => (p.playback as any).mpv;
+  /** The subtitle on the picture that came beside the video, by the server's number. */
+  const beside = async (p: Player) => {
+    const sub = (await mpv(p).get('track-list')).find((x: any) => x.type === 'sub' && x.selected);
+    return sub && Number(/Subtitles\/(\d+)/.exec(sub['external-filename'])?.[1]);
+  };
+  const kinds = (server: { streams: string[] }) => server.streams.map((x) => x.replace(/ \d+$/, ''));
+
+  test('a limit from Settings: the server makes a smaller one, with the sound and subtitles by its own numbers', async (t) => {
+    const server = await jellyfin(t);
+    const p = player(t, server, 1, { quality: 4_000_000 });
+    await p.play('m', { startTicks: 40 * TICKS, subtitleIndex: 3 });
+    assert.deepEqual(server.asks, ['4 Mbps, sound 2, subtitle 3']);
+    assert.deepEqual(server.streams, ['4 Mbps 40']);
+    assert.deepEqual(p.state.quality, { chosen: 4_000_000, now: LIMITS[3], limits: LIMITS.slice(3), file: 'H.264 · 8.2 Mbps' });
+    assert.deepEqual(p.state.tracks.map((x) => `${x.type} ${x.id}${x.selected ? ' on' : ''}`), ['audio 1', 'audio 2 on', 'sub 3 on', 'sub 4', 'sub 5']);
+    await until(async () => (await beside(p)) === 3);
+    assert.deepEqual(server.subtitles, ['3 Stream.srt']);
+    p.playback.command({ type: 'stats' });
+    await until(() => p.state.stats?.includes('Playback: Converted by the server to 720p, at most 4 Mbps'));
+    p.playback.stop();
+    await until(() => server.at('Stopped').length && server.freed.length);
+    assert.deepEqual(server.reports.map((r) => `${r.what} ${r.PlayMethod} ${r.PlaySessionId}`), ['Playing Transcode made1', 'Stopped Transcode made1']);
+    assert.deepEqual(server.freed, ['made1']);
+    assert.deepEqual(p.notes, []);
+  });
+
+  test('another one while it plays: on from the same place, and still paused', async (t) => {
+    const server = await jellyfin(t);
+    const p = player(t, server);
+    await p.play('m', { startTicks: 40 * TICKS });
+    p.playback.command({ type: 'toggle-pause' });
+    await moment();
+    const at = Math.round(p.state.position);
+    pick(p, 1_500_000);
+    assert.equal(p.state.quality?.chosen, 1_500_000, 'the choice shows at once');
+    assert.equal(p.state.buffering, true);
+    await until(() => !p.state.buffering);
+    assert.deepEqual(server.streams, ['file 40', `1.5 Mbps ${at}`]);
+    assert.equal(p.state.paused, true);
+    assert.equal(await mpv(p).get('pause'), true);
+    assert.equal(Math.round(p.state.position), at);
+    pick(p, 'original');
+    await until(() => server.streams.length === 3 && !p.state.buffering);
+    assert.equal(server.streams[2], `file ${at}`);
+    assert.equal(p.state.quality?.now, undefined);
+    assert.deepEqual(server.freed, ['made1']);
+    p.playback.command({ type: 'toggle-pause' });
+    await until(() => p.state.position > at + 0.7);
+    assert.equal(p.count('started'), 1);
+    assert.equal(p.count('error'), 0);
+    assert.equal(server.at('Playing').length, 1);
+    assert.deepEqual(p.notes, []);
+  });
+
+  test('what’s picked stays for the next episode, until the player is closed', async (t) => {
+    const server = await jellyfin(t);
+    const p = player(t, server);
+    await p.play('e1');
+    pick(p, 1_500_000);
+    await until(() => server.streams.length === 2 && !p.state.buffering && p.state.hasNext);
+    p.playback.command({ type: 'next' });
+    await until(() => p.state.subtitle?.includes('Part 2') && p.count('started') === 2);
+    assert.deepEqual(kinds(server), ['file', '1.5 Mbps', '1.5 Mbps']);
+    assert.deepEqual(server.freed, ['made1']);
+    p.playback.stop();
+    await p.play('e1');
+    assert.equal(server.streams[3], 'file 0');
+    assert.equal(p.state.quality?.chosen, 'auto');
+  });
+
+  test('a server that doesn’t convert: the file plays, and the player says so', async (t) => {
+    const server = await jellyfin(t);
+    server.converts = false;
+    const p = player(t, server, 1, { quality: 1_500_000 });
+    await p.play('m');
+    assert.deepEqual(server.streams, ['file 0']);
+    assert.deepEqual(p.notes, [NOT_CONVERTED]);
+    assert.equal(p.state.quality?.chosen, 'original');
+    await until(() => server.reports.length);
+    assert.equal(server.reports[0].PlayMethod, 'DirectPlay');
+    assert.deepEqual(server.freed, []);
+  });
+
+  test('a smaller one that never comes: the file plays, or goes on where it was', async (t) => {
+    const server = await jellyfin(t);
+    server.converts = 'badly';
+    const p = player(t, server, 1, { quality: 1_500_000 });
+    await p.play('m');
+    assert.deepEqual(server.streams, ['1.5 Mbps 0', 'file 0']);
+    assert.deepEqual(p.notes, [NOT_CONVERTED]);
+    p.playback.stop();
+    server.streams.length = 0;
+    const other = player(t, server);
+    await other.play('m', { startTicks: 40 * TICKS });
+    other.playback.command({ type: 'toggle-pause' });
+    pick(other, 4_000_000);
+    await until(() => server.streams.length === 3 && !other.state.buffering);
+    assert.deepEqual(server.streams, ['file 40', '4 Mbps 40', 'file 40']);
+    assert.match(other.notes[0], /^Couldn’t switch\. /);
+    assert.equal(other.state.quality?.chosen, 'auto');
+    assert.equal(other.state.paused, true);
+    assert.equal(other.count('error'), 0);
+  });
+
+  test('Auto comes down when the connection doesn’t keep up, starts the next one there, and is back up at a jump', async (t) => {
+    const server = await jellyfin(t);
+    server.line = 5_000_000;
+    const p = player(t, server, 20);
+    await p.play('e1');
+    await until(() => p.state.quality?.now);
+    assert.deepEqual(p.state.quality?.now, LIMITS[3]);
+    assert.equal(p.state.quality?.chosen, 'auto');
+    assert.deepEqual(p.notes, [comingDown(LIMITS[3])]);
+    await until(() => server.streams.length === 2 && !p.state.buffering);
+    const { position } = p.state;
+    assert.ok(position > 1 && position < 40, `it was at ${position}`);
+    await until(() => p.state.position > position + 20);
+    assert.deepEqual(kinds(server), ['file', '4 Mbps'], 'and there it stays');
+    p.playback.stop();
+
+    await p.play('e2', { startTicks: 50 * TICKS });
+    assert.equal(server.streams[2], '4 Mbps 50', 'the connection is known now');
+    p.playback.command({ type: 'toggle-pause' });
+    // It's a better one now, and what it has read shows it. Unpaused, for it to be looked at.
+    server.line = 80_000_000;
+    p.playback.command({ type: 'toggle-pause' });
+    await until(() => (p.playback as any).quality.pace.speed > 20_000_000);
+    await until(() => (p.state.bufferedTo ?? 0) > 95);
+    p.playback.command({ type: 'seek', to: 90 });
+    await moment(100);
+    assert.equal(server.streams.length, 3, 'what’s here already isn’t loaded again');
+    p.playback.command({ type: 'seek', to: 10 });
+    await until(() => server.streams.length === 4 && !p.state.buffering);
+    assert.equal(server.streams[3], 'file 10');
+    assert.equal(p.state.quality?.now, undefined);
+    assert.equal(p.notes.length, 1);
+  });
+
+  test('picked while the video still opens: it opens with that', async (t) => {
+    const server = await jellyfin(t);
+    server.wait = 200;
+    const p = player(t, server);
+    const playing = p.play('m', { startTicks: 40 * TICKS }).catch((e) => assert.ok(e instanceof Superseded, String(e)));
+    await until(() => server.streams.length);
+    pick(p, 1_500_000);
+    await playing;
+    await until(() => !p.state.loading && server.reports.length);
+    assert.deepEqual(server.streams, ['file 40', '1.5 Mbps 40']);
+    assert.deepEqual(server.reports.map((r) => `${r.what} ${r.PlayMethod}`), ['Playing Transcode']);
+    assert.equal(p.count('started'), 1);
+  });
+
+  test('picked while the connection is down: it goes on with that once it’s back', async (t) => {
+    const server = await jellyfin(t);
+    server.cut = { at: 30, down: true };
+    const p = player(t, server, 50);
+    await p.play('m');
+    await until(() => p.state.status === RECONNECTING);
+    const { refused } = server;
+    pick(p, 1_500_000);
+    await until(() => server.refused > refused);
+    server.down = false;
+    await until(() => p.count('ended'));
+    assert.deepEqual(server.streams, ['file 0', '1.5 Mbps 30']);
+    assert.equal(p.count('error'), 0);
+    assert.deepEqual(server.at('Stopped'), [100]);
+  });
+
+  test('subtitles that are pictures are drawn into it, and the others come beside it', async (t) => {
+    const server = await jellyfin(t);
+    const p = player(t, server, 1, { quality: 4_000_000 });
+    await p.play('e1', { subtitleIndex: 5 });
+    assert.deepEqual(server.asks, ['4 Mbps, sound 2, subtitle 5']);
+    p.playback.command({ type: 'stats' });
+    await until(() => p.state.stats?.includes('Playback: Converted by the server to 720p, at most 4 Mbps, subtitles burned in'));
+    assert.deepEqual(server.subtitles, []);
+
+    p.playback.command({ type: 'sid', id: 4 });
+    await until(async () => server.asks.length === 2 && !p.state.buffering && (await beside(p)) === 4);
+    assert.equal(server.asks[1], '4 Mbps, sound 2, subtitle 4', 'made again, without the ones in the picture');
+    p.playback.command({ type: 'sid', id: 3 });
+    await until(async () => (await beside(p)) === 3);
+    p.playback.command({ type: 'sid', id: 'no' });
+    await until(async () => (await beside(p)) === undefined);
+    p.playback.command({ type: 'sid', id: 4 });
+    await until(async () => (await beside(p)) === 4);
+    assert.equal(server.asks.length, 2, 'text doesn’t need another video');
+    assert.deepEqual(server.subtitles, ['4 Stream.ass', '3 Stream.srt'], 'each comes once');
+
+    p.playback.command({ type: 'aid', id: 1 });
+    await until(async () => server.asks.length === 3 && !p.state.buffering && (await beside(p)) === 4);
+    assert.equal(server.asks[2], '4 Mbps, sound 1, subtitle 4');
+    assert.deepEqual(p.state.tracks.filter((x) => x.selected).map((x) => x.id), [1, 4]);
+    await until(() => server.reports.length === 6);
+    assert.deepEqual(server.reports.slice(1).map((r) => `${r.EventName} ${r.AudioStreamIndex} ${r.SubtitleStreamIndex}`), [
+      'SubtitleTrackChange 2 4', 'SubtitleTrackChange 2 3', 'SubtitleTrackChange 2 -1', 'SubtitleTrackChange 2 4', 'AudioTrackChange 1 4',
+    ]);
+    assert.equal(p.remembered.length, 5, 'and counts for the rest of the show');
+    assert.deepEqual(server.freed, ['made1', 'made2']);
   });
 });
