@@ -118,7 +118,7 @@ npm run mac:signing   # once: a signing certificate in your login keychain
 npm run mac           # → /Applications/Marquee.app, then opens it
 ```
 
-With the certificate, macOS treats each new build as the same app, so it asks for your password to read Marquee's saved sign-in only once (choose Always Allow) instead of after every update. On macOS 26 and later the player's controls sit on the system's Liquid Glass.
+With the certificate, macOS treats each new build as the same app. After an update it still asks for your password once, before Marquee may read its saved sign-in: choose Always Allow. On macOS 26 and later the player's controls sit on the system's Liquid Glass.
 
 Build an installer and a portable exe:
 

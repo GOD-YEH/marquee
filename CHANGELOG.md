@@ -16,6 +16,7 @@ Releases are on [GitHub Releases](https://github.com/GOD-YEH/marquee/releases): 
 - **The header no longer moves when a scroll bar appears.** With a mouse connected, a Mac kept a strip of every page that scrolls for its own bar, and everything beside it moved over.
 - **A page's movement is never cut short any more** by a message at the bottom that goes away at the same moment.
 - **Mac: pages go into full screen smoothly too,** not only videos. The window's edge moves evenly, the page is already there when it arrives, and no dark strip runs along the right and lower edges any more.
+- **Mac: Marquee quits even while macOS is asking about the keychain.** It used to stay on without a window, and couldn't be opened again. (macOS asks once after each update, before Marquee may read its saved sign-in. The signing certificate doesn't stop that, as these notes said for 0.3.0.)
 
 ## [0.7.2] - 2026-12-24
 

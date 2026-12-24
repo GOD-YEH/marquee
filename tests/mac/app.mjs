@@ -1,6 +1,6 @@
 // What the Mac checks (check.mjs) stand on, beside what every check does (../support/run.mjs): the app's own process,
 // and the screen, keys and mouse through macOS itself, so what's tested is what a person would get.
-import { execFileSync, spawn } from 'node:child_process';
+import { execFileSync, spawn, spawnSync } from 'node:child_process';
 import fs from 'node:fs';
 import path from 'node:path';
 import koffi from 'koffi';
@@ -11,11 +11,15 @@ export * from '../support/run.mjs';
 const INSPECT_PORT = 9229;
 /** Runs something in the app's main process, where `electron` is Electron. */
 let ask;
+let ws;
 export const main = (expression) => ask(expression);
-export async function startMac(more = {}) {
-  const page = await startApp({ ...more, args: [`--inspect=${INSPECT_PORT}`, '--use-mock-keychain'] });
+/** Lets go of it: Node doesn't end while a debugger holds on. */
+export const letGo = () => ws.close();
+/** Starts it with a keychain of its own making, or with macOS's (`keychain`). */
+export async function startMac({ keychain, ...more } = {}) {
+  const page = await startApp({ ...more, args: [`--inspect=${INSPECT_PORT}`, ...(keychain ? [] : ['--use-mock-keychain'])] });
   const [{ webSocketDebuggerUrl }] = await (await fetch(`http://127.0.0.1:${INSPECT_PORT}/json/list`)).json();
-  const ws = new WebSocket(webSocketDebuggerUrl);
+  ws = new WebSocket(webSocketDebuggerUrl);
   await new Promise((yes, no) => (ws.addEventListener('open', yes), ws.addEventListener('error', no)));
   let id = 0;
   const waiting = new Map();
@@ -124,16 +128,23 @@ export async function screen(name) {
   }
   return file;
 }
-/** Films the whole screen for `seconds` while `what` happens. */
-export async function film(name, seconds, what) {
+/**
+ * Films the whole screen for `seconds` while `what` happens. On GitHub's machines macOS's recorder now and then fails, and
+ * goes on failing: then it's started anew and `what` happens again, so that ends where it began.
+ */
+export async function film(name, seconds, what, tries = 4) {
   const file = next(name, 'mov');
   const p = spawn('screencapture', ['-x', '-v', `-V${seconds}`, file], { stdio: ['ignore', 'inherit', 'inherit'] });
   running.push(p);
   const done = new Promise((r) => p.on('exit', r));
   // It takes a moment to begin.
   await sleep(1500);
-  await what();
+  if (p.exitCode === null) await what();
   await done;
-  if (!(await until(() => fs.statSync(file).size > 0, 3000))) console.log(`     (no film of ${name})`);
-  return file;
+  if (await until(() => fs.statSync(file).size > 0, 3000)) return file;
+  if (tries === 1) throw new Error(`macOS made no film of ${name}`);
+  console.log(`     (no film of ${name}, so once more)`);
+  spawnSync('killall', ['replayd']);
+  await sleep(4000);
+  return film(name, seconds, what, tries - 1);
 }

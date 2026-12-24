@@ -139,7 +139,7 @@ export function fills(film, a, b) {
     const short = Math.round(Math.max(a.x + a.width + (b.x + b.width - a.x - a.width) * k - right, a.y + a.height + (b.y + b.height - a.y - a.height) * k - bottom));
     // Of its left edge a single point more or less is three of the right one.
     if (short > 6) faults.push(`${t.toFixed(3)} s: ${short} short of its window (${left} to ${right}, down to ${bottom})`);
-    if (!way && last > 0.98 && k < 0.98) way = 1;
+    if (!way && last >= 0.98 && k < 0.98) way = 1;
     if (Math.abs(k - last) > 0.004) steps[way]++;
     last = k;
   });

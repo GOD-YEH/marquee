@@ -6,9 +6,10 @@
 //   CI=1 node tests/mac/check.mjs 'full screen'   some of it
 //
 // Films, pictures and the app's log end up in check-mac/.
+import { execFileSync } from 'node:child_process';
 import fs from 'node:fs';
 import path from 'node:path';
-import { appGone, begin, errors, film, finish, key, main, mock, mouse, ok, page, PROFILE, ROOT, say, screen, SERVER, sleep, startLine, startMac, startServer, stopAll, until, wideScreen, windowButton } from './app.mjs';
+import { appGone, begin, errors, film, finish, key, letGo, main, mock, mouse, ok, page, PROFILE, ROOT, say, screen, SERVER, sleep, startLine, startMac, startServer, stopAll, until, wideScreen, windowButton } from './app.mjs';
 import { fills, movement, pattern, inWords } from './picture.mjs';
 
 if (!process.env.CI) {
@@ -227,8 +228,10 @@ const checks = {
         window.sizes = [];
         window.onresize = () => window.sizes.push(innerWidth);
       })()`);
-      const filled = fills(await film(name, 6, thereAndBack), WINDOW, FULL);
+      const filmed = await film(name, 6, thereAndBack).catch((e) => e);
       const between = await app.eval(`(document.getElementById('cover').remove(), document.getElementById('root').style.display = '', window.onresize = null, window.sizes.filter((w) => w > ${WINDOW.width} && w < ${FULL.width}).length)`);
+      if (filmed instanceof Error) throw filmed;
+      const filled = fills(filmed, WINDOW, FULL);
       ok('the page fills its window on the whole way', !filled.faults.length && Math.min(...filled.steps) >= STEPS, `${between} sizes in between, ${inWords(filled)}`);
       ok('and is as large as its window again', await app.eval(`innerWidth === ${WINDOW.width} && innerHeight === ${WINDOW.height}`));
     }
@@ -286,6 +289,28 @@ const checks = {
     if (controls !== app) ok('nothing of this video is left on the controls’ window', await controls.eval(`!document.querySelector('.ov')`));
     say(`     ${path.basename(way)}`);
   },
+
+  /** The last one: it ends the app. */
+  async quitting() {
+    const quits = async () => {
+      await main('(setTimeout(() => electron.app.quit(), 1000), true)');
+      letGo();
+      await sleep(1000);
+      const t = Date.now();
+      await until(appGone, 12_000);
+      return appGone() ? `${((appGone() - t) / 1000).toFixed(1)} s` : '';
+    };
+    const usual = await quits();
+    ok('it ends when it’s asked to', usual, usual);
+    // One of this check's own in place of this Mac's, and locked: macOS asks for its password, and nobody answers.
+    const keychain = path.join(PROFILE, 'check.keychain-db');
+    for (const what of ['create-keychain -p check', 'default-keychain -s', 'list-keychains -s', 'lock-keychain']) execFileSync('security', [...what.split(' '), keychain]);
+    app = await startMac({ keychain: true });
+    ok('it says that it waits for the keychain', await app.until(`document.body.innerText.includes('Waiting for macOS')`, 10_000));
+    await screen('keychain');
+    const asked = await quits();
+    ok('and ends all the same', asked, asked);
+  },
 };
 
 // ---------------------------------------------------------------- running them
@@ -311,7 +336,7 @@ try {
       await screen(`${name}-failed`);
       await app?.eval('window.marquee.player.stop()').catch(() => undefined);
     }
-    ok('the app still runs', !appGone());
+    if (name !== 'quitting') ok('the app still runs', !appGone());
     errors.length = 0;
     say(`     ${((Date.now() - t) / 1000).toFixed(1)} s`);
     if (appGone()) break;
