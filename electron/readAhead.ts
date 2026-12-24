@@ -7,7 +7,12 @@
 // because a server drops a connection that nobody reads from, and the next is made once a quarter of
 // it has been played. A jump to something that's here needs none. A request that's lost is made
 // again, and the player only notices when nothing is left to play.
+//
+// The fonts attached to a film lie before the video, tens of megabytes of them in some, and a player reads all that
+// before it shows a picture, though it has no use for them: the page gets them for itself (web/subtitles.ts). So their
+// part of the file is never fetched, and the player is told that it's empty.
 import os from 'node:os';
+import { attachedIn, emptied, type Part } from '../src/film';
 import { stampOf } from './fileFetch';
 import type { Kept } from './types';
 
@@ -39,6 +44,8 @@ const PLACE_MS = 30_000;
 const INDEX = 4 * MB;
 /** What the player gets at a time. */
 const PIECE = 256 * 1024;
+/** Fonts that take less than this come along: another request would take as long. */
+const FEW = 512 * 1024;
 /** A server may have to wake a disk before it answers. After that a silence means that the connection is gone. */
 const ANSWER_MS = 30_000;
 const SILENT_MS = 8_000;
@@ -156,6 +163,10 @@ class Film {
   private tries = 0;
   private again?: NodeJS.Timeout;
   private closed = false;
+  /** The fonts' part of it, and what the player gets as that part's head. */
+  private left?: Part & { head: Uint8Array };
+  /** They may be still to come, from this place on. It isn't given out before that's known. */
+  private unsure?: number = 0;
 
   /** How much of it may be here: after the place the player is at, and before it. */
   private most = 0;
@@ -174,7 +185,7 @@ class Film {
 
   get ahead() {
     const here = this.readers[0]?.at ?? 0;
-    return this.until(here) - here;
+    return this.length(here, this.until(here));
   }
 
   async serve(range: string | null): Promise<Response> {
@@ -274,15 +285,26 @@ class Film {
     // The first stays in any case: the player lets go of its request now and then, and goes on from there later.
     this.readers = this.readers.filter((r, i) => !i || (r.at < r.to && (!r.over || r.last > since)));
     const places: number[] = [];
-    for (const { at, last } of this.readers) if (!places.length || (last > since && places.every((p) => at < p - this.behind || at > p + this.most))) places.push(at);
+    for (const { at, last } of this.readers)
+      if (!places.length || (last > since && places.every((p) => this.length(at, p) > this.behind || this.length(p, at) > this.most))) places.push(at);
     return places;
   }
 
   /** A copy, because the block may be used for another part of the file while this is on its way. */
   private piece({ at, to }: Reader): Uint8Array | undefined {
+    const { left } = this;
+    if (left && at >= left.from && at < left.to) {
+      const empty = new Uint8Array(Math.min(PIECE, to - at, left.to - at));
+      empty.set(left.head.subarray(at - left.from).subarray(0, empty.length));
+      return empty;
+    }
     const start = at % BLOCK;
     const b = this.blocks.get((at - start) / BLOCK);
-    return b && start >= b.from && start < b.to ? b.data.slice(start, Math.min(b.to, start + PIECE, start + to - at)) : undefined;
+    if (!b || start < b.from || start >= b.to) return undefined;
+    // Not into the fonts, nor into what may be them.
+    const stop = left && at < left.from ? left.from : at < BLOCK && !b.from ? (this.unsure ?? Infinity) : Infinity;
+    const end = Math.min(b.to, start + PIECE, start + Math.min(to, stop) - at);
+    return end > start ? b.data.slice(start, end) : undefined;
   }
 
   // ---------- From the server ----------
@@ -297,7 +319,7 @@ class Film {
     const next = this.until(from);
     const there = !!c && c.at <= next && next - c.at < NEAR;
     if (!waiting && c && !there && c.got < TURN) return;
-    if (next >= this.size || (!waiting && next - from >= (this.most / places.length) * (there ? 1 : LOW))) return this.halt();
+    if (next >= this.size || (!waiting && this.length(from, next) >= (this.most / places.length) * (there ? 1 : LOW))) return this.halt();
     if (!there) void this.request(next);
   }
 
@@ -331,6 +353,7 @@ class Film {
         this.put(c.at, value);
         c.at += value.length;
         c.got += value.length;
+        if (this.unsure != null) this.look();
         for (const r of this.readers) if (this.until(r.at) > r.at) r.wake?.();
         if (Math.floor(c.at / BLOCK) !== before) this.fill();
       }
@@ -338,6 +361,20 @@ class Film {
       // over() tries again.
     }
     this.over(c);
+  }
+
+  /** Looks for the fonts in what has come. They're left out, and what follows them is asked for at once. */
+  private look() {
+    const b = this.blocks.get(0);
+    if (!b || b.from) return;
+    const found = attachedIn(b.data.subarray(0, b.to));
+    this.unsure = typeof found === 'number' && b.to < Math.min(BLOCK, this.size) ? found : undefined;
+    const here = this.until(0);
+    if (typeof found !== 'object' || found.to > this.size || found.to - here < FEW) return;
+    this.left = { ...found, head: emptied(found.to - found.from) };
+    if (this.coming?.at !== here) return;
+    this.halt();
+    this.fill();
   }
 
   /** A request has ended. If that was too early it's made again: at once if it had brought something, otherwise after a while. */
@@ -364,9 +401,17 @@ class Film {
 
   // ---------- In memory ----------
 
+  /** How much of the file is between two places, not counting what's left out. */
+  private length(from: number, to: number): number {
+    const { left } = this;
+    return to - from - (left ? Math.max(0, Math.min(to, left.to) - Math.max(from, left.from)) : 0);
+  }
+
   /** How far the file is here without a gap, from a place on. */
   private until(from: number): number {
+    const { left } = this;
     for (let at = from; ; ) {
+      if (left && at >= left.from && at < left.to) at = left.to;
       const start = at % BLOCK;
       const b = this.blocks.get((at - start) / BLOCK);
       if (!b || start < b.from || start >= b.to) return at;
@@ -397,10 +442,11 @@ class Film {
    */
   private makeRoom(): Block['data'] | undefined {
     let free: Block['data'] | undefined;
-    const places = this.places().map((at) => Math.floor(at / BLOCK));
-    const share = this.most / places.length / BLOCK;
-    const away = (n: number) => Math.min(...places.map((p) => (n < p ? ((p - n) * this.most) / this.behind : n - p)));
-    const stays = (n: number) => n === 0 || (n + 1) * BLOCK > this.size - INDEX || places.some((p) => n >= p && n <= p + share);
+    const places = this.places();
+    const share = this.most / places.length;
+    const [before, after] = [(n: number, p: number) => this.length((n + 1) * BLOCK, p), (n: number, p: number) => this.length(p, n * BLOCK)];
+    const away = (n: number) => Math.min(...places.map((p) => ((n + 1) * BLOCK <= p ? (before(n, p) * this.most) / this.behind : after(n, p))));
+    const stays = (n: number) => n === 0 || (n + 1) * BLOCK > this.size - INDEX || places.some((p) => (n + 1) * BLOCK > p && after(n, p) <= share);
     while (this.blocks.size * BLOCK >= this.most + this.behind) {
       let [far, which] = [-1, -1];
       for (const n of this.blocks.keys()) if (!stays(n) && away(n) > far) [far, which] = [away(n), n];

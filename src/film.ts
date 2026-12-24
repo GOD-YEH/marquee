@@ -68,6 +68,7 @@ const INFO = 0x1549a966;
 const TRACKS = 0x1654ae6b;
 const CUES = 0x1c53bb6b;
 const TAGS = 0x1254c367;
+const ATTACHED = 0x1941a469;
 export const CLUSTER = 0x1f43b675;
 export const BLOCK = 0xa3;
 export const GROUP = 0xa0;
@@ -162,6 +163,29 @@ export async function matroska(file: Pieces): Promise<Matroska | undefined> {
     return parts.get(TAGS);
   };
   return tracks && cues && { base, tick: (info ? value(info, whole(info), 0x2ad7b1, 1e6) : 1e6) / 1e9, tracks, cues, tags };
+}
+
+/** The most that the head of an element takes. */
+const HEAD = 12;
+
+/**
+ * What's attached to a film (fonts for its subtitles, mostly) and comes before the video: where that is, its head included.
+ * `start` is as much of the file's beginning as there is. When that's too little to say, the place from which on it is.
+ */
+export function attachedIn(start: Uint8Array): Part | number | undefined {
+  for (let at = 0; ; ) {
+    const e = element(start, at);
+    if (!e) return start.length < at + HEAD ? at : undefined;
+    if (e.id === ATTACHED) return { from: at, to: e.to };
+    if (at === 0 ? e.id !== EBML : e.id === CLUSTER) return undefined;
+    at = e.id === SEGMENT ? e.from : e.to;
+  }
+}
+
+/** The head of an element that says it's empty, for one that takes so much in all. */
+export function emptied(length: number): Uint8Array {
+  const n = length - 9;
+  return Uint8Array.of(0xec, 1, ...[6, 5, 4, 3, 2, 1, 0].map((i) => Math.floor(n / 256 ** i) % 256));
 }
 
 const named = (b: Uint8Array, e?: Part) => (e ? text(b, e.from, e.to - e.from).replace(/\0+$/, '') : '');

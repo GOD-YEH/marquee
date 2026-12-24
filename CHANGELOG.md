@@ -14,6 +14,7 @@ Releases are on [GitHub Releases](https://github.com/GOD-YEH/marquee/releases): 
 - **Windows and Android: a slow subtitle file doesn’t hold up the picture.** The video starts without it, and the lines come as soon as they’re there.
 - **Mac and Android: a video plays on for minutes when the connection is gone.** Marquee now has up to five minutes of it ready, where it was some ten seconds on the Mac and less than one minute on Android. The timeline shows how far. A jump within that is there at once, and a connection that comes back is picked up without a break. A very large file takes more memory, so there’s less of it: at 40 Mbps 100 seconds on a Mac (half as much with 8 GB of memory), and up to 50 on a phone.
 - **Mac and web: subtitles inside a video are there with its picture.** Marquee now reads them out of the file itself, a few minutes ahead. Until now it waited for the server to read the whole film first, which took a large one minutes. Changing to another subtitle, and back, is as quick.
+- **Mac: a film with fonts attached starts as soon as any other.** Films with styled subtitles often bring their fonts along, tens of megabytes of them, and the player read all that before the first picture: with 23 MB of them over 50 Mbps that took 4 seconds. Now it leaps over them, and they load beside the film, when its subtitles need them.
 - **A new front page on GitHub:** short, with pictures of the apps. Building, hosting the web version, the shortcuts and how the players work have pages of their own in `docs/`.
 
 ### Fixed

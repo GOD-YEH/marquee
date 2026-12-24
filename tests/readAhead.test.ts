@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict';
 import { afterEach, test } from 'node:test';
 import { ReadAhead } from '../electron/readAhead';
+import { el, flat, HEAD, num } from './support/films';
 
 const MB = 1024 * 1024;
 const at = (i: number) => (i * 7 + (i >> 10) * 13 + (i >> 20) * 101) & 255;
@@ -19,6 +20,10 @@ class Server {
   stamp = 'Mon, 01 Jan 2024 00:00:00 GMT';
   /** Each request ends after so much, as when a connection is lost. */
   breaksAfter = Infinity;
+  /** What the file begins with, instead of what `at` makes. */
+  start = new Uint8Array();
+  /** So much comes at a time. */
+  piece = 100_000;
   private let?: () => void;
   constructor(public size: number) {}
 
@@ -36,13 +41,13 @@ class Server {
       {
         pull: async (to) => {
           while (this.held && !signal.aborted) await new Promise<void>((r) => ((this.let = r), signal.addEventListener('abort', () => r())));
-          if (!((next / 100_000) % 8)) await new Promise((r) => setImmediate(r)); // timers have their turn too
+          if (!((next / this.piece) % 8)) await new Promise((r) => setImmediate(r)); // timers have their turn too
           if (signal.aborted) return to.error(new Error('stopped'));
           if (this.gone || next - from >= this.breaksAfter) return done(), to.error(new Error('cut'));
-          const n = Math.min(100_000, this.size - next, this.breaksAfter - (next - from));
+          const n = Math.min(this.piece, this.size - next, this.breaksAfter - (next - from));
           if (!n) return done(), to.close();
           const bytes = new Uint8Array(n);
-          for (let i = 0; i < n; i++) bytes[i] = at(next + i);
+          for (let i = 0; i < n; i++) bytes[i] = this.start[next + i] ?? at(next + i);
           to.enqueue(bytes);
           next += n;
           this.sent += n;
@@ -382,4 +387,109 @@ test('a request past the end is told so', async () => {
   const res = await a.serve(URL_, 0, `bytes=${10 * MB}-`);
   assert.equal(res.status, 416);
   assert.equal(res.headers.get('content-range'), `bytes */${10 * MB}`);
+});
+
+// ---------------------------------------------------------------- fonts attached to a film
+
+/** The start of a film with so many bytes of fonts before its video, where they are, and where the video begins. */
+function withFonts(fonts: number, more: number[] = []) {
+  const before = [...HEAD, ...segment, ...el(0x1549a966, num(0x2ad7b1, 1_000_000)), ...more];
+  const from = before.length;
+  return { start: Uint8Array.from([...before, ...[0x19, 0x41, 0xa4, 0x69], ...long(fonts)]), from, to: from + 12 + fonts };
+}
+const long = (n: number) => [1, ...[6, 5, 4, 3, 2, 1, 0].map((i) => Math.floor(n / 256 ** i) % 256)];
+/** One whose length wasn't known. */
+const segment = flat([[0x18, 0x53, 0x80, 0x67], [1, 255, 255, 255, 255, 255, 255, 255]]);
+
+/** What the player gets of a film from its beginning. */
+async function begins(a: ReadAhead, bytes: number, soon = false) {
+  const body = (await a.serve(URL_, 8_000_000, 'bytes=0-', soon)).body!.getReader();
+  const all = new Uint8Array(bytes);
+  for (let n = 0; n < bytes; ) {
+    const { value } = await body.read();
+    all.set(value!.subarray(0, bytes - n), n);
+    n += value!.length;
+  }
+  void body.cancel();
+  return all;
+}
+/** It's the file, but for its fonts: they're an empty element that takes as much. */
+function isWithout(got: Uint8Array, server: Server, { from, to }: { from: number; to: number }) {
+  const n = to - from - 9;
+  assert.deepEqual([...got.subarray(from, from + 9)], [0xec, ...long(n)]);
+  assert.ok(got.subarray(from + 9, to).every((b) => b === 0), 'nothing in it');
+  for (let i = 0; i < got.length; i++) if ((i < from || i >= to) && got[i] !== (server.start[i] ?? at(i))) assert.fail(`byte ${i} isn’t the file’s`);
+}
+
+test('fonts attached to a film are never fetched: the player gets an empty part for them', async () => {
+  const film = withFonts(23 * MB);
+  const server = new Server(90 * MB);
+  server.start = film.start;
+  isWithout(await begins(make(server), film.to + 3 * MB), server, film);
+  assert.deepEqual(server.asked, [0, film.to]);
+  await until(() => server.open === 0);
+  assert.ok(server.sent < 32 * MB, `${server.sent / MB} MB sent`);
+});
+
+test('they’re noticed wherever their head is cut in two', async () => {
+  const film = withFonts(2 * MB);
+  for (let by = 1; by <= 12; by++) {
+    const server = new Server(8 * MB);
+    server.start = film.start;
+    server.piece = film.from + by;
+    const a = new ReadAhead(server.ask, 24 * MB);
+    isWithout(await begins(a, film.to + 1000), server, film);
+    a.close();
+  }
+});
+
+test('a film that’s made ready has its video ready, not its fonts', async () => {
+  const film = withFonts(40 * MB);
+  const server = new Server(200 * MB);
+  server.start = film.start;
+  const a = make(server);
+  // Its start, its index and its first key frame, as the page reads them.
+  for (const from of [0, 199 * MB, film.to]) await (await a.serve(URL_, 8_000_000, `bytes=${from}-${from + 99}`, true)).arrayBuffer();
+  await until(() => server.open === 0);
+  assert.deepEqual(server.asked.filter((from) => from > 0 && from < film.to), []);
+  assert.ok(server.sent < 14 * MB, `${server.sent / MB} MB for that`);
+  server.held = true;
+  isWithout(await begins(a, film.to + 2 * MB), server, film);
+  server.goOn();
+});
+
+test('what’s left out takes no memory, and nothing is fetched twice for it', async () => {
+  const film = withFonts(60 * MB);
+  const server = new Server(300 * MB);
+  server.start = film.start;
+  const a = make(server);
+  await begins(a, film.to + 1);
+  await until(() => server.open === 0);
+  assert.ok(a.kept.bytes >= 24 * MB && a.kept.bytes < 27 * MB, `${a.kept.bytes / MB} MB ahead`);
+  const p = await plays(a, film.to);
+  for (let i = 0; i < 60; i++) await p.read(MB);
+  await until(() => server.open === 0);
+  assert.ok(server.sent < 95 * MB, `${server.sent / MB} MB for 60`);
+  // Back at the start there's nothing between it and the video.
+  const { length } = server.asked;
+  isWithout(await begins(a, film.to + 1), server, film);
+  assert.ok(server.asked.length <= length + 1, `${server.asked.slice(length)}`);
+});
+
+test('a few come along, and a film without any is as it is', async () => {
+  for (const film of [withFonts(200_000), { start: Uint8Array.from([...HEAD, ...segment, 0x1f, 0x43, 0xb6, 0x75, ...long(90 * MB)]) }, { start: Uint8Array.from([...HEAD, 0, 0, 0]) }]) {
+    const server = new Server(6 * MB);
+    server.start = film.start;
+    const got = await begins(make(server), server.size);
+    assert.ok(got.every((b, i) => b === (server.start[i] ?? at(i))));
+    assert.deepEqual(server.asked, [0]);
+    ahead!.close();
+  }
+});
+
+test('one that ends before it says so is given out to its end', { timeout: 5000 }, async () => {
+  const start = Uint8Array.from([...HEAD, ...segment, 0x19, 0x41]);
+  const server = new Server(start.length);
+  server.start = start;
+  assert.deepEqual(await begins(make(server), server.size), start);
 });
