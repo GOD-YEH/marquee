@@ -129,7 +129,8 @@ export class KeepingUp {
   /** `waiting`: it stood still for the last second. `came`: what came in it. `takes`: what a second of the video takes. */
   tick(waiting: boolean, came: number, takes: number): number | undefined {
     const now = ++this.second;
-    this.came = [...this.came, came].slice(-8);
+    // It counts from the first of it on: until then the server was only getting ready.
+    if (came || this.came.length) this.came = [...this.came, came].slice(-8);
     if (!waiting) this.settling = 0;
     if (!waiting || now <= this.settling) return undefined;
     // Nothing at all isn't slow: the connection is gone, and what comes after that is a start of its own.
@@ -162,8 +163,13 @@ export interface Look {
 
 /** After so many seconds without a look (the computer slept, say) nobody knows what happened in between. */
 const BLIND = 3;
-/** With enough loaded for so many seconds, it stands still for something else than the connection: someone paused it, say. */
-const LOADED = 10;
+/** Two looks closer together than this come from a player that was busy: the second one isn't another second. */
+const BUSY = 0.5;
+/**
+ * With enough loaded for so many seconds, it stands still for something else than the connection: someone paused it, or
+ * the computer is slow with the picture. After a wait the players go on with less than that.
+ */
+const LOADED = 3;
 
 /** What a player keeps about quality while it's there: what's chosen, and how its connection does. */
 export class QualityKeeper {
@@ -223,7 +229,7 @@ export class QualityKeeper {
    */
   second(server: string, source: any, limit: Limit | undefined, { passed, played, rate, ahead, came }: Look): Limit | undefined {
     const bits = limit?.bitrate ?? bitrateOf(source);
-    if (this.chosen !== 'auto' || !bits || passed > BLIND) return undefined;
+    if (this.chosen !== 'auto' || !bits || passed > BLIND || passed < BUSY) return undefined;
     const waiting = played < (passed * rate) / 2 && ahead < LOADED * rate;
     const speed = this.keeping.tick(waiting, came, bits * rate);
     const to = speed && lower(limitsFor(source), bits, speed);

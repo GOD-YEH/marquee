@@ -118,6 +118,12 @@ test('waiting after a jump doesn’t count', () => {
   assert.deepEqual(run(`..j${'w'.repeat(20)}`, 5_000_000), [13, 5_000_000]);
 });
 
+test('a server that takes a while to begin isn’t a slow connection', () => {
+  assert.equal(run('j-----....w', 9_000_000), undefined);
+  // And one that is slow is only as slow as it is.
+  assert.deepEqual(run('j-----....w', 6_000_000), [10, 6_000_000]);
+});
+
 test('a connection that’s gone isn’t a slow one', () => {
   assert.equal(run('....----------', 90_000_000), undefined);
   assert.equal(run('....-----ww......', 90_000_000), undefined);
@@ -179,7 +185,15 @@ test('with plenty loaded it isn’t the connection that a video stands still for
   assert.equal(slow(20e6, undefined, { ahead: 45 }), undefined);
   assert.equal(k.limitFor('home', FILM), undefined);
   // At twice the speed that lasts half as long.
-  assert.equal(slow(6e6, undefined, { played: 0.4, rate: 2, ahead: 15 })?.bitrate, 4_000_000);
+  assert.equal(slow(6e6, undefined, { played: 0.4, rate: 2, ahead: 5 })?.bitrate, 4_000_000);
+});
+
+test('a computer that’s slow with the picture isn’t a slow connection', (t) => {
+  const { slow } = keeper(t);
+  // It draws the first pictures of another stream one at a time, with a few seconds loaded.
+  assert.equal(slow(5e6, LIMITS[3], { played: 0.1, ahead: 3.6 }), undefined);
+  // It didn't answer for a while, and then twice at once.
+  assert.equal(slow(6e6, undefined, { passed: 0.01, played: 0 }), undefined);
 });
 
 test('what happened while the computer slept says nothing', (t) => {
@@ -224,7 +238,7 @@ test('Android goes by the same numbers and words', () => {
   const limits = [...kotlin.matchAll(/^    Limit\(([\d_]+), (\d+), (\d+)\)/gm)].map(([, bitrate, width, height]) => ({ bitrate: number(bitrate!), width: Number(width), height: Number(height) }));
   assert.deepEqual(limits, LIMITS);
   const [there, ours] = [(name: string) => kotlin.match(new RegExp(`const val ${name} = ([\\d._ *]+)`))![1]!.trim(), (name: string) => here.match(new RegExp(`const ${name} = ([^;]+);`))![1]!];
-  for (const name of ['SHARE', 'SURE', 'SETTLING', 'BLIND', 'LOADED', 'PACE_MS']) assert.equal(there(name), ours(name), name);
+  for (const name of ['SHARE', 'SURE', 'SETTLING', 'BLIND', 'BUSY', 'LOADED', 'PACE_MS']) assert.equal(there(name), ours(name), name);
   assert.equal(`{ most: ${there('DRY_MOST')}, within: ${there('DRY_WITHIN')} }`, ours('DRY'));
   assert.ok(kotlin.includes(`"${NOT_CONVERTED}"`));
   assert.ok(kotlin.includes(comingDown(LIMITS[3]!).replace('720p', '${to.name}')), 'the note when Auto comes down');

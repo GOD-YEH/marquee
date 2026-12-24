@@ -142,6 +142,12 @@ class QualityTest {
         assertEquals(13 to 5e6, run("..j${"w".repeat(20)}", 5e6))
     }
 
+    @Test fun aServerThatTakesAWhileToBeginIsntASlowConnection() {
+        assertNull(run("j-----....w", 9e6))
+        // And one that is slow is only as slow as it is.
+        assertEquals(10 to 6e6, run("j-----....w", 6e6))
+    }
+
     @Test fun aConnectionThatsGoneIsntASlowOne() {
         assertNull(run("....----------", 90e6))
         assertNull(run("....-----ww......", 90e6))
@@ -192,7 +198,14 @@ class QualityTest {
         assertNull(slow(20e6, ahead = 45.0))
         assertNull(keeper.limitFor("wifi", film))
         // At twice the speed that lasts half as long.
-        assertEquals(4_000_000L, slow(6e6, rate = 2f, ahead = 15.0)?.bitrate)
+        assertEquals(4_000_000L, slow(6e6, rate = 2f, ahead = 5.0)?.bitrate)
+    }
+
+    @Test fun aPhoneThatsSlowWithThePictureIsntASlowConnection() {
+        // It draws the first pictures of another stream one at a time, with a few seconds loaded.
+        assertNull(slow(5e6, LIMITS[3], played = 0.1, ahead = 3.6))
+        // It didn't answer for a while, and then twice at once.
+        assertNull(slow(6e6, passed = 0.01, played = 0.0))
     }
 
     @Test fun whatHappenedWhileNobodyLookedSaysNothing() {

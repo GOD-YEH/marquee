@@ -59,7 +59,7 @@ fs.mkdirSync(ROOT, { recursive: true });
 const ffmpeg = ['ffmpeg', '/opt/homebrew/bin/ffmpeg'].find((x) => spawnSync(x, ['-version'], { stdio: 'ignore' }).status === 0);
 // On Windows there's the mpv that Marquee brings, which writes videos as well as it plays them.
 const mpv = [path.resolve('resources/mpv/mpv.com')].find((x) => process.platform === 'win32' && fs.existsSync(x));
-const MPV_WRITES = ['--no-config', '--msg-level=all=warn', '--ovc=libx264', '--oac=aac'];
+const MPV_WRITES = ['--no-config', '--msg-level=all=error', '--ovc=libx264', '--oac=aac'];
 const VIDEO = path.join(ROOT, 'sample.mkv');
 if (!fs.existsSync(VIDEO)) {
   const picture = `gradients=s=1280x720:r=24:d=${DURATION}:speed=0.008:c0=0x203a8f:c1=0xd9822b:c2=0x2f8f6b:c3=0x7a3fa0:n=4`;
@@ -801,7 +801,8 @@ let busyUntil = 0;
 const play = async (res, file, range) => {
   const stream = fs.createReadStream(file, { ...range, highWaterMark: slow.line ? 16_384 : 65_536 });
   if (!slow.line) return stream.pipe(res);
-  res.on('close', () => stream.destroy());
+  const closed = new Promise((r) => res.once('close', r));
+  void closed.then(() => stream.destroy());
   try {
     for await (const chunk of stream) {
       if (slow.line) {
@@ -809,7 +810,7 @@ const play = async (res, file, range) => {
         busyUntil = Math.max(busyUntil, Date.now() - 100) + (chunk.length * 8) / slow.line;
         await new Promise((r) => setTimeout(r, busyUntil - Date.now()));
       }
-      if (!res.write(chunk)) await new Promise((r) => (res.once('drain', r), res.once('close', r)));
+      if (!res.write(chunk)) await Promise.race([new Promise((r) => res.once('drain', r)), closed]);
     }
     res.end();
   } catch {

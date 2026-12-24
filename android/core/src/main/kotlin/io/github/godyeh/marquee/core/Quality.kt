@@ -154,7 +154,8 @@ class KeepingUp {
     /** [waiting]: it stood still for the last second. [bits]: what came in it. [takes]: what a second of the video takes. */
     fun tick(waiting: Boolean, bits: Double, takes: Double): Double? {
         val now = ++second
-        came.addLast(bits)
+        // It counts from the first of it on: until then the server was only getting ready.
+        if (bits > 0 || came.isNotEmpty()) came.addLast(bits)
         if (came.size > 8) came.removeFirst()
         if (!waiting) settling = 0
         if (!waiting || now <= settling) return null
@@ -193,8 +194,14 @@ data class Look(val passed: Double, val played: Double, val rate: Float, val ahe
 /** After so many seconds without a look (it was paused with the screen off, say) nobody knows what happened in between. */
 private const val BLIND = 3
 
-/** With enough loaded for so many seconds, it stands still for something else than the connection: someone paused it, say. */
-private const val LOADED = 10
+/** Two looks closer together than this come from a player that was busy: the second one isn't another second. */
+private const val BUSY = 0.5
+
+/**
+ * With enough loaded for so many seconds, it stands still for something else than the connection: someone paused it, or
+ * the phone is slow with the picture. After a wait the player goes on with less than that.
+ */
+private const val LOADED = 3
 
 /**
  * What the app keeps about quality: what's chosen, and how its connections do. A connection's key says which server it
@@ -254,7 +261,7 @@ class QualityKeeper(private val clock: () -> Long, private val standing: () -> Q
      */
     fun second(connection: String, source: MediaSource, limit: Limit?, look: Look): Limit? {
         val takes = limit?.bitrate?.toDouble() ?: bitrateOf(source) ?: return null
-        if (chosen != Quality.Auto || look.passed > BLIND) return null
+        if (chosen != Quality.Auto || look.passed > BLIND || look.passed < BUSY) return null
         val waiting = look.played < look.passed * look.rate / 2 && look.ahead < LOADED * look.rate
         val speed = keeping.tick(waiting, look.bits, takes * look.rate) ?: return null
         val to = lower(limitsFor(source), takes, speed) ?: return null

@@ -1832,7 +1832,6 @@ function bufferedEnd(v: HTMLVideoElement) {
   return undefined;
 }
 
-/** Why the <video> failed, in words. `where`: "browser" or "player". */
 /** The sound tracks inside the file, in its order. */
 const soundsIn = (source: any): any[] => (source?.MediaStreams || []).filter((x: any) => x.Type === 'Audio' && !x.IsExternal);
 /** The chosen one, when it's inside the file. */
@@ -1842,6 +1841,7 @@ const hears = (x: any) => !x?.Codec || browserProfile().DirectPlayProfiles.some(
 /** The file opened, but its picture isn't one this player can show: it would play as sound over black. */
 const lacksPicture = (c: Current, v: HTMLVideoElement) => !v.videoWidth && (c.source?.MediaStreams || []).some((x: any) => x.Type === 'Video');
 
+/** Why the <video> failed, in words. `where`: "browser" or "player". */
 function mediaError(v: HTMLVideoElement, where: string) {
   const code = v.error?.code;
   if (code === MediaError.MEDIA_ERR_NETWORK) return unreachable('The connection to the server was lost.');
