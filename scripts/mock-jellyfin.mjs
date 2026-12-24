@@ -57,14 +57,16 @@ const BIG = Number(process.env.MOCK_BIG || 0);
 // ---------------------------------------------------------------- media
 fs.mkdirSync(ROOT, { recursive: true });
 const ffmpeg = ['ffmpeg', '/opt/homebrew/bin/ffmpeg'].find((x) => spawnSync(x, ['-version'], { stdio: 'ignore' }).status === 0);
+// On Windows there's the mpv that Marquee brings, which writes videos as well as it plays them.
+const mpv = [path.resolve('resources/mpv/mpv.com')].find((x) => process.platform === 'win32' && fs.existsSync(x));
+const MPV_WRITES = ['--no-config', '--msg-level=all=warn', '--ovc=libx264', '--oac=aac'];
 const VIDEO = path.join(ROOT, 'sample.mkv');
 if (!fs.existsSync(VIDEO)) {
-  const mpv = path.resolve('resources/mpv/mpv.com');
   const picture = `gradients=s=1280x720:r=24:d=${DURATION}:speed=0.008:c0=0x203a8f:c1=0xd9822b:c2=0x2f8f6b:c3=0x7a3fa0:n=4`;
   const sound = `sine=f=220:d=${DURATION}`;
-  if (fs.existsSync(mpv)) {
+  if (mpv) {
     console.log('Generating sample video with mpv…');
-    execFileSync(mpv, ['--no-config', '--msg-level=all=warn', `av://lavfi:${picture}`, `--audio-file=av://lavfi:${sound}`, `--o=${VIDEO}`, '--ovc=libx264', '--ovcopts=preset=veryfast,crf=28', '--oac=aac']);
+    execFileSync(mpv, [...MPV_WRITES, `av://lavfi:${picture}`, `--audio-file=av://lavfi:${sound}`, `--o=${VIDEO}`, '--ovcopts=preset=veryfast,crf=28']);
   } else if (ffmpeg) {
     console.log('Generating sample video with ffmpeg…');
     execFileSync(ffmpeg, ['-y', '-loglevel', 'error', '-f', 'lavfi', '-i', picture, '-f', 'lavfi', '-i', sound, '-c:v', 'libx264', '-preset', 'veryfast', '-crf', '28', '-pix_fmt', 'yuv420p', '-c:a', 'aac', VIDEO], { stdio: 'inherit' });
@@ -75,7 +77,7 @@ if (!fs.existsSync(VIDEO)) {
 }
 
 // What the server sends when it converts: a playlist of fragmented MP4 pieces, H.264 and HEVC, as
-// Jellyfin makes them. Needs ffmpeg; without it, everything plays as it is.
+// Jellyfin makes them. Needs ffmpeg; without it, only what's to be smaller is converted (with mpv).
 const HLS = {};
 const HLS_OUT = ['-c:a', 'aac', '-ac', '2', '-f', 'hls', '-hls_segment_type', 'fmp4', '-hls_time', '3', '-hls_playlist_type', 'vod', '-master_pl_name', 'master.m3u8'];
 for (const [name, video] of Object.entries({
@@ -137,7 +139,16 @@ const makeSmaller = (file, track, { bitrate, height }) => {
       if (fs.existsSync(path.join(dir, 'master.m3u8'))) return made(dir);
       fs.mkdirSync(dir, { recursive: true });
       const most = Math.round(Math.max(bitrate - 128_000, bitrate / 2) / 1000);
-      const picture = ['-vf', `scale=-2:min(${height}\\,ih)`, '-c:v', 'libx264', '-preset', 'superfast', '-pix_fmt', 'yuv420p', '-crf', '23', '-maxrate', `${most}k`, '-bufsize', `${most}k`];
+      const size = `scale=-2:min(${height}\\,ih)`;
+      if (!ffmpeg) {
+        // Its list of what there is comes last, by hand: once that's there, everything is.
+        const list = `#EXTM3U\n#EXT-X-VERSION:7\n#EXT-X-STREAM-INF:BANDWIDTH=${bitrate}\nmain.m3u8\n`;
+        const picture = [`--vf=lavfi=[${size},format=yuv420p]`, `--ovcopts=preset=superfast,crf=23,maxrate=${most}k,bufsize=${most}k,g=72`];
+        const pieces = ['--of=hls', '--ofopts=hls_time=3,hls_playlist_type=vod,hls_segment_type=fmp4', '--o=main.m3u8'];
+        const how = [...MPV_WRITES, file, `--aid=${track + 1}`, '--audio-channels=stereo', ...picture, ...pieces];
+        return spawn(mpv, how, { cwd: dir, stdio: 'inherit' }).on('close', () => (fs.writeFileSync(path.join(dir, 'master.m3u8'), list), made(dir)));
+      }
+      const picture = ['-vf', size, '-c:v', 'libx264', '-preset', 'superfast', '-pix_fmt', 'yuv420p', '-crf', '23', '-maxrate', `${most}k`, '-bufsize', `${most}k`];
       spawn(ffmpeg, ['-y', '-loglevel', 'error', '-i', file, '-map', '0:v:0', '-map', `0:a:${track}`, ...picture, '-g', '72', ...HLS_OUT, 'main.m3u8'], { cwd: dir, stdio: 'inherit' }).on('close', () => made(dir));
     });
   if (!smaller.has(name)) smaller.set(name, make());
@@ -147,9 +158,14 @@ const makeSmaller = (file, track, { bitrate, height }) => {
 /** A file that takes as much as it says, for a line that's too slow for it (/mock?line=): a minute and a half of 1080p at 8 Mbit/s. */
 const BIG_FILE = path.join(ROOT, 'big.mp4');
 const makeBig = () => {
-  if (!ffmpeg || fs.existsSync(BIG_FILE)) return;
-  console.log('Generating big.mp4 with ffmpeg…');
-  const inputs = ['testsrc2=s=1920x1080:r=24:d=90,noise=alls=12:allf=t', 'sine=f=220:d=90'].flatMap((i) => ['-f', 'lavfi', '-i', i]);
+  if (fs.existsSync(BIG_FILE)) return;
+  console.log(`Generating big.mp4 with ${ffmpeg ? 'ffmpeg' : 'mpv'}…`);
+  const [picture, sound] = ['testsrc2=s=1920x1080:r=24:d=90,noise=alls=12:allf=t', 'sine=f=220:d=90'];
+  if (!ffmpeg) {
+    const how = '--ovcopts=preset=ultrafast,b=8M,minrate=8M,maxrate=8M,bufsize=8M,g=72';
+    return execFileSync(mpv, [...MPV_WRITES, `av://lavfi:${picture},format=yuv420p`, `--audio-file=av://lavfi:${sound}`, how, '--ofopts=movflags=+faststart', `--o=${BIG_FILE}`]);
+  }
+  const inputs = [picture, sound].flatMap((i) => ['-f', 'lavfi', '-i', i]);
   const rate = ['-b:v', '8M', '-minrate', '8M', '-maxrate', '8M', '-bufsize', '8M'];
   spawnSync(ffmpeg, ['-y', '-loglevel', 'error', ...inputs, '-c:v', 'libx264', '-preset', 'ultrafast', '-pix_fmt', 'yuv420p', ...rate, '-g', '72', '-c:a', 'aac', '-movflags', '+faststart', BIG_FILE], { stdio: 'inherit' });
 };
@@ -302,9 +318,22 @@ const fileOf = (id) => {
 };
 const TYPES = { '.mkv': 'video/x-matroska', '.webm': 'video/webm', '.avi': 'video/x-msvideo', '.ts': 'video/mp2t' };
 const typeOf = (file) => TYPES[path.extname(file)] ?? 'video/mp4';
-/** What ffprobe finds in a file, in Jellyfin's words. */
+/** What ffprobe finds in a file. Without it there's only what's known of the one that mpv makes. */
+const probe = (file) => {
+  if (ffmpeg) return JSON.parse(execFileSync(ffmpeg.replace(/ffmpeg$/, 'ffprobe'), ['-v', 'error', '-show_streams', '-show_format', '-of', 'json', file]));
+  if (file !== BIG_FILE) throw new Error('it isn’t here');
+  const size = fs.statSync(file).size;
+  return {
+    streams: [
+      { index: 0, codec_type: 'video', codec_name: 'h264', width: 1920, height: 1080, pix_fmt: 'yuv420p' },
+      { index: 1, codec_type: 'audio', codec_name: 'aac', channels: 1, channel_layout: 'mono' },
+    ],
+    format: { duration: 90, size, bit_rate: Math.round((size * 8) / 90) },
+  };
+};
+/** That in Jellyfin's words. */
 const describe = (id, file) => {
-  const found = JSON.parse(execFileSync(ffmpeg.replace(/ffmpeg$/, 'ffprobe'), ['-v', 'error', '-show_streams', '-show_format', '-of', 'json', file]));
+  const found = probe(file);
   const kinds = { video: 'Video', audio: 'Audio', subtitle: 'Subtitle' };
   const MediaStreams = found.streams.map((s) => ({
     Index: s.index,
@@ -942,7 +971,7 @@ const server = http.createServer(async (req, res) => {
     const asIs = fileOf(it.Id) === VIDEO || playsAsIs(ask.DeviceProfile, it.MediaSources[0], ask.AudioStreamIndex);
     const kind = it.Name === 'Low Tide' ? 'hevc' : ask.EnableDirectPlay === false || !asIs ? `h264${soundOf(it.Id, it.MediaSources[0], ask.AudioStreamIndex)}` : undefined;
     const limit = limitIn(ask, it.MediaSources[0]);
-    const may = ffmpeg && slow.converts && ask.EnableTranscoding !== false;
+    const may = (ffmpeg || mpv) && slow.converts && ask.EnableTranscoding !== false;
     const converted = !may ? undefined : limit ? makeSmaller(fileOf(it.Id), trackOf(it.Id, it.MediaSources[0], ask.AudioStreamIndex), limit) : HLS[kind] && kind;
     log(`playback item=${it.Id} audio=${ask.AudioStreamIndex} sub=${ask.SubtitleStreamIndex}${converted ? ` converted to ${converted}` : ''}`);
     const MediaSources = it.MediaSources.map((m) => ({
@@ -1023,7 +1052,7 @@ const server = http.createServer(async (req, res) => {
 
   // ---- media
   // The player frees the server's converter when a converted stream stops.
-  if (req.method === 'DELETE' && parts[0] === 'Videos' && parts[1] === 'ActiveEncodings') return send(res, 204);
+  if (req.method === 'DELETE' && parts[0] === 'Videos' && parts[1] === 'ActiveEncodings') return (log('converter freed'), send(res, 204));
   if (parts[0] === 'Videos' && parts[2] === 'stream') {
     log(`stream   item=${parts[1]} ${req.headers.range || ''}`);
     if (slow.junk.includes(parts[1])) {
