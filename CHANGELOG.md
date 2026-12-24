@@ -6,6 +6,10 @@ Releases are on [GitHub Releases](https://github.com/GOD-YEH/marquee/releases): 
 
 ## [Unreleased]
 
+## [0.8.0] - 2026-12-24
+
+Choose how much of your connection a video may use, and select several downloads at once.
+
 ### Added
 
 - **Quality, in the player and in Settings,** in all four apps: Auto, the original, or a smaller version that your server makes as you watch, from 4K at 40 Mbps down to 360p. Auto plays the original and changes to something smaller by itself when your connection can’t keep up, instead of stopping every few seconds. On Android there’s a choice for Wi-Fi and one for mobile data.
@@ -412,7 +416,8 @@ The first public release: a Jellyfin player for Windows 10 and 11 that plays vid
 - Skip Intro (Enter), Up Next (N) and the next episode playing on its own.
 - Subtitle styling: any installed font (including Chinese, Japanese and Korean), colour, outline, position and delay.
 
-[Unreleased]: https://github.com/GOD-YEH/marquee/compare/v0.7.3...HEAD
+[Unreleased]: https://github.com/GOD-YEH/marquee/compare/v0.8.0...HEAD
+[0.8.0]: https://github.com/GOD-YEH/marquee/compare/v0.7.3...v0.8.0
 [0.7.3]: https://github.com/GOD-YEH/marquee/compare/v0.7.2...v0.7.3
 [0.7.2]: https://github.com/GOD-YEH/marquee/compare/v0.7.1...v0.7.2
 [0.7.1]: https://github.com/GOD-YEH/marquee/compare/v0.7.0...v0.7.1
