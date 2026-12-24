@@ -140,7 +140,7 @@ export class Playback {
       autoplayNext: () => boolean;
       /** What to do in intros, credits and the rest (Settings > Skipping). */
       skipPrefs?: () => SkipPrefs;
-      windows: Pick<PlayerWindows, 'prepare' | 'attach' | 'focus' | 'send' | 'close'>;
+      windows: Pick<PlayerWindows, 'prepare' | 'attach' | 'act' | 'send' | 'close'>;
       emit: (e: PlayerEvent) => void;
       /** The player is about to leave the screen: the app comes to the front while Marquee's windows still are. */
       closing?: () => void;
@@ -272,18 +272,19 @@ export class Playback {
     const mpv = new Mpv(this.opts.mpvExe(), args);
     this.subPosBase = Number(this.opts.prefs()['sub-pos'] ?? PLAYER_DEFAULTS['sub-pos']);
     this.booting = mpv;
-    this.all.add(mpv);
-    void mpv.ended.then(() => this.all.delete(mpv));
     mpv.on('gone', () => void this.onGone(mpv));
     // A key pressed in its window counts from the first moment.
     mpv.on('event', (msg: any) => (this.mpv === mpv || (this.booting === mpv && msg.event === 'client-message')) && this.onEvent(msg));
     try {
       // Making the controls' window holds everything up for a moment. mpv's own window, which takes keys,
       // comes soon after its pipe: we have to be free to listen by then, so mpv is started second.
-      this.opts.windows.prepare(this.opts.fullscreen());
+      await this.opts.windows.prepare(this.opts.fullscreen());
+      if (this.booting !== mpv) throw new Superseded();
+      this.all.add(mpv);
+      void mpv.ended.then(() => this.all.delete(mpv));
       await mpv.start();
       if (this.booting !== mpv) throw new Superseded();
-      await this.opts.windows.attach(mpv.pid!, () => mpv.alive && this.booting === mpv);
+      await this.opts.windows.attach(mpv.pid!, () => mpv.alive && this.booting === mpv, (how) => this.pushState(how));
     } catch (e) {
       mpv.kill();
       if (this.booting === mpv) this.booting = undefined;
@@ -294,7 +295,7 @@ export class Playback {
 
     mpv.on('prop', (name: string, v: any) => this.mpv === mpv && this.onProp(name, v));
 
-    for (const p of ['time-pos', 'pause', 'paused-for-cache', 'seeking', 'eof-reached', 'idle-active', 'volume', 'mute', 'fullscreen', 'focused', 'osd-dimensions', ...ABOUT_THE_VIDEO, ...Object.keys(PLAYER_DEFAULTS)])
+    for (const p of ['time-pos', 'pause', 'paused-for-cache', 'seeking', 'eof-reached', 'idle-active', 'volume', 'mute', 'fullscreen', 'osd-dimensions', ...ABOUT_THE_VIDEO, ...Object.keys(PLAYER_DEFAULTS)])
       await mpv.observe(p);
 
     // Glass and picture modes need the libplacebo renderer; each turns off if mpv reports an error in it.
@@ -360,10 +361,6 @@ export class Playback {
           this.osd = { w: v.w, h: v.h, ml: v.ml || 0, mt: v.mt || 0 };
           this.applyShaders();
         }
-        break;
-      case 'focused':
-        // mpv's window was activated (title bar click, alt-tab): hand keys back to the controls.
-        if (v) setTimeout(() => this.opts.windows.focus(), 50);
         break;
     }
   }
@@ -802,6 +799,10 @@ export class Playback {
         if (this.ready) mpv!.command('seek', c.by, 'relative+exact').catch(ignore);
         else this.seekTo(this.state.position + c.by);
         return;
+      case 'grab':
+      case 'window':
+        // In full screen there's nothing to move or size. The controls have none of it there, but may be a moment behind.
+        return this.state.fullscreen ? undefined : this.opts.windows.act(c);
     }
     if (!mpv?.alive) return;
     switch (c.type) {
@@ -1041,6 +1042,8 @@ export class Playback {
       volume: on ? this.state.volume : volume.level,
       muted: on ? this.state.muted : volume.muted,
       fullscreen: on ? this.state.fullscreen : this.opts.fullscreen(),
+      window: this.state.window,
+      veil: this.state.veil,
       props: this.state.props,
       stats: this.state.stats,
       glass: this.shaders.glass,

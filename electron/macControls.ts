@@ -21,6 +21,7 @@ import { app, BrowserWindow, systemPreferences, type Rectangle, type WebContents
 import { comboOf } from './keys';
 import { MacGlass } from './macGlass';
 import { nsWindow, objc } from './objc';
+import { revive } from './revive';
 import type { GlassLayout, OverlayCommand, OverlayState } from './types';
 
 /** How long macOS may take into full screen or out of it. Should it not say that it gave up, the controls are back then. */
@@ -144,10 +145,7 @@ export class MacControls {
       e.preventDefault();
       this.win.close();
     });
-    // The controls stopped (a crash): open them again, or the video would have none.
-    child.webContents.on('render-process-gone', (_e, details) => {
-      if (details.reason !== 'clean-exit' && !child.isDestroyed() && !this.closing) child.webContents.reload();
-    });
+    revive(child, () => !this.closing);
     child.loadURL(this.url);
     this.child = child;
     return child;

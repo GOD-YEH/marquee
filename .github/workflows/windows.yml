@@ -14,13 +14,18 @@ permissions:
 
 jobs:
   app:
-    runs-on: windows-latest
+    runs-on: ${{ matrix.on }}
     timeout-minutes: 25
     strategy:
       fail-fast: false
       matrix:
         # Side by side, each on a machine of its own.
-        checks: ['player keys mouse', 'starting skipping', 'connection', 'silent offline pages quitting', 'drawing']
+        on: [windows-latest]
+        checks: ['player keys mouse', 'window', 'starting skipping', 'connection', 'silent offline pages quitting', 'drawing']
+        include:
+          # As Windows 10 does it: the player's window has no edges of its own there, and the mouse goes through what isn't drawn.
+          - on: windows-2022
+            checks: 'window'
     steps:
       - uses: actions/checkout@v4
 
@@ -49,7 +54,7 @@ jobs:
       - uses: actions/upload-artifact@v4
         if: always()
         with:
-          name: check-windows ${{ matrix.checks }}
+          name: check-windows ${{ matrix.checks }} ${{ matrix.on }}
           path: check-windows/
           retention-days: 7
 

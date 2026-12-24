@@ -9,10 +9,13 @@ Releases are on [GitHub Releases](https://github.com/GOD-YEH/marquee/releases): 
 ### Changed
 
 - **Everything moves about 1.4 times as fast,** in all four apps: pages, menus, the player opening and closing, full screen, and the small movements too.
+- **Windows: no title bar over a video.** The picture goes up to the window's edge, and minimize, maximize and close come and go with the player's controls, as on a Mac. Drag the window by its top, and double-click there to make it as large as the screen. Windows’ own keys work on it as well: the Windows key with the arrows, Alt+Space and Alt+F4.
 - **A new scroll bar** on the Mac, Windows and the web: a slim pill that floats over the page while you scroll. When the pointer comes near it gets a glass track, like the highlight in the header. Long menus and the people on the sign-in page have the same one.
 
 ### Fixed
 
+- **Windows: videos also play on PCs without Vulkan.** The player needs a file for it that only the driver of a graphics card installs, and with an old driver or a plain one no video opened at all. Marquee brings that file along now.
+- **Player controls that crash or freeze come back by themselves** (Windows and Mac), while the video plays on. Before, the player could only be ended from outside.
 - **The header no longer moves when a scroll bar appears.** With a mouse connected, a Mac kept a strip of every page that scrolls for its own bar, and everything beside it moved over.
 - **A page's movement is never cut short any more** by a message at the bottom that goes away at the same moment.
 - **Android: the video waits until the phone has turned.** With a quick connection it used to show through its artwork while the phone was still upright.

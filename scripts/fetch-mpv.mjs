@@ -72,6 +72,16 @@ for (const name of fs.readdirSync(out)) {
 }
 fs.rmSync(tmp, { recursive: true, force: true });
 
+// mpv doesn't start without Vulkan's loader, whatever it draws with. That comes with the driver of a graphics card,
+// so some PCs have none, and some one that's too old for this mpv. The one in Electron is always right for it.
+if (process.platform === 'win32') {
+  const electron = path.resolve('node_modules', 'electron');
+  const loader = path.join(electron, 'dist', 'vulkan-1.dll');
+  // Electron's own program comes with its first start, not with npm install.
+  if (!fs.existsSync(loader)) execFileSync(process.execPath, [path.join(electron, 'install.js')], { stdio: 'inherit' });
+  fs.copyFileSync(loader, path.join(dest, 'vulkan-1.dll'));
+}
+
 // The bundled build is GPL-3.0 (see notices/THIRD_PARTY_NOTICES.md): its text and this ship with it.
 fs.writeFileSync(
   path.join(dest, 'SOURCE.txt'),

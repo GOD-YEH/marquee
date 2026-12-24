@@ -132,6 +132,8 @@ export async function startApp({ exe, profile = PROFILE, args = [] } = {}) {
   running.push(app);
   return page((url) => !url.includes('#overlay'), 30_000);
 }
+/** What the app has said so far: its log. */
+export const appSaid = () => fs.readFileSync(path.join(OUT, 'app.log'), 'utf8');
 /** When the app ended, or undefined while it runs. */
 export const appGone = () => app?.gone;
 export const appPid = () => app.pid;
@@ -168,6 +170,8 @@ export async function page(match, ms = 15_000) {
     return r.result.value;
   };
   p.until = (expression, ms, every) => until(() => p.eval(expression), ms, every);
+  /** Lets go of the page. The browser doesn't mind one that hangs for as long as someone looks into it. */
+  p.close = () => ws.close();
   p.type = (text) => p.send('Input.insertText', { text });
   /** Clicks something through the page; the mouse itself goes through the system (app.mjs). */
   p.click = async (selector) => {

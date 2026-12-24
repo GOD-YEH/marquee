@@ -6,6 +6,7 @@ import Artwork from './Artwork';
 import { cmd, fmt, restsAt, Slider, useGlassSync, useMedia } from './bits';
 import { usePictureTouch } from './touch';
 import { useTurn } from './turn';
+import { WindowButtons, WindowEdges, windowKey, WindowStrip } from './WindowFrame';
 import { Swap } from './icons';
 import {
   Back10Icon,
@@ -127,7 +128,7 @@ export default function PlayerOverlay() {
     window.clearTimeout(hideTimer.current);
     const hide = () => {
       // Not from under a pointer resting on them, or while the keyboard is on them.
-      const inUse = `${mouse.current ? '.g:hover, ' : ''}:is(.ov-head, .ov-dock) :focus-visible`;
+      const inUse = `${mouse.current ? '.g:hover, .ov-win:hover, ' : ''}:is(.ov-head, .ov-dock) :focus-visible`;
       if (rootRef.current?.querySelector(inUse)) hideTimer.current = window.setTimeout(hide, HIDE_AFTER);
       else setActive(false);
     };
@@ -259,6 +260,7 @@ export default function PlayerOverlay() {
 
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
+      if (stateRef.current?.window && windowKey(e)) return;
       // Typing in a field of the settings sheet isn't a shortcut.
       const el = e.target as HTMLElement | null;
       if (el?.tagName === 'INPUT' && (el as HTMLInputElement).type !== 'range' && (el as HTMLInputElement).type !== 'checkbox') return;
@@ -399,6 +401,8 @@ export default function PlayerOverlay() {
   });
 
   if (!s) return null;
+  /** Windows: the window under these, while there's one to be seen as such. */
+  const frame = IN_PAGE_PLAYER || s.fullscreen ? undefined : s.window;
   const hasChapters = s.chapters.length > 1;
   const vol = s.muted ? 0 : Math.min(100, s.volume);
 
@@ -442,6 +446,9 @@ export default function PlayerOverlay() {
         IS_MAC_APP && 'mac',
         NATIVE_GLASS && 'native-glass',
         IS_MAC_APP && !s.fullscreen && 'mac-buttons',
+        frame && 'win',
+        frame?.round && 'round',
+        s.veil && 'veil',
       ]
         .filter(Boolean)
         .join(' ')}
@@ -510,6 +517,7 @@ export default function PlayerOverlay() {
 
       {!NATIVE_GLASS && <div className="ov-top" />}
       {NATIVE_GLASS && !s.fullscreen && <div className="ov-drag" />}
+      {frame && <WindowStrip touch={touch} />}
       <div className="ov-head">
         <button className="g ov-close" data-glass onClick={() => cmd({ type: 'stop' })} title="Close (Esc)" aria-label="Close">
           <CloseIcon size={ICON} />
@@ -524,6 +532,7 @@ export default function PlayerOverlay() {
           </div>
         )}
       </div>
+      {frame && <WindowButtons {...frame} />}
 
       {wait.shown && (
         <div className={`ov-wait ${wait.leaving ? 'leaving' : ''}`} role="status" aria-label={wait.shown.status || 'Loading'}>
@@ -634,6 +643,7 @@ export default function PlayerOverlay() {
           <span>{osd.shown.text}</span>
         </div>
       )}
+      {frame && !frame.maximized && <WindowEdges {...frame} />}
     </div>
   );
 }

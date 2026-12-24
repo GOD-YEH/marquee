@@ -57,13 +57,18 @@ const win = {
   cls: user32.func('int __stdcall GetClassNameW(intptr hwnd, void *text, int max)'),
   title: user32.func('int __stdcall GetWindowTextW(intptr hwnd, void *text, int max)'),
   rect: user32.func('bool __stdcall GetWindowRect(intptr hwnd, _Out_ RECT *rect)'),
+  client: user32.func('bool __stdcall GetClientRect(intptr hwnd, _Out_ RECT *rect)'),
   inside: user32.func('bool __stdcall ClientToScreen(intptr hwnd, _Inout_ POINT *point)'),
+  zoomed: user32.func('bool __stdcall IsZoomed(intptr hwnd)'),
+  iconic: user32.func('bool __stdcall IsIconic(intptr hwnd)'),
+  show: user32.func('bool __stdcall ShowWindowAsync(intptr hwnd, int how)'),
   ask: user32.func('intptr __stdcall SendMessageW(intptr hwnd, uint32 msg, uintptr w, intptr l)'),
   visible: user32.func('bool __stdcall IsWindowVisible(intptr hwnd)'),
   related: user32.func('intptr __stdcall GetWindow(intptr hwnd, uint32 which)'),
   front: user32.func('intptr __stdcall GetForegroundWindow()'),
   post: user32.func('bool __stdcall PostMessageW(intptr hwnd, uint32 msg, uintptr w, intptr l)'),
   cursor: user32.func('bool __stdcall SetCursorPos(int x, int y)'),
+  setting: user32.func('bool __stdcall SystemParametersInfoW(uint32 what, uint32 value, void *more, uint32 how)'),
   mouse: user32.func('void __stdcall mouse_event(uint32 flags, uint32 dx, uint32 dy, int32 data, uintptr extra)'),
   key: user32.func('void __stdcall keybd_event(uint8 vk, uint8 scan, uint32 flags, uintptr extra)'),
 };
@@ -98,18 +103,33 @@ export const pageAt = (w) => {
   win.inside(w.hwnd, p);
   return p;
 };
+/** What a window has inside its frame. */
+export const inside = (w) => {
+  const r = {};
+  win.client(w.hwnd, r);
+  return { ...pageAt(w), width: r.right, height: r.bottom };
+};
+/** Windows shows a window while it's dragged, as on any PC. Server versions only draw its outline. */
+export const dragWhole = () => win.setting(0x0025, 1, null, 0);
+export const isMaximized = (w) => win.zoomed(w.hwnd);
+export const isMinimized = (w) => win.iconic(w.hwnd);
+/** Brings a window back as its button on the taskbar does. */
+export const restore = (w) => win.show(w.hwnd, 9);
 /** What Windows does with the mouse there: 1 gives it to the page, 2 moves the window, others size it. */
 export const under = (w, x, y) => Number(win.ask(w.hwnd, 0x0084, 0, (Math.round(y) << 16) | (Math.round(x) & 0xffff)));
 export const front = () => look(Number(win.front()));
 /** Closes a window as its close button does. */
 export const closeWindow = (w) => win.post(w.hwnd, 0x0010, 0, 0);
 
-const KEYS = { Backspace: 0x08, Tab: 0x09, Enter: 0x0d, Shift: 0x10, Ctrl: 0x11, Alt: 0x12, Escape: 0x1b, Space: 0x20, ArrowLeft: 0x25, ArrowUp: 0x26, ArrowRight: 0x27, ArrowDown: 0x28, F4: 0x73, MediaStop: 0xb2, MediaPlayPause: 0xb3 };
-/** Presses a key ("k", "Shift+ArrowLeft") on the keyboard: it goes to the window in front. */
-export async function key(combo, held = 30) {
+const KEYS = { Win: 0x5b, Backspace: 0x08, Tab: 0x09, Enter: 0x0d, Shift: 0x10, Ctrl: 0x11, Alt: 0x12, Escape: 0x1b, Space: 0x20, ArrowLeft: 0x25, ArrowUp: 0x26, ArrowRight: 0x27, ArrowDown: 0x28, F4: 0x73, MediaStop: 0xb2, MediaPlayPause: 0xb3 };
+/** Presses a key ("k", "Shift+ArrowLeft") on the keyboard: it goes to the window in front. `apart`: so long after each other. */
+export async function key(combo, held = 30, apart = 0) {
   const codes = combo.split('+').map((k) => KEYS[k] ?? k.toUpperCase().charCodeAt(0));
   const flags = (c) => (c >= 0x25 && c <= 0x28 ? 1 : 0);
-  for (const c of codes) win.key(c, 0, flags(c), 0);
+  for (const c of codes) {
+    win.key(c, 0, flags(c), 0);
+    if (apart) await sleep(apart);
+  }
   await sleep(held);
   for (const c of codes.reverse()) win.key(c, 0, flags(c) | 2, 0);
   await sleep(50);
@@ -140,6 +160,51 @@ export const mouse = {
     await sleep(30);
   },
   wheel: (notches) => win.mouse(0x0800, 0, 0, notches * 120, 0),
+  async rightClick(x, y) {
+    await mouse.to(x, y);
+    win.mouse(0x0008, 0, 0, 0, 0);
+    await sleep(30);
+    win.mouse(0x0010, 0, 0, 0, 0);
+    await sleep(30);
+  },
+  /**
+   * Drags from a place by so much, in small steps as a hand does. Says how `follower` kept to its place over `leader`
+   * on the way: how far off it was at most, for which share of the time, and for how long at a stretch.
+   */
+  async drag([x, y], [dx, dy], leader, follower, steps = 30) {
+    const at = (w) => {
+      const r = {};
+      win.rect(w.hwnd, r);
+      return [r.left, r.top, r.right, r.bottom];
+    };
+    const apart = () => at(follower).map((v, i, f) => v - at(leader)[i]);
+    await mouse.to(x, y);
+    await sleep(80);
+    const first = apart();
+    const seen = { most: 0, off: 0, all: 0, longest: 0 };
+    let since = 0;
+    mouse.down();
+    await sleep(40);
+    for (let i = 1; i <= steps; i++) {
+      win.cursor(Math.round(x + (dx * i) / steps), Math.round(y + (dy * i) / steps));
+      for (const end = performance.now() + 16; performance.now() < end; ) {
+        const by = Math.max(...apart().map((v, n) => Math.abs(v - first[n])));
+        seen.all++;
+        if (!by) since = 0;
+        else {
+          seen.off++;
+          since ||= performance.now();
+          seen.most = Math.max(seen.most, by);
+          seen.longest = Math.max(seen.longest, performance.now() - since);
+        }
+      }
+      await sleep(1);
+    }
+    await sleep(60);
+    mouse.up();
+    await sleep(400);
+    return `${seen.most} points off at most, ${Math.round((seen.off / seen.all) * 100)} % of the time, ${seen.longest.toFixed(1)} ms at a stretch`;
+  },
 };
 
 const shell = spawn('powershell.exe', ['-NoProfile', '-NoLogo', '-ExecutionPolicy', 'Bypass', '-Command', '-'], { stdio: ['pipe', 'pipe', 'inherit'] });

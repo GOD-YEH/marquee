@@ -87,6 +87,8 @@ function player(t: TestContext, server: { url: string }, speed = 1, quitMs = 0, 
     /** Every mpv there has been, by its process. */
     pids: [] as number[],
     onScreen: false,
+    /** How long the program for the controls' page takes to start. */
+    preparing: 0,
     volume: { level: 100, muted: false },
     mode: 'standard' as PictureMode,
     remembered: [] as object[],
@@ -112,7 +114,7 @@ function player(t: TestContext, server: { url: string }, speed = 1, quitMs = 0, 
     savePictureMode: (mode) => (it.mode = mode),
     autoplayNext: () => true,
     windows: {
-      prepare: () => undefined,
+      prepare: async () => void (await moment(it.preparing)),
       attach: async (pid) => {
         it.pids.push(pid);
         it.onScreen = true;
@@ -123,7 +125,7 @@ function player(t: TestContext, server: { url: string }, speed = 1, quitMs = 0, 
         const status = it.state.status ?? '';
         if (it.statuses.at(-1) !== status) it.statuses.push(status);
       },
-      focus: () => undefined,
+      act: () => undefined,
       close: () => (it.onScreen = false),
     },
     emit: (e) => it.events.push(e),
@@ -213,12 +215,15 @@ describe('the Windows player', { skip: process.platform === 'win32', concurrency
   test('closed while it’s still starting', async (t) => {
     const server = await jellyfin(t);
     const p = player(t, server);
-    for (const ms of [0, 30, 60, 120]) {
+    for (const [ms, preparing] of [[0, 0], [30, 0], [60, 0], [120, 0], [30, 60]]) {
+      p.preparing = preparing;
+      const before = p.pids.length;
       const gone = p.play('m').catch((e) => assert.ok(e instanceof Superseded, String(e)));
       await moment(ms);
       p.playback.stop();
       await gone;
       assert.equal(p.onScreen, false);
+      if (preparing) assert.equal(p.pids.length, before, 'before the controls are there, no player is started');
     }
     await until(() => !p.pids.some(running));
     assert.equal(p.count('error'), 0);
