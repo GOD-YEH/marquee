@@ -11,7 +11,7 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import {
-  appGone, appSaid, appWindow, begin, closeWindow, controlsWindow, dragWhole, errors, finish, front, hold, inside, isMaximized, isMinimized, key, line, mock, mouse, mpv, mpvWindows, ok, OUT, page, pageAt, pipes,
+  appGone, appSaid, appWindow, begin, closeWindow, controlsWindow, dragWhole, errors, finish, front, hold, holding, inside, isMaximized, isMinimized, key, line, mock, mouse, mpv, mpvWindows, ok, OUT, page, pageAt, pipes,
   PROFILE, restore, say, screen, SERVER, sleep, startApp, startLine, startServer, stopAll, told, under, until, windows,
 } from './app.mjs';
 
@@ -127,6 +127,19 @@ async function go(name) {
   await mouse.click(b.x, b.y);
   ok(`${name} in the header opens`, await until(async () => (await find())?.on, 3000));
   await sleep(1600);
+}
+/** Clicks something in the app's page: `find` is what gives it there. */
+async function click(find) {
+  const r = await app.eval(`(async () => {
+    const e = ${find};
+    e?.scrollIntoView({ block: 'nearest', behavior: 'instant' });
+    await new Promise((done) => requestAnimationFrame(() => requestAnimationFrame(done)));
+    const r = e?.getBoundingClientRect();
+    return r && [r.x + r.width / 2, r.y + r.height / 2];
+  })()`);
+  if (!r) throw new Error(`There’s no ${find}.`);
+  const o = pageAt(appWindow());
+  await mouse.click(o.x + r[0], o.y + r[1]);
 }
 async function signIn() {
   await app.eval(`(() => { const f = document.querySelector('.login input'); f.focus(); f.select(); })()`);
@@ -1020,6 +1033,61 @@ const checks = {
     await app.eval(`window.dispatchEvent(new Event('online'))`);
     ok('and told to the server once it’s back', await until(async () => !(await app.eval(`window.marquee.downloads.info().then((d) => d.entries.some((e) => e.unsynced))`)), 60_000));
     ok('nothing of them was streamed', told(/stream +item=s-2/).length === streams);
+    await go('Home');
+  },
+
+  /** Several at once: episodes to download, with the mouse, and downloads to remove, with the keyboard. */
+  async choosing() {
+    const here = `document.querySelector('main:not([hidden])')`;
+    const all = (what) => `[...${here}.querySelectorAll('${what}')]`;
+    const inBar = (name) => `[...document.querySelectorAll('.select-bar button')].find((b) => b.innerText.trim() === '${name}' && !b.closest('.away'))`;
+    /** What the bar says: how many, or what it asks. */
+    const says = () => app.eval(`document.querySelector('.select-bar:not(.leaving) .select-now > :not(.away) b')?.innerText ?? ''`);
+    const said = (words) => until(async () => (await says()) === words, 2000);
+    const list = () => app.eval(`window.marquee.downloads.info().then((d) => d.entries.map((e) => e.itemId + (e.state === 'done' ? '' : ' ' + e.state)).sort().join(', '))`);
+    await app.eval(`window.marquee.downloads.info().then((d) => window.marquee.downloads.remove(d.entries.map((e) => e.itemId)))`);
+    await go('Shows');
+    await click(`${all('.card')}.find((c) => c.innerText.includes('Starfall Academy'))`);
+    ok('a show opens', await app.until(`${all('.episode')}.length === 6`, 8000));
+    await sleep(1000);
+    const row = (i) => `${all('.episode')}[${i}]`;
+    const place = () => app.eval(`(() => { const r = ${row(0)}.getBoundingClientRect(); return [r.x, r.y + scrollY, r.width, r.height]; })()`);
+    const was = await place();
+    await click(`${all('.seasons-head button')}.find((b) => b.innerText.trim() === 'Select')`);
+    ok('Select starts choosing', await said('Select episodes'), await says());
+    await sleep(500);
+    ok('and nothing moves', String(await place()) === String(was), [was, await place()]);
+    await click(row(1));
+    ok('a click chooses one', await said('1 episode'), await says());
+    await holding('Shift', () => click(row(3)));
+    ok('Shift and a click all up to there', await said('3 episodes'), await says());
+    await sleep(400);
+    await screen('choosing-episodes');
+    await click(inBar('Download'));
+    ok('they come down', await until(async () => (await list()) === 's-2-s1-e2, s-2-s1-e3, s-2-s1-e4', 40_000), await list());
+    ok('and that ends it', (await says()) === '', await says());
+    await go('Downloads');
+    await holding('Ctrl', () => click(`${all('[role=button]')}.find((r) => r.innerText.includes('Fog Bank'))`));
+    ok('Ctrl and a click start it with that one', await said('1 download'), await says());
+    await key('Escape');
+    ok('Esc ends it', await said(''), await says());
+    ok('and stays on the page', await app.eval(`!!${here}.innerText.includes('Fog Bank')`));
+    await click(`${all('button')}.find((b) => b.innerText.trim() === 'Select')`);
+    await said('Select downloads');
+    await key('Ctrl+a');
+    ok('Ctrl+A chooses all', await said('3 downloads'), await says());
+    await sleep(400);
+    await screen('choosing-downloads');
+    await key('Delete');
+    ok('Delete asks first', await said('Remove 3 downloads?'), await says());
+    await sleep(600);
+    await screen('choosing-asks');
+    await key('Enter');
+    ok('Enter removes them', await until(async () => !(await list()), 5000), await list());
+    const left = fs.readdirSync(path.join(PROFILE, 'saved'), { recursive: true });
+    ok('and their files', !left.length, left);
+    await sleep(700);
+    await screen('choosing-removed');
     await go('Home');
   },
 

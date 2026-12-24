@@ -21,7 +21,7 @@ jobs:
       matrix:
         # Side by side, each on a machine of its own.
         on: [windows-latest]
-        checks: ['player keys mouse', 'window', 'starting skipping', 'connection', 'silent offline pages quitting', 'drawing', 'quality']
+        checks: ['player keys mouse', 'window', 'starting skipping', 'connection', 'silent offline choosing pages quitting', 'drawing', 'quality']
         include:
           # As Windows 10 does it: the player's window has no edges of its own there, and the mouse goes through what isn't drawn.
           - on: windows-2022

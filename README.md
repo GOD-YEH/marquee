@@ -79,6 +79,7 @@ In every app: a button or automatic for intros, recaps, previews, commercials an
 | ❤️ **Favorites** | Your favourite movies, shows, episodes, collections and people on one page |
 | ▶️ **Playback** | Opens at once with the title's artwork, carries on by itself after a lost connection, and syncs resume points and watched status back to Jellyfin, so you can stop on one device and carry on with another |
 | 🖼️ **Scrubbing previews** | A picture of each moment above the timeline while you point at it or drag, with the chapter's name: the server's trickplay images, or made from the video itself when there are none |
+| 📶 **Quality** | Auto plays the original and changes to something smaller by itself when your connection can't keep up; or choose for yourself, from 4K at 40 Mbps down to 360p, in the player and in Settings |
 | 🎧 **Remembered tracks** | Choose Japanese audio or other subtitles once, and the rest of the show plays the same way |
 | 💬 **Subtitles** | Windows and web: pick from your installed fonts (Chinese, Japanese and Korean included, each previewed in its own typeface), size, colour, outline, shadow, position and delay; *Use my style* even overrides ASS |
 | 🎨 **Styled subtitles** | ASS and SSA subtitles keep their own fonts, colours and signs, using the fonts attached to the video: mpv on Windows, libass in the browser on the web and Mac |
@@ -86,7 +87,7 @@ In every app: a button or automatic for intros, recaps, previews, commercials an
 | 🔬 **Upscaling** | Web and Mac: videos smaller than the screen are enlarged with AMD FidelityFX Super Resolution on the graphics chip, so edges stay crisp instead of going soft (switch in the player's Video settings) |
 | 🫧 **Liquid Glass** | Mac (macOS 26+): the player's controls sit on the system's own clear glass over the video |
 | ⌨️ **Your own keys** | Change any player shortcut in Settings: click it and press the new key |
-| ⬇️ **Downloads** | Mac, Windows and Android: download movies, episodes or a whole season to watch without a connection, into a folder you choose on a computer. They pause, go on after a lost connection or a restart, and Skip works in them. Marquee opens offline, and where you stop syncs back once the server is there |
+| ⬇️ **Downloads** | Mac, Windows and Android: download movies, a whole season or the episodes you select to watch without a connection, into a folder you choose on a computer. Select also pauses, resumes and removes several at once. Downloads go on after a lost connection or a restart, and Skip works in them. Marquee opens offline, and where you stop syncs back once the server is there |
 | 👆 **Touch** | Swipe to scrub, double-tap to skip 10 s, two fingers to fill the screen, in the Android app and in a browser; volume and brightness too on Android |
 | 📱 **On Android** | Phones and tablets, picture-in-picture, notification and lock-screen controls, a keyboard's keys, updates itself from GitHub releases |
 | 🔑 **Sign in** | Type your server's name or address and Marquee finds it, then pick yourself; password or Quick Connect (approve a 6-digit code in another Jellyfin app) |

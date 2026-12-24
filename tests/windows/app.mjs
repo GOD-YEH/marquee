@@ -121,11 +121,11 @@ export const front = () => look(Number(win.front()));
 /** Closes a window as its close button does. */
 export const closeWindow = (w) => win.post(w.hwnd, 0x0010, 0, 0);
 
-const KEYS = { Win: 0x5b, Backspace: 0x08, Tab: 0x09, Enter: 0x0d, Shift: 0x10, Ctrl: 0x11, Alt: 0x12, Escape: 0x1b, Space: 0x20, ArrowLeft: 0x25, ArrowUp: 0x26, ArrowRight: 0x27, ArrowDown: 0x28, F4: 0x73, MediaStop: 0xb2, MediaPlayPause: 0xb3 };
+const KEYS = { Win: 0x5b, Backspace: 0x08, Delete: 0x2e, Tab: 0x09, Enter: 0x0d, Shift: 0x10, Ctrl: 0x11, Alt: 0x12, Escape: 0x1b, Space: 0x20, ArrowLeft: 0x25, ArrowUp: 0x26, ArrowRight: 0x27, ArrowDown: 0x28, F4: 0x73, MediaStop: 0xb2, MediaPlayPause: 0xb3 };
 /** Presses a key ("k", "Shift+ArrowLeft") on the keyboard: it goes to the window in front. `apart`: so long after each other. */
 export async function key(combo, held = 30, apart = 0) {
   const codes = combo.split('+').map((k) => KEYS[k] ?? k.toUpperCase().charCodeAt(0));
-  const flags = (c) => (c >= 0x25 && c <= 0x28 ? 1 : 0);
+  const flags = (c) => ((c >= 0x25 && c <= 0x28) || c === KEYS.Delete ? 1 : 0);
   for (const c of codes) {
     win.key(c, 0, flags(c), 0);
     if (apart) await sleep(apart);
@@ -142,6 +142,17 @@ export async function hold(name, ms) {
   await sleep(500);
   for (const end = Date.now() + ms - 500; Date.now() < end; await sleep(33)) win.key(c, 0, flags, 0);
   win.key(c, 0, flags | 2, 0);
+  await sleep(50);
+}
+/** Does something while a key is held down. */
+export async function holding(name, what) {
+  win.key(KEYS[name], 0, 0, 0);
+  await sleep(30);
+  try {
+    await what();
+  } finally {
+    win.key(KEYS[name], 0, 2, 0);
+  }
   await sleep(50);
 }
 /** The mouse, in the screen's own points. */
