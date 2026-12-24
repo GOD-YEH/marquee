@@ -114,16 +114,16 @@ import kotlinx.coroutines.withTimeoutOrNull
 
 /** How long each pick stays, and how long the fade from one to the next takes. */
 private const val STAY_MS = 9_000
-private const val FADE_MS = 900
+private const val FADE_MS = 640
 
 /** A pick's picture is a little enlarged when it comes, and settles this slowly. */
 private const val SETTLE_MS = 11_000
 private const val ENLARGED = 1.06f
 
 /** The words of the next pick come once the old ones have gone, line after line. */
-private const val WORDS_AFTER_MS = 160
-private const val LINE_MS = 600
-private const val LINE_GAP_MS = 50
+private const val WORDS_AFTER_MS = 120
+private const val LINE_MS = 430
+private const val LINE_GAP_MS = 35
 private const val WORDS_MS = WORDS_AFTER_MS + LINE_MS + 3 * LINE_GAP_MS
 
 /** How long a pick may take to load before it's shown without its picture. */

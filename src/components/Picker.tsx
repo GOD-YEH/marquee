@@ -2,7 +2,7 @@ import { useCallback, useRef, useState, type ReactNode } from 'react';
 import { createPortal } from 'react-dom';
 import { useExit } from '../motion';
 import { CheckIcon, ChevronsIcon } from './Icons';
-import Menu, { MENU_LEAVE_MS } from './Menu';
+import Menu from './Menu';
 
 export interface Choice<T> {
   value: T;
@@ -34,7 +34,7 @@ export default function Picker<T extends string | number>({
   const ref = useRef<HTMLButtonElement>(null);
   const [at, setAt] = useState<DOMRect | null>(null);
   const close = useCallback(() => setAt(null), []);
-  const menu = useExit(at, MENU_LEAVE_MS);
+  const menu = useExit(at, '--t-fast');
   const open = () => setAt(ref.current!.getBoundingClientRect());
   const chosen = choices.find((c) => c.value === value);
   return (

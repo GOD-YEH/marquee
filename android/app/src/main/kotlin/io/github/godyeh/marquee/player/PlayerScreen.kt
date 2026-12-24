@@ -402,7 +402,7 @@ private fun clearBy(reach: Dp, rides: Boolean = false, unseen: Boolean = false, 
 }
 
 /** How far into the fade of the sheet, or of an offer, the lines come back down to the bar. */
-private const val BACK_AFTER_MS = 120
+private const val BACK_AFTER_MS = MqMotion.base / 2
 
 /**
  * ExoPlayer's picture, with the subtitles that aren't plain text over it: libass draws the styled

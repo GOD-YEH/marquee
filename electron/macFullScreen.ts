@@ -19,12 +19,13 @@
 // drawn (unseen), and AppKit waits for that too, which is why toggleFullScreen: is answered here as well.
 import { screen, systemPreferences, type BrowserWindow, type Rectangle } from 'electron';
 import { along, between, halt, restingBounds } from './glide';
+import { SCREEN_RESPONSE, T_SCREEN } from './motion';
 import { boolBytes, doubleBytes, longBytes, nsWindow, objc, ptrBytes, rectBytes, same, type NSRect, type Ptr } from './objc';
 import { cornerOf, shownAs, type Shown } from './place';
 
 /** NSWindowStyleMaskFullScreen */
 const FULL_SCREEN = 1 << 14;
-/** How much of AppKit's time a picture shrinks for: the page is drawn in its smaller size after it. */
+/** How much of AppKit's time a picture may shrink for: the page is drawn in its smaller size after it. */
 const MOVES = 0.85;
 /** What the movement is called among a layer's animations. */
 const KEY = 'marquee';
@@ -36,7 +37,7 @@ const ASKED_MS = 3000;
 const DRAWN_MS = 400;
 /** A frame, and a little: the screen may be in the middle of one as it's told to hold still. */
 const HELD_MS = 25;
-/** How long a page takes to be on the screen, once it has been laid out: frames. */
+/** The frame a page is on the screen by, counted from the one it's laid out in. On a slow Mac these take long, too. */
 const SHOWN = 2;
 /** And one to spare. A strip beside a page that's too small shows; what's cut off from one that's too large doesn't. */
 const SPARE = 1;
@@ -176,7 +177,7 @@ export class MacFullScreen {
     this.last = this.undoes(this.before!);
     this.timer = setTimeout(() => this.there(), ASKED_MS);
     // It has had two sizes by then, the window's and its own again: that's as long as one takes when it comes at a bad moment.
-    this.takes = (await drawn) + (SHOWN * 1000) / hz(to);
+    this.takes = await drawn;
     if (look.page && this.takes > SLOW_MS && this.ready === look) {
       look.page = undefined;
       await this.unseen(to.width, ...this.paged(to, to));
@@ -204,7 +205,7 @@ export class MacFullScreen {
     return [this.window, 'setEnableLargerThanScreen:', boolBytes(yes)];
   }
 
-  /** Comes when the page has been drawn that wide, or after a while, and says how long it took once the window had changed. */
+  /** Comes when the page has been drawn that wide, or after a while, and says how long it took from the window's change to the screen. */
   private async drawn(width: number): Promise<number> {
     await new Promise<void>((done) => {
       const changed = () => {
@@ -220,15 +221,15 @@ export class MacFullScreen {
     const page = this.win.webContents;
     // It may have another size first, for a moment.
     const seen: Promise<number> = page.executeJavaScript(`new Promise((done) => {
-      let since = 0, frames = 0;
+      let shown = 0, frames = 0;
       const look = () => {
         if (Math.abs(innerWidth - ${width / page.getZoomFactor()}) >= 2) frames = 0;
-        else if (!frames++) since = Date.now();
-        frames > 3 ? done(since) : requestAnimationFrame(look);
+        else if (frames++ === ${SHOWN}) shown = Date.now();
+        frames > ${SHOWN + 1} ? done(shown) : requestAnimationFrame(look);
       };
       requestAnimationFrame(look);
     })`);
-    return Promise.race([seen.then((since) => since - from).catch(() => DRAWN_MS), new Promise<number>((done) => setTimeout(done, DRAWN_MS, DRAWN_MS))]);
+    return Promise.race([seen.then((shown) => shown - from).catch(() => DRAWN_MS), new Promise<number>((done) => setTimeout(done, DRAWN_MS, DRAWN_MS))]);
   }
 
   /** The windows that move by themselves: this one, or none when less movement was asked for. */
@@ -266,13 +267,14 @@ export class MacFullScreen {
     clearTimeout(this.timer);
     this.goes(to);
     this.last = () => r.together([...this.moves(false), ...this.paged(to, to), this.sized(frame), this.larger(false)]);
-    setTimeout(() => this.arrived(), ms);
+    // The edges set off once the page is ahead of them, and are there before AppKit is.
+    const wait = look?.page ? Math.min(this.takes + (SPARE * 1000) / hz(to), ms / 2) : 0;
+    const there = Math.min(wait + T_SCREEN, ms);
+    setTimeout(() => this.arrived(), there);
     // AppKit took so long to start that it's as it was: it just gets its size.
     if (!look) return this.finish();
-    // The edges set off once the page is ahead of them.
-    const wait = look.page ? Math.min(this.takes + (SPARE * 1000) / hz(to), ms / 2) : 0;
-    r.later(...this.shows(look, wholly(to), ms, wait));
-    if (look.page) this.follows(look.page, to, to, ms - wait);
+    r.later(...this.shows(look, wholly(to), there, wait));
+    if (look.page) this.follows(look.page, to, to, there - wait);
   }
 
   leave(ms: number) {
@@ -285,10 +287,11 @@ export class MacFullScreen {
     const windowed: Call = [this.window, 'setStyleMask:', longBytes(r.long(this.window, r.sel('styleMask')) & ~FULL_SCREEN)];
     // The window takes its place under the picture, in one go with the page's drawing for it.
     this.last = () => void this.unseen(to.width, ...this.moves(false), this.sized(flipped(to)), this.larger(false));
-    r.together([...this.moves(true, look), windowed, this.larger(true), this.shows(wholly(from), look, ms * MOVES)]);
+    const there = Math.min(T_SCREEN, ms * MOVES);
+    r.together([...this.moves(true, look), windowed, this.larger(true), this.shows(wholly(from), look, there)]);
     // The page comes after the edges, which macOS may be late with.
-    if (look.page) this.follows(from, look.page, from, ms * MOVES, (-SPARE * 1000) / hz(from));
-    this.finishIn(ms * MOVES);
+    if (look.page) this.follows(from, look.page, from, there, (-SPARE * 1000) / hz(from));
+    this.finishIn(there);
   }
 
   private goes(to: Rectangle, drawn?: Promise<unknown>) {
@@ -426,8 +429,8 @@ function flipped(r: any): any {
   return 'w' in r ? { x: r.x, y: height - r.y - r.h, width: r.w, height: r.h } : { x: r.x, y: height - r.y - r.height, w: r.width, h: r.height };
 }
 
-/** --ease-screen of src/motion.css, for `ms`: a spring with a response of 0.48 s that never passes its mark. */
+/** --ease-screen of src/motion.css, for `ms`: a spring that never passes its mark. */
 function settles(ms: number) {
-  const at = (t: number) => 1 - (1 + (t * 2 * Math.PI) / 480) * Math.exp((-t * 2 * Math.PI) / 480);
+  const at = (t: number) => 1 - (1 + (t * 2 * Math.PI) / SCREEN_RESPONSE) * Math.exp((-t * 2 * Math.PI) / SCREEN_RESPONSE);
   return (k: number) => at(k * ms) / at(ms);
 }

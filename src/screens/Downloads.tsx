@@ -7,7 +7,7 @@ import type { DownloadEntry } from '../../electron/types';
 import { HERE, mediaUrl, savedItem, showDownloads, useDownload, useDownloads } from '../downloads';
 import Empty from '../components/Empty';
 import Img from '../components/Img';
-import Menu, { MENU_LEAVE_MS } from '../components/Menu';
+import Menu from '../components/Menu';
 import { onActivateKey } from '../components/Card';
 import { CheckIcon, DownloadIcon, FolderIcon, InfoIcon, MoreIcon, PauseIcon, PlayIcon, RestartIcon, TrashIcon } from '../components/Icons';
 import { useExit, useRoom } from '../motion';
@@ -45,7 +45,7 @@ export default function Downloads() {
   const entries = sortDownloads(d.entries);
   const [menu, setMenu] = useState<MenuFor | null>(null);
   const closeMenu = useCallback(() => setMenu(null), []);
-  const open = useExit(menu, MENU_LEAVE_MS);
+  const open = useExit(menu, '--t-fast');
   const list = useRef<HTMLDivElement>(null);
   useRoom(list, entries.map((e) => e.itemId + partOf(e)).join());
   useTitle('Downloads');

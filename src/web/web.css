@@ -84,7 +84,7 @@
 .web-player .web-video {
   transition: var(--pushed);
 }
-/* It comes over the video and goes from it (FADE_MS in upscaler.ts). */
+/* It comes over the video and goes from it (cover() in upscaler.ts). */
 .web-player .web-upscale {
   transition:
     var(--pushed),

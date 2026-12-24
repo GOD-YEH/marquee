@@ -17,7 +17,7 @@ root.toggleAttribute('data-vt', CAN_TRANSITION);
 
 const NAME = 'art';
 /** Until the last line of a new page's words is there (styles.css, [data-lines]). */
-const LINES_MS = 1000;
+const LINES_MS = 700;
 /** How much of a picture has to be in the window to be carried: a card's; and a page's, or the page goes back whole. */
 const SOME = 0.3;
 const MOST = 0.7;

@@ -6,9 +6,10 @@
 //   CI=1 node tests/mac/check.mjs 'full screen'   some of it
 //
 // Films, pictures and the app's log end up in check-mac/.
+import { execFileSync } from 'node:child_process';
 import fs from 'node:fs';
 import path from 'node:path';
-import { appGone, begin, errors, film, finish, key, main, mock, mouse, ok, page, PROFILE, ROOT, say, screen, SERVER, sleep, startLine, startMac, startServer, stopAll, until, wideScreen, windowButton } from './app.mjs';
+import { appGone, begin, errors, film, finish, key, letGo, main, mock, mouse, ok, page, PROFILE, ROOT, say, screen, SERVER, sleep, startLine, startMac, startServer, stopAll, until, wideScreen, windowButton } from './app.mjs';
 import { fills, movement, pattern, inWords } from './picture.mjs';
 
 if (!process.env.CI) {
@@ -121,6 +122,50 @@ const checks = {
     await main(`(win.setBounds(${JSON.stringify(WINDOW)}), true)`);
   },
 
+  async pages() {
+    // A change of page is over at once when the browser drops it, as it does if something that takes part in it goes.
+    await app.eval(`(() => {
+      const start = document.startViewTransition.bind(document);
+      window.changes = [];
+      document.startViewTransition = (update) => {
+        const change = start(update);
+        void change.ready.then(() => {
+          const from = performance.now();
+          void change.finished.then(() => window.changes.push(Math.round(performance.now() - from)));
+        });
+        return change;
+      };
+    })()`);
+    // The header is where it was on every page, also with a mouse, for which macOS would keep a strip for its scroll bar.
+    const header = () => app.eval(`(({ left, right }) => [left, right].map(Math.round).join('–') + (innerWidth > document.documentElement.clientWidth ? ' beside a scroll bar' : ''))(document.querySelector('.nav-tools').getBoundingClientRect())`);
+    const was = await header();
+    const [cut, moved, took] = [[], [], []];
+    const here = 'main:not([hidden])';
+    const steps = [
+      ['a title', `${here} .card.poster`, 1],
+      ['a person', `${here} .person`, 1],
+      ['one of their titles', `${here} .card.poster`, 0],
+      ['back', '.nav-back', 0],
+      ['back', '.nav-back', 0],
+      ['back to Home', '.nav-back', 0],
+      ['a library', '.nav-tabs button', 1],
+      ['Home', '.nav-tabs button', 0],
+    ];
+    for (const [name, selector, n] of steps) {
+      if (!(await app.until(`document.querySelectorAll(${JSON.stringify(selector)}).length > ${n}`, 5000))) throw new Error(`${name}: there’s nothing to press`);
+      await sleep(600);
+      await app.eval(`(window.changes.length = 0, document.querySelectorAll(${JSON.stringify(selector)})[${n}].click())`);
+      await app.until('window.changes.length', 3000);
+      const ms = (await app.eval('window.changes[0]')) ?? 0;
+      took.push(ms);
+      if (ms < 300) cut.push(`${name}: ${ms} ms`);
+      const now = await header();
+      if (now !== was) moved.push(`${name}: ${now}`);
+    }
+    ok('every page comes with its whole movement', !cut.length, cut.length ? cut : took);
+    ok('and the header stays where it is', !moved.length && !was.includes('beside'), moved.length ? moved : was);
+  },
+
   async 'full screen'() {
     // GitHub's Macs ask for less movement; the app is to do what it does for everyone else.
     await main('(electron.systemPreferences.getAnimationSettings = () => ({ prefersReducedMotion: false }), true)');
@@ -183,8 +228,10 @@ const checks = {
         window.sizes = [];
         window.onresize = () => window.sizes.push(innerWidth);
       })()`);
-      const filled = fills(await film(name, 6, thereAndBack), WINDOW, FULL);
+      const filmed = await film(name, 6, thereAndBack).catch((e) => e);
       const between = await app.eval(`(document.getElementById('cover').remove(), document.getElementById('root').style.display = '', window.onresize = null, window.sizes.filter((w) => w > ${WINDOW.width} && w < ${FULL.width}).length)`);
+      if (filmed instanceof Error) throw filmed;
+      const filled = fills(filmed, WINDOW, FULL);
       ok('the page fills its window on the whole way', !filled.faults.length && Math.min(...filled.steps) >= STEPS, `${between} sizes in between, ${inWords(filled)}`);
       ok('and is as large as its window again', await app.eval(`innerWidth === ${WINDOW.width} && innerHeight === ${WINDOW.height}`));
     }
@@ -242,6 +289,28 @@ const checks = {
     if (controls !== app) ok('nothing of this video is left on the controls’ window', await controls.eval(`!document.querySelector('.ov')`));
     say(`     ${path.basename(way)}`);
   },
+
+  /** The last one: it ends the app. */
+  async quitting() {
+    const quits = async () => {
+      await main('(setTimeout(() => electron.app.quit(), 1000), true)');
+      letGo();
+      await sleep(1000);
+      const t = Date.now();
+      await until(appGone, 12_000);
+      return appGone() ? `${((appGone() - t) / 1000).toFixed(1)} s` : '';
+    };
+    const usual = await quits();
+    ok('it ends when it’s asked to', usual, usual);
+    // One of this check's own in place of this Mac's, and locked: macOS asks for its password, and nobody answers.
+    const keychain = path.join(PROFILE, 'check.keychain-db');
+    for (const what of ['create-keychain -p check', 'default-keychain -s', 'list-keychains -s', 'lock-keychain']) execFileSync('security', [...what.split(' '), keychain]);
+    app = await startMac({ keychain: true });
+    ok('it says that it waits for the keychain', await app.until(`document.body.innerText.includes('Waiting for macOS')`, 10_000));
+    await screen('keychain');
+    const asked = await quits();
+    ok('and ends all the same', asked, asked);
+  },
 };
 
 // ---------------------------------------------------------------- running them
@@ -267,7 +336,7 @@ try {
       await screen(`${name}-failed`);
       await app?.eval('window.marquee.player.stop()').catch(() => undefined);
     }
-    ok('the app still runs', !appGone());
+    if (name !== 'quitting') ok('the app still runs', !appGone());
     errors.length = 0;
     say(`     ${((Date.now() - t) / 1000).toFixed(1)} s`);
     if (appGone()) break;

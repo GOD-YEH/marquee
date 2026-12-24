@@ -2,11 +2,11 @@
 // everything else in this process until it's over: what the pages say waits, and the glass behind the player's
 // controls with it.
 import { screen, systemPreferences, type BrowserWindow, type Rectangle } from 'electron';
+import { T_SLOW } from './motion';
 
-/** --t-slow and --ease-move of src/motion.css. */
-const GLIDE_MS = 380;
 /** From here on it hardly moves any more. */
-export const NEARLY_THERE_MS = 230;
+export const NEARLY_THERE_MS = 0.6 * T_SLOW;
+/** --ease-move of src/motion.css. */
 const MOVE = cubicBezier(0.3, 0, 0.1, 1);
 
 const going = new WeakMap<BrowserWindow, { to: Rectangle; stop: () => void }>();
@@ -48,7 +48,7 @@ export function glide(w: BrowserWindow, to: Rectangle, then?: () => void): boole
     rest();
     going.delete(w);
   };
-  const rest = along(GLIDE_MS, screen.getDisplayMatching(to).displayFrequency, (k) => {
+  const rest = along(T_SLOW, screen.getDisplayMatching(to).displayFrequency, (k) => {
     if (w.isDestroyed()) return stop();
     const now = w.getBounds();
     if (now.width !== last.width || now.height !== last.height || w.isFullScreen()) {
