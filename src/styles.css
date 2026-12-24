@@ -832,7 +832,8 @@ h2 {
 :root:has(.select-bar:not(.leaving)) .toast {
   bottom: calc(var(--select-room) + var(--sp-3));
 }
-@media (max-width: 1500px) {
+/* The bar is wider than a message, so there has to be more room for the note beside it. */
+@media (max-width: 1640px) {
   :root:has(.select-bar:not(.leaving)) .update-banner {
     bottom: calc(var(--select-room) + var(--sp-3));
   }
