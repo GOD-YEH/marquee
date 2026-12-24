@@ -13,6 +13,7 @@ Releases are on [GitHub Releases](https://github.com/GOD-YEH/marquee/releases): 
 ### Changed
 
 - **Mac, Windows and web: subtitles step aside while you point at the timeline,** as they already did while you drag it. The preview used to cover the middle of the line. After a click the preview goes, and the subtitles are back until you move the pointer again.
+- **Windows: the player closes quicker.** Its own console, statistics and YouTube helper, which Marquee never used, aren't started any more. The address of a video that doesn't open no longer goes to `yt-dlp` either, on a PC that has it.
 
 ### Fixed
 

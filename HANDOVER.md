@@ -93,7 +93,7 @@ Things that cost time to find out.
 - mpv fetches http with libcurl unless told not to: it tries five times without a pause and ignores `network-timeout`. With `curl-enabled=no` FFmpeg does it, and `reconnect…` and `network-timeout` work.
 - With `keep-open` a video that ends stays open. `eof-reached` turns true only once both picture and sound are at their end, and a lost connection looks just like the end: `onEnd` in `electron/playback.ts` compares the place with the length.
 - A property is only reported when it differs from what was last reported, looked at once per round of mpv's loop. A quick pause and play in between is never heard of, so `askPaused` asks.
-- When mpv ends by itself its pipe closes first, without a `shutdown` event, and the process is gone up to half a second later.
+- When mpv ends by itself its pipe closes first, without a `shutdown` event, and the process is gone up to half a second later. mpv waits for its built-in scripts then, so `mpv.conf` leaves them out; `ytdl_hook` alone took up to 370 ms, and it runs `yt-dlp` with the address of whatever doesn't open.
 - Every shader in `glsl-shaders` costs a copy of every frame, even when its `//!WHEN` leaves it out. On a slow computer only taking it off the list helps.
 - mpv draws subtitles after our shaders, so the glass can't blur them: nothing of ours may lie over them. They stand on the sheet (`sub-lift`).
 - Lines added at the end of `mpv.conf` land in its last profile. Put them at the top.
