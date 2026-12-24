@@ -185,6 +185,18 @@ data class QualityState(val chosen: Quality, val now: Limit?, val limits: List<L
 }
 
 /**
+ * What the player saw of a video since it last looked, about a second ago: [passed] seconds since then, [played] seconds
+ * of the video at the [rate] it's meant to play, how many more seconds are loaded, and the [bits] a second that came in.
+ */
+data class Look(val passed: Double, val played: Double, val rate: Float, val ahead: Double, val bits: Double)
+
+/** After so many seconds without a look (it was paused with the screen off, say) nobody knows what happened in between. */
+private const val BLIND = 3
+
+/** With enough loaded for so many seconds, it stands still for something else than the connection: someone paused it, say. */
+private const val LOADED = 10
+
+/**
  * What the app keeps about quality: what's chosen, and how its connections do. A connection's key says which server it
  * goes to and by what kind of network. [standing]: the choice in Settings. [clock]: milliseconds.
  */
@@ -231,19 +243,20 @@ class QualityKeeper(private val clock: () -> Long, private val standing: () -> Q
     /** It's in another place now: what it waits for there says nothing about the connection yet. */
     fun moved() = keeping.jumped()
 
-    /** How fast a converted video comes, once the connection is known to be slow. [least]: it carries at least so much. */
-    fun brings(speed: Double, least: Boolean = false) {
-        pace = pace?.let { it.copy(speed = if (least) maxOf(it.speed, speed) else speed, at = clock()) }
+    /** How fast a converted video comes, once the connection is known to be slow. */
+    fun brings(speed: Double) {
+        pace = pace?.copy(speed = speed, at = clock())
     }
 
     /**
-     * Another second of a video that plays at [rate] times its speed (see [KeepingUp]). The answer is what it has to
-     * come down to, when that's left to Marquee and the connection doesn't keep up.
+     * Another second of a video that plays (see [KeepingUp]). The answer is what it has to come down to, when that's
+     * left to Marquee and the connection doesn't keep up.
      */
-    fun second(connection: String, source: MediaSource, limit: Limit?, waiting: Boolean, bits: Double, rate: Float): Limit? {
+    fun second(connection: String, source: MediaSource, limit: Limit?, look: Look): Limit? {
         val takes = limit?.bitrate?.toDouble() ?: bitrateOf(source) ?: return null
-        if (chosen != Quality.Auto) return null
-        val speed = keeping.tick(waiting, bits, takes * rate) ?: return null
+        if (chosen != Quality.Auto || look.passed > BLIND) return null
+        val waiting = look.played < look.passed * look.rate / 2 && look.ahead < LOADED * look.rate
+        val speed = keeping.tick(waiting, look.bits, takes * look.rate) ?: return null
         val to = lower(limitsFor(source), takes, speed) ?: return null
         pace = Pace(connection, speed, clock())
         return to

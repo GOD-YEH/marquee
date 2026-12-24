@@ -1100,8 +1100,8 @@ export class WebPlayer {
     // A page in the background is asked less often than once a second.
     const passed = (at.now - before.now) / 1000;
     const came = this.hls ? (c.pieces ?? 0) : (Math.max(0, at.loaded - before.loaded) * (bitrateOf(c.source) ?? 0)) / passed;
-    const waiting = at.played - before.played < (passed * v.playbackRate) / 2;
-    const limit = this.quality.second(c.req.session.server, c.source, c.limit, waiting, came, v.playbackRate);
+    const look = { passed, played: at.played - before.played, rate: v.playbackRate, ahead: at.loaded - at.played, came };
+    const limit = this.quality.second(c.req.session.server, c.source, c.limit, look);
     if (!limit) return;
     this.notice(comingDown(limit));
     // It couldn't be had: this one stays as it is.

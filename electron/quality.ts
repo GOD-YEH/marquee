@@ -148,6 +148,23 @@ export class KeepingUp {
 /** A connection that didn't keep up counts as that slow for so long, for the videos after this one too. Then it's tried anew. */
 const PACE_MS = 30 * 60_000;
 
+/** What a player saw of a video since it last looked, about a second ago. */
+export interface Look {
+  /** The seconds since then. */
+  passed: number;
+  /** The seconds of the video that it has played meanwhile, how fast it's meant to play, and how many more are loaded. */
+  played: number;
+  rate: number;
+  ahead: number;
+  /** The bits a second that came in. */
+  came: number;
+}
+
+/** After so many seconds without a look (the computer slept, say) nobody knows what happened in between. */
+const BLIND = 3;
+/** With enough loaded for so many seconds, it stands still for something else than the connection: someone paused it, say. */
+const LOADED = 10;
+
 /** What a player keeps about quality while it's there: what's chosen, and how its connection does. */
 export class QualityKeeper {
   /** Picked in the player. It stays for the episodes that follow, until the player is closed. */
@@ -201,12 +218,13 @@ export class QualityKeeper {
   }
 
   /**
-   * Another second of a video that plays at `rate` times its speed (see KeepingUp). The answer is what it has to come
-   * down to, when that's left to Marquee and the connection doesn't keep up.
+   * Another second of a video that plays (see KeepingUp). The answer is what it has to come down to, when that's left
+   * to Marquee and the connection doesn't keep up.
    */
-  second(server: string, source: any, limit: Limit | undefined, waiting: boolean, came: number, rate: number): Limit | undefined {
+  second(server: string, source: any, limit: Limit | undefined, { passed, played, rate, ahead, came }: Look): Limit | undefined {
     const bits = limit?.bitrate ?? bitrateOf(source);
-    if (this.chosen !== 'auto' || !bits) return undefined;
+    if (this.chosen !== 'auto' || !bits || passed > BLIND) return undefined;
+    const waiting = played < (passed * rate) / 2 && ahead < LOADED * rate;
     const speed = this.keeping.tick(waiting, came, bits * rate);
     const to = speed && lower(limitsFor(source), bits, speed);
     if (!speed || !to) return undefined;

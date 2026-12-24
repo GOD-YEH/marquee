@@ -157,7 +157,7 @@ internal val Digits: TextStyle
  * the play keys between them, and the timeline right under.
  */
 @Composable
-internal fun Dock(model: PlayerModel, frame: Frame, visible: Boolean, scrub: MutableState<Long?>, playFocus: FocusRequester, modifier: Modifier = Modifier) {
+internal fun Dock(model: PlayerModel, frame: Frame, visible: Boolean, scrub: MutableState<Long?>, focus: PlayerFocus, modifier: Modifier = Modifier) {
     val subtitles = model.sheet == SheetTab.Subtitles
     val gear = model.sheet != null && !subtitles
     // Each button takes a finger halfway to the next one; the outer ones, and all of them upwards, as far as the bar's edge.
@@ -169,11 +169,11 @@ internal fun Dock(model: PlayerModel, frame: Frame, visible: Boolean, scrub: Mut
         Row(Modifier.fillMaxWidth().height(Frame.BAR_PAD + Frame.BAR_ROW)) {
             // It turns with its sheet.
             val turned by animateFloatAsState(if (gear && !LocalReducedMotion.current) 90f else 0f, MqMotion.spring(), label = "gear")
-            Key(frame, R.drawable.ic_gear, "Audio & Video", on = gear, start = side, moves = Modifier.graphicsLayer { rotationZ = turned }) { model.openSheet(if (gear) null else model.gearTab) }
+            Key(frame, R.drawable.ic_gear, "Audio & Video", on = gear, start = side, moves = Modifier.graphicsLayer { rotationZ = turned }, modifier = Modifier.focusRequester(focus.gear)) { model.openSheet(if (gear) null else model.gearTab) }
             Spacer(Modifier.weight(1f))
-            PlayKeys(model, frame, playFocus)
+            PlayKeys(model, frame, focus.play)
             Spacer(Modifier.weight(1f))
-            Key(frame, R.drawable.ic_subtitles, "Subtitles", on = subtitles, end = side) { model.openSheet(if (subtitles) null else SheetTab.Subtitles) }
+            Key(frame, R.drawable.ic_subtitles, "Subtitles", on = subtitles, end = side, modifier = Modifier.focusRequester(focus.words)) { model.openSheet(if (subtitles) null else SheetTab.Subtitles) }
         }
         Timeline(model, visible, scrub, Modifier.align(Alignment.BottomCenter).padding(horizontal = Frame.LINE_SIDE).height(Frame.LINE))
     }

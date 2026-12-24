@@ -10,6 +10,7 @@ import android.util.Base64
 import androidx.core.content.edit
 import io.github.godyeh.marquee.core.DeviceCaps
 import io.github.godyeh.marquee.core.MarqueeJson
+import io.github.godyeh.marquee.core.Quality
 import io.github.godyeh.marquee.core.SegmentType
 import io.github.godyeh.marquee.core.Session
 import io.github.godyeh.marquee.core.SkipMode
@@ -161,6 +162,13 @@ class Prefs(context: Context) {
     var autoplayNext: Boolean
         get() = prefs.getBoolean("player.autoplayNext", true)
         set(v) = prefs.edit { putBoolean("player.autoplayNext", v) }
+
+    /** How much of the connection a video may take, on Wi-Fi and where it's paid for by the megabyte (core/Quality.kt). */
+    fun quality(metered: Boolean): Quality = Quality.from(prefs.getString(qualityOn(metered), null))
+
+    fun setQuality(metered: Boolean, q: Quality) = prefs.edit { putString(qualityOn(metered), q.saved) }
+
+    private fun qualityOn(metered: Boolean) = if (metered) "player.quality.mobile" else "player.quality.wifi"
 
     /** What to do with each kind of part that can be skipped (Settings, Skipping); a Skip button unless changed. */
     val skip: SkipPrefs

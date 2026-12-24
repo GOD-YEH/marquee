@@ -732,14 +732,15 @@ export class Playback {
     if (this.cur !== c || this.mpv !== mpv) return;
     if (!this.ready || this.atEnd || c.local || typeof played !== 'number') return this.moved();
     const { before } = this;
-    this.before = { now: performance.now(), played };
+    const now = performance.now();
+    this.before = { now, played };
     if (c.whole || !before || this.state.paused) return;
     const came = (speed ?? 0) * 8;
     // mpv doesn't read more than it needs, so this can only show that the connection carries more than it did.
     if (c.limit) this.quality.brings(came, true);
-    const rate = this.state.props.speed || 1;
-    const waiting = played - before.played < (((this.before.now - before.now) / 1000) * rate) / 2;
-    const limit = this.quality.second(c.req.session.server, c.source, c.limit, waiting, came, rate);
+    const { bufferedTo = played, props } = this.state;
+    const look = { passed: (now - before.now) / 1000, played: played - before.played, rate: props.speed || 1, ahead: bufferedTo - played, came };
+    const limit = this.quality.second(c.req.session.server, c.source, c.limit, look);
     if (!limit) return;
     this.notice(comingDown(limit));
     // It couldn't be had: this one stays as it is.

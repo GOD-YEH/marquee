@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import test, { type TestContext } from 'node:test';
 import {
-  bitrateOf, comingDown, fileName, KeepingUp, type Limit, LIMITS, limitOf, limitsFor, lower, NOT_CONVERTED, QUALITIES, type Quality, QualityKeeper, qualityName, startsWith, within,
+  bitrateOf, comingDown, fileName, KeepingUp, type Limit, LIMITS, type Look, limitOf, limitsFor, lower, NOT_CONVERTED, QUALITIES, type Quality, QualityKeeper, qualityName, startsWith, within,
 } from '../electron/quality';
 
 /** A Jellyfin media source with a picture that large. */
@@ -131,10 +131,11 @@ const MINUTE = 60_000;
 function keeper(t: TestContext, standing?: Quality) {
   t.mock.timers.enable({ apis: ['Date'], now: 1_000_000 });
   const k = new QualityKeeper(() => standing);
-  /** Four seconds that go well, and one that doesn’t, with `came` bits in each. */
-  const slow = (came: number, limit?: Limit) => {
-    for (let i = 0; i < 4; i++) assert.equal(k.second('home', FILM, limit, false, came, 1), undefined);
-    return k.second('home', FILM, limit, true, came, 1);
+  /** Four seconds that go well, and one that doesn’t (it's `last`), with `came` bits in each. */
+  const slow = (came: number, limit?: Limit, last: Partial<Look> = {}) => {
+    const look = { passed: 1, played: 1, rate: 1, ahead: 2, came };
+    for (let i = 0; i < 4; i++) assert.equal(k.second('home', FILM, limit, look), undefined);
+    return k.second('home', FILM, limit, { ...look, played: 0.4, ...last });
   };
   return { k, slow };
 }
@@ -163,6 +164,28 @@ test('Auto goes up again where it has to load anyway', (t) => {
   // What came in is less than it could have been.
   k.brings(5e6, true);
   assert.deepEqual(k.better('home', FILM, at), { limit: undefined });
+});
+
+test('a video stands still when it plays less than half of what it should', (t) => {
+  const { slow } = keeper(t);
+  assert.equal(slow(6e6, undefined, { played: 0.6 }), undefined);
+  assert.equal(slow(6e6, undefined, { passed: 2, played: 1.2 }), undefined);
+  assert.equal(slow(6e6, undefined, { played: 0.9, rate: 2 })?.bitrate, 4_000_000);
+});
+
+test('with plenty loaded it isn’t the connection that a video stands still for', (t) => {
+  const { k, slow } = keeper(t);
+  // Someone paused it for a moment: what came in is only as much as it took, because no more was needed.
+  assert.equal(slow(20e6, undefined, { ahead: 45 }), undefined);
+  assert.equal(k.limitFor('home', FILM), undefined);
+  // At twice the speed that lasts half as long.
+  assert.equal(slow(6e6, undefined, { played: 0.4, rate: 2, ahead: 15 })?.bitrate, 4_000_000);
+});
+
+test('what happened while the computer slept says nothing', (t) => {
+  const { k, slow } = keeper(t);
+  assert.equal(slow(6e6, undefined, { passed: 3600, played: 1 }), undefined);
+  assert.equal(k.limitFor('home', FILM), undefined);
 });
 
 test('nothing is kept of a connection that’s fast enough', (t) => {
@@ -201,7 +224,7 @@ test('Android goes by the same numbers and words', () => {
   const limits = [...kotlin.matchAll(/^    Limit\(([\d_]+), (\d+), (\d+)\)/gm)].map(([, bitrate, width, height]) => ({ bitrate: number(bitrate!), width: Number(width), height: Number(height) }));
   assert.deepEqual(limits, LIMITS);
   const [there, ours] = [(name: string) => kotlin.match(new RegExp(`const val ${name} = ([\\d._ *]+)`))![1]!.trim(), (name: string) => here.match(new RegExp(`const ${name} = ([^;]+);`))![1]!];
-  for (const name of ['SHARE', 'SURE', 'SETTLING', 'PACE_MS']) assert.equal(there(name), ours(name), name);
+  for (const name of ['SHARE', 'SURE', 'SETTLING', 'BLIND', 'LOADED', 'PACE_MS']) assert.equal(there(name), ours(name), name);
   assert.equal(`{ most: ${there('DRY_MOST')}, within: ${there('DRY_WITHIN')} }`, ours('DRY'));
   assert.ok(kotlin.includes(`"${NOT_CONVERTED}"`));
   assert.ok(kotlin.includes(comingDown(LIMITS[3]!).replace('720p', '${to.name}')), 'the note when Auto comes down');

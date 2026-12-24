@@ -3,6 +3,7 @@ package io.github.godyeh.marquee.player
 import android.content.Context
 import android.os.Handler
 import android.os.Looper
+import android.os.SystemClock
 import androidx.annotation.OptIn
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -19,7 +20,9 @@ import androidx.media3.common.text.CueGroup
 import androidx.media3.common.util.UnstableApi
 import androidx.media3.datasource.DataSource
 import androidx.media3.datasource.DataSourceException
+import androidx.media3.datasource.DataSpec
 import androidx.media3.datasource.HttpDataSource
+import androidx.media3.datasource.TransferListener
 import androidx.media3.exoplayer.DefaultRenderersFactory
 import androidx.media3.exoplayer.ExoPlayer
 import androidx.media3.exoplayer.ForwardingRenderer
@@ -169,6 +172,59 @@ private class Shifted(renderer: Renderer, private val feed: SubtitleFeed, privat
 
     // Shown late, the last lines would still be waiting for their time when the video is over.
     override fun isEnded(): Boolean = true
+}
+
+/**
+ * How fast a video comes in, for whether the connection keeps up with it (core/Quality.kt). Media3 says so on its
+ * loading threads, for each request by itself. [inPieces]: the server converts the video as it plays, and sends it in
+ * pieces. It answers for one once that's made, so what the connection carries shows from there on.
+ */
+@OptIn(UnstableApi::class)
+class Arrivals(private val inPieces: Boolean) : TransferListener {
+    private class Coming(val since: Long, var bytes: Long = 0)
+
+    private val coming = HashMap<DataSource, Coming>()
+
+    /** What has come of a file since that was last asked. */
+    private var bytes = 0L
+
+    /** The bits a second that the last pieces came with, and whether there's been another since that was last asked. */
+    private var speed = 0.0
+    private var another = false
+
+    /** What came in, in bits a second: of a file in the last [seconds], and else how fast the last pieces came. */
+    @Synchronized fun perSecond(seconds: Double): Double {
+        val came = bytes * 8 / seconds
+        bytes = 0
+        return if (inPieces) speed else came
+    }
+
+    /** How fast the last pieces came, if there's been another. */
+    @Synchronized fun news(): Double? = speed.takeIf { another }.also { another = false }
+
+    override fun onTransferInitializing(source: DataSource, dataSpec: DataSpec, isNetwork: Boolean) = Unit
+
+    @Synchronized override fun onTransferStart(source: DataSource, dataSpec: DataSpec, isNetwork: Boolean) {
+        coming[source] = Coming(SystemClock.elapsedRealtime())
+    }
+
+    @Synchronized override fun onBytesTransferred(source: DataSource, dataSpec: DataSpec, isNetwork: Boolean, bytesTransferred: Int) {
+        bytes += bytesTransferred
+        coming[source]?.let { it.bytes += bytesTransferred }
+    }
+
+    @Synchronized override fun onTransferEnd(source: DataSource, dataSpec: DataSpec, isNetwork: Boolean) {
+        val piece = coming.remove(source) ?: return
+        // Too little to tell, or it isn't a piece but the list of them.
+        if (!inPieces || piece.bytes < PIECE || dataSpec.uri.lastPathSegment.orEmpty().endsWith(".m3u8")) return
+        val fast = piece.bytes * 8000.0 / (SystemClock.elapsedRealtime() - piece.since).coerceAtLeast(1)
+        speed = if (speed == 0.0) fast else speed + (fast - speed) * 0.3
+        another = true
+    }
+
+    private companion object {
+        const val PIECE = 64 * 1024
+    }
 }
 
 /**

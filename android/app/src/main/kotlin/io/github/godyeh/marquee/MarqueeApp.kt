@@ -3,6 +3,7 @@ package io.github.godyeh.marquee
 import android.app.Application
 import android.content.Context
 import android.os.Build
+import android.os.SystemClock
 import coil3.ImageLoader
 import coil3.PlatformContext
 import coil3.SingletonImageLoader
@@ -12,6 +13,7 @@ import io.github.godyeh.marquee.core.ClientInfo
 import io.github.godyeh.marquee.core.Jellyfin
 import io.github.godyeh.marquee.core.JellyfinAuth
 import io.github.godyeh.marquee.core.JellyfinHttp
+import io.github.godyeh.marquee.core.QualityKeeper
 import io.github.godyeh.marquee.core.Session
 import io.github.godyeh.marquee.core.Titles
 import io.github.godyeh.marquee.data.Connection
@@ -65,6 +67,9 @@ class AppGraph(context: Context) {
     /** Whether the server answers; the API keeps its last answers for when it doesn't. */
     val connection = Connection(context)
     private val api = offlineApiClient(ok, File(context.cacheDir, "api"), connection)
+
+    /** How much a video may ask of that connection. */
+    val quality = QualityKeeper(SystemClock::elapsedRealtime) { prefs.quality(connection.metered) }
 
     /** Forgets the kept answers (on sign-out, so the next account doesn't see them offline). */
     fun clearOfflineCache() {

@@ -38,6 +38,10 @@ class Connection(context: Context) {
     var network by mutableStateOf(true)
         private set
 
+    /** What comes over that network is paid for by the megabyte, as mobile data is. */
+    var metered by mutableStateOf(false)
+        private set
+
     /** Goes up each time the server comes back: pictures that didn't come are tried again. */
     var returns by mutableIntStateOf(0)
         private set
@@ -61,6 +65,7 @@ class Connection(context: Context) {
             // Without one there's no need to ask the server first.
             network = cm.activeNetwork != null
             offline = !network
+            metered = cm.getNetworkCapabilities(cm.activeNetwork)?.let { !unmetered(it) } ?: false
             cm.registerDefaultNetworkCallback(object : ConnectivityManager.NetworkCallback() {
                 override fun onAvailable(network: Network) {
                     main.post {
@@ -71,6 +76,11 @@ class Connection(context: Context) {
 
                 override fun onLost(network: Network) {
                     main.post { this@Connection.network = false }
+                }
+
+                override fun onCapabilitiesChanged(network: Network, caps: NetworkCapabilities) {
+                    val paid = !unmetered(caps)
+                    main.post { metered = paid }
                 }
             })
         }

@@ -154,10 +154,10 @@ class QualityTest {
     private val keeper = QualityKeeper({ now }) { standing }
     private val film = file(25_000_000, 1920, 1080)
 
-    /** Four seconds that go well, and one that doesn't, with [came] bits in each. */
-    private fun slow(came: Double, limit: Limit? = null): Limit? {
-        repeat(4) { assertNull(keeper.second("wifi", film, limit, false, came, 1f)) }
-        return keeper.second("wifi", film, limit, true, came, 1f)
+    /** Four seconds that go well, and one that doesn't: in [passed] seconds it played [played]. With [bits] in each. */
+    private fun slow(bits: Double, limit: Limit? = null, passed: Double = 1.0, played: Double = 0.4, rate: Float = 1f, ahead: Double = 2.0): Limit? {
+        repeat(4) { assertNull(keeper.second("wifi", film, limit, Look(1.0, 1.0, 1f, 2.0, bits))) }
+        return keeper.second("wifi", film, limit, Look(passed, played, rate, ahead, bits))
     }
 
     @Test fun autoKnowsASlowConnectionForAWhile() {
@@ -179,9 +179,25 @@ class QualityTest {
         assertEquals(10_000_000L, keeper.better("wifi", film, at)?.limit?.bitrate)
         keeper.brings(90e6)
         assertEquals(QualityKeeper.Better(null), keeper.better("wifi", film, at))
-        // What came in is less than it could have been.
-        keeper.brings(5e6, least = true)
-        assertEquals(QualityKeeper.Better(null), keeper.better("wifi", film, at))
+    }
+
+    @Test fun aVideoStandsStillWhenItPlaysLessThanHalfOfWhatItShould() {
+        assertNull(slow(6e6, played = 0.6))
+        assertNull(slow(6e6, passed = 2.0, played = 1.2))
+        assertEquals(4_000_000L, slow(6e6, played = 0.9, rate = 2f)?.bitrate)
+    }
+
+    @Test fun withPlentyLoadedItIsntTheConnection() {
+        // Someone paused it for a moment: what came in is only as much as it took, because no more was needed.
+        assertNull(slow(20e6, ahead = 45.0))
+        assertNull(keeper.limitFor("wifi", film))
+        // At twice the speed that lasts half as long.
+        assertEquals(4_000_000L, slow(6e6, rate = 2f, ahead = 15.0)?.bitrate)
+    }
+
+    @Test fun whatHappenedWhileNobodyLookedSaysNothing() {
+        assertNull(slow(6e6, passed = 3600.0, played = 1.0))
+        assertNull(keeper.limitFor("wifi", film))
     }
 
     @Test fun aFastConnectionIsntKeptNoteOf() {

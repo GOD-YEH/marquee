@@ -51,13 +51,17 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.staticCompositionLocalOf
+import androidx.compose.runtime.withFrameNanos
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.draw.drawWithContent
+import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.BlendMode
 import androidx.compose.ui.graphics.Brush
@@ -67,7 +71,9 @@ import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.layout.LayoutCoordinates
 import androidx.compose.ui.layout.layout
+import androidx.compose.ui.layout.onPlaced
 import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalHapticFeedback
@@ -93,10 +99,13 @@ import androidx.compose.ui.util.lerp
 import io.github.godyeh.marquee.R
 import io.github.godyeh.marquee.core.MediaStream
 import io.github.godyeh.marquee.core.PictureMode
+import io.github.godyeh.marquee.core.Quality
 import io.github.godyeh.marquee.core.SubtitleBackground
 import io.github.godyeh.marquee.core.SubtitleColor
 import io.github.godyeh.marquee.core.SubtitleStyle
 import io.github.godyeh.marquee.core.english
+import io.github.godyeh.marquee.core.name
+import io.github.godyeh.marquee.core.rate
 import io.github.godyeh.marquee.core.trackName
 import io.github.godyeh.marquee.ui.Choices
 import io.github.godyeh.marquee.ui.Floats
@@ -119,7 +128,16 @@ import io.github.godyeh.marquee.ui.theme.textScale
 import kotlin.math.abs
 import kotlin.math.roundToInt
 
-enum class SheetTab(val label: String) { Subtitles("Subtitles"), Audio("Audio"), Video("Video") }
+enum class SheetTab(val label: String) {
+    Subtitles("Subtitles"),
+    Audio("Audio"),
+    Video("Video"),
+
+    /** Not one of the tabs but a page further in, opened from Video. */
+    Quality("Quality"),
+}
+
+private val TABS = listOf(SheetTab.Subtitles, SheetTab.Audio, SheetTab.Video)
 
 /**
  * Subtitles, sound and picture (§8), the same sheet as the desktop's and the web's (src/overlay/SettingsPanel.tsx).
@@ -143,6 +161,11 @@ internal fun BoxScope.PlayerSheet(model: PlayerModel, frame: Frame, picture: Dp,
         val risen = remember { Animatable(if (beside || still) 1f else 0f) }
         LaunchedEffect(risen) { risen.animateTo(1f, MqMotion.arriving(delay = MqMotion.gap)) }
         val density = LocalDensity.current
+        val further = tab == SheetTab.Quality
+        // The page before this one. With keys the focus goes along into the sheet, to a page further in and back from it;
+        // a tab that's pressed keeps it.
+        val turned = remember { arrayOf<SheetTab?>(null, null) }
+        if (turned[1] != tab) { turned[0] = turned[1]; turned[1] = tab }
         val pages = remember { mutableStateMapOf<SheetTab, Int>() }
         pages[tab]?.let { px -> SideEffect { onTall(with(density) { px.toDp() } + FOOT) } }
         Column(
@@ -170,17 +193,36 @@ internal fun BoxScope.PlayerSheet(model: PlayerModel, frame: Frame, picture: Dp,
                 contentAlignment = Alignment.BottomCenter,
                 label = "page",
             ) { page ->
-                Page(frame.sheetWide, Modifier.onSizeChanged { pages[page] = it.height }) {
+                val enters = remember { turned[0] == null || SheetTab.Quality in turned }
+                Page(frame.sheetWide, enters, Modifier.onSizeChanged { pages[page] = it.height }) {
                     when (page) {
                         SheetTab.Subtitles -> SubtitlesPage(model)
                         SheetTab.Audio -> AudioPage(model)
                         SheetTab.Video -> VideoPage(model)
+                        SheetTab.Quality -> QualityPage(model)
                     }
                 }
             }
             // 6 inside a corner of 28 leaves 22, a control's own.
             Row(Modifier.fillMaxWidth().padding(start = 6.dp, end = 6.dp, bottom = 6.dp), Arrangement.spacedBy(6.dp)) {
-                Segmented("Settings for", SheetTab.entries.map { it to it.label }, tab, { model.openSheet(it) }, Modifier.weight(1f), stretch = true, size = MqType.sm)
+                AnimatedContent(
+                    further,
+                    Modifier.weight(1f),
+                    transitionSpec = { fadeIn(MqMotion.arriving(MqMotion.base, MqMotion.gap)) togetherWith fadeOut(MqMotion.fading(MqMotion.press)) },
+                    label = "foot",
+                ) { page ->
+                    if (page) Row(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalAlignment = Alignment.CenterVertically) {
+                        PlayerButton(R.drawable.ic_back, "Back", { model.openSheet(SheetTab.Video) }, Modifier.size(MqSize.ctlH), iconSize = 20.dp, rest = MqColor.fill)
+                        Text(
+                            SheetTab.Quality.label, color = Over.text, fontSize = MqType.md, fontWeight = FontWeight.SemiBold, textAlign = TextAlign.Center, maxLines = 1,
+                            modifier = Modifier.weight(1f).semantics { heading() },
+                        )
+                    } else {
+                        // On its way out it still stands where it was.
+                        val at = tab.takeIf { it in TABS } ?: SheetTab.Video
+                        Segmented("Settings for", TABS.map { it to it.label }, at, { model.openSheet(it) }, Modifier.fillMaxWidth(), stretch = true, size = MqType.sm)
+                    }
+                }
                 PlayerButton(R.drawable.ic_close, "Close", { model.openSheet(null) }, Modifier.size(MqSize.ctlH), iconSize = 20.dp, rest = MqColor.fill)
             }
         }
@@ -213,13 +255,43 @@ private fun Modifier.softEnds(ends: Dp): Modifier =
 
 /** What to choose from, and how it should be: two columns side by side where the sheet is [wide], else one under the other. */
 @Composable
-private fun Page(wide: Boolean, modifier: Modifier, content: @Composable () -> Unit) {
-    CompositionLocalProvider(LocalWide provides wide) {
-        Box(modifier.fillMaxWidth().softEnds(12.dp).verticalScroll(rememberScrollState()).padding(horizontal = SIDE - OUT, vertical = 12.dp)) { content() }
+private fun Page(wide: Boolean, enters: Boolean, modifier: Modifier, content: @Composable () -> Unit) {
+    val scroll = rememberScrollState()
+    val start = remember { Start() }
+    val soft = with(LocalDensity.current) { 12.dp.toPx() }
+    LaunchedEffect(start) {
+        withFrameNanos { }
+        val at = start.place()
+        if (at != null && at.bottom > scroll.viewportSize - soft) scroll.scrollTo((at.center.y - scroll.viewportSize / 2f).roundToInt())
+        // Someone who touches the screen has no focus to move.
+        if (enters) runCatching { start.focus.requestFocus() }
+    }
+    CompositionLocalProvider(LocalWide provides wide, LocalStart provides start) {
+        Box(modifier.fillMaxWidth().softEnds(12.dp).verticalScroll(scroll).onPlaced { start.page = it }.padding(horizontal = SIDE - OUT, vertical = 12.dp)) { content() }
     }
 }
 
 private val LocalWide = staticCompositionLocalOf { false }
+
+/** Where one starts on a page: at the [row] that's chosen, or the first. It's in sight from the start, and has the focus of a keyboard or a remote. */
+private class Start {
+    val focus = FocusRequester()
+    var page: LayoutCoordinates? = null
+    var row: LayoutCoordinates? = null
+
+    fun place(): Rect? {
+        val (page, row) = (page ?: return null) to (row ?: return null)
+        return if (page.isAttached && row.isAttached) page.localBoundingBoxOf(row, clipBounds = false) else null
+    }
+}
+
+private val LocalStart = staticCompositionLocalOf { Start() }
+
+@Composable
+private fun Modifier.starts(here: Boolean = true): Modifier {
+    val start = LocalStart.current
+    return if (here) focusRequester(start.focus).onPlaced { start.row = it } else this
+}
 
 @Composable
 private fun Columns(first: @Composable ColumnScope.() -> Unit, second: @Composable ColumnScope.() -> Unit) {
@@ -296,13 +368,33 @@ private val SPEEDS = listOf(0.5f to "0.5×", 0.75f to "0.75×", 1f to "1×", 1.2
 
 @Composable
 private fun VideoPage(model: PlayerModel) = Columns({
-    Section("Picture", { model.choosePictureMode(PictureMode.Standard) }.takeIf { model.pictureMode != PictureMode.Standard }, first = true) {
+    val quality = model.quality
+    if (quality != null) FurtherRow(SheetTab.Quality.label, quality.line, Modifier.starts()) { model.openSheet(SheetTab.Quality) }
+    Section("Picture", { model.choosePictureMode(PictureMode.Standard) }.takeIf { model.pictureMode != PictureMode.Standard }, first = quality == null) {
         Segmented("Picture mode", PictureMode.entries.map { it to it.label }, model.pictureMode, { model.choosePictureMode(it) }, Modifier.fillMaxWidth(), stretch = true)
     }
     // A finger can't rest on it to ask, as a pointer can.
     if (model.pictureModeBlocked) Hint("HDR video is shown as it is.")
 }) {
     Section("Playback", first = true) { SwitchRow("Statistics", model.stats != null) { model.toggleStats() } }
+}
+
+/** The file as it is, or something smaller that the server makes of it (core/Quality.kt). */
+@Composable
+private fun QualityPage(model: PlayerModel) {
+    // On its way out it still says what it did.
+    val q = rememberLast(model.quality) ?: return
+    @Composable
+    fun Option(quality: Quality, main: String, extra: String, width: Dp = Dp.Unspecified) = TrackRow(main, extra, q.chosen == quality, width) { model.setQuality(quality) }
+    Columns({
+        Option(Quality.Auto, "Auto", if (q.chosen == Quality.Auto) q.now?.let { "${it.name} now" }.orEmpty() else "")
+        Option(Quality.Original, "Original", q.file)
+        Hint("Auto plays the original, or something smaller when your connection can’t keep up. Your server converts it as you watch.")
+    }) {
+        // As wide as the widest, so what they take stands in one line.
+        val width = 44.dp * textScale()
+        for (l in q.limits) Option(Quality.Most(l.bitrate), l.name, l.rate, width)
+    }
 }
 
 // ---- Building blocks
@@ -360,6 +452,30 @@ private fun SwitchRow(label: String, on: Boolean, modifier: Modifier = Modifier,
     val focused by source.collectIsFocusedAsState()
     SettingRow(label, modifier.toggleable(on, source, indication = null, role = Role.Switch, onValueChange = onChange)) {
         MqSwitch(on, pressed, Modifier.focusRing(focused, MqShape.full))
+    }
+}
+
+/** A setting with a page of its own, further in: what's chosen there, and the way to it. */
+@Composable
+private fun FurtherRow(label: String, value: String, modifier: Modifier = Modifier, onClick: () -> Unit) {
+    val source = remember { MutableInteractionSource() }
+    val pressed by source.collectIsHeldAsState()
+    val focused by source.collectIsFocusedAsState()
+    val fill by animateColorAsState(if (pressed) MqColor.fill2 else MqColor.fill2.copy(alpha = 0f), MqMotion.fading(if (pressed) MqMotion.press else MqMotion.fast), label = "fill")
+    Row(
+        modifier
+            .fillMaxWidth()
+            .height(ROW)
+            .focusRing(focused, MqShape.full, inside = true)
+            .clip(MqShape.full)
+            .background(fill)
+            .clickable(source, indication = null, role = Role.Button, onClick = onClick)
+            .padding(horizontal = OUT),
+        Arrangement.spacedBy(6.dp), Alignment.CenterVertically,
+    ) {
+        Text(label, color = Over.text, fontSize = MqType.sm, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f))
+        Text(value, color = Over.text2, fontSize = MqType.sm, maxLines = 1)
+        Icon(painterResource(R.drawable.ic_chevron_right), contentDescription = null, tint = Over.text2, modifier = Modifier.size(16.dp))
     }
 }
 
@@ -533,9 +649,9 @@ private fun TrackList(tracks: List<MediaStream>, chosen: Int?, off: Boolean, onP
     }
 }
 
-/** As in the pages' menus: a tick at the choice. */
+/** As in the pages' menus: a tick at the choice. [width]: what [main] takes at least, where the [extra] of several stand in one line. */
 @Composable
-private fun TrackRow(main: String, extra: String, on: Boolean, onClick: () -> Unit) {
+private fun TrackRow(main: String, extra: String, on: Boolean, width: Dp = Dp.Unspecified, onClick: () -> Unit) {
     val source = remember { MutableInteractionSource() }
     val pressed by source.collectIsHeldAsState()
     val focused by source.collectIsFocusedAsState()
@@ -546,6 +662,7 @@ private fun TrackRow(main: String, extra: String, on: Boolean, onClick: () -> Un
         Modifier
             .fillMaxWidth()
             .height(MqSize.ctlH)
+            .starts(on)
             .focusRing(focused, MqShape.full, inside = true)
             .clip(MqShape.full)
             .background(fill)
@@ -554,7 +671,7 @@ private fun TrackRow(main: String, extra: String, on: Boolean, onClick: () -> Un
         Arrangement.spacedBy(10.dp), Alignment.CenterVertically,
     ) {
         Icon(painterResource(R.drawable.ic_check), contentDescription = null, tint = MqColor.accent.copy(alpha = tick), modifier = Modifier.size(16.dp))
-        Text(main, color = tint, fontSize = MqType.sm, fontWeight = if (on) FontWeight.SemiBold else FontWeight.Medium, maxLines = 1)
+        Text(main, color = tint, fontSize = MqType.sm, fontWeight = if (on) FontWeight.SemiBold else FontWeight.Medium, maxLines = 1, modifier = Modifier.widthIn(min = width))
         if (extra.isNotEmpty()) Text(extra, color = Over.muted, fontSize = MqType.xs, maxLines = 1, overflow = TextOverflow.Ellipsis)
     }
 }

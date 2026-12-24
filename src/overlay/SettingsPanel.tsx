@@ -88,6 +88,17 @@ export default function SettingsPanel({
   );
 }
 
+/** What's longer than its place opens with the chosen one in sight. */
+function showChosen(body: HTMLElement) {
+  const on = body.querySelector<HTMLElement>('.opt.on');
+  for (let box = on?.parentElement; box && body.contains(box); box = box.parentElement) {
+    if (box.scrollHeight <= box.clientHeight) continue;
+    const [a, b] = [on!.getBoundingClientRect(), box.getBoundingClientRect()];
+    // Its ends are soft (overlay.css).
+    if (a.bottom > b.bottom - 12) box.scrollTop += (a.top + a.bottom - b.top - b.bottom) / 2;
+  }
+}
+
 /**
  * The sheet is as tall as what's in it, and stands on its foot: when that changes (it opens, another tab), its top
  * edge goes there and uncovers what's in it, which stays where it is. `onTall` is told how tall it's going to be:
@@ -107,6 +118,7 @@ function useGrow(ref: RefObject<HTMLDivElement | null>, place: number, onTall: (
     const [tall, inside] = [sheet.offsetHeight, body.offsetHeight];
     drawn.current = place;
     told.current(tall);
+    showChosen(body);
     // Where mpv draws the glass it can't follow an edge frame for frame.
     if (reducedMotion() || sheet.closest('.glass-on')) return;
     // Beside the picture it comes in from its side (overlay.css).

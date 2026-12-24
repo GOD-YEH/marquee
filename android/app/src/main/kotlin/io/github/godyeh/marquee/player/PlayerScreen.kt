@@ -78,6 +78,7 @@ import io.github.godyeh.marquee.R
 import io.github.godyeh.marquee.core.SegmentAction
 import io.github.godyeh.marquee.ui.fades
 import io.github.godyeh.marquee.ui.rememberHeld
+import io.github.godyeh.marquee.ui.rememberLast
 import io.github.godyeh.marquee.ui.solidGlass
 import io.github.godyeh.marquee.ui.theme.LocalReducedMotion
 import io.github.godyeh.marquee.ui.theme.MqColor
@@ -99,7 +100,13 @@ import kotlinx.coroutines.delay
 @Composable
 fun PlayerScreen(model: PlayerModel, levels: Levels, inPip: Boolean, settled: Boolean, closing: Boolean, hidePicture: Boolean, onPip: (() -> Unit)?) {
     // Back closes the sheet, and then the video: its sound stops at once, whatever the screen does on its way out.
-    BackHandler { if (model.sheet != null) model.openSheet(null) else model.stop() }
+    BackHandler {
+        when (model.sheet) {
+            null -> model.stop()
+            SheetTab.Quality -> model.openSheet(SheetTab.Video)
+            else -> model.openSheet(null)
+        }
+    }
 
     val focus = remember { PlayerFocus(model) }
     BoxWithConstraints(Modifier.fillMaxSize().background(Color.Black)) {
@@ -207,6 +214,8 @@ private const val TALL = 0.2f
 internal class PlayerFocus(private val model: PlayerModel) {
     val picture = FocusRequester()
     val play = FocusRequester()
+    val gear = FocusRequester()
+    val words = FocusRequester()
     var onControls by mutableStateOf(false)
     var onOthers by mutableStateOf(false)
 
@@ -223,6 +232,14 @@ internal class PlayerFocus(private val model: PlayerModel) {
             // The controls may only just be coming.
             withFrameNanos { }
             runCatching { play.requestFocus() }
+        }
+        // It has gone into the sheet (PlayerSheet.kt), and goes back to the button that opened it.
+        val tab = rememberLast(model.sheet)
+        val open = model.sheet != null
+        LaunchedEffect(open) {
+            if (open || tab == null || !onOthers) return@LaunchedEffect
+            withFrameNanos { }
+            runCatching { (if (tab == SheetTab.Subtitles) words else gear).requestFocus() }
         }
     }
 }
@@ -286,7 +303,7 @@ private fun Controls(model: PlayerModel, frame: Frame, shown: Boolean, dock: Boo
         }
         if (!low.gone) {
             Dock(
-                model, frame, dock, scrub, focus.play,
+                model, frame, dock, scrub, focus,
                 Modifier.align(Alignment.BottomCenter).padding(bottom = frame.barBottom).comes(low, 12.dp).pokes(model),
             )
         }
