@@ -1,5 +1,6 @@
 import { useEffect, useLayoutEffect, useRef, useState, type CSSProperties, type ReactNode } from 'react';
 import { useBackCloses } from '../back';
+import { useScrollBar } from '../scrollbars';
 
 /** How long a menu takes to leave (styles.css, .menu.leaving): keep it in the page that long, with useExit. */
 export const MENU_LEAVE_MS = 160;
@@ -36,6 +37,7 @@ export default function Menu({
   children: ReactNode;
 }) {
   const ref = useRef<HTMLDivElement>(null);
+  const list = useRef<HTMLDivElement>(null);
   // Where the focus was when the menu opened, to put it back.
   const opener = useRef(document.activeElement as HTMLElement | null);
   const [pos, setPos] = useState<CSSProperties>({ left: x, top: y });
@@ -58,8 +60,9 @@ export default function Menu({
     setPos({ left, top, transformOrigin: `${from[0] - left}px ${from[1] - top}px` });
     const ticked = el.querySelector<HTMLButtonElement>('[aria-checked="true"]');
     (ticked ?? el.querySelector('button'))?.focus({ preventScroll: true });
-    if (ticked) el.scrollTop = ticked.offsetTop - (el.clientHeight - ticked.offsetHeight) / 2;
+    if (ticked) list.current!.scrollTop = ticked.offsetTop - (list.current!.clientHeight - ticked.offsetHeight) / 2;
   }, [x, y, under]);
+  useScrollBar(list);
 
   useBackCloses(!leaving, onClose);
   useEffect(() => {
@@ -133,7 +136,9 @@ export default function Menu({
         <div className="menu-title" aria-hidden="true">
           {label}
         </div>
-        {children}
+        <div className="menu-list" ref={list}>
+          {children}
+        </div>
       </div>
     </>
   );

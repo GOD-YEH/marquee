@@ -30,7 +30,7 @@ import { isTab, routeKey, useNavigation } from './navigation';
 import { IS_MAC_APP, IS_WEB } from './platform';
 import { usePlay } from './play';
 import { onReach } from './reach';
-import { watchScrollbars } from './scrollbars';
+import { scrollBar } from './scrollbars';
 import { loadSettings } from './settings';
 import { forget, refreshTitles } from './titles';
 import Toast, { clearToast, notify } from './toast';
@@ -40,7 +40,7 @@ import './shared.css';
 import './motion.css';
 import './styles.css';
 
-watchScrollbars();
+scrollBar(document.documentElement, document.body);
 
 /** How many screens stay in the page behind the current one. */
 const KEEP_ALIVE = 5;

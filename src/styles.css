@@ -96,64 +96,68 @@ h2 {
 }
 
 /* ---------- Scroll bars (src/scrollbars.ts) ---------- */
-/* Where the system's float over the page (a Mac without a mouse, a phone) they're left as they are.
-   Where they'd take room of their own, the page's is ours and floats too, so pictures reach the window's
-   edge; inside menus and lists they're slim. */
-.own-bar {
-  scrollbar-width: none;
-}
-.own-bar::-webkit-scrollbar {
-  display: none;
+/* With a mouse or a trackpad what scrolls has one of ours: a pill that floats over it, there while it scrolls.
+   Where the pointer comes near, the pill gets the capsule it runs in, as the header's has. */
+.bar {
+  position: absolute;
+  z-index: 1;
+  inset: var(--sp-3) 0 var(--sp-3) auto;
+  width: 18px;
+  touch-action: none;
 }
 .page-bar {
   position: fixed;
-  z-index: 45;
-  inset: var(--nav-h) 0 calc(var(--page-end) + var(--sp-1)) auto;
-  width: 14px;
-  touch-action: none;
+  z-index: 55; /* over the header's shade */
+  inset: calc(var(--nav-h) + var(--sp-1)) 0 calc(var(--page-end) + var(--sp-3)) auto;
 }
-.page-bar i {
+.bar::before,
+.bar i {
   position: absolute;
-  top: 0;
-  right: 3px;
-  width: 6px;
   border-radius: var(--r-full);
-  background: rgba(255, 255, 255, 0.3);
   opacity: 0;
   transition:
     opacity var(--t-slow) linear,
-    width var(--t-fast) var(--ease-out),
+    width var(--t-base) var(--ease-out),
+    right var(--t-base) var(--ease-out),
     background var(--t-fast) linear;
 }
-.page-bar.on i,
-.page-bar:hover i,
-.page-bar.held i {
+.bar::before {
+  content: '';
+  inset: -2px 3px;
+  background: var(--glass);
+  box-shadow: var(--glass-edge);
+}
+.bar i {
+  top: 0;
+  right: 6px;
+  width: 6px;
+  background: rgba(255, 255, 255, 0.36);
+  box-shadow: 0 0 0 0.5px rgba(0, 0, 0, 0.25); /* over a bright picture */
+}
+.bar:is(.on, :hover, .held) i,
+.bar:is(:hover, .held)::before {
   opacity: 1;
-  transition-duration: var(--t-fast);
+  transition-duration: var(--t-fast), var(--t-base), var(--t-base), var(--t-fast);
 }
-.page-bar:hover i,
-.page-bar.held i {
+.bar:is(:hover, .held) i {
+  right: 5px;
   width: 8px;
-  background: rgba(255, 255, 255, 0.5);
+  background: rgba(255, 255, 255, 0.55);
 }
-.own-bar :is(*)::-webkit-scrollbar {
-  width: 10px;
-  height: 0;
+.bar.held i {
+  background: rgba(255, 255, 255, 0.8);
 }
-.own-bar :is(*)::-webkit-scrollbar-thumb {
-  min-height: 48px;
-  border: 3px solid transparent;
-  border-radius: var(--r-full);
-  background: rgba(255, 255, 255, 0.28) content-box;
+@media (hover: hover) and (pointer: fine) {
+  :is(html, .menu-list, .login-people) {
+    scrollbar-width: none;
+  }
+  :is(html, .menu-list, .login-people)::-webkit-scrollbar {
+    display: none;
+  }
 }
-.own-bar :is(*)::-webkit-scrollbar-thumb:hover,
-.own-bar :is(*)::-webkit-scrollbar-thumb:active {
-  background-color: rgba(255, 255, 255, 0.5);
-}
-@supports not selector(::-webkit-scrollbar) {
-  .own-bar * {
-    scrollbar-width: thin;
-    scrollbar-color: rgba(255, 255, 255, 0.28) transparent;
+@media not all and (hover: hover) and (pointer: fine) {
+  .bar {
+    display: none;
   }
 }
 
@@ -202,14 +206,14 @@ h2 {
   mix-blend-mode: normal;
 }
 ::view-transition-group(nav),
-::view-transition-group(tabbar-fade),
-::view-transition-group(page-bar) {
+::view-transition-group(tabbar-fade) {
   z-index: 9;
 }
 ::view-transition-group(nav-tabs),
 ::view-transition-group(nav-tools),
 ::view-transition-group(nav-back),
 ::view-transition-group(tabbar),
+::view-transition-group(page-bar),
 ::view-transition-group(toast),
 ::view-transition-group(update) {
   z-index: 10;
@@ -642,9 +646,8 @@ h2 {
   min-width: 220px;
   max-width: min(420px, calc(100vw - 16px));
   max-height: min(460px, calc(100vh - 16px));
-  overflow: hidden auto;
-  overscroll-behavior: contain;
-  padding: var(--inset);
+  display: flex;
+  flex-direction: column;
   border-radius: var(--r-box);
   animation: menu-in var(--t-base) var(--ease-out);
   /* One that reaches up over the header is pressed, not dragged. */
@@ -668,6 +671,14 @@ h2 {
 }
 .menu-title {
   display: none; /* phones only: there the menu isn't beside what it's for */
+}
+.menu-list {
+  position: relative;
+  min-height: 0;
+  padding: var(--inset);
+  overflow: hidden auto;
+  overscroll-behavior: contain;
+  border-radius: inherit;
 }
 .menu button {
   display: flex;
@@ -2171,11 +2182,11 @@ div.picker {
 .letters {
   position: fixed;
   z-index: 40;
-  right: max(10px, calc((var(--pad) - var(--sp-5)) / 2));
+  right: max(18px, calc((var(--pad) - var(--sp-5)) / 2)); /* beside the scroll bar */
   top: calc(50% + var(--nav-h) / 2);
   transform: translateY(-50%);
   height: min(560px, 100vh - 2 * var(--nav-h));
-  width: min(var(--sp-5), var(--pad) - 12px);
+  width: min(var(--sp-5), var(--pad) - 20px);
   display: flex;
   flex-direction: column;
   border-radius: var(--r-full);
@@ -2907,13 +2918,16 @@ input.switch:focus:not(:focus-visible) {
     transform: translateX(7px);
   }
 }
+.login-list {
+  position: relative;
+  margin: 0 calc(-1 * var(--sp-4)) var(--sp-3);
+}
 .login-people {
   display: flex;
   flex-wrap: wrap;
   justify-content: center;
   gap: var(--sp-4) var(--sp-2);
   max-height: 340px;
-  margin: 0 calc(-1 * var(--sp-4)) var(--sp-3);
   padding: var(--sp-2) 0;
   overflow-y: auto;
 }
@@ -3352,6 +3366,10 @@ input.switch:focus:not(:focus-visible) {
   }
   .filters > * {
     flex: 0 0 auto;
+  }
+  /* Here they're at the edge themselves, and the way through the list. */
+  :root:has(.screen:not([hidden]) .letters) .page-bar {
+    display: none;
   }
   .letters {
     right: 0;

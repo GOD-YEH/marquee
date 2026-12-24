@@ -14,6 +14,7 @@ import {
 import Avatar from '../components/Avatar';
 import { BackIcon, EyeIcon, UserIcon } from '../components/Icons';
 import { IS_WEB } from '../platform';
+import { useScrollBar } from '../scrollbars';
 import { transition } from '../transition';
 
 /** Who was signed in: when the server ended the session they can sign straight back in, and after signing out the server is still filled in. */
@@ -41,6 +42,8 @@ export default function Login({ onLogin, relogin }: { onLogin: (s: Session) => v
   const [quickOn, setQuickOn] = useState(false);
   const [quick, setQuick] = useState<{ code: string; secret: string } | null>(null);
   const pwField = useRef<HTMLInputElement>(null);
+  const peopleList = useRef<HTMLDivElement>(null);
+  useScrollBar(peopleList, step === 'who');
   const done = useRef(onLogin);
   done.current = onLogin;
 
@@ -242,36 +245,38 @@ export default function Login({ onLogin, relogin }: { onLogin: (s: Session) => v
             {backTo('server', 'Change Server')}
             <h1>Who’s Watching?</h1>
             {where}
-            <div className="login-people">
-              {people?.map((u) => (
-                <button key={u.Id} className="login-person" disabled={!!busy} onClick={() => pick(u)}>
-                  <Avatar server={server} user={u} busy={busy === u.Id} />
-                  <span>{u.Name}</span>
-                </button>
-              ))}
-              {!people &&
-                [0, 1].map((i) => (
-                  <div key={i} className="login-person" aria-hidden="true">
-                    <span className="avatar skel" />
-                    <span className="skel skel-line" />
-                  </div>
+            <div className="login-list">
+              <div className="login-people" ref={peopleList}>
+                {people?.map((u) => (
+                  <button key={u.Id} className="login-person" disabled={!!busy} onClick={() => pick(u)}>
+                    <Avatar server={server} user={u} busy={busy === u.Id} />
+                    <span>{u.Name}</span>
+                  </button>
                 ))}
-              <button
-                className="login-person"
-                disabled={!!busy}
-                onClick={() =>
-                  show('user', () => {
-                    setWho(undefined);
-                    setUser('');
-                    setPw('');
-                  })
-                }
-              >
-                <span className="avatar">
-                  <UserIcon size={32} />
-                </span>
-                <span>Someone Else</span>
-              </button>
+                {!people &&
+                  [0, 1].map((i) => (
+                    <div key={i} className="login-person" aria-hidden="true">
+                      <span className="avatar skel" />
+                      <span className="skel skel-line" />
+                    </div>
+                  ))}
+                <button
+                  className="login-person"
+                  disabled={!!busy}
+                  onClick={() =>
+                    show('user', () => {
+                      setWho(undefined);
+                      setUser('');
+                      setPw('');
+                    })
+                  }
+                >
+                  <span className="avatar">
+                    <UserIcon size={32} />
+                  </span>
+                  <span>Someone Else</span>
+                </button>
+              </div>
             </div>
             {error}
             {quickButton}
