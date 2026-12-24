@@ -4,6 +4,7 @@
 // false there and the screens leave them out.
 import { useSyncExternalStore } from 'react';
 import type { Item } from './api/jellyfin';
+import { countLabel } from '../electron/downloadRules';
 import type { DownloadEntry, DownloadsInfo } from '../electron/types';
 import { onReach } from './reach';
 import { learnDownload } from './titles';
@@ -106,6 +107,19 @@ export function followDownloads(told: () => void): () => void {
     offBack();
     window.removeEventListener('online', now);
   };
+}
+
+/** Starts downloading these episodes, one after the other. What it answers is how that went, for `notify`. */
+export async function startDownloads(ids: string[]): Promise<[text: string, kind: 'info' | 'error']> {
+  let started = 0;
+  let why: string | null = null;
+  for (const id of ids) {
+    const r = await window.marquee.downloads!.start(id);
+    if (r == null) started++;
+    else why ??= r;
+  }
+  const line = `Downloading ${countLabel(started, 'episode')}`;
+  return why ? [started > 0 ? `${line}. ${why}` : why, 'error'] : [line, 'info'];
 }
 
 /** Shows a download, or the folder they're in, in the Finder or Explorer. */

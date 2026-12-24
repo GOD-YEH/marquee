@@ -6,8 +6,8 @@ import { useRef } from 'react';
 const HOLD_MS = 450;
 const SLOP = 8;
 
-/** Handlers for the element; `open` gets the point in the window to open the menu at. */
-export function useMenuPress(open: (x: number, y: number) => void) {
+/** Handlers for the element; `open` gets the point in the window to open the menu at. `held`: what a finger resting on it does instead. */
+export function useMenuPress(open: (x: number, y: number) => void, held = open) {
   const hold = useRef<{ timer: number; x: number; y: number }>();
   /** The menu opened under this finger: lifting it isn't a click as well. */
   const opened = useRef(false);
@@ -33,7 +33,7 @@ export function useMenuPress(open: (x: number, y: number) => void) {
         timer: window.setTimeout(() => {
           hold.current = undefined;
           opened.current = true;
-          open(x, y);
+          held(x, y);
         }, HOLD_MS),
       };
     },

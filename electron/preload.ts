@@ -56,11 +56,11 @@ const api = {
     info: (): Promise<DownloadsInfo> => ipcRenderer.invoke('downloads:info'),
     /** Starts downloading an item (or tries a stopped one again). Resolves to why it couldn't, or null. */
     start: (itemId: string, sourceId?: string): Promise<string | null> => ipcRenderer.invoke('downloads:start', itemId, sourceId),
-    pause: (itemId: string): Promise<void> => ipcRenderer.invoke('downloads:pause', itemId),
-    /** Goes on with one that was paused or stopped, or tries again now instead of later. */
-    resume: (itemId: string): Promise<void> => ipcRenderer.invoke('downloads:resume', itemId),
-    /** Removes a download, or cancels one on its way. */
-    remove: (itemId: string): Promise<void> => ipcRenderer.invoke('downloads:remove', itemId),
+    pause: (itemIds: string[]): Promise<void> => ipcRenderer.invoke('downloads:pause', itemIds),
+    /** Goes on with those that were paused or stopped, or tries again now instead of later. */
+    resume: (itemIds: string[]): Promise<void> => ipcRenderer.invoke('downloads:resume', itemIds),
+    /** Removes downloads, or cancels those on their way. */
+    remove: (itemIds: string[]): Promise<void> => ipcRenderer.invoke('downloads:remove', itemIds),
     /** Asks where new downloads should go. Resolves to the folder chosen, null if the dialog was closed, or an error. */
     chooseFolder: (): Promise<{ folder: string | null; error?: string }> => ipcRenderer.invoke('downloads:choose-folder'),
     /** Shows a download (or, with no id, the downloads folder) in Explorer or the Finder. Resolves to why it couldn't, or null. */

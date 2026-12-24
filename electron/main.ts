@@ -634,9 +634,10 @@ ipcMain.handle('session:set', (_e, s: Session | null) => {
 });
 ipcMain.handle('downloads:info', () => downloads.info());
 ipcMain.handle('downloads:start', (_e, itemId: string, sourceId?: string) => downloads.start(String(itemId), sourceId ? String(sourceId) : undefined));
-ipcMain.handle('downloads:pause', (_e, itemId: string) => downloads.pause(String(itemId)));
-ipcMain.handle('downloads:resume', (_e, itemId: string) => downloads.resumeOne(String(itemId)));
-ipcMain.handle('downloads:remove', (_e, itemId: string) => downloads.remove(String(itemId)));
+const some = (ids: unknown) => (Array.isArray(ids) ? ids.map(String) : []);
+ipcMain.handle('downloads:pause', (_e, itemIds: string[]) => downloads.pause(some(itemIds)));
+ipcMain.handle('downloads:resume', (_e, itemIds: string[]) => downloads.goOn(some(itemIds)));
+ipcMain.handle('downloads:remove', (_e, itemIds: string[]) => downloads.remove(some(itemIds)));
 ipcMain.handle('downloads:sync', () => downloads.sync());
 ipcMain.handle('downloads:local', (_e, itemId: string) => downloads.local(String(itemId)));
 ipcMain.handle('downloads:next', (_e, item: unknown) => downloads.nextEpisode(item) ?? null);

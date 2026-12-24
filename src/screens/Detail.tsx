@@ -1,4 +1,4 @@
-import { useMemo, useRef, useState } from 'react';
+import { memo, useMemo, useRef, useState, type RefObject } from 'react';
 import {
   codecOf,
   episodeLabel,
@@ -18,23 +18,27 @@ import { carryOn } from '../../electron/playerInfo';
 import { pickAudio, pickSub, type TrackMemory } from '../../electron/tracks';
 import Img from '../components/Img';
 import Logo from '../components/Logo';
-import { ArtMarks, imageWidth, onActivateKey } from '../components/Card';
+import { ArtMarks, imageWidth } from '../components/Card';
 import Clamp from '../components/Clamp';
+import Either from '../components/Either';
 import ErrorBox from '../components/ErrorBox';
 import Facts, { Marks, seasonsLabel, stars } from '../components/Facts';
 import { FavoriteButton, WatchedButton } from '../components/MarkButtons';
 import Picker from '../components/Picker';
 import { SkeletonDetail, SkeletonEpisodes, SkeletonPeople, SkeletonRow } from '../components/Skeleton';
 import Row, { RowHead, Scroller } from '../components/Row';
+import SelectBar, { Groups, PickMark, SelectButton } from '../components/SelectBar';
 import Tabs from '../components/Tabs';
 import { CheckIcon, ChevronRight, DownloadedIcon, DownloadIcon, PlayIcon, RestartIcon } from '../components/Icons';
 import Empty from '../components/Empty';
-import { downloadLine, formatBytes, fraction, isActive, isComing, isDownloadable, needsHelp } from '../../electron/downloadRules';
+import {
+  ACTS_ON, countLabel, downloadLine, formatBytes, fraction, isActive, isComing, isDownloadable, needsHelp, removedLine, roomFor, seasonGroups, sizeHere,
+} from '../../electron/downloadRules';
 import type { DownloadEntry, DownloadState } from '../../electron/types';
-import { findDownload, HAS_DOWNLOADS, HERE, mediaUrl, savedItem, useDownload, useDownloads } from '../downloads';
+import { findDownload, HAS_DOWNLOADS, HERE, mediaUrl, savedItem, startDownloads, useDownload, useDownloads } from '../downloads';
 import { act, useSwap } from '../motion';
-import { isMenuKey, useMenuPress } from '../press';
-import { known, useCurrent } from '../titles';
+import { sayAfter, useRow, useSelection, type Selecting } from '../select';
+import { known, useCurrent, userData } from '../titles';
 import { notify } from '../toast';
 import { useTone } from '../tone';
 
@@ -292,35 +296,30 @@ function DownloadStatus({ itemId }: { itemId: string }) {
   );
 }
 
-const episodesLabel = (n: number) => (n === 1 ? '1 episode' : `${n} episodes`);
+const episodesLabel = (n: number) => countLabel(n, 'episode');
+const sizeOf = (episodes: Item[]) => episodes.reduce((n, ep) => n + (ep.MediaSources?.[0]?.Size || 0), 0);
+
+/** One that can be downloaded, or is here or on its way already. */
+const canChoose = (ep: Item, state?: string) => HAS_DOWNLOADS && (!!state || isDownloadable(ep));
 
 /** "Download Season" for the episodes not on this computer yet; once they all are, says so. */
-function SeasonDownload({ episodes }: { episodes: Item[] }) {
-  const can = episodes.filter(isDownloadable);
-  // As one piece of text, which stays the same while only how far they are changes.
-  const states = useDownloads((d) => can.map((ep) => findDownload(d, ep.Id)?.state ?? 'none').join()).split(',') as (DownloadState | 'none')[];
+function SeasonDownload({ episodes, states }: { episodes: Item[]; states: (DownloadState | '')[] }) {
   const [starting, setStarting] = useState(false);
-  if (!HAS_DOWNLOADS || !can.length) return null;
-  const missing = can.filter((_, i) => states[i] === 'none' || states[i] === 'failed');
-  const going = states.filter((state) => state !== 'none' && isActive({ state })).length;
-  const paused = states.filter((state) => state === 'paused').length;
+  const can = episodes.map((ep, i) => ({ ep, state: states[i] })).filter(({ ep }) => isDownloadable(ep));
+  if (!can.length) return null;
+  const missing = can.filter(({ state }) => !state || state === 'failed').map(({ ep }) => ep);
+  const going = can.filter(({ state }) => state && isActive({ state })).length;
+  const paused = can.filter(({ state }) => state === 'paused').length;
   if (!missing.length)
     return (
       <div className="season-saved">{going ? `Downloading ${episodesLabel(going)}` : paused ? `${episodesLabel(paused)} paused` : `This season is on ${HERE}`}</div>
     );
-  const size = missing.reduce((n, ep) => n + (ep.MediaSources?.[0]?.Size || 0), 0);
+  const size = sizeOf(missing);
   const start = async () => {
     setStarting(true);
-    let started = 0;
-    let why: string | null = null;
-    for (const ep of missing) {
-      const r = await window.marquee.downloads!.start(ep.Id);
-      if (r == null) started++;
-      else why ??= r;
-    }
+    const went = await startDownloads(missing.map((ep) => ep.Id));
     setStarting(false);
-    if (why) notify(started > 0 ? `Downloading ${episodesLabel(started)}. ${why}` : why, 'error');
-    else notify(`Downloading ${episodesLabel(started)}`);
+    notify(...went);
   };
   return (
     <button
@@ -417,6 +416,11 @@ function Season({ series, list, sel, onPick }: { series: Item; list: Item[]; sel
   const failed = !mine && !eps.loading ? eps.failed : undefined;
   const rows = useRef<HTMLDivElement>(null);
   useSwap(rows, items && (mine ? sel : eps.data?.season));
+  // How their downloads stand, as one piece of text: that stays the same while only how far they are changes.
+  const states = useDownloads((d) => (items ?? []).map((ep) => findDownload(d, ep.Id)?.state ?? '').join()).split(',') as (DownloadState | '')[];
+  const able = (items ?? []).map((ep, i) => ({ id: ep.Id, played: !!userData(ep).Played, state: states[i] || undefined, ep })).filter(({ ep, state }) => canChoose(ep, state));
+  const [chosen, does] = useSelection(able.map(({ id }) => id));
+  const select = useRef<HTMLButtonElement>(null);
   return (
     <section className="seasons">
       <div className="seasons-head">
@@ -429,20 +433,66 @@ function Season({ series, list, sel, onPick }: { series: Item; list: Item[]; sel
         ) : (
           <h2>{list[0].Name}</h2>
         )}
-        {mine && <SeasonDownload episodes={mine} />}
+        {items && able.length > 0 && (
+          <Either second={!!chosen} className={`head-side waits ${mine ? '' : 'stale'}`}>
+            <div className="btns">
+              <SeasonDownload episodes={items} states={states} />
+              {able.length > 1 && <SelectButton does={does} list={rows} button={select} />}
+            </div>
+            <Groups groups={seasonGroups(able)} chosen={chosen} onPress={does.group} />
+          </Either>
+        )}
       </div>
       {failed ? (
         <ErrorBox title="Couldn’t load the episodes" detail={failed} onRetry={eps.reload} />
       ) : (
-        <div ref={rows} className={`episodes waits ${mine || !items ? '' : 'stale'}`}>
+        <div ref={rows} className={`episodes waits ${mine || !items ? '' : 'stale'} ${chosen ? 'choosing' : ''}`}>
           {!items && <SkeletonEpisodes />}
           {items?.length === 0 && <Empty title="No episodes yet" text="Episodes added to this season on the server show up here." />}
           {items?.map((ep) => (
-            <EpisodeRow key={ep.Id} episode={ep} />
+            <EpisodeRow key={ep.Id} episode={ep} chosen={chosen?.has(ep.Id)} does={does} />
           ))}
         </div>
       )}
+      {/* What's chosen can be from any of the seasons looked at, and starts in their order. */}
+      {HAS_DOWNLOADS && <SeasonBar series={series.Id} episodes={list.flatMap((s) => had.current.get(s.Id) ?? [])} chosen={chosen} does={does} from={select} />}
     </section>
+  );
+}
+
+/** What can be done with the episodes chosen: `episodes` are all those there were to choose from. */
+function SeasonBar({ series, episodes, chosen, does, from }: { series: string; episodes: Item[]; chosen: ReadonlySet<string> | null; does: Selecting; from: RefObject<HTMLButtonElement> }) {
+  const d = useDownloads((all) => (chosen ? all : null));
+  if (!d || !chosen) return <SelectBar bar={null} does={does} from={from} />;
+  const picks = episodes.filter((ep) => chosen.has(ep.Id));
+  const missing = picks.filter((ep) => ACTS_ON.Download(findDownload(d, ep.Id)?.state));
+  const saved = picks.map((ep) => findDownload(d, ep.Id)).filter((e) => !!e);
+  const [size, here] = [sizeOf(missing), sizeHere(saved)];
+  const free = d.freeBytes > 0 && `${formatBytes(d.freeBytes)} free`;
+  const download = async () => {
+    does.end();
+    sayAfter(...(await startDownloads(missing.map((ep) => ep.Id))));
+  };
+  const remove = () => {
+    void window.marquee.downloads!.remove(saved.map((e) => e.itemId));
+    does.end();
+    sayAfter(removedLine(saved, HERE));
+  };
+  return (
+    <SelectBar
+      bar={{
+        one: 'episode',
+        chosen: picks.length,
+        line: picks.length && !missing.length ? (here > 0 ? `${formatBytes(here)} on ${HERE}` : '') : [size > 0 && formatBytes(size), free].filter(Boolean).join(' · '),
+        warn: !!free && size > roomFor(d.freeBytes, d.entries),
+        actions: [
+          { name: 'Download', of: missing.length, run: () => void download() },
+          ...(d.entries.some((e) => e.item?.SeriesId === series) ? [{ name: 'Remove' as const, of: saved.length, run: remove, asks: here > 0 ? `Frees ${formatBytes(here)}` : '' }] : []),
+        ],
+      }}
+      does={does}
+      from={from}
+    />
   );
 }
 
@@ -492,33 +542,30 @@ function savedLine(e?: DownloadEntry) {
   return f == null ? 'Downloading' : `Downloading ${Math.floor(f * 100)}%`;
 }
 
-function EpisodeRow({ episode }: { episode: Item }) {
+/** Drawn again only when something about it changes, or whether it's chosen (undefined until some are being chosen). */
+const EpisodeRow = memo(function EpisodeRow({ episode, chosen, does }: { episode: Item; chosen?: boolean; does: Selecting }) {
   const { jf, play, go, openMenu } = useApp();
   const download = useDownload(episode.Id);
   const ep = useCurrent(episode);
-  const open = (el: HTMLElement) => go({ name: 'detail', id: ep.Id }, el.querySelector('.episode-art'));
-  const press = useMenuPress((x, y) => openMenu(ep, x, y));
+  const can = canChoose(ep, download?.state);
+  const select = can ? () => does.begin(ep.Id) : undefined;
+  const row = useRow<HTMLDivElement>({
+    id: ep.Id,
+    chosen,
+    can,
+    does,
+    open: (el) => go({ name: 'detail', id: ep.Id }, el.querySelector('.episode-art')),
+    menu: (el, at) => {
+      const r = el.getBoundingClientRect();
+      openMenu(ep, at?.x ?? r.left + 32, at?.y ?? r.top + 32, select);
+    },
+  });
   return (
-    <div
-      className="episode"
-      role="button"
-      tabIndex={0}
-      aria-label={`${episodeLabel(ep)}, ${ep.Name}`}
-      aria-haspopup="menu"
-      onClick={(e) => open(e.currentTarget)}
-      onKeyDown={(e) => {
-        const el = e.currentTarget;
-        if (isMenuKey(e)) {
-          e.preventDefault();
-          const r = el.getBoundingClientRect();
-          openMenu(ep, r.left + 32, r.top + 32);
-        } else onActivateKey(() => open(el))(e);
-      }}
-      {...press}
-    >
+    <div className="episode" aria-label={`${episodeLabel(ep)}, ${ep.Name}`} {...row}>
       <div className="episode-art">
         <Img art={jf.primary(ep, imageWidth(300))} alt={ep.Name} fallback={episodeLabel(ep)} wide />
-        <ArtMarks item={ep} onPlay={() => play(ep)} />
+        <ArtMarks item={ep} onPlay={() => play(ep)} onSelect={select} />
+        {can && <PickMark />}
       </div>
       <div className="episode-info">
         <div className="episode-title">
@@ -539,7 +586,7 @@ function EpisodeRow({ episode }: { episode: Item }) {
       </div>
     </div>
   );
-}
+});
 
 /** Everyone named once, with every part they had: "Ada Holt", "Director · Mara". */
 function castOf(people: Person[]) {

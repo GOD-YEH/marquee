@@ -44,7 +44,7 @@ export function useOpen() {
  * What sits on a title's artwork: the watched tick or how many are left, and how far along it is. Under
  * the pointer, Play and the title's actions.
  */
-export function ArtMarks({ item, onPlay }: { item: Item; onPlay?: () => void }) {
+export function ArtMarks({ item, onPlay, onSelect }: { item: Item; onPlay?: () => void; onSelect?: () => void }) {
   const { openMenu } = useApp();
   const pct = progressPct(item);
   const played = item.UserData?.Played;
@@ -88,7 +88,7 @@ export function ArtMarks({ item, onPlay }: { item: Item; onPlay?: () => void }) 
           onClick={(e) => {
             e.stopPropagation();
             const r = e.currentTarget.getBoundingClientRect();
-            openMenu(item, r.left, r.bottom + 6);
+            openMenu(item, r.left, r.bottom + 6, onSelect);
           }}
           title="More"
           aria-label={`More for ${itemLabel(item)}`}

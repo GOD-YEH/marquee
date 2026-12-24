@@ -2,10 +2,11 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import {
-  containerExt, downloadBaseName, downloadError, downloadLine, formatBytes, fraction, isActive, isDownloadable, needsHelp,
-  nextDownloadedEpisode, placeOf, positionSync, readDownloads, sortDownloads, subtitlesToSave, timeLeft, withPlace,
+  actionLabel, ACTS_ON, containerExt, downloadBaseName, downloadError, downloadGroups, downloadLine, formatBytes, fraction, isActive, isDownloadable,
+  needsHelp, nextDownloadedEpisode, placeOf, positionSync, pressed, readDownloads, removedLine, roomFor, seasonGroups, sortDownloads, SPARE_BYTES,
+  stretch, subtitlesToSave, timeLeft, withPlace,
 } from '../electron/downloadRules';
-import type { DownloadEntry } from '../electron/types';
+import type { DownloadEntry, DownloadState } from '../electron/types';
 
 const ep = (id: string, season: number, n: number, series = 'show') => ({ Id: id, Name: `Ep ${n}`, Type: 'Episode', SeriesId: series, SeriesName: 'Show', ParentIndexNumber: season, IndexNumber: n });
 const entry = (item: any, o: Partial<DownloadEntry> = {}): DownloadEntry => ({
@@ -139,4 +140,76 @@ test('places are kept apart, and the newer one counts', () => {
   assert.equal(withPlace(e, later).unsynced, true);
   assert.equal(withPlace({ ...e, positionAt: 10_000 }, later).positionTicks, 100);
   assert.equal(withPlace(e, undefined), e);
+});
+
+// ---------- Choosing several at once ----------
+
+const STATES: (DownloadState | undefined)[] = [undefined, 'queued', 'downloading', 'waiting', 'retrying', 'stopped', 'paused', 'done', 'failed'];
+
+test('Downloads offers what’s watched, and each show with more than one', () => {
+  const film = (Id: string) => ({ Id, Name: Id, Type: 'Movie' });
+  const show = (id: string, name: string) => ({ ...ep(id, 1, 1, name), SeriesName: name });
+  const list = [
+    entry(show('z1', 'Zebra')), entry(film('m1'), { played: true }), entry(show('a1', 'apple')), entry(show('z2', 'Zebra'), { state: 'queued', played: true }),
+    entry(show('a2', 'apple')), entry(show('one', 'Once')),
+  ];
+  assert.deepEqual(downloadGroups(list), [
+    { name: 'All', ids: ['z1', 'm1', 'a1', 'z2', 'a2', 'one'] },
+    { name: 'Watched', ids: ['m1'] }, // what’s on its way has no tick yet
+    { name: 'apple', ids: ['a1', 'a2'] },
+    { name: 'Zebra', ids: ['z1', 'z2'] },
+  ]);
+  // What all of them are says nothing.
+  assert.deepEqual(downloadGroups(list.slice(0, 1)).map((g) => g.name), ['All']);
+  assert.deepEqual(downloadGroups([list[0]!, list[3]!]).map((g) => g.name), ['All']);
+  assert.deepEqual(downloadGroups([entry(film('m'), { played: true })]).map((g) => g.name), ['All']);
+});
+
+test('a season offers what isn’t watched yet, and what’s here', () => {
+  const list = [
+    { id: 'a', played: true, state: 'done' as const },
+    { id: 'b', played: false, state: 'downloading' as const },
+    { id: 'c', played: false },
+  ];
+  assert.deepEqual(seasonGroups(list), [
+    { name: 'All', ids: ['a', 'b', 'c'] },
+    { name: 'Unwatched', ids: ['b', 'c'] },
+    { name: 'Downloaded', ids: ['a'] },
+  ]);
+  assert.deepEqual(seasonGroups(list.slice(1)).map((g) => g.name), ['All']);
+});
+
+test('a press chooses, and lets go again', () => {
+  const after = (chosen: string[], ids: string[]) => [...pressed(new Set(chosen), ids)].sort();
+  assert.deepEqual(after([], ['a']), ['a']);
+  assert.deepEqual(after(['a', 'b'], ['a']), ['b']);
+  // A group with some of it chosen gets the rest. What else is chosen stays.
+  assert.deepEqual(after(['a', 'x'], ['a', 'b']), ['a', 'b', 'x']);
+  assert.deepEqual(after(['a', 'b', 'x'], ['a', 'b']), ['x']);
+  assert.deepEqual(stretch(['a', 'b', 'c', 'd'], 'b', 'd'), ['b', 'c', 'd']);
+  assert.deepEqual(stretch(['a', 'b', 'c', 'd'], 'c', 'a'), ['a', 'b', 'c']);
+  assert.deepEqual(stretch(['a', 'b'], 'gone', 'b'), ['b']);
+  assert.deepEqual(stretch(['a', 'b'], undefined, 'b'), ['b']);
+});
+
+test('which of those chosen an action is for', () => {
+  const on = (name: keyof typeof ACTS_ON) => STATES.filter(ACTS_ON[name]);
+  assert.deepEqual(on('Download'), [undefined, 'failed']);
+  assert.deepEqual(on('Pause'), ['queued', 'downloading', 'waiting', 'retrying', 'stopped']);
+  assert.deepEqual(on('Resume'), ['paused', 'failed']);
+  assert.deepEqual(on('Remove'), STATES.slice(1));
+  assert.deepEqual([[0, 3], [2, 3], [3, 3], [0, 0]].map(([of, chosen]) => actionLabel('Pause', of!, chosen!)), ['Pause', 'Pause 2', 'Pause', 'Pause']);
+});
+
+test('says what was removed', () => {
+  const e = (state: DownloadState) => entry({ Id: 'x', Name: 'Low Tide' }, { state });
+  assert.equal(removedLine([e('done')], 'this computer'), 'Removed Low Tide from this computer');
+  assert.equal(removedLine([e('failed')], 'this computer'), 'Removed Low Tide');
+  assert.equal(removedLine([e('paused')], 'this computer'), 'Cancelled Low Tide');
+  assert.equal(removedLine([e('done'), e('paused')], 'this computer'), 'Removed 2 downloads');
+});
+
+test('new downloads have the room that the others leave', () => {
+  const list = [entry({ Id: 'a' }, { total: 5e9, bytes: 5e9 }), entry({ Id: 'b' }, { state: 'paused', total: 3e9, bytes: 1e9 }), entry({ Id: 'c' }, { state: 'failed', total: 9e9 })];
+  assert.equal(roomFor(20e9, list), 18e9 - SPARE_BYTES);
 });

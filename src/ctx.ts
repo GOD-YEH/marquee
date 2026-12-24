@@ -36,8 +36,8 @@ export interface AppCtx {
   place: (r: Route) => void;
   play: (item: Item, opts?: PlayOptions) => void;
   signOut: () => void;
-  /** Open the actions menu for an item at a point in the window. */
-  openMenu: (item: Item, x: number, y: number) => void;
+  /** Open the actions menu for an item at a point in the window. `select`: starts choosing several where it is, with it. */
+  openMenu: (item: Item, x: number, y: number, select?: () => void) => void;
   /** Watched state or favorites changed here: lists made from them load again. */
   changed: () => void;
 }

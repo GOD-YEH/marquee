@@ -21,6 +21,8 @@ import {
   placeOf,
   positionSync,
   readDownloads,
+  roomFor,
+  SPARE_BYTES,
   subtitlesToSave,
   withPlace,
 } from './downloadRules';
@@ -32,8 +34,6 @@ import type { DownloadEntry, DownloadPatch, DownloadPlace, DownloadsInfo, LocalM
 /** The address scheme the app serves downloaded files on (videos, subtitles, artwork). */
 export const MEDIA_SCHEME = 'marquee-media';
 
-/** Kept free on the disk beyond what downloads need. */
-const SPARE_BYTES = 500e6;
 /** Times in a row the server may answer with an error before a download stops and waits for Try Again. */
 const MAX_TRIES = 6;
 /** A place saved this recently is still being watched: the player tells the server itself. */
@@ -161,10 +161,10 @@ export class Downloads {
     if (had) {
       if (had.state !== 'failed' && had.state !== 'paused') return null;
       if (!sourceId || sourceId === had.sourceId) {
-        this.resumeOne(itemId);
+        this.goOn([itemId]);
         return null;
       }
-      this.forget(had); // another version now
+      this.forget([had]); // another version now
     }
     const key = downloadKey({ userId: s.userId, itemId });
     if (this.starting.has(key)) return null;
@@ -195,12 +195,9 @@ export class Downloads {
     } catch {
       return cant;
     }
-    // Room for this one and what the others still have to bring.
     const size = Number(source.Size) || 0;
-    const pending = this.all.filter(isComing).reduce((n, e) => n + Math.max(0, e.total - e.bytes), 0);
-    const free = await freeBytes(root);
-    if (size + pending + SPARE_BYTES > free)
-      return `There isn’t enough space: ${item.Name} needs ${formatBytes(size)} and ${formatBytes(Math.max(0, free - pending))} is free.`;
+    const room = roomFor(await freeBytes(root), this.all);
+    if (size > room) return `There isn’t enough space: ${item.Name} needs ${formatBytes(size)} and ${formatBytes(Math.max(0, room + SPARE_BYTES))} is free.`;
 
     const base = downloadBaseName(item);
     let folder: string;
@@ -250,46 +247,50 @@ export class Downloads {
     }
   }
 
-  /** Goes on with one that was paused, stopped or is waiting to try again, from what's here already. */
-  resumeOne(itemId: string) {
-    const e = this.entry(itemId);
-    if (!e || e.state === 'done' || e.state === 'downloading') return;
-    this.tries.delete(downloadKey(e));
-    this.change(downloadKey(e), { state: 'queued', error: undefined });
+  // These take as many as were chosen, and change the list once.
+
+  /** Goes on with those that were paused, stopped or are waiting to try again, from what's here already. */
+  goOn(itemIds: string[]) {
+    const keys = this.keysOf(itemIds, (e) => e.state !== 'done' && e.state !== 'downloading');
+    keys.forEach((key) => this.tries.delete(key));
+    this.change(keys, { state: 'queued', error: undefined });
     this.kick();
   }
 
-  pause(itemId: string) {
-    const e = this.entry(itemId);
-    if (!e || !isActive(e)) return;
-    this.change(downloadKey(e), { state: 'paused', error: undefined });
-    if (this.current?.key === downloadKey(e)) this.current.fetch.cancel();
-    // Another may be waiting behind it.
+  pause(itemIds: string[]) {
+    const keys = this.keysOf(itemIds, isActive);
+    this.change(keys, { state: 'paused', error: undefined });
+    if (this.current && keys.has(this.current.key)) this.current.fetch.cancel();
+    // Another may be waiting behind them.
     this.wakeUp?.();
   }
 
-  /** Removes a download (or cancels it): its files go, and its folder if nothing else is in it. */
-  remove(itemId: string) {
-    const e = this.entry(itemId);
-    if (e) this.forget(e);
+  /** Removes downloads (or cancels them): their files go, and their folders if nothing else is in them. */
+  remove(itemIds: string[]) {
+    this.forget(this.entries().filter((e) => itemIds.includes(e.itemId)));
   }
 
-  private forget(e: DownloadEntry) {
-    const key = downloadKey(e);
-    const cur = this.current?.key === key ? this.current : undefined;
+  /** The signed-in person's downloads among `itemIds` that `which` is true for. */
+  private keysOf(itemIds: string[], which: (e: DownloadEntry) => boolean) {
+    return new Set(this.entries().filter((e) => itemIds.includes(e.itemId) && which(e)).map(downloadKey));
+  }
+
+  private forget(gone: DownloadEntry[]) {
+    if (!gone.length) return;
+    const keys = new Set(gone.map(downloadKey));
+    const cur = this.current && keys.has(this.current.key) ? this.current : undefined;
     cur?.fetch.cancel();
-    this.tries.delete(key);
-    this.update(this.all.filter((x) => downloadKey(x) !== key));
+    keys.forEach((key) => this.tries.delete(key));
+    this.update(this.all.filter((e) => !keys.has(downloadKey(e))));
     this.wakeUp?.();
-    const gone: Promise<void> = (async () => {
+    const work = (async () => {
       // A stopped download closes its file first (Windows won't delete an open one).
-      await cur?.over;
-      await deleteFiles(e);
+      await cur?.over.catch(() => undefined);
+      for (const e of gone) await deleteFiles(e).catch((err) => console.error('Removing a download’s files failed:', err));
       await this.measure();
-    })()
-      .catch((err) => console.error('Removing a download’s files failed:', err))
-      .finally(() => this.removing.delete(gone));
-    this.removing.add(gone);
+    })();
+    this.removing.add(work);
+    void work.finally(() => this.removing.delete(work));
   }
 
   // ---------- The worker: one download at a time while any is waiting ----------
@@ -615,8 +616,10 @@ export class Downloads {
 
   // ---------- The list ----------
 
-  private change(key: string, now: Partial<DownloadEntry>) {
-    if (this.all.some((e) => downloadKey(e) === key)) this.update(this.all.map((e) => (downloadKey(e) === key ? { ...e, ...now } : e)));
+  /** Changes one of them, or each of several. */
+  private change(which: string | ReadonlySet<string>, now: Partial<DownloadEntry>) {
+    const is = (e: DownloadEntry) => (typeof which === 'string' ? downloadKey(e) === which : which.has(downloadKey(e)));
+    if (this.all.some(is)) this.update(this.all.map((e) => (is(e) ? { ...e, ...now } : e)));
   }
 
   private update(next: DownloadEntry[]) {

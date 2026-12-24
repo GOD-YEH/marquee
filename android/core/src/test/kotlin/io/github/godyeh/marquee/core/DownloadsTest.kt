@@ -190,4 +190,80 @@ class DownloadsTest {
         val by = DownloadState.entries.associateWith { entry(episode("a", 1, 1), it).active }
         assertEquals(setOf(DownloadState.Paused, DownloadState.Done, DownloadState.Failed), by.filterValues { !it }.keys)
     }
+
+    // ---- Choosing several at once
+
+    @Test
+    fun downloadsOffersWhatsWatchedAndEachShowWithMoreThanOne() {
+        fun film(id: String) = Item(id = id, name = id, type = "Movie")
+        fun show(id: String, name: String) = episode(id, 1, 1, series = name).copy(seriesName = name)
+        val list = listOf(
+            entry(show("z1", "Zebra")), entry(film("m1")).copy(played = true), entry(show("a1", "apple")), entry(show("z2", "Zebra"), DownloadState.Queued).copy(played = true),
+            entry(show("a2", "apple")), entry(show("one", "Once")),
+        )
+        assertEquals(
+            listOf(
+                Group("All", listOf("z1", "m1", "a1", "z2", "a2", "one")),
+                Group("Watched", listOf("m1")), // what's on its way has no tick yet
+                Group("apple", listOf("a1", "a2")),
+                Group("Zebra", listOf("z1", "z2")),
+            ),
+            downloadGroups(list),
+        )
+        // What all of them are says nothing.
+        assertEquals(listOf("All"), downloadGroups(list.take(1)).map { it.name })
+        assertEquals(listOf("All"), downloadGroups(listOf(list[0], list[3])).map { it.name })
+        assertEquals(listOf("All"), downloadGroups(listOf(entry(film("m")).copy(played = true))).map { it.name })
+    }
+
+    @Test
+    fun aSeasonOffersWhatIsntWatchedYetAndWhatsHere() {
+        val list = listOf(Pickable("a", true, DownloadState.Done), Pickable("b", false, DownloadState.Downloading), Pickable("c", false, null))
+        assertEquals(listOf(Group("All", listOf("a", "b", "c")), Group("Unwatched", listOf("b", "c")), Group("Downloaded", listOf("a"))), seasonGroups(list))
+        assertEquals(listOf("All"), seasonGroups(list.drop(1)).map { it.name })
+    }
+
+    @Test
+    fun aPressChoosesAndLetsGoAgain() {
+        assertEquals(setOf("a"), pressed(emptySet(), listOf("a")))
+        assertEquals(setOf("b"), pressed(setOf("a", "b"), listOf("a")))
+        // A group with some of it chosen gets the rest. What else is chosen stays.
+        assertEquals(setOf("a", "b", "x"), pressed(setOf("a", "x"), listOf("a", "b")))
+        assertEquals(setOf("x"), pressed(setOf("a", "b", "x"), listOf("a", "b")))
+        val four = listOf("a", "b", "c", "d")
+        assertEquals(listOf("b", "c", "d"), stretch(four, "b", "d"))
+        assertEquals(listOf("a", "b", "c"), stretch(four, "c", "a"))
+        assertEquals(listOf("b"), stretch(four, "gone", "b"))
+        assertEquals(listOf("b"), stretch(four, null, "b"))
+    }
+
+    @Test
+    fun whichOfThoseChosenAnActionIsFor() {
+        val states = listOf(null) + DownloadState.entries
+        val came = setOf(null, DownloadState.Done, DownloadState.Failed, DownloadState.Paused)
+        assertEquals(listOf(null, DownloadState.Failed), states.filter(Act.Download.on))
+        assertEquals(states - came, states.filter(Act.Pause.on))
+        assertEquals(listOf(DownloadState.Paused, DownloadState.Failed), states.filter(Act.Resume.on))
+        assertEquals(DownloadState.entries, states.filter(Act.Remove.on))
+        assertEquals(listOf("Pause", "Pause 2", "Pause", "Pause"), listOf(0 to 3, 2 to 3, 3 to 3, 0 to 0).map { (of, chosen) -> Act.Pause.label(of, chosen) })
+    }
+
+    @Test
+    fun saysWhatWasRemoved() {
+        fun e(state: DownloadState) = entry(Item(id = "x", name = "Low Tide", type = "Movie"), state)
+        assertEquals("Removed Low Tide from this phone", removedLine(listOf(e(DownloadState.Done)), "this phone"))
+        assertEquals("Removed Low Tide", removedLine(listOf(e(DownloadState.Failed)), "this phone"))
+        assertEquals("Cancelled Low Tide", removedLine(listOf(e(DownloadState.Paused)), "this phone"))
+        assertEquals("Removed 2 downloads", removedLine(listOf(e(DownloadState.Done), e(DownloadState.Paused)), "this phone"))
+    }
+
+    @Test
+    fun newDownloadsHaveTheRoomThatTheOthersLeave() {
+        val list = listOf(
+            entry(episode("a", 1, 1)).copy(total = 5_000_000_000, bytes = 5_000_000_000),
+            entry(episode("b", 1, 2), DownloadState.Paused).copy(total = 3_000_000_000, bytes = 1_000_000_000),
+            entry(episode("c", 1, 3), DownloadState.Failed).copy(total = 9_000_000_000),
+        )
+        assertEquals(18_000_000_000 - SPARE_BYTES, roomFor(20_000_000_000, list))
+    }
 }

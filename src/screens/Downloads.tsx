@@ -1,17 +1,18 @@
 import { memo, useCallback, useEffect, useRef, useState } from 'react';
 import { episodeLabel, progressPct } from '../api/jellyfin';
 import { useApp, useShown, useTitle } from '../ctx';
-import { downloadLine, formatBytes, fraction, isActive, isComing, needsHelp, sortDownloads } from '../../electron/downloadRules';
+import { ACTS_ON, downloadGroups, downloadLine, formatBytes, fraction, isActive, isComing, needsHelp, removedLine, sizeHere, sortDownloads } from '../../electron/downloadRules';
 import { carryOn } from '../../electron/playerInfo';
 import type { DownloadEntry } from '../../electron/types';
 import { HERE, mediaUrl, savedItem, showDownloads, useDownload, useDownloads } from '../downloads';
+import Either from '../components/Either';
 import Empty from '../components/Empty';
 import Img from '../components/Img';
 import Menu from '../components/Menu';
-import { onActivateKey } from '../components/Card';
-import { CheckIcon, DownloadIcon, FolderIcon, InfoIcon, MoreIcon, PauseIcon, PlayIcon, RestartIcon, TrashIcon } from '../components/Icons';
+import SelectBar, { Groups, PickMark, SelectButton, type BarAction } from '../components/SelectBar';
+import { CheckIcon, DownloadIcon, FolderIcon, InfoIcon, MoreIcon, PauseIcon, PlayIcon, RestartIcon, SelectIcon, TrashIcon } from '../components/Icons';
 import { useExit, useRoom } from '../motion';
-import { isMenuKey, useMenuPress } from '../press';
+import { sayAfter, useRow, useSelection, type Selecting } from '../select';
 import { notify } from '../toast';
 
 /** "Show in Finder" on a Mac, "Show in Explorer" on Windows. */
@@ -48,6 +49,12 @@ export default function Downloads() {
   const open = useExit(menu, '--t-fast');
   const list = useRef<HTMLDivElement>(null);
   useRoom(list, entries.map((e) => e.itemId + partOf(e)).join());
+  const [chosen, does] = useSelection(entries.map((e) => e.itemId));
+  const select = useRef<HTMLButtonElement>(null);
+  const choosing = !!chosen && entries.length > 0;
+  useEffect(() => {
+    if (chosen && !choosing) does.end(); // the last of them has gone
+  }, [chosen, choosing, does]);
   useTitle('Downloads');
   // Each time it's shown: places go to the server and come from it, and missing subtitles are fetched.
   const shown = useShown();
@@ -56,7 +63,7 @@ export default function Downloads() {
   }, [shown, changed]);
 
   const done = entries.filter((e) => e.state === 'done').length;
-  const used = entries.reduce((n, e) => n + (e.state === 'done' ? e.total : e.bytes), 0);
+  const used = sizeHere(entries);
   const sub = entries.length
     ? [!online && 'Offline', done > 0 && (done === 1 ? '1 title' : `${done} titles`), `${formatBytes(used)} on ${HERE}`, d.freeBytes > 0 && `${formatBytes(d.freeBytes)} free`]
         .filter(Boolean)
@@ -71,9 +78,15 @@ export default function Downloads() {
           {sub && <div className="page-count">{sub}</div>}
         </div>
         {entries.length > 0 && (
-          <button className="btn glass sm" onClick={() => showDownloads()} title={d.folder}>
-            <FolderIcon size={16} /> {SHOW_IN}
-          </button>
+          <Either second={choosing} className="head-side">
+            <div className="btns">
+              <button className="btn glass sm" onClick={() => showDownloads()} title={d.folder}>
+                <FolderIcon size={16} /> {SHOW_IN}
+              </button>
+              <SelectButton does={does} list={list} button={select} />
+            </div>
+            <Groups groups={downloadGroups(entries)} chosen={chosen} onPress={does.group} />
+          </Either>
         )}
       </div>
       {entries.length === 0 && (
@@ -88,14 +101,60 @@ export default function Downloads() {
           }
         />
       )}
-      <div className="dl-list" ref={list}>
+      <div className={`dl-list ${choosing ? 'choosing' : ''}`} ref={list}>
         {entries.map((e) => (
-          <DownloadRow key={e.itemId} e={e} perSecond={e.state === 'downloading' ? d.perSecond : 0} openMenu={setMenu} />
+          <DownloadRow
+            key={e.itemId}
+            e={e}
+            perSecond={e.state === 'downloading' ? d.perSecond : 0}
+            openMenu={setMenu}
+            chosen={choosing ? chosen.has(e.itemId) : undefined}
+            does={does}
+          />
         ))}
       </div>
-      {open.shown && <DownloadMenu key={open.shown.id} {...open.shown} leaving={open.leaving} onClose={closeMenu} />}
+      {open.shown && <DownloadMenu key={open.shown.id} {...open.shown} leaving={open.leaving} onClose={closeMenu} onSelect={does.begin} />}
+      <SelectBar bar={choosing ? barFor(entries, chosen, does) : null} does={does} from={select} />
     </div>
   );
+}
+
+/** What can be done with the downloads chosen. */
+function barFor(entries: DownloadEntry[], chosen: ReadonlySet<string>, does: Selecting) {
+  const dl = window.marquee.downloads!;
+  const picks = entries.filter((e) => chosen.has(e.itemId));
+  const size = sizeHere(picks);
+  const act = (name: BarAction['name'], run: (picks: DownloadEntry[]) => void, asks?: string): BarAction | false => {
+    const on = (e: DownloadEntry) => ACTS_ON[name](e.state);
+    return (
+      entries.some(on) && {
+        name,
+        of: picks.filter(on).length,
+        run: () => {
+          run(picks.filter(on));
+          does.end();
+        },
+        asks,
+      }
+    );
+  };
+  return {
+    one: 'download',
+    chosen: picks.length,
+    line: size > 0 ? formatBytes(size) : '',
+    actions: [
+      act('Pause', (some) => void dl.pause(some.map((e) => e.itemId))),
+      act('Resume', (some) => void dl.resume(some.map((e) => e.itemId))),
+      act(
+        'Remove',
+        (some) => {
+          void dl.remove(some.map((e) => e.itemId));
+          sayAfter(removedLine(some, HERE));
+        },
+        size > 0 ? `Frees ${formatBytes(size)}` : '',
+      ),
+    ].filter((a) => a !== false),
+  };
 }
 
 interface MenuFor {
@@ -115,40 +174,41 @@ function names(e: DownloadEntry) {
   return { title, sub };
 }
 
-/** Drawn again only when its own download changes. */
-const DownloadRow = memo(function DownloadRow({ e, perSecond, openMenu }: { e: DownloadEntry; perSecond: number; openMenu: (at: MenuFor) => void }) {
+/** Drawn again only when its own download changes, or whether it's chosen (undefined until some are being chosen). */
+const DownloadRow = memo(function DownloadRow({
+  e,
+  perSecond,
+  openMenu,
+  chosen,
+  does,
+}: {
+  e: DownloadEntry;
+  perSecond: number;
+  openMenu: (at: MenuFor) => void;
+  chosen?: boolean;
+  does: Selecting;
+}) {
   const { play } = useApp();
-  const onMenu = (x: number, y: number) => openMenu({ id: e.itemId, x, y });
   const { title, sub } = names(e);
   const watched = progressPct(savedItem(e));
   const done = e.state === 'done';
   const line = downloadLine(e, perSecond);
   const f = fraction(e);
-  const fromButton = (el: HTMLElement) => {
+  const menu = (el: HTMLElement, at?: { x: number; y: number }) => {
     const r = el.getBoundingClientRect();
-    onMenu(r.right - 220, r.bottom + 4);
+    openMenu({ id: e.itemId, x: at?.x ?? r.right - 220, y: at?.y ?? r.bottom + 4 });
   };
-  // A finished download plays; one still coming (or stopped) opens its actions.
-  const activate = (open: () => void) => (done ? play(savedItem(e)) : open());
-  const press = useMenuPress(onMenu);
+  const row = useRow<HTMLDivElement>({
+    id: e.itemId,
+    chosen,
+    can: true,
+    does,
+    menu,
+    // A finished download plays; one still coming (or stopped) opens its actions.
+    open: (el, at) => (done ? play(savedItem(e)) : menu(el, at)),
+  });
   return (
-    <div
-      className="dl-row"
-      data-part={partOf(e)}
-      role="button"
-      tabIndex={0}
-      aria-label={[title, sub, line].filter(Boolean).join(', ')}
-      aria-haspopup="menu"
-      onClick={(ev) => activate(() => onMenu(ev.clientX, ev.clientY))}
-      onKeyDown={(ev) => {
-        const el = ev.currentTarget;
-        if (isMenuKey(ev)) {
-          ev.preventDefault();
-          fromButton(el);
-        } else onActivateKey(() => activate(() => fromButton(el)))(ev);
-      }}
-      {...press}
-    >
+    <div className="dl-row" data-part={partOf(e)} aria-label={[title, sub, line].filter(Boolean).join(', ')} {...row}>
       <div className="dl-art">
         {/* Without artwork the picture stays blank: the title is right beside it. */}
         <Img art={e.art ? { src: mediaUrl(e, e.art) } : undefined} alt="" fallback="" wide />
@@ -167,6 +227,7 @@ const DownloadRow = memo(function DownloadRow({ e, perSecond, openMenu }: { e: D
             <PlayIcon size={18} />
           </span>
         )}
+        <PickMark />
       </div>
       <div className="dl-info">
         <div className="dl-title">{title}</div>
@@ -184,7 +245,7 @@ const DownloadRow = memo(function DownloadRow({ e, perSecond, openMenu }: { e: D
         aria-label={`More for ${title}`}
         onClick={(ev) => {
           ev.stopPropagation();
-          fromButton(ev.currentTarget);
+          menu(ev.currentTarget);
         }}
       >
         <MoreIcon />
@@ -194,7 +255,7 @@ const DownloadRow = memo(function DownloadRow({ e, perSecond, openMenu }: { e: D
 });
 
 /** Actions for one download, in the actions menu (§4). */
-function DownloadMenu({ id, x, y, leaving, onClose }: MenuFor & { leaving: boolean; onClose: () => void }) {
+function DownloadMenu({ id, x, y, leaving, onClose, onSelect }: MenuFor & { leaving: boolean; onClose: () => void; onSelect: (id: string) => void }) {
   const { play, go } = useApp();
   // What can be done changes as it comes down, but not while the menu leaves.
   const now = useDownload(id);
@@ -226,17 +287,17 @@ function DownloadMenu({ id, x, y, leaving, onClose }: MenuFor & { leaving: boole
         </button>
       )}
       {(e.state === 'failed' || e.state === 'retrying') && (
-        <button role="menuitem" onClick={run(() => dl.resume(id))}>
+        <button role="menuitem" onClick={run(() => dl.resume([id]))}>
           <RestartIcon size={16} /> {e.state === 'failed' ? 'Try Again' : 'Try Now'}
         </button>
       )}
       {e.state === 'paused' && (
-        <button role="menuitem" onClick={run(() => dl.resume(id))}>
+        <button role="menuitem" onClick={run(() => dl.resume([id]))}>
           <DownloadIcon size={16} /> Resume Download
         </button>
       )}
       {isActive(e) && (
-        <button role="menuitem" onClick={run(() => dl.pause(id))}>
+        <button role="menuitem" onClick={run(() => dl.pause([id]))}>
           <PauseIcon size={16} /> Pause Download
         </button>
       )}
@@ -247,12 +308,15 @@ function DownloadMenu({ id, x, y, leaving, onClose }: MenuFor & { leaving: boole
         <FolderIcon size={16} /> {SHOW_IN}
       </button>
       <div className="menu-sep" role="separator" />
+      <button role="menuitem" onClick={run(() => onSelect(id))}>
+        <SelectIcon size={16} /> Select
+      </button>
       <button
         role="menuitem"
         className="danger"
         onClick={run(() => {
-          void dl.remove(id);
-          notify(e.state === 'done' ? `Removed ${it.Name} from ${HERE}` : e.state === 'failed' ? `Removed ${it.Name}` : `Cancelled ${it.Name}`);
+          void dl.remove([id]);
+          notify(removedLine([e], HERE));
         })}
       >
         <TrashIcon size={16} /> {e.state === 'done' || e.state === 'failed' ? 'Remove Download' : 'Cancel Download'}

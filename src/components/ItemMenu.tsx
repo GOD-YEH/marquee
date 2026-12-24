@@ -1,4 +1,5 @@
 import { useState } from 'react';
+import { removedLine } from '../../electron/downloadRules';
 import { carryOn } from '../../electron/playerInfo';
 import { itemLabel, type Item } from '../api/jellyfin';
 import { useApp } from '../ctx';
@@ -7,10 +8,10 @@ import { useMarks } from '../marks';
 import { useCurrent } from '../titles';
 import { notify } from '../toast';
 import { isPlayable, useOpen } from './Card';
-import { CheckIcon, DownloadIcon, HeartIcon, InfoIcon, PlayIcon, RestartIcon, ShowIcon, TrashIcon } from './Icons';
+import { CheckIcon, DownloadIcon, HeartIcon, InfoIcon, PlayIcon, RestartIcon, SelectIcon, ShowIcon, TrashIcon } from './Icons';
 import Menu from './Menu';
 
-export type MenuAt = { item: Item; x: number; y: number };
+export type MenuAt = { item: Item; x: number; y: number; select?: () => void };
 
 /** Right-click (or the Menu key, or a long press) on a title: the common actions without opening it. */
 export default function ItemMenu({ at, leaving, onClose }: { at: MenuAt; leaving: boolean; onClose: () => void }) {
@@ -64,6 +65,11 @@ export default function ItemMenu({ at, leaving, onClose }: { at: MenuAt; leaving
         </button>
       )}
       {(saved || canDownload) && <div className="menu-sep" role="separator" />}
+      {(saved || canDownload) && at.select && (
+        <button role="menuitem" onClick={run(at.select)}>
+          <SelectIcon size={16} /> Select
+        </button>
+      )}
       {canDownload && !saved && (
         <button
           role="menuitem"
@@ -80,8 +86,8 @@ export default function ItemMenu({ at, leaving, onClose }: { at: MenuAt; leaving
           role="menuitem"
           className="danger"
           onClick={run(() => {
-            void window.marquee.downloads!.remove(it.Id);
-            notify(saved.state === 'done' ? `Removed ${it.Name} from ${HERE}` : `Cancelled ${it.Name}`);
+            void window.marquee.downloads!.remove([it.Id]);
+            notify(removedLine([saved], HERE));
           })}
         >
           <TrashIcon size={16} /> {saved.state === 'done' || saved.state === 'failed' ? 'Remove Download' : 'Cancel Download'}
