@@ -1,6 +1,9 @@
 import assert from 'node:assert/strict';
-import test from 'node:test';
-import { bitrateOf, fileName, KeepingUp, LIMITS, limitOf, limitsFor, lower, QUALITIES, qualityName, startsWith, within } from '../electron/quality';
+import fs from 'node:fs';
+import test, { type TestContext } from 'node:test';
+import {
+  bitrateOf, comingDown, fileName, KeepingUp, type Limit, LIMITS, limitOf, limitsFor, lower, NOT_CONVERTED, QUALITIES, type Quality, QualityKeeper, qualityName, startsWith, within,
+} from '../electron/quality';
 
 /** A Jellyfin media source with a picture that large. */
 const file = (Bitrate: number | undefined, Width?: number, Height?: number, Codec = 'hevc') => ({ Bitrate, MediaStreams: [{ Type: 'Video', Width, Height, Codec }] });
@@ -118,4 +121,88 @@ test('waiting after a jump doesn’t count', () => {
 test('a connection that’s gone isn’t a slow one', () => {
   assert.equal(run('....----------', 90_000_000), undefined);
   assert.equal(run('....-----ww......', 90_000_000), undefined);
+});
+
+// ---------- What a player keeps ----------
+
+const FILM = file(25_000_000, 1920, 1080);
+const MINUTE = 60_000;
+
+function keeper(t: TestContext, standing?: Quality) {
+  t.mock.timers.enable({ apis: ['Date'], now: 1_000_000 });
+  const k = new QualityKeeper(() => standing);
+  /** Four seconds that go well, and one that doesn’t, with `came` bits in each. */
+  const slow = (came: number, limit?: Limit) => {
+    for (let i = 0; i < 4; i++) assert.equal(k.second('home', FILM, limit, false, came, 1), undefined);
+    return k.second('home', FILM, limit, true, came, 1);
+  };
+  return { k, slow };
+}
+
+test('Auto knows a slow connection for a while', (t) => {
+  const { k, slow } = keeper(t);
+  assert.equal(k.limitFor('home', FILM), undefined);
+  assert.equal(slow(6e6)?.bitrate, 4_000_000);
+  // The next video starts there, on that connection only.
+  assert.equal(k.limitFor('home', FILM)?.bitrate, 4_000_000);
+  assert.equal(k.limitFor('elsewhere', FILM), undefined);
+  // Not a file that fits.
+  assert.equal(k.limitFor('home', file(3_000_000, 1920, 1080)), undefined);
+  t.mock.timers.tick(31 * MINUTE);
+  assert.equal(k.limitFor('home', FILM), undefined);
+});
+
+test('Auto goes up again where it has to load anyway', (t) => {
+  const { k, slow } = keeper(t);
+  const at = slow(6e6)!;
+  assert.equal(k.better('home', FILM, at), undefined);
+  k.brings(14e6);
+  assert.equal(k.better('home', FILM, at)?.limit?.bitrate, 10_000_000);
+  k.brings(90e6);
+  assert.deepEqual(k.better('home', FILM, at), { limit: undefined });
+  // What came in is less than it could have been.
+  k.brings(5e6, true);
+  assert.deepEqual(k.better('home', FILM, at), { limit: undefined });
+});
+
+test('nothing is kept of a connection that’s fast enough', (t) => {
+  const { k } = keeper(t);
+  k.brings(1e6);
+  assert.equal(k.limitFor('home', FILM), undefined);
+});
+
+test('a choice stays what it is', (t) => {
+  const { k, slow } = keeper(t, 10_000_000);
+  assert.equal(k.limitFor('home', FILM)?.bitrate, 10_000_000);
+  assert.equal(slow(2e6, LIMITS[2]), undefined);
+  assert.equal(k.better('home', FILM, LIMITS[2]!), undefined);
+  k.picked = 'original';
+  assert.equal(k.limitFor('home', FILM), undefined);
+  assert.equal(slow(2e6), undefined);
+  assert.deepEqual(k.better('home', FILM, LIMITS[2]!), { limit: undefined });
+});
+
+test('says what the sheet shows', (t) => {
+  const { k } = keeper(t);
+  assert.deepEqual(k.state(FILM, undefined), { chosen: 'auto', now: undefined, limits: LIMITS.slice(1), file: '1080p HEVC · 25 Mbps' });
+  assert.equal(k.state(FILM, LIMITS[3])?.now, LIMITS[3]);
+  k.picked = 4_000_000;
+  assert.equal(k.state(FILM, LIMITS[3])?.chosen, 4_000_000);
+  // It couldn’t be had, or the file takes less: it plays as it is.
+  assert.equal(k.state(FILM, undefined)?.chosen, 'original');
+  assert.equal(k.state(file(500_000, 640, 360), undefined), undefined);
+  assert.ok(k.state({}, undefined));
+});
+
+test('Android goes by the same numbers and words', () => {
+  const kotlin = fs.readFileSync('android/core/src/main/kotlin/io/github/godyeh/marquee/core/Quality.kt', 'utf8');
+  const here = fs.readFileSync('electron/quality.ts', 'utf8');
+  const number = (s: string) => Number(s.replaceAll('_', ''));
+  const limits = [...kotlin.matchAll(/^    Limit\(([\d_]+), (\d+), (\d+)\)/gm)].map(([, bitrate, width, height]) => ({ bitrate: number(bitrate!), width: Number(width), height: Number(height) }));
+  assert.deepEqual(limits, LIMITS);
+  const [there, ours] = [(name: string) => kotlin.match(new RegExp(`const val ${name} = ([\\d._ *]+)`))![1]!.trim(), (name: string) => here.match(new RegExp(`const ${name} = ([^;]+);`))![1]!];
+  for (const name of ['SHARE', 'SURE', 'SETTLING', 'PACE_MS']) assert.equal(there(name), ours(name), name);
+  assert.equal(`{ most: ${there('DRY_MOST')}, within: ${there('DRY_WITHIN')} }`, ours('DRY'));
+  assert.ok(kotlin.includes(`"${NOT_CONVERTED}"`));
+  assert.ok(kotlin.includes(comingDown(LIMITS[3]!).replace('720p', '${to.name}')), 'the note when Auto comes down');
 });

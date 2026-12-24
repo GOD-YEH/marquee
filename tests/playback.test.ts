@@ -141,6 +141,8 @@ function player(t: TestContext, server: { url: string }, speed = 1, { quitMs = 0
     /** Every mpv there has been, by its process. */
     pids: [] as number[],
     onScreen: false,
+    /** How long the program for the controls' page takes to start. */
+    preparing: 0,
     volume: { level: 100, muted: false },
     mode: 'standard' as PictureMode,
     remembered: [] as object[],
@@ -168,7 +170,7 @@ function player(t: TestContext, server: { url: string }, speed = 1, { quitMs = 0
     quality: () => quality,
     autoplayNext: () => true,
     windows: {
-      prepare: () => undefined,
+      prepare: async () => void (await moment(it.preparing)),
       attach: async (pid) => {
         it.pids.push(pid);
         it.onScreen = true;
@@ -182,7 +184,7 @@ function player(t: TestContext, server: { url: string }, speed = 1, { quitMs = 0
         if (notice && notice.id !== noted) it.notes.push(notice.text);
         noted = notice?.id;
       },
-      focus: () => undefined,
+      act: () => undefined,
       close: () => (it.onScreen = false),
     },
     emit: (e) => it.events.push(e),
@@ -272,12 +274,15 @@ describe('the Windows player', { skip: process.platform === 'win32', concurrency
   test('closed while it’s still starting', async (t) => {
     const server = await jellyfin(t);
     const p = player(t, server);
-    for (const ms of [0, 30, 60, 120]) {
+    for (const [ms, preparing] of [[0, 0], [30, 0], [60, 0], [120, 0], [30, 60]]) {
+      p.preparing = preparing;
+      const before = p.pids.length;
       const gone = p.play('m').catch((e) => assert.ok(e instanceof Superseded, String(e)));
       await moment(ms);
       p.playback.stop();
       await gone;
       assert.equal(p.onScreen, false);
+      if (preparing) assert.equal(p.pids.length, before, 'before the controls are there, no player is started');
     }
     await until(() => !p.pids.some(running));
     assert.equal(p.count('error'), 0);
@@ -605,6 +610,7 @@ describe('the quality a video plays in on Windows', { skip: process.platform ===
     assert.deepEqual(server.asks, ['4 Mbps, sound 2, subtitle 3']);
     assert.deepEqual(server.streams, ['4 Mbps 40']);
     assert.deepEqual(p.state.quality, { chosen: 4_000_000, now: LIMITS[3], limits: LIMITS.slice(3), file: 'H.264 · 8.2 Mbps' });
+    assert.equal(p.state.file, undefined, 'the timeline’s pictures aren’t made of the large file meanwhile');
     assert.deepEqual(p.state.tracks.map((x) => `${x.type} ${x.id}${x.selected ? ' on' : ''}`), ['audio 1', 'audio 2 on', 'sub 3 on', 'sub 4', 'sub 5']);
     await until(async () => (await beside(p)) === 3);
     assert.deepEqual(server.subtitles, ['3 Stream.srt']);
@@ -636,6 +642,7 @@ describe('the quality a video plays in on Windows', { skip: process.platform ===
     await until(() => server.streams.length === 3 && !p.state.buffering);
     assert.equal(server.streams[2], `file ${at}`);
     assert.equal(p.state.quality?.now, undefined);
+    assert.match(p.state.file!, /\/Videos\/m\/stream\?static=true/);
     assert.deepEqual(server.freed, ['made1']);
     p.playback.command({ type: 'toggle-pause' });
     await until(() => p.state.position > at + 0.7);
@@ -727,6 +734,22 @@ describe('the quality a video plays in on Windows', { skip: process.platform ===
     assert.equal(server.streams[3], 'file 10');
     assert.equal(p.state.quality?.now, undefined);
     assert.equal(p.notes.length, 1);
+  });
+
+  test('Auto on a server that doesn’t convert: it says so, and plays on', async (t) => {
+    const server = await jellyfin(t);
+    server.converts = false;
+    server.line = 5_000_000;
+    const p = player(t, server, 20);
+    await p.play('e1');
+    await until(() => p.notes.length === 2);
+    assert.deepEqual(p.notes, [comingDown(LIMITS[3]!), NOT_CONVERTED]);
+    await until(() => !p.state.buffering);
+    const { position } = p.state;
+    await until(() => p.state.position > position + 20);
+    assert.deepEqual(kinds(server), ['file', 'file'], 'it isn’t tried again and again');
+    assert.equal(p.state.quality?.now, undefined);
+    assert.equal(p.notes.length, 2);
   });
 
   test('picked while the video still opens: it opens with that', async (t) => {

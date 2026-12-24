@@ -11,8 +11,8 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import {
-  appGone, appWindow, begin, closeWindow, controlsWindow, errors, finish, front, hold, key, line, mock, mouse, mpv, mpvWindows, ok, OUT, page, pageAt, pipes, PROFILE, say, screen, SERVER, sleep,
-  startApp, startLine, startServer, stopAll, told, under, until,
+  appGone, appSaid, appWindow, begin, closeWindow, controlsWindow, dragWhole, errors, finish, front, hold, inside, isMaximized, isMinimized, key, line, mock, mouse, mpv, mpvWindows, ok, OUT, page, pageAt, pipes,
+  PROFILE, restore, say, screen, SERVER, sleep, startApp, startLine, startServer, stopAll, told, under, until, windows,
 } from './app.mjs';
 
 // ---------------------------------------------------------------- the app and its player
@@ -82,6 +82,31 @@ async function wake() {
   await mouse.to(w.x + w.width / 2 + 12, w.y + w.height / 3 + 4);
   await controls.until(`!!document.querySelector('.ov.show')`, 2000);
   await sleep(350);
+}
+/** Points at the timeline in two places. There's a picture of each, which the controls have made out of the video's file. */
+async function previews(what) {
+  // Spots all over it, or nothing: the server's own pictures aren't on a canvas.
+  const picture = () =>
+    controls.eval(`(() => {
+      const c = document.querySelector('canvas.tl-picture');
+      const spot = (x, y) => [...c.getContext('2d').getImageData(x * c.width, y * c.height, 1, 1).data.slice(0, 3)].join();
+      return c && [0.1, 0.5, 0.9].flatMap((y) => [0.1, 0.3, 0.5, 0.7, 0.9].map((x) => spot(x, y)));
+    })()`);
+  await wake();
+  const line = await at('.tl-track');
+  const seen = [];
+  for (const f of [0.35, 0.8]) {
+    const t = Date.now();
+    await mouse.to(line.x + line.width * (f - 0.5), line.y);
+    const now = await until(async () => {
+      const p = await picture();
+      return p && new Set(p).size > 1 && String(p) !== String(seen.at(-1)?.now) && p;
+    }, 5000, 15);
+    seen.push({ now, ms: Date.now() - t });
+    await sleep(300);
+    await screen('preview');
+  }
+  ok(`pictures ${what}`, seen.every((x) => x.now), seen);
 }
 /** The header's buttons that can be pressed now (Back can't on Home), each with its middle on the screen. */
 async function header() {
@@ -450,6 +475,203 @@ const checks = {
     }
     await press('button[title^="Close"]');
     ok('Close closes the player', await gone());
+    // The server has made no pictures of this one.
+    await open('m-1');
+    await previews('over the timeline are made of the film itself');
+    await close();
+  },
+
+  // The player's window has no title bar. Everything one is for has to work without.
+  async window() {
+    await settings({ fullscreen: false });
+    dragWhole();
+    await open('m-2');
+    const video = () => mpvWindows()[0];
+    const place = () => (({ x, y, width, height }) => [x, y, width, height])(video());
+    const same = (a, b, by = 2) => a.every((v, i) => near(v, b[i], by));
+    /** The controls lie exactly over the picture. */
+    const over = () => (([a, b]) => same([a.x, a.y, a.width, a.height], [b.x, b.y, b.width, b.height], 1))([inside(video()), controlsWindow()]);
+    const settled = () => until(over, 1500);
+    ok('they go when the mouse rests', await controls.until(`!!document.querySelector('.ov.idle')`, 8000));
+    await wake();
+    ok('and come back when it moves', await controls.eval(`!!document.querySelector('.ov.show')`));
+    await screen('window');
+    const [w, i] = [video(), inside(video())];
+    ok('there’s no title bar: the picture begins at the window’s edge', i.y - w.y <= 2, { above: i.y - w.y, left: i.x - w.x, right: w.x + w.width - i.x - i.width, below: w.y + w.height - i.y - i.height });
+    ok('and the controls are all over it', over());
+    const signs = await controls.eval(`[...document.querySelectorAll('.ov-win button')].map((b) => { const r = b.getBoundingClientRect(); return [b.title, innerWidth - r.right, r.y, r.width, r.height]; })`);
+    ok('its buttons are at the upper right', String(signs) === 'Minimize,92,0,46,64,Maximize,46,0,46,64,Close,0,0,46,64', signs);
+    const sign = (title) => at(`.ov-win button[title="${title}"]`);
+    for (const title of ['Close', 'Maximize']) {
+      const b = await sign(title);
+      await mouse.to(b.x, b.y);
+      await sleep(500);
+      await screen(`over-${title.toLowerCase()}`);
+    }
+
+    /** A place on the strip along the top, clear of what's on it. */
+    const strip = () => [inside(video()).x + inside(video()).width / 2, inside(video()).y + 30];
+    let was = place();
+    let how = await mouse.drag(strip(), [140, 90], video(), controlsWindow());
+    // It has hold of the window once it has gone 4 points, and Windows takes over from wherever it is by then.
+    const late = 12;
+    ok('its top moves it', same(place(), [was[0] + 140, was[1] + 90, was[2], was[3]], late) && (await settled()), [was, place()]);
+    say(`     the controls were ${how}`);
+    ok('with the keyboard back on the controls', await until(() => front().hwnd === controlsWindow().hwnd, 1000), front());
+    await mouse.drag(strip(), [-140, -90], video(), controlsWindow());
+    was = place();
+    await mouse.click(...strip());
+    await mouse.to(strip()[0] + 200, strip()[1] + 200);
+    await sleep(300);
+    ok('a click there does nothing', same(place(), was, 0) && !(await state()).paused);
+
+    const double = async () => {
+      await sleep(700);
+      await mouse.click(...strip());
+      await mouse.click(...strip());
+      await sleep(900);
+    };
+    await double();
+    const [m, o] = [inside(video()), controlsWindow()];
+    ok('a double click there makes it as large as it goes', isMaximized(video()) && m.x === 0 && m.y === 0 && m.width === 1920 && m.height > 1000 && m.height < 1080, m);
+    ok('with the controls', await settled(), [o.x, o.y, o.width, o.height]);
+    ok('whose button now says Restore', await controls.until(`document.querySelectorAll('.ov-win button')[1].title === 'Restore'`, 1500));
+    await wake();
+    await screen('maximized');
+    await double();
+    ok('another gives it its size back', !isMaximized(video()) && same(place(), was) && (await settled()), [was, place()]);
+    await wake();
+    await press('.ov-win button[title="Maximize"]');
+    ok('so does its button', await until(() => isMaximized(video()), 2000));
+    await sleep(600);
+    how = await mouse.drag(strip(), [60, 260], video(), controlsWindow());
+    ok('dragged down it’s a window again, under the mouse', !isMaximized(video()) && same(place().slice(2), was.slice(2), 4) && place()[1] > 100 && (await settled()), [was, place()]);
+    await screen('dragged-down');
+
+    // Its edges: Windows has them outside the picture, or, before Windows 11, nowhere. mpv keeps the picture's shape,
+    // so what isn't held follows: the side that's pulled goes with the mouse, and the one across from it stays.
+    const edge = async (name, from, by, pulled, stays) => {
+      await wake();
+      const sides = () => (([x, y, w, h]) => ({ left: x, top: y, right: x + w, bottom: y + h }))(place());
+      const before = sides();
+      const seen = await mouse.drag(from(inside(video()), video()), by, video(), controlsWindow());
+      const after = sides();
+      const shift = pulled === 'top' || pulled === 'bottom' ? by[1] : by[0];
+      const { width, height } = inside(video());
+      ok(`${name} sizes it`, near(after[pulled] - before[pulled], shift, late) && stays.every((s) => near(after[s], before[s], 1)) && near(width / height, 16 / 9, 0.01) && (await settled()), [before, after]);
+      return seen;
+    };
+    const out = (a, b) => (a === b ? 2 : -4);
+    how = await edge('its upper edge', (p) => [p.x + p.width / 2, p.y + 2], [0, 50], 'top', ['bottom']);
+    say(`     the controls were ${how}`);
+    await edge('its upper left corner', (p) => [p.x + 3, p.y + 2], [60, 30], 'left', ['right', 'bottom']);
+    await edge('its upper right corner', (p) => [p.x + p.width - 4, p.y + 2], [-60, 30], 'right', ['left', 'bottom']);
+    await edge('its left edge', (p, a) => [p.x + out(p.x, a.x), p.y + p.height / 2], [40, 0], 'left', ['right']);
+    await edge('its right edge', (p, a) => [p.x + p.width - out(p.x + p.width, a.x + a.width), p.y + p.height / 2], [-40, 0], 'right', ['left']);
+    await edge('its lower edge', (p, a) => [p.x + p.width / 2, p.y + p.height - out(p.y + p.height, a.y + a.height)], [0, -40], 'bottom', ['top']);
+    await edge('its lower right corner', (p, a) => [p.x + p.width - out(p.x + p.width, a.x + a.width), p.y + p.height - out(p.y + p.height, a.y + a.height)], [40, 22], 'right', ['left', 'top']);
+
+    // The button may be up again before Windows has the mouse. Then nothing must hang on it.
+    was = place();
+    await mouse.to(strip()[0], inside(video()).y + 2);
+    await controls.eval(`window.marquee.overlay.cmd({ type: 'grab', by: 'n' })`);
+    await sleep(100);
+    await mouse.to(...strip());
+    await sleep(300);
+    ok('it doesn’t hang on a mouse that has let go', same(place(), was, 0), [was, place()]);
+
+    await wake();
+    await press('.ov-win button[title="Minimize"]');
+    ok('Minimize puts it away', await until(() => isMinimized(video()), 2000));
+    await sleep(500);
+    ok('its controls too', !controlsWindow());
+    await screen('minimized');
+    restore(video());
+    ok('and it comes back as it was', (await until(() => !isMinimized(video()) && controlsWindow(), 2000)) && (await until(() => same(place(), was), 1000)) && (await settled()), [was, place()]);
+    ok('with the keyboard on the controls', await until(() => front().hwnd === controlsWindow()?.hwnd, 2000), front());
+
+    // Its menu.
+    const others = () => windows().filter((x) => x.pid === controlsWindow()?.pid && x.hwnd !== controlsWindow().hwnd && x.hwnd !== appWindow()?.hwnd);
+    const had = others().length;
+    const menu = async (name) => {
+      const shown = await until(() => others().length > had, 2000);
+      await sleep(300);
+      await screen(name);
+      await key('Escape');
+      return shown && (await until(() => others().length === had, 2000));
+    };
+    await wake();
+    await mouse.rightClick(...strip());
+    ok('a right click there shows the window’s menu, and Esc closes only that', (await menu('menu')) && video(), others());
+    await sleep(500);
+    await mouse.rightClick(...strip());
+    await until(() => others().length > had, 2000);
+    for (const k of ['ArrowDown', 'ArrowDown', 'Enter']) await key(k);
+    ok('what’s chosen there happens', await until(() => isMaximized(video()), 2000));
+    await sleep(500);
+    await double();
+    await key('Alt+Space');
+    ok('Alt and Space show it too', (await menu('alt-space')) && video());
+    await sleep(300);
+
+    // Windows' keys for a window.
+    const back = () => until(() => front().hwnd === controlsWindow()?.hwnd, 2000);
+    await key('Win+ArrowUp', 60, 150);
+    ok('the Windows key and ↑ make it as large as it goes', (await until(() => isMaximized(video()), 2000)) && (await settled()) && (await back()), front());
+    await key('Win+ArrowDown', 60, 150);
+    ok('and ↓ gives it its size back', (await until(() => !isMaximized(video()) && !isMinimized(video()), 2000)) && (await settled()) && (await back()), front());
+    was = place();
+    await key('Win+ArrowLeft', 60, 150);
+    ok('← puts it on the left half', (await until(() => near(inside(video()).width, 960, 12) && near(inside(video()).x, 0, 12), 2000)) && (await settled()), [was, place()]);
+    await sleep(700);
+    await screen('left-half');
+    if (front().hwnd !== controlsWindow().hwnd) await key('Escape'); // Windows offers what goes beside it
+    ok('with the keyboard back on the controls', await back(), front());
+    await key('Win+ArrowRight', 60, 150);
+    ok('and → brings it back from there', (await until(() => same(place(), was), 2000)) && (await settled()) && (await back()), [was, place()]);
+
+    was = place();
+    await mouse.drag(strip(), [-strip()[0], 300], video(), controlsWindow());
+    await sleep(900);
+    ok('at the side of the screen it takes half of it', near(inside(video()).width, 960, 12) && inside(video()).height > 1000 && (await settled()), [was, place()]);
+    await key('Escape'); // Windows offers what goes beside it
+    await sleep(500);
+    await wake();
+    await screen('beside');
+    await controls.eval(`window.marquee.overlay.cmd({ type: 'fullscreen' })`);
+    ok('it goes full screen from there', await when((s) => s.fullscreen));
+    await sleep(900);
+    await wake();
+    ok('without its buttons', await controls.eval(`!document.querySelector('.ov-win, .ov-edge, .ov-drag')`));
+    await screen('full');
+    await key('f');
+    ok('and back', await when((s) => !s.fullscreen));
+    await sleep(900);
+    ok('the controls with it', await settled());
+
+    // The controls are all there is to close it by, so they have to come back from anything. Nothing may look into the
+    // page meanwhile: one that hangs is given up only once nobody does. It's noticed by what it doesn't do with the
+    // mouse, after 16 s; a crash is noticed at once, unless another program has hold of the page's line to the app.
+    const stops = () => appSaid().split('controls stopped').length;
+    for (const [what, within, ...how] of [['crash', 3000, 'Page.crash'], ['hang', 40_000, 'Runtime.evaluate', { expression: 'for (;;);' }]]) {
+      const [t, before, w] = [Date.now(), stops(), controlsWindow()];
+      void controls.send(...how).catch(() => undefined);
+      await sleep(300);
+      controls.close();
+      const noticed = await until(async () => (await mouse.to(w.x + w.width / 2 + (Date.now() % 40), w.y + w.height / 3), stops() > before && Date.now() - t), within, 200);
+      await sleep(1000);
+      controls = noticed && (await page((url) => url.includes('#overlay'), 5000));
+      if (!ok(`controls that ${what} come back`, controls && (await controls.until(`!!document.querySelector('.ov .ov-win')`, 5000)), noticed ? `noticed after ${(noticed / 1000).toFixed(1)} s` : 'never noticed')) throw new Error('There are no controls any more.');
+    }
+    await wake();
+    await screen('after-a-crash');
+    await press('.ov-win .close');
+    ok('its Close closes the player', await gone());
+    ok('the app is in front again', await inFront(), front());
+    await open('m-2');
+    await key('Alt+F4');
+    ok('Alt+F4 closes the player, not only its controls', await gone());
+    ok('and not the app', await inFront(), front());
   },
 
   async starting() {
@@ -668,6 +890,7 @@ const checks = {
     ok('and the next one is known', await when((s) => s.hasNext, 35_000));
     await sleep(400);
     await screen('offline');
+    await previews('over the timeline are made of the downloaded file');
     const was = (await state()).subtitle;
     await cmd({ type: 'seek', to: 177 });
     ok('the next downloaded episode follows', await when((s) => s.subtitle !== was && !s.opening && s.position > 0, 20_000), (await state()).subtitle);

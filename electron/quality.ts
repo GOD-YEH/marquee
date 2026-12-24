@@ -172,7 +172,7 @@ export class QualityKeeper {
 
   /** A better one than `now` for a converted video that has to be loaded from another place anyway: `limit` undefined is its file. */
   better(server: string, source: any, now: Limit): { limit: Limit | undefined } | undefined {
-    const limit = this.chosen === 'auto' ? this.limitFor(server, source) : now;
+    const limit = this.limitFor(server, source);
     return !limit || limit.bitrate > now.bitrate ? { limit } : undefined;
   }
 

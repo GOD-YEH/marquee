@@ -10,7 +10,7 @@ import { execFileSync } from 'node:child_process';
 import fs from 'node:fs';
 import path from 'node:path';
 import { appGone, begin, errors, film, finish, key, letGo, main, mock, mouse, ok, page, PROFILE, ROOT, say, screen, SERVER, sleep, startLine, startMac, startServer, stopAll, until, wideScreen, windowButton } from './app.mjs';
-import { fills, movement, pattern, inWords } from './picture.mjs';
+import { fills, inWords, LAP, MARK, movement, pattern } from './picture.mjs';
 
 if (!process.env.CI) {
   console.error('This takes over the screen, films it, and changes its size for as long as it runs. Set CI=1 if that’s what you want.');
@@ -252,8 +252,12 @@ const checks = {
     await open('m-4');
     await sleep(3000);
     const paused = (on) => app.until(`document.querySelector('.web-player video').paused === ${on}`, 1500);
+    /** Whether their page still draws. Chromium has it stop a second after it takes their window for covered. */
+    const draw = () =>
+      controls.eval(`new Promise((done) => { let n = 0; const next = () => (++n < 5 ? requestAnimationFrame(next) : done(true)); next(); setTimeout(() => done(false), 1500); })`);
     const works = async (when) => {
-      await sleep(600);
+      await sleep(1300);
+      ok(`the controls draw ${when}`, await draw());
       await key('Space');
       const stopped = await paused(true);
       await key('Space');
@@ -277,10 +281,43 @@ const checks = {
     await main('(win.restore(), true)');
     await sleep(700);
     await works('back from the Dock');
+    execFileSync('open', [path.join(ROOT, 'node_modules/electron/dist/Electron.app')]); // as a click on its icon there does
+    await works('after a click on the Dock icon');
     ok('the window’s buttons show', (await windowButton(0)).shown);
     await until(seen, 3000);
     await mouse.click(...(await at('.ov-close')));
     ok('Close closes the video', (await app.until(`!document.querySelector('.web-player')`, 3000)) && (await isAt(WINDOW)), await place());
+  },
+
+  async previews() {
+    // The server's own pictures can't be had, so the controls make them out of the file. The white mark on the film goes
+    // across once in LAP seconds, and says which moment a picture is of.
+    await mock('file=m-4:bars.mkv&fail=Trickplay');
+    await open('m-4');
+    await mouse.to(720, 440);
+    await until(seen, 3000);
+    const line = await controls.eval(`(() => { const r = document.querySelector('.tl-track').getBoundingClientRect(); return [r.x, r.y + r.height / 2, r.width]; })()`);
+    const w = await place();
+    for (const f of [0.3, 0.62]) {
+      const t = Date.now();
+      await mouse.to(Math.round(w.x + line[0] + line[2] * f), Math.round(w.y + line[1]));
+      // The film's key frames are 250 frames apart.
+      const moment = Math.floor((180 * f * 24) / 250) * (250 / 24);
+      const at = () =>
+        controls.eval(`(() => {
+          const c = document.querySelector('canvas.tl-picture');
+          const row = c?.getContext('2d').getImageData(0, Math.round(c.height * ${MARK}), c.width, 1).data;
+          const white = row ? Array.from({ length: c.width }, (_, x) => x).filter((x) => [0, 1, 2].every((i) => row[4 * x + i] > 200)) : [];
+          return white.length ? (white[0] + white.at(-1) + 1) / 2 / c.width : null;
+        })()`);
+      const right = await until(async () => Math.abs((await at()) - (moment % LAP) / LAP) < 0.015, 6000);
+      ok(`a picture made of the film shows over the timeline at ${Math.round(180 * f)} s`, right, { mark: await at(), expected: (moment % LAP) / LAP, ms: Date.now() - t });
+      await sleep(300);
+      await screen('preview');
+    }
+    ok('it stays while the pointer does', await controls.eval(`!!document.querySelector('.tl-tip canvas')`));
+    await close();
+    await mock('file=m-4:bars.mkv');
   },
 
   async 'a video opens'() {

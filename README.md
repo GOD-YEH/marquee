@@ -78,7 +78,7 @@ In every app: a button or automatic for intros, recaps, previews, commercials an
 | 🔍 **Search** | Movies, shows, episodes, collections and people, and your recent searches |
 | ❤️ **Favorites** | Your favourite movies, shows, episodes, collections and people on one page |
 | ▶️ **Playback** | Opens at once with the title's artwork, carries on by itself after a lost connection, and syncs resume points and watched status back to Jellyfin, so you can stop on one device and carry on with another |
-| 🖼️ **Scrubbing previews** | A thumbnail of each moment above the timeline while you scrub (when the server has made trickplay images), with the chapter's name |
+| 🖼️ **Scrubbing previews** | A picture of each moment above the timeline while you point at it or drag, with the chapter's name: the server's trickplay images, or made from the video itself when there are none |
 | 🎧 **Remembered tracks** | Choose Japanese audio or other subtitles once, and the rest of the show plays the same way |
 | 💬 **Subtitles** | Windows and web: pick from your installed fonts (Chinese, Japanese and Korean included, each previewed in its own typeface), size, colour, outline, shadow, position and delay; *Use my style* even overrides ASS |
 | 🎨 **Styled subtitles** | ASS and SSA subtitles keep their own fonts, colours and signs, using the fonts attached to the video: mpv on Windows, libass in the browser on the web and Mac |
@@ -177,7 +177,7 @@ The same in every app (Android with a keyboard). Change any of them in Settings 
 
 ## 🔧 How the players work
 
-**Windows.** mpv plays in its own window. The controls are drawn in a transparent window pinned above it (an *owned* window, set up with a couple of Win32 calls through [`koffi`](https://koffi.dev)), and they follow mpv as it moves, resizes and goes fullscreen.
+**Windows.** mpv plays in its own window, which has no title bar, so the picture goes up to its edge. The controls are drawn in a transparent window pinned above it (an *owned* window, set up with a couple of Win32 calls through [`koffi`](https://koffi.dev)), and they follow mpv as it moves, resizes and goes fullscreen. What a title bar is for is among them: minimize, maximize and close, and a strip along the top to drag the window by.
 
 - **Frosted glass** — a window can't blur what's underneath it, so mpv does it. [`marquee-glass.glsl`](resources/mpv/shaders/marquee-glass.glsl) is a two-pass Gaussian blur that runs only inside the controls' rounded rectangles. The overlay reports those rectangles, with their current opacity, every frame through `glsl-shader-opts`. If the shader can't load, the controls fall back to a near-solid tint.
 - **Picture modes** — [`marquee-colour.glsl`](resources/mpv/shaders/marquee-colour.glsl) applies Vivid or Cinema to the decoded picture before it's scaled; the app switches it through the same `glsl-shader-opts` as the glass.

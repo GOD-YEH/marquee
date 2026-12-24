@@ -283,6 +283,12 @@ fun thumbsFor(item: Item, sourceId: String): Thumbs? {
     return Thumbs(source, best)
 }
 
+/**
+ * Whether the app may make the timeline's pictures out of the video's own file (§8). Not from another server's, and not of
+ * Dolby Vision's own colours: without its data they'd be wrong.
+ */
+fun MediaSource.givesStills(): Boolean = isRemote != true && videoStream.let { it != null && it.videoRangeType != "DOVI" }
+
 /** Title and the line under it in the player, e.g. "Show name" / "S1 · E2 · Pilot". */
 fun playerTitles(item: Item): Pair<String, String> =
     if (item.type == "Episode") (item.seriesName ?: item.name) to listOf(episodeLabel(item), item.name).filter { it.isNotEmpty() }.joinToString(" · ")

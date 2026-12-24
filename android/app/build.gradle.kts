@@ -104,6 +104,8 @@ dependencies {
     implementation(libs.media3.exoplayer)
     // Picture modes: a colour lookup table applied to each frame on the GPU.
     implementation(libs.media3.effect)
+    // Single frames of a video, for the pictures over the timeline.
+    implementation(libs.media3.inspector.frame)
     implementation(libs.media3.exoplayer.hls)
     implementation(libs.media3.datasource.okhttp)
     implementation(libs.media3.session)
@@ -121,4 +123,5 @@ dependencies {
     implementation(libs.coil.network.okhttp)
 
     testImplementation(libs.junit)
+    testImplementation(libs.okhttp.mockwebserver)
 }

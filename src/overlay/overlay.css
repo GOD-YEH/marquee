@@ -2,8 +2,9 @@
    The player's controls (docs/STANDARDS.md §8), made of the app's own values
    and parts (shared.css) over whatever is playing.
 
-   On Windows they're in a transparent window pinned above mpv's, and mpv blurs
-   the video behind every [data-glass] element (marquee-glass.glsl). On a Mac
+   On Windows they're in a transparent window pinned above mpv's, whose title bar
+   they stand in for (WindowFrame.tsx), and mpv blurs the video behind every
+   [data-glass] element (marquee-glass.glsl). On a Mac
    they're in a view of their own over real Liquid Glass (electron/macGlass.ts).
    In a browser they're part of the page.
 
@@ -38,6 +39,7 @@ html.overlay-mode body {
   --head-x: var(--edge); /* and from the top line's */
   --names-x: var(--head-x);
   --head-y: var(--edge);
+  --strip-h: 64px; /* a window's top line, where it's moved by: as high as the app's header */
   --bar-w: 640px; /* the bar, and the sheet that stands on it */
   --side-w: 360px; /* the sheet beside the picture, on a phone's side */
   /* A phone's notch and home indicator; nothing elsewhere. */
@@ -60,6 +62,10 @@ html.overlay-mode body {
 .ov.idle {
   cursor: none;
 }
+/* The least black there is, everywhere: where nothing at all is drawn, the mouse would go through to mpv's window. */
+.ov.veil {
+  background: rgb(0 0 0 / 0.4%);
+}
 .ov .ov-surface {
   position: absolute;
   inset: 0;
@@ -68,12 +74,12 @@ html.overlay-mode body {
 
 /* The controls come up quickly and go more quietly, a little way from their edge and back. Where mpv draws the
    glass behind them it can't follow a movement frame for frame, so there they only fade. */
-.ov :is(.ov-top, .ov-head, .ov-dock) {
+.ov :is(.ov-top, .ov-head, .ov-win, .ov-dock) {
   transition:
     opacity var(--t-base) var(--ease-out),
     translate var(--t-slow) var(--ease-out);
 }
-.ov.idle :is(.ov-top, .ov-head, .ov-dock) {
+.ov.idle :is(.ov-top, .ov-head, .ov-win, .ov-dock) {
   opacity: 0;
   pointer-events: none;
   transition:
@@ -87,14 +93,14 @@ html.overlay-mode body {
   translate: 0 -8px;
 }
 /* Into full screen and out of it the picture goes alone (turn.ts). */
-.ov.turning :is(.ov-top, .ov-head, .ov-dock, .sheet, .ov-prompt, .ov-stats, .ov-osd, .ov-wait) {
+.ov.turning :is(.ov-top, .ov-head, .ov-win, .ov-dock, .sheet, .ov-prompt, .ov-stats, .ov-osd, .ov-wait) {
   opacity: 0;
   pointer-events: none;
   transition:
     opacity var(--t-fast) linear,
     translate var(--t-fast) var(--ease-in);
 }
-.ov.turning.gone :is(.ov-top, .ov-head, .ov-dock, .sheet, .ov-prompt, .ov-stats, .ov-osd, .ov-wait) {
+.ov.turning.gone :is(.ov-top, .ov-head, .ov-win, .ov-dock, .sheet, .ov-prompt, .ov-stats, .ov-osd, .ov-wait) {
   transition: none;
 }
 /* Mac app: the window is still taking the picture's shape (macControls.ts). */
@@ -564,7 +570,7 @@ html.overlay-mode body {
   left: 0;
   will-change: left;
 }
-/* The moment under the pointer: when, the chapter it's in, and a picture of it when the server has made them.
+/* The moment under the pointer (Preview.tsx): when it is, the chapter it's in, and a picture of it.
    Over the bar, so that no button is under it: the line, the row of buttons with the padding around it, and a gap. */
 .ov .tl-tip {
   position: absolute;
@@ -600,10 +606,18 @@ html.overlay-mode body {
   text-overflow: ellipsis;
   color: var(--text-2);
 }
+/* Black until its picture is there. */
 .ov .tl-thumb {
+  overflow: hidden;
   border-radius: var(--r-art);
-  background-color: #000;
+  background: #000;
+}
+.ov .tl-picture {
+  display: block;
+  width: 100%;
+  height: 100%;
   background-repeat: no-repeat;
+  animation: fade-in var(--t-fast) linear;
 }
 
 /* ---------- The sheet: subtitles, audio and video ---------- */
@@ -1254,23 +1268,118 @@ html.overlay-mode body {
   }
 }
 
-/* ---------- Mac app ---------- */
-/* In a window the Mac's own buttons are first on the top line (MAC_BUTTONS in electron/main.ts), as in the
-   app's header, and Close comes after them. */
+/* ---------- In a window (desktop) ---------- */
+/* The top line is the app's header's: as high, with what's on it in its middle. */
+.ov:is(.mac-buttons, .win) {
+  --head-y: calc((var(--strip-h) - var(--ctl-h)) / 2);
+}
+/* Mac: its own buttons are first there (MAC_BUTTONS in electron/main.ts), and Close comes after them. */
 .ov.mac-buttons {
-  --head-y: 10px;
   --names-x: 88px;
 }
 .ov.mac-buttons .ov-head {
   left: var(--names-x);
 }
-/* The window drags by its top edge, as by a title bar. The controls are in a window of their own over the
+/* The window drags by its top edge, as by a title bar. On a Mac the controls are in a window of their own over the
    main one (electron/macControls.ts), so this strip lets clicks through to it, and its page has a strip in
-   the same place that drags the window (.wp-drag in src/web/web.css). */
+   the same place that drags the window (.wp-drag in src/web/web.css). On Windows see WindowFrame.tsx. */
 .ov .ov-drag {
   position: absolute;
   inset: 0 0 auto;
-  height: 64px;
+  height: var(--strip-h);
+  touch-action: none;
+}
+/* Windows: the window's buttons at the right, as the app's own window has them (titleBarOverlay in electron/main.ts). */
+.ov.win {
+  --win-w: 138px;
+}
+.ov.win .ov-head {
+  right: calc(var(--win-w) + var(--sp-3));
+}
+.ov .ov-win {
+  position: absolute;
+  top: 0;
+  right: 0;
+  display: flex;
+  width: var(--win-w);
+  height: var(--strip-h);
+}
+.ov .ov-win button {
+  flex: 1;
+  display: grid;
+  place-items: center;
+  cursor: default;
+}
+@media (hover: hover) {
+  .ov .ov-win button:hover {
+    background: rgba(255, 255, 255, 0.1);
+  }
+  .ov .ov-win .close:hover {
+    background: #c42b1c;
+  }
+}
+.ov .ov-win button:active {
+  background: rgba(255, 255, 255, 0.2);
+}
+.ov .ov-win .close:active {
+  background: #b0271a;
+}
+/* The window's corners are mpv's. What reaches into them here is as round. */
+.ov.round {
+  border-radius: 8px;
+  overflow: clip;
+}
+/* Where it's sized: a thin line along the edge, and more at the corners. */
+.ov .ov-edge {
+  --thick: 5px;
+  --corner: 14px;
+  position: absolute;
+  inset: 0;
+}
+.ov .ov-edge.n {
+  bottom: auto;
+  height: var(--thick);
+  cursor: ns-resize;
+}
+.ov .ov-edge.s {
+  top: auto;
+  height: var(--thick);
+  cursor: ns-resize;
+}
+.ov .ov-edge.w {
+  right: auto;
+  width: var(--thick);
+  cursor: ew-resize;
+}
+.ov .ov-edge.e {
+  left: auto;
+  width: var(--thick);
+  cursor: ew-resize;
+}
+/* At the corners it's an angle, as thin as the edges. */
+.ov .ov-edge:is(.nw, .ne, .sw, .se) {
+  width: var(--corner);
+  height: var(--corner);
+  cursor: nwse-resize;
+  clip-path: polygon(0 0, 100% 0, 100% var(--thick), var(--thick) var(--thick), var(--thick) 100%, 0 100%);
+}
+.ov .ov-edge:is(.ne, .sw) {
+  cursor: nesw-resize;
+}
+.ov .ov-edge.ne {
+  left: auto;
+  transform: scaleX(-1);
+}
+.ov .ov-edge.sw {
+  top: auto;
+  transform: scaleY(-1);
+}
+.ov .ov-edge.se {
+  inset: auto 0 0 auto;
+  transform: scale(-1);
+}
+.ov.idle .ov-edge {
+  cursor: none;
 }
 
 /* ---------- Reduced motion ---------- */

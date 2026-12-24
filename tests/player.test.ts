@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { blankState, carryOn, chapterAt, chapterFrom, followsOn, isHdr, previewOf, ReportQueue, shapeOf, titles, trickplayFor } from '../electron/playerInfo';
+import { blankState, carryOn, chapterAt, chapterFrom, fileForStills, followsOn, isHdr, previewOf, ReportQueue, shapeOf, titles, trickplayFor } from '../electron/playerInfo';
 
 const TICKS = 10_000_000;
 
@@ -114,4 +114,13 @@ test('seek bar thumbnails', () => {
   assert.equal(trickplayFor(item, 'other'), undefined);
   assert.equal(trickplayFor({}, id), undefined);
   assert.equal(trickplayFor({ Trickplay: { [id]: { 320: { ...size, ThumbnailCount: 0 } } } }, id), undefined);
+});
+
+test('pictures out of the file only where they would be right', () => {
+  const file = (VideoRangeType?: string, IsRemote = false) => ({ IsRemote, MediaStreams: [{ Type: 'Video', VideoRangeType }] });
+  for (const range of [undefined, 'SDR', 'HDR10', 'HLG', 'DOVIWithHDR10']) assert.equal(fileForStills(file(range), 'http://nas/1'), 'http://nas/1');
+  assert.equal(fileForStills(file('DOVI'), 'http://nas/1'), undefined, 'Dolby Vision’s own colours');
+  assert.equal(fileForStills(file('SDR', true), 'http://nas/1'), undefined, 'another server’s');
+  assert.equal(fileForStills({ MediaStreams: [{ Type: 'Audio' }] }, 'http://nas/1'), undefined, 'no video');
+  assert.equal(fileForStills(undefined, 'http://nas/1'), undefined);
 });

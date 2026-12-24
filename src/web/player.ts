@@ -30,12 +30,12 @@
 import { authHeader } from '../api/jellyfin';
 import { answers, fetchJson, isUnreachable, unreachable } from '../../electron/http';
 import { PLAYER_DEFAULTS, REMEMBERED_PROPS } from '../../electron/types';
-import type { LocalMedia, OverlayCommand, OverlayState, PictureMode, PictureModeState, PlayRequest, PlayerEvent, PlayerProp, PlayerProps, QualityState, Session, UpscalingState } from '../../electron/types';
+import type { LocalMedia, OverlayCommand, OverlayState, PictureMode, PictureModeState, PlayRequest, PlayerEvent, PlayerProp, PlayerProps, Session, UpscalingState } from '../../electron/types';
 // HDR video: a canvas can only show it in standard range, so it isn't upscaled or given a picture mode.
 import { codecName, fileLine, pictureModeLine, soundLine, trackNotice } from '../../electron/names';
 import {
-  blankState as sharedBlankState, carryOn, chapterAt, chapterFrom, chaptersOf, followsOn, isHdr, previewOf, QUIET_MS, RECONNECTING, REPORT_MS, ReportQueue, RETRY_MS,
-  shapeOf, STALL_MS, Superseded, TICKS, titles, trickplayFor,
+  blankState as sharedBlankState, carryOn, chapterAt, chapterFrom, chaptersOf, fileForStills, followsOn, isHdr, previewOf, QUIET_MS, RECONNECTING, REPORT_MS, ReportQueue,
+  RETRY_MS, shapeOf, STALL_MS, Superseded, TICKS, titles, trickplayFor,
 } from '../../electron/playerInfo';
 import {
   audioChoice, isImageSub, pickAudio, pickSub, placeInFile, sourceTracks, standIn, subChoice, trackAfter, type AudioChoice, type SubChoice, type TrackMemory,
@@ -499,7 +499,7 @@ export class WebPlayer {
     c.burnedIn = false;
     c.playingLocal = true;
     this.canvasBlocked = isHdr(c.source) ? 'hdr' : undefined;
-    this.pushState({ upscaling: this.upscalingState(), pictureMode: this.pictureModeState(), quality: undefined, loading: true, tracks: tracksOf(c), trickplay: undefined });
+    this.pushState({ upscaling: this.upscalingState(), pictureMode: this.pictureModeState(), ...this.atQuality(c), loading: true, tracks: tracksOf(c), trickplay: undefined });
 
     const video = await this.videoReady();
     if (seq !== this.loadSeq) return;
@@ -696,7 +696,7 @@ export class WebPlayer {
     this.pushState({
       upscaling: this.upscalingState(),
       pictureMode: this.pictureModeState(),
-      quality: this.qualityState(c),
+      ...this.atQuality(c),
       loading: true,
       tracks: tracksOf(c),
       trickplay: tp && {
@@ -800,7 +800,8 @@ export class WebPlayer {
   private loadWhole(c: Current, at: number): Promise<void> {
     c.limit = undefined;
     c.whole = true;
-    if (this.quality.chosen !== 'auto') this.notice(NOT_CONVERTED);
+    // Auto says nothing of what it tries at the start, but it has said that it's switching when something played before.
+    if (this.quality.chosen !== 'auto' || c.plays) this.notice(NOT_CONVERTED);
     return this.load(c, at);
   }
 
@@ -1049,8 +1050,11 @@ export class WebPlayer {
 
   // ---------- Quality (electron/quality.ts) ----------
 
-  private qualityState(c: Current): QualityState | undefined {
-    return c.playingLocal ? undefined : this.quality.state(c.source, c.limit);
+  /** For the controls: the quality, and the file to make the timeline's pictures of. While a smaller one plays the connection has nothing left for those. */
+  private atQuality(c: Current): Pick<OverlayState, 'quality' | 'file'> {
+    const { server, token } = c.req.session;
+    const file = c.local?.url || (c.limit ? undefined : this.signed(`${server}/Videos/${c.item.Id}/stream?static=true&mediaSourceId=${encodeURIComponent(c.source?.Id)}`, token));
+    return { quality: c.playingLocal ? undefined : this.quality.state(c.source, c.limit), file: file && fileForStills(c.source, file) };
   }
 
   private setQuality(q: Quality) {
@@ -1065,7 +1069,7 @@ export class WebPlayer {
   private setLimit(c: Current, limit: Limit | undefined, at = this.now()) {
     const same = c.limit === limit;
     c.limit = limit;
-    this.pushState({ quality: this.qualityState(c) });
+    this.pushState(this.atQuality(c));
     if (same) return undefined;
     if (c.playsAsIs) c.forceTranscode = false;
     return this.reload(at);
@@ -1230,7 +1234,7 @@ export class WebPlayer {
     c.forceTranscode = was.converted;
     c.limit = was.limit;
     this.quality.picked = was.picked;
-    this.pushState({ tracks: tracksOf(c), quality: this.qualityState(c) });
+    this.pushState({ tracks: tracksOf(c), ...this.atQuality(c) });
     this.rememberTracks(c, { audio, sub });
     return true;
   }
