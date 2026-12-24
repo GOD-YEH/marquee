@@ -9,6 +9,7 @@ import { Downloads, MEDIA_SCHEME } from './downloads';
 import { Playback, THUMBS_SCHEME } from './playback';
 import { Superseded } from './playerInfo';
 import { savedQuality } from './quality';
+import { ReadAhead } from './readAhead';
 import { PlayerWindows } from './playerWindow';
 import { Updater } from './updater';
 import { PICTURE_MODES, type AppCommand, type GlassLayout, type OverlayCommand, type OverlayState, type PlayRequest, type PlayerEvent, type PictureMode, type Session, type Settings, type WindowState } from './types';
@@ -603,6 +604,7 @@ function createWindow() {
     boundsBeforeFit = null;
     enablePlaybackMenu(false);
     playback.stop();
+    readAhead.close();
   });
   recoverFromCrashes(win);
 
@@ -742,6 +744,7 @@ function playerClosed(w: BrowserWindow, reshape = true) {
   placeMacButtons(w);
   enablePlaybackMenu(false);
   keepAwake(false);
+  readAhead.close();
   macControls?.setActive(false);
   if (reshape) unfitWindow(w);
 }
@@ -758,6 +761,20 @@ function keepAwake(on: boolean) {
     awake = -1;
   }
 }
+/**
+ * macOS: a video's file on its way from the server to the page's player, which keeps too little of it by
+ * itself. The page asks for marquee-media://stream/<bits a second>/Videos/…, the rest as on the server.
+ */
+const readAhead = new ReadAhead((url, range, signal) => net.fetch(url, { headers: { Range: range, 'Accept-Encoding': 'identity' }, cache: 'no-store', signal }));
+async function serveStream(req: Request): Promise<Response> {
+  const s = currentSession();
+  const { pathname, search } = new URL(req.url);
+  const [, bits, file] = /^\/(\d+)(\/Videos\/[^/]+\/stream)$/.exec(pathname) ?? [];
+  if (!s || !file) return new Response(null, { status: 404 });
+  // signServerRequests adds the sign-in to what this asks for.
+  return readAhead.serve(s.server + file + search, Number(bits), req.headers.get('range')).catch(() => Response.error());
+}
+ipcMain.handle('mac-player:kept', () => readAhead.kept);
 ipcMain.on('mac-player:state', (_e, s: OverlayState) => macControls?.setState(s));
 ipcMain.on('mac-player:playing', (_e, on: boolean) => process.platform === 'darwin' && keepAwake(!!on));
 ipcMain.on('mac-player:set-fullscreen', (_e, on: boolean) => win?.setFullScreen(!!on));
@@ -845,7 +862,7 @@ if (isFirstInstance)
     nativeTheme.themeSource = 'dark';
     protocol.handle(THUMBS_SCHEME, (req) => playback.thumbnailSheet(req.url));
     protocol.handle(APP_SCHEME, serveApp);
-    protocol.handle(MEDIA_SCHEME, (req) => downloads.serve(req));
+    protocol.handle(MEDIA_SCHEME, (req) => (new URL(req.url).host === 'stream' ? serveStream(req) : downloads.serve(req)));
     signServerRequests();
     limitPermissions();
     // The saved sign-in is read while the window opens (`session:get` waits for it): on a Mac the

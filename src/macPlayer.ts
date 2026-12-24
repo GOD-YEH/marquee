@@ -37,6 +37,11 @@ export async function installMacPlayer(native: MarqueeApi): Promise<{ engine: We
   const engine = new WebPlayer({
     // The main process adds the sign-in header to the page's requests to the server.
     signsRequests: true,
+    // And it reads the file ahead, minutes of it, for a connection that comes and goes.
+    readAhead: {
+      address: (path, bits) => `marquee-media://stream/${Math.round(bits)}${path}`,
+      kept: native.macPlayer.kept,
+    },
     deviceId: () => settings.deviceId,
     // Full screen is the window's: the player's button, its keys, the green button and the menu are all about the same one.
     fullscreen: () => !!settings.fullscreen,

@@ -8,11 +8,14 @@ Releases are on [GitHub Releases](https://github.com/GOD-YEH/marquee/releases): 
 
 ### Changed
 
+- **Mac: a video plays on for minutes when the connection is gone.** Marquee now has up to five minutes of it ready (less of a very large file: 100 seconds at 40 Mbps), where it was some ten seconds. The timeline shows how far. A jump within that is there at once, and a connection that comes back is picked up without a break. A Mac with 8 GB of memory keeps half as much.
 - **Mac and web: subtitles inside a video are there with its picture.** Marquee now reads them out of the file itself, a few minutes ahead. Until now it waited for the server to read the whole film first, which took a large one minutes. Changing to another subtitle, and back, is as quick.
 - **A new front page on GitHub:** short, with pictures of the apps. Building, hosting the web version, the shortcuts and how the players work have pages of their own in `docs/`.
 
 ### Fixed
 
+- **Mac and web: a video goes on by itself after a lost connection.** Sometimes it was left paused, though it was loaded again.
+- **Mac: a file that’s replaced on the server while you watch** carries on with the new one, after what was loaded has played.
 - **Mac and web: a styled subtitle chosen while the video is paused shows at once,** not only once it plays on.
 - **Web: styled subtitles in a language the browser has no font for** turn into plain ones, as they were meant to. Sometimes they stayed a row of boxes.
 

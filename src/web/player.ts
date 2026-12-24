@@ -31,7 +31,7 @@
 import { authHeader } from '../api/jellyfin';
 import { answers, fetchJson, isUnreachable, unreachable } from '../../electron/http';
 import { PLAYER_DEFAULTS, REMEMBERED_PROPS } from '../../electron/types';
-import type { LocalMedia, OverlayCommand, OverlayState, PictureMode, PictureModeState, PlayRequest, PlayerEvent, PlayerProp, PlayerProps, Session, UpscalingState } from '../../electron/types';
+import type { Kept, LocalMedia, OverlayCommand, OverlayState, PictureMode, PictureModeState, PlayRequest, PlayerEvent, PlayerProp, PlayerProps, Session, UpscalingState } from '../../electron/types';
 // HDR video: a canvas can only show it in standard range, so it isn't upscaled or given a picture mode.
 import { codecName, fileLine, pictureModeLine, soundLine, trackNotice } from '../../electron/names';
 import {
@@ -122,6 +122,12 @@ export interface EngineOptions {
    * from its main process), so video, thumbnail and font addresses carry no token.
    */
   signsRequests?: boolean;
+  /**
+   * The app reads the file ahead of this player, which keeps little by itself (the Mac app: electron/readAhead.ts).
+   * `address` is where it's to be had, given its path on the server and how many bits a second of it takes.
+   * `kept`: how much is ready there after what the player has.
+   */
+  readAhead?: { address: (path: string, bits: number) => string; kept: () => Promise<Kept> };
   deviceId: () => string;
   /** Whether a video opens in full screen. */
   fullscreen: () => boolean;
@@ -201,6 +207,8 @@ export class WebPlayer {
   private retryTimer?: number;
   private retryAt = 0;
   private retryAfresh = false;
+  /** How much more of the video the app has than this player, in seconds. */
+  private kept = 0;
   private stallTimer?: number;
   private quality = new QualityKeeper(() => this.opts.quality?.());
   /** For Auto: how much was played and loaded a second ago. */
@@ -472,7 +480,7 @@ export class WebPlayer {
       if (this.cur?.started) this.report('/Sessions/Playing/Progress', this.progressBody({ EventName: 'TimeUpdate' }));
     }, 10_000);
     window.clearInterval(this.keepTimer);
-    this.keepTimer = window.setInterval(() => this.keepUp(), 1000);
+    this.keepTimer = window.setInterval(() => void this.measure().then(() => this.keepUp()), 1000);
     this.setMediaSession(c);
     this.emit({ type: 'started', itemId: item.Id, title });
   }
@@ -684,12 +692,11 @@ export class WebPlayer {
       return this.load(c, at);
     } else if (source.SupportsDirectPlay || source.SupportsDirectStream) {
       c.method = 'DirectPlay';
-      url = this.signed(
-        `${s.server}/Videos/${c.item.Id}/stream?static=true&mediaSourceId=${encodeURIComponent(source.Id)}` +
-          `&deviceId=${encodeURIComponent(this.opts.deviceId())}` +
-          (info?.PlaySessionId ? `&playSessionId=${encodeURIComponent(info.PlaySessionId)}` : ''),
-        s.token,
-      );
+      const file =
+        `/Videos/${c.item.Id}/stream?static=true&mediaSourceId=${encodeURIComponent(source.Id)}` +
+        `&deviceId=${encodeURIComponent(this.opts.deviceId())}` +
+        (info?.PlaySessionId ? `&playSessionId=${encodeURIComponent(info.PlaySessionId)}` : '');
+      url = this.opts.readAhead?.address(file, bitrateOf(c.source) ?? 0) ?? this.signed(s.server + file, s.token);
     } else {
       throw new Error('Your server can’t convert this video for the browser. Check its transcoding settings.');
     }
@@ -718,7 +725,8 @@ export class WebPlayer {
     // that way then.
     video.removeAttribute('crossorigin');
     if (!hls && this.wantsCanvas() && !this.canvasBlocked) {
-      if (await this.corsOk(s.server, url)) video.crossOrigin = 'anonymous';
+      // (What the app reads ahead it hands on with CORS allowed.)
+      if (this.opts.readAhead || (await this.corsOk(s.server, url))) video.crossOrigin = 'anonymous';
       else this.canvasBlocked = 'unavailable';
       if (seq !== this.loadSeq) return;
     }
@@ -898,7 +906,7 @@ export class WebPlayer {
       // Playing past where the connection dropped: the next drop starts counting afresh.
       if (this.retries && !this.retryTimer && v.currentTime > this.retryAt + 3) this.retries = 0;
       this.updatePrompt();
-      this.pushState({ bufferedTo: bufferedEnd(v) }, false);
+      this.pushState({ bufferedTo: this.bufferedTo(v) }, false);
       const now = performance.now();
       if (now - this.lastPositionPush > 1000) {
         this.lastPositionPush = now;
@@ -907,7 +915,8 @@ export class WebPlayer {
     });
     v.addEventListener('durationchange', () => mine() && this.pushState({ duration: this.duration(v) }));
     v.addEventListener('play', () => mine() && this.onPause(false));
-    v.addEventListener('pause', () => mine() && !v.ended && this.onPause(true));
+    // One that failed stops too, and nobody asked for that: it plays on once it's back.
+    v.addEventListener('pause', () => mine() && !v.ended && !v.error && this.onPause(true));
     for (const ev of ['waiting', 'seeking'])
       v.addEventListener(ev, () => {
         if (!mine()) return;
@@ -926,6 +935,8 @@ export class WebPlayer {
       v.addEventListener(ev, () => {
         if (!mine() || !this.state.buffering || this.state.loading) return;
         window.clearTimeout(this.stallTimer);
+        // The file comes again by itself: there's no need to open it anew.
+        if (!this.hls) this.retryTimer = void window.clearTimeout(this.retryTimer);
         this.pushState({ buffering: false, status: undefined });
       });
     v.addEventListener('seeked', () => {
@@ -1054,6 +1065,7 @@ export class WebPlayer {
   private moved() {
     this.quality.moved();
     this.before = undefined;
+    this.kept = 0;
   }
 
   /** A piece of a converted video is here. Its speed counts from its first byte: before that the server was making it. */
@@ -1064,12 +1076,30 @@ export class WebPlayer {
     if (c.limit) this.quality.brings(c.pieces);
   }
 
+  /** Once a second: how much the app has ready for this player. */
+  private async measure() {
+    const [c, v] = [this.cur, this.video];
+    const { readAhead } = this.opts;
+    const kept = readAhead && c?.method === 'DirectPlay' && !c.playingLocal ? await readAhead.kept().catch(() => undefined) : undefined;
+    if (this.cur !== c || !v) return;
+    this.kept = kept ? (kept.bytes * 8) / (bitrateOf(c?.source) ?? Infinity) : 0;
+    if (this.kept && this.state.paused) this.pushState({ bufferedTo: this.bufferedTo(v) }, false);
+    // What there was of it has played.
+    if (kept?.over && this.state.buffering && !this.state.loading) this.reconnect(this.state.position);
+  }
+
+  /** How far it's here without a gap, with what the app has ready. */
+  private bufferedTo(v: Video) {
+    const to = bufferedEnd(v);
+    return to && Math.min(to + this.kept, this.duration(v) || Infinity);
+  }
+
   /** Once a second: whether the connection keeps up with the video, and what then, when that's left to Marquee. */
   private keepUp() {
     const [c, v] = [this.cur, this.video];
     if (!c?.started || !v || this.opening() || this.retryTimer || c.playingLocal) return this.moved();
     if (c.whole) return;
-    const [at, before] = [{ now: performance.now(), played: v.currentTime, loaded: bufferedEnd(v) ?? v.currentTime, waited: this.state.buffering }, this.before];
+    const [at, before] = [{ now: performance.now(), played: v.currentTime, loaded: this.bufferedTo(v) ?? v.currentTime, waited: this.state.buffering }, this.before];
     this.before = at;
     if (!before || this.state.paused) return;
     // A page in the background is asked less often than once a second.
@@ -1712,7 +1742,7 @@ export class WebPlayer {
     const src = c.source || {};
     const vs = (src.MediaStreams || []).find((x: any) => x.Type === 'Video');
     const as = (src.MediaStreams || []).find((x: any) => x.Type === 'Audio' && x.Index === c.audioIndex);
-    const ahead = Math.max(0, (bufferedEnd(v) ?? v.currentTime) - v.currentTime);
+    const ahead = Math.max(0, (this.bufferedTo(v) ?? v.currentTime) - v.currentTime);
     return [
       `Playback: ${this.howLine(c)}${c.burnedIn ? ', subtitles burned in' : ''}`,
       `Picture: ${v.videoWidth}×${v.videoHeight}${vs?.Codec ? ` · source ${codecName(vs.Codec)} ${vs.Width ?? ''}×${vs.Height ?? ''}` : ''}`,

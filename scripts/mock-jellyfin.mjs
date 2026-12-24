@@ -22,7 +22,9 @@
 //   curl "http://127.0.0.1:8097/mock?subs=8000&file=m-4:subs.mkv"  (m-4's subtitles are inside its video, and take 8 s the
 //      first time they're asked for: a real server reads the whole file for them, which takes it minutes with a large one.
 //      The titles' own are files beside the video. subs.mkv, made here, has English, Chinese and a styled one inside)
-//   curl "http://127.0.0.1:8097/mock?replaced=m-4"  (m-4's file is another one now, to a download half done)
+//   curl "http://127.0.0.1:8097/mock?replaced=m-4"  (m-4's file is another one now, to a download half done or a video that plays)
+//   curl "http://127.0.0.1:8097/mock?gone=m-4"   (m-4's file isn't there any more)
+//   curl "http://127.0.0.1:8097/mock?away=yes"   (the server is off: every connection is cut, but for /mock)
 //   curl "http://127.0.0.1:8097/mock"            (back to normal)
 // Two movies have the sound tracks they say, and are converted for a player that doesn't list the one
 // it asks for, as on a real server: "After the Rain" (E-AC-3, AAC and DTS), and "Saltwater Hymn", in
@@ -848,7 +850,7 @@ function nextUpFor(seriesId, resumable) {
 }
 
 // Set while it runs, at /mock (see the top of this file).
-const slow = { latency: 0, fail: [], junk: [], files: new Map(), replaced: [], kept: [], kbps: DOWNLOAD_KBPS, line: 0, converts: true, subs: 0 };
+const slow = { latency: 0, fail: [], junk: [], files: new Map(), replaced: [], gone: [], away: false, kept: [], kbps: DOWNLOAD_KBPS, line: 0, converts: true, subs: 0 };
 const TEXT_SUBS = ['subrip', 'srt', 'ass', 'ssa', 'vtt', 'webvtt', 'mov_text', 'ttml'];
 /** The videos whose subtitles have been read out of them, or are being. */
 const readOut = new Map();
@@ -895,11 +897,16 @@ const swapFiles = (list) => {
   }
 };
 
+/** When a title's file was changed last. */
+const modifiedOf = (id) => new Date(Date.UTC(2026, 0, slow.replaced.includes(id) ? 2 : 1)).toUTCString();
+
+const sockets = new Set();
 const server = http.createServer(async (req, res) => {
   const url = new URL(req.url, `http://${req.headers.host}`);
   const q = url.searchParams;
   const p = url.pathname.replace(/\/+$/, '') || '/';
   const parts = p.split('/').filter(Boolean);
+  if (slow.away && p !== '/mock') return req.socket.destroy();
   if (req.method === 'OPTIONS') return send(res, 204);
   if (p === '/mock') {
     slow.latency = Number(q.get('latency') || 0);
@@ -911,6 +918,9 @@ const server = http.createServer(async (req, res) => {
       return send(res, 400, { error: `ffprobe couldn't read that: ${e.message}` });
     }
     slow.replaced = (q.get('replaced') || '').split(',').filter(Boolean);
+    slow.gone = (q.get('gone') || '').split(',').filter(Boolean);
+    slow.away = q.get('away') === 'yes';
+    if (slow.away) for (const s of sockets) if (s !== req.socket) s.destroy();
     slow.kept = (q.get('kept') || '').split(',').filter(Boolean);
     slow.kbps = Number(q.get('kbps') || DOWNLOAD_KBPS);
     slow.line = Number(q.get('line') || 0);
@@ -1138,16 +1148,18 @@ const server = http.createServer(async (req, res) => {
       res.writeHead(200, { 'Content-Type': 'video/x-matroska', 'Content-Length': 65_536, ...CORS });
       return res.end(randomBytes(65_536));
     }
+    if (slow.gone.includes(parts[1])) return send(res, 404);
     const file = fileOf(parts[1]);
     const size = fs.statSync(file).size;
+    const modified = modifiedOf(parts[1]);
     const m = /bytes=(\d*)-(\d*)/.exec(req.headers.range || '');
     if (m) {
       const start = m[1] ? Number(m[1]) : 0;
       const end = m[2] ? Math.min(Number(m[2]), size - 1) : size - 1;
-      res.writeHead(206, { 'Content-Type': typeOf(file), 'Content-Range': `bytes ${start}-${end}/${size}`, 'Content-Length': end - start + 1, 'Accept-Ranges': 'bytes', ...CORS });
+      res.writeHead(206, { 'Content-Type': typeOf(file), 'Content-Range': `bytes ${start}-${end}/${size}`, 'Content-Length': end - start + 1, 'Accept-Ranges': 'bytes', 'Last-Modified': modified, ...CORS });
       return play(res, file, { start, end });
     }
-    res.writeHead(200, { 'Content-Type': typeOf(file), 'Content-Length': size, 'Accept-Ranges': 'bytes', ...CORS });
+    res.writeHead(200, { 'Content-Type': typeOf(file), 'Content-Length': size, 'Accept-Ranges': 'bytes', 'Last-Modified': modified, ...CORS });
     return play(res, file);
   }
   // The original file, for downloads (the server checks the account may download). Like the real one,
@@ -1155,7 +1167,7 @@ const server = http.createServer(async (req, res) => {
   if (parts[0] === 'Items' && parts[2] === 'Download') {
     const file = fileOf(parts[1]);
     const size = fs.statSync(file).size;
-    const modified = new Date(Date.UTC(2026, 0, slow.replaced.includes(parts[1]) ? 2 : 1)).toUTCString();
+    const modified = modifiedOf(parts[1]);
     const range = /bytes=(\d+)-/.exec(req.headers.range || '');
     const same = !req.headers['if-range'] || req.headers['if-range'] === modified;
     const start = range && same ? Number(range[1]) : 0;
@@ -1224,4 +1236,5 @@ if (REDIRECT_PORT)
     })
     .listen(REDIRECT_PORT, '127.0.0.1', () => console.log(`Moved: http://127.0.0.1:${REDIRECT_PORT} sends everything on to port ${PORT}`));
 
+server.on('connection', (s) => (sockets.add(s), s.on('close', () => sockets.delete(s))));
 server.listen(PORT, '127.0.0.1', () => console.log(`Mock Jellyfin on http://127.0.0.1:${PORT}  (user "${USER.Name}", password "${PASSWORD}")`));

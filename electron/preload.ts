@@ -1,5 +1,5 @@
 import { contextBridge, ipcRenderer } from 'electron';
-import type { AppCommand, DownloadPatch, DownloadsInfo, GlassLayout, LocalMedia, OverlayCommand, OverlayState, PlayRequest, PlayerEvent, Session, Settings } from './types';
+import type { AppCommand, DownloadPatch, DownloadsInfo, GlassLayout, Kept, LocalMedia, OverlayCommand, OverlayState, PlayRequest, PlayerEvent, Session, Settings } from './types';
 import type { TrackMemory } from './tracks';
 import type { UpdateState } from './types';
 
@@ -97,6 +97,8 @@ const api = {
     state: (s: OverlayState) => ipcRenderer.send('mac-player:state', s),
     /** Whether a video is playing (not paused): the screen stays on while it is. */
     playing: (on: boolean) => ipcRenderer.send('mac-player:playing', on),
+    /** How much of the file the app has ready after what the player has taken (electron/readAhead.ts). */
+    kept: (): Promise<Kept> => ipcRenderer.invoke('mac-player:kept'),
     setFullScreen: (on: boolean) => ipcRenderer.send('mac-player:set-fullscreen', on),
     onCommand: (cb: (c: OverlayCommand) => void) => {
       const fn = (_: unknown, c: OverlayCommand) => cb(c);

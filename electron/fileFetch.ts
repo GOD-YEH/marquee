@@ -212,7 +212,7 @@ const onDisk = (e: any): Fetched => ({ kind: 'failed', why: e?.code === 'ENOSPC'
 export const sizeOf = (file: string) => fs.promises.stat(file).then((s) => s.size, () => 0);
 
 /** What tells this version of the file apart from others. A weak ETag doesn't promise the same bytes. */
-function stampOf(res: Response): string | undefined {
+export function stampOf(res: Response): string | undefined {
   const tag = res.headers.get('etag');
   return (tag && !tag.startsWith('W/') ? tag : res.headers.get('last-modified')) ?? undefined;
 }
