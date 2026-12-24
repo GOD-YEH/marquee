@@ -25,6 +25,7 @@
 // it asks for, as on a real server: "After the Rain" (E-AC-3, AAC and DTS), and "Saltwater Hymn", in
 // Japanese and English, for someone who set English as the one to hear though it comes second. Every
 // other file is H.264 with one AAC track.
+// MOCK_SHOWCASE=1 is the library in the README's pictures: more titles, as long as real ones, several begun.
 // MOCK_BIG=1500 adds a library of that many movies. MOCK_REDIRECT_PORT=8098 opens a second port that
 // sends everything on to this one, as a server that moved to https does. MOCK_CHROME=9222 has a Chrome
 // with that debugging port draw the apps' pictures (browsers draw theirs themselves).
@@ -54,6 +55,7 @@ const DOWNLOAD_KBPS = Number(process.env.MOCK_DOWNLOAD_KBPS || 0);
 // MOCK_REAL_SIZES=1 reports the sample file's real size, so a phone with little room can download it.
 const REAL_SIZES = process.env.MOCK_REAL_SIZES === '1';
 const BIG = Number(process.env.MOCK_BIG || 0);
+const SHOWCASE = process.env.MOCK_SHOWCASE === '1';
 
 // ---------------------------------------------------------------- media
 fs.mkdirSync(ROOT, { recursive: true });
@@ -197,8 +199,9 @@ const EN_LINES = [
   '{\\an8}This one goes to the top of the picture.',
 ];
 const ZH_LINES = ['字幕测试：这是一行中文字幕。', '港口的灯在黄昏时亮起。', '你见过灯塔的守护人吗？', '我们应该在涨潮之前离开。', '这一句稍微长一点，用来看看换行的效果。', '没有人记得是谁建造了那座桥。'];
+if (SHOWCASE) EN_LINES.splice(0, EN_LINES.length, 'The light went out at nine.', 'It has never gone out before.', 'Then somebody put it out.', 'We cross tonight, or not at all.', 'Every light has a story.');
 const srt = (lines) =>
-  Array.from({ length: Math.floor(DURATION / 5) }, (_, i) => `${i + 1}\n${srtTime(i * 5 + 0.5)} --> ${srtTime(i * 5 + 4.5)}\n${lines[i % lines.length]}\n`).join('\n');
+  Array.from({ length: Math.floor((SHOWCASE ? 9000 : DURATION) / 5) }, (_, i) => `${i + 1}\n${srtTime(i * 5 + 0.5)} --> ${srtTime(i * 5 + 4.5)}\n${lines[i % lines.length]}\n`).join('\n');
 fs.writeFileSync(path.join(ROOT, 'en.srt'), srt(EN_LINES));
 fs.writeFileSync(path.join(ROOT, 'zh.srt'), srt(ZH_LINES));
 fs.writeFileSync(
@@ -420,6 +423,25 @@ const MOVIES = [
   ['Low Tide', 2023, 'R', 7.0, 'Two detectives, one shoreline and a tide table that keeps lying.', ['Crime', 'Mystery']],
   ['After the Rain', 2024, 'PG-13', 7.9, 'A delivery rider and a stranded tourist cross a city in one long, rain-soaked night.', ['Romance', 'Comedy']],
 ];
+if (SHOWCASE)
+  MOVIES.push(
+    ['Emberfall', 2023, 'PG-13', 7.6, 'A mountain wakes, and the two people who can read it haven’t spoken in years.', ['Adventure', 'Drama']],
+    ['Slow Comet', 2022, 'PG', 7.3, 'It passes once in nine hundred years. She has eleven nights to learn how to look.', ['Science Fiction', 'Drama']],
+    ['The Kite Keeper', 2021, 'PG', 7.7, 'On an island without wind, a boy inherits four hundred kites.', ['Family', 'Adventure']],
+    ['Winter Parallel', 2024, 'R', 7.2, 'Two search parties leave the same cabin. Only one of them set out this year.', ['Thriller', 'Mystery']],
+    ['Midnight Ferry', 2020, 'PG-13', 6.9, 'The last crossing of the season carries nine passengers, and lands with ten.', ['Mystery', 'Romance']],
+    ['House on the Ridge', 2023, 'R', 6.8, 'The lights were on before the wires were.', ['Horror', 'Mystery']],
+    ['Second Dusk', 2019, 'R', 7.5, 'A witness remembers the same evening twice, and only one of them happened.', ['Crime', 'Thriller']],
+    ['Copper Sky', 2023, 'PG-13', 7.4, 'A water carrier crosses the dry sea with a map drawn for boats.', ['Adventure', 'Drama']],
+    ['Far Orbit', 2024, 'PG-13', 8.1, 'The supply ship is six years late, and right on time.', ['Science Fiction', 'Adventure']],
+    ['The Long Estuary', 2018, 'PG', 7.0, 'A pilot guides one last ship up the river she grew up on.', ['Drama']],
+    ['Neon Monsoon', 2022, 'R', 7.1, 'One courier, one parcel and a city under a metre of water.', ['Action', 'Crime']],
+    ['Moth Season', 2021, 'PG-13', 7.2, 'Every hundredth summer the forest lights itself.', ['Fantasy', 'Mystery']],
+    ['Quiet Engines', 2020, 'PG', 6.7, 'The night shift of a clock factory finds the hour nobody made.', ['Drama', 'History']],
+    ['A Field of Static', 2023, 'PG-13', 7.3, 'A farmer’s new antenna picks up tomorrow’s weather, and then tomorrow’s news.', ['Science Fiction', 'Thriller']],
+    ['Salt Cathedral', 2017, 'PG', 6.9, 'Four climbers and one bell, a day’s walk from any road.', ['Adventure', 'History']],
+    ['Blue Meridian', 2024, 'PG-13', 7.8, 'A solo sailor hears a second heartbeat on the sonar.', ['Adventure', 'Drama']],
+  );
 MOVIES.forEach(([Name, ProductionYear, OfficialRating, CommunityRating, Overview, Genres], i) => {
   const Id = `m-${i + 1}`;
   const twoVersions = Name === 'Glass Harbor';
@@ -454,6 +476,12 @@ const SHOWS = [
   ['Harbor Lights', 2022, 'TV-14', 8.4, 'A lighthouse town where every keeper has kept one secret too many.', ['Drama', 'Mystery'], [4, 4]],
   ['Starfall Academy', 2024, 'TV-PG', 8.0, 'Students of a floating academy study the stars, and the stars study them back.', ['Animation', 'Fantasy'], [6]],
 ];
+if (SHOWCASE)
+  SHOWS.push(
+    ['Lantern Street', 2023, 'TV-14', 8.3, 'Six neighbours, one street, and a lamp that’s lit every night by nobody.', ['Drama', 'Mystery'], [6]],
+    ['The Cartographers', 2021, 'TV-PG', 7.8, 'A map room at the end of the empire keeps drawing places that aren’t there yet.', ['Adventure', 'History'], [5]],
+    ['Deep Winter Radio', 2022, 'TV-MA', 8.1, 'Four months of night, one transmitter, and a voice that answers a little too soon.', ['Thriller', 'Science Fiction'], [6]],
+  );
 SHOWS.forEach(([Name, ProductionYear, OfficialRating, CommunityRating, Overview, Genres, seasons], si) => {
   const sid = `s-${si + 1}`;
   const pal = PALETTE[(si + 3) % PALETTE.length];
@@ -518,6 +546,14 @@ SHOWS.forEach(([Name, ProductionYear, OfficialRating, CommunityRating, Overview,
   });
 });
 for (const p of people) items.set(p.Id, { ...p, _palette: PALETTE[people.indexOf(p) % PALETTE.length] });
+// As long as films and episodes are, with their chapters spread over that, and episodes no larger than a phone takes.
+if (SHOWCASE)
+  [...items.values()].filter((it) => it.MediaSources).forEach((it, i) => {
+    const minutes = it.Type === 'Movie' ? 92 + ((i * 17) % 47) : 44 + ((i * 5) % 14);
+    it.RunTimeTicks = minutes * 60 * TICKS;
+    it.Chapters = it.Chapters?.map((c, k, all) => ({ ...c, StartPositionTicks: Math.round((k / all.length) * minutes * 60) * TICKS }));
+    if (it.Type === 'Episode') for (const m of it.MediaSources) Object.assign(m, { Size: (1300 + ((i * 7) % 9) * 90) * 1e6, Bitrate: 4_000_000 });
+  });
 
 // A large library, for paging, jumping to a letter and scrolling.
 if (BIG) {
@@ -543,7 +579,7 @@ if (BIG) {
 // sheet is shorter, like older servers make it. "Northbound" has none, to test without.
 const TRICKPLAY = { Width: 320, Height: 180, TileWidth: 4, TileHeight: 4, ThumbnailCount: DURATION / 10, Interval: 10_000, Bandwidth: 0 };
 for (const it of items.values())
-  if (it.MediaSources && it.Name !== 'Northbound') it.Trickplay = Object.fromEntries(it.MediaSources.map((s) => [s.Id, { 320: TRICKPLAY }]));
+  if (it.MediaSources && it.Name !== 'Northbound' && !SHOWCASE) it.Trickplay = Object.fromEntries(it.MediaSources.map((s) => [s.Id, { 320: TRICKPLAY }]));
 
 /** One trickplay sheet as an SVG: each cell shows its thumbnail number and time, so a preview can be checked by eye. */
 function trickplaySheet(n) {
@@ -629,6 +665,10 @@ Object.assign(ud('s-1-s1-e1'), { Played: true, PlayCount: 1, LastPlayedDate: iso
 Object.assign(ud('s-1-s1-e2'), { Played: true, PlayCount: 1, LastPlayedDate: iso(now - day) });
 // Favorites: a movie, a show, an episode and a person.
 for (const id of ['m-2', 's-2', 's-1-s1-e3', 'p-ava']) ud(id).IsFavorite = true;
+if (SHOWCASE)
+  [['m-3', 0.38], ['m-5', 0.63], ['s-3-s1-e2', 0.71], ['m-10', 0.22], ['s-5-s1-e4', 0.45], ['m-24', 0.12]].forEach(([id, part], i) =>
+    Object.assign(ud(id), { PlaybackPositionTicks: Math.round((items.get(id).RunTimeTicks / TICKS) * part) * TICKS, LastPlayedDate: iso(now - (1 + i * 5) * 3600e3) }),
+  );
 
 const episodesOf = (seriesId) => [...items.values()].filter((x) => x.Type === 'Episode' && x.SeriesId === seriesId);
 

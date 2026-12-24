@@ -1,6 +1,6 @@
 // Builds the web (browser) version of Marquee into dist-web/: the same screens
 // as the desktop app, with src/web standing in for Electron. Serve dist-web/
-// from any static host; see README "Web version".
+// from any static host; see docs/WEB.md.
 import fs from 'node:fs';
 import { fileURLToPath } from 'node:url';
 import { defineConfig, type Plugin } from 'vite';

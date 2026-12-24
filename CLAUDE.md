@@ -6,7 +6,7 @@ A Jellyfin client with three apps in one repo:
 - **Web:** the same React app in a browser.
 - **Android:** Kotlin, Jetpack Compose and Media3.
 
-[README.md](README.md) says how to build and run each. [docs/STANDARDS.md](docs/STANDARDS.md) holds the design and engineering rules.
+[docs/BUILDING.md](docs/BUILDING.md) says how to build and run each. [README.md](README.md) is the page people see first: keep it short, without emoji or badges, and move anything technical to a page in `docs/`. [docs/STANDARDS.md](docs/STANDARDS.md) holds the design and engineering rules.
 
 The work moves between a Mac and a Windows PC. [HANDOVER.md](HANDOVER.md) and [CHANGELOG.md](CHANGELOG.md) are how a session on one computer learns what happened on the other, so they are part of every change.
 
