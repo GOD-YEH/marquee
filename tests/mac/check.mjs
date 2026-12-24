@@ -252,8 +252,12 @@ const checks = {
     await open('m-4');
     await sleep(3000);
     const paused = (on) => app.until(`document.querySelector('.web-player video').paused === ${on}`, 1500);
+    /** Whether their page still draws. Chromium has it stop a second after it takes their window for covered. */
+    const draw = () =>
+      controls.eval(`new Promise((done) => { let n = 0; const next = () => (++n < 5 ? requestAnimationFrame(next) : done(true)); next(); setTimeout(() => done(false), 1500); })`);
     const works = async (when) => {
-      await sleep(600);
+      await sleep(1300);
+      ok(`the controls draw ${when}`, await draw());
       await key('Space');
       const stopped = await paused(true);
       await key('Space');
@@ -277,6 +281,8 @@ const checks = {
     await main('(win.restore(), true)');
     await sleep(700);
     await works('back from the Dock');
+    execFileSync('open', [path.join(ROOT, 'node_modules/electron/dist/Electron.app')]); // as a click on its icon there does
+    await works('after a click on the Dock icon');
     ok('the window’s buttons show', (await windowButton(0)).shown);
     await until(seen, 3000);
     await mouse.click(...(await at('.ov-close')));

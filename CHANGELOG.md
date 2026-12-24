@@ -14,6 +14,7 @@ Releases are on [GitHub Releases](https://github.com/GOD-YEH/marquee/releases): 
 
 ### Fixed
 
+- **Mac: the player's controls no longer freeze** after a click on Marquee's Dock icon while a video plays. They took clicks, but the bar stood still until you went to another app and back.
 - **Windows: videos also play on PCs without Vulkan.** The player needs a file for it that only the driver of a graphics card installs, and with an old driver or a plain one no video opened at all. Marquee brings that file along now.
 - **Player controls that crash or freeze come back by themselves** (Windows and Mac), while the video plays on. Before, the player could only be ended from outside.
 - **The header no longer moves when a scroll bar appears.** With a mouse connected, a Mac kept a strip of every page that scrolls for its own bar, and everything beside it moved over.
