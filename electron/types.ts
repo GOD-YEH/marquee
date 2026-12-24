@@ -294,6 +294,8 @@ export interface OverlayState {
   backdrop?: string;
   /** Thumbnails for previews while scrubbing, when the server has made them. */
   trickplay?: TrickplayView;
+  /** The video's own file, for the controls to make those pictures of when it hasn't (src/overlay/stills.ts). */
+  file?: string;
   /** Settings this player can't change (the web player has no deband, for example); the settings sheet hides them. */
   unsupported?: PlayerProp[];
   /** Loudest volume the player allows, in percent (mpv 130, browsers 100). */

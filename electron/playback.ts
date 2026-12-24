@@ -8,8 +8,8 @@ import { Mpv } from './mpv';
 import { segmentAt, segmentKey, segmentsFrom, skipLabel, skippedLabel, type Segment, type SkipPrefs } from './segments';
 import { codecName, fileLine, pictureModeLine, soundLine, trackNotice } from './names';
 import {
-  blankState, carryOn, chapterAt, chapterFrom, chaptersOf, followsOn, isHdr, previewOf, QUIET_MS, RECONNECTING, REPORT_MS, ReportQueue, RETRY_MS, STALL_MS, Superseded,
-  TICKS, titles, trickplayFor,
+  blankState, carryOn, chapterAt, chapterFrom, chaptersOf, fileForStills, followsOn, isHdr, previewOf, QUIET_MS, RECONNECTING, REPORT_MS, ReportQueue, RETRY_MS, STALL_MS,
+  Superseded, TICKS, titles, trickplayFor,
 } from './playerInfo';
 import type { PlayerWindows } from './playerWindow';
 import { PICTURE_MODES, PLAYER_DEFAULTS, REMEMBERED_PROPS } from './types';
@@ -1176,6 +1176,7 @@ export class Playback {
       duration: (item.RunTimeTicks ?? 0) / TICKS,
       ...chaptersOf(item),
       trickplay: tp && { ...tp.view, url: `${THUMBS_SCHEME}://sheet/{sheet}.jpg?item=${encodeURIComponent(item.Id)}` },
+      file: fileForStills(source, local?.url ?? `${s.server}/Videos/${item.Id}/stream?static=true&mediaSourceId=${encodeURIComponent(source.Id)}`),
     };
     this.pushState({});
 

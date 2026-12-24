@@ -570,7 +570,7 @@ html.overlay-mode body {
   left: 0;
   will-change: left;
 }
-/* The moment under the pointer: when, the chapter it's in, and a picture of it when the server has made them.
+/* The moment under the pointer (Preview.tsx): when it is, the chapter it's in, and a picture of it.
    Over the bar, so that no button is under it: the line, the row of buttons with the padding around it, and a gap. */
 .ov .tl-tip {
   position: absolute;
@@ -606,10 +606,18 @@ html.overlay-mode body {
   text-overflow: ellipsis;
   color: var(--text-2);
 }
+/* Black until its picture is there. */
 .ov .tl-thumb {
+  overflow: hidden;
   border-radius: var(--r-art);
-  background-color: #000;
+  background: #000;
+}
+.ov .tl-picture {
+  display: block;
+  width: 100%;
+  height: 100%;
   background-repeat: no-repeat;
+  animation: fade-in var(--t-fast) linear;
 }
 
 /* ---------- The sheet: subtitles, audio and video ---------- */
