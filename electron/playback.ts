@@ -4,7 +4,7 @@
 // apps' player is src/web/player.ts; the two behave alike.
 import { net } from 'electron';
 import { Early } from './early';
-import { answers, fetchJson, REQUEST_TIMEOUT_MS } from './http';
+import { answers, fetchJson, onServer, REQUEST_TIMEOUT_MS } from './http';
 import { Mpv } from './mpv';
 import { segmentAt, segmentKey, segmentsFrom, skipLabel, skippedLabel, type Segment, type SkipPrefs } from './segments';
 import { codecName, fileLine, pictureModeLine, soundLine, trackNotice } from './names';
@@ -1388,11 +1388,6 @@ export class Playback {
       // Known once mpv is there, or kept from the one that played the last video.
       this.applyShaders();
       this.pushState({ glass: this.shaders.glass, pictureMode: this.pictureModeState() });
-      // The token goes in a header so it never appears in the URL. Jellyfin 12 accepts only the
-      // Authorization header (or an ApiKey parameter); X-Emby-Token is refused. Sent as a one-item
-      // list so mpv doesn't split the value on commas or read its quotes.
-      await mpv.set('http-header-fields', [`Authorization: MediaBrowser Token="${s.token}"`]);
-      this.still(seq);
       at = this.state.position;
       file = await this.load(cur, mpv, at);
     } catch (e) {
@@ -1454,6 +1449,8 @@ export class Playback {
       try {
         const stream = await this.streamFor(c);
         still();
+        await this.signIn(mpv, c, stream.url);
+        still();
         file = await mpv.open(stream.url, options, OPEN_MS).catch((e) => {
           throw new Error(`The video couldn’t be opened (${e.message}).`);
         });
@@ -1479,6 +1476,17 @@ export class Playback {
     if (c.stream!.converted) this.pushState({ tracks: sourceTracks(c.source, c.audioIndex, c.subtitleIndex) });
     ABOUT_THE_VIDEO.forEach((p, i) => this.onVideoProp(p, now[i], true));
     return file;
+  }
+
+  /**
+   * What mpv says of who we are when it loads something from there on. The token goes in a header so it never appears in
+   * the URL. Jellyfin 12 accepts only the Authorization header (or an ApiKey parameter); X-Emby-Token is refused. Sent as
+   * a one-item list so mpv doesn't split the value on commas or read its quotes. A title's file can be on another server
+   * (a link that's kept in the library): that one isn't told.
+   */
+  private signIn(mpv: Mpv, c: Current, url: string) {
+    const s = c.req.session;
+    return mpv.set('http-header-fields', onServer(url, s.server) ? [`Authorization: MediaBrowser Token="${s.token}"`] : []);
   }
 
   /** The file as it is, or what the server makes of it to keep to the limit. */
@@ -1603,6 +1611,7 @@ export class Playback {
     // A download's subtitles are beside it (subtitle-<index>.srt); ones that didn't come stay on the server.
     const saved = c.local?.subtitles.find((x) => x.index === sub.Index);
     const url = saved ? saved.path : `${c.req.session.server}/Videos/${c.item.Id}/${c.source.Id}/Subtitles/${sub.Index}/0/Stream.${subtitleExt(sub)}`;
+    if (!saved) await this.signIn(mpv, c, url).catch(() => undefined);
     // The server may have to read it out of the video first: that takes it minutes with a large one.
     await mpv.send(['sub-add', url, 'auto', sub.Title || '', sub.Language || ''], true).catch(() => undefined);
   }

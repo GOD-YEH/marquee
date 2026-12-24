@@ -199,6 +199,14 @@ private const val REPORT_MS = 10_000L
 /** A Jellyfin server, at the address to use from now on. */
 data class FoundServer(val server: String, val info: PublicInfo)
 
+/** Whether an address is on a server (which may sit under a path, as https://host/jellyfin). */
+fun onServer(url: String, server: String): Boolean {
+    val at = url.toHttpUrlOrNull() ?: return false
+    val base = server.toHttpUrlOrNull() ?: return false
+    val root = base.encodedPath.trimEnd('/')
+    return at.scheme == base.scheme && at.host == base.host && at.port == base.port && (at.encodedPath == root || at.encodedPath.startsWith("$root/"))
+}
+
 internal suspend fun Call.await(): Response = suspendCancellableCoroutine { cont ->
     enqueue(object : Callback {
         override fun onResponse(call: Call, response: Response) = cont.resume(response)
@@ -339,6 +347,12 @@ class Jellyfin(
 
     /** Header value for media requests (images, streams) so the token never goes in a URL. */
     val authorization: String get() = http.authorization(session.token)
+
+    /**
+     * What a request for a video or its subtitles says of who's asking. A title's file can be on another server (a link
+     * that's kept in the library): that one isn't told.
+     */
+    fun signIn(url: String): Map<String, String> = if (onServer(url, server)) mapOf("Authorization" to authorization) else emptyMap()
 
     /** Who's signed in, as the server has them: their name and their picture. */
     suspend fun me(): PublicUser = get("Users/Me", emptyMap(), PublicUser.serializer())

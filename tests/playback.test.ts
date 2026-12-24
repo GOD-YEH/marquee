@@ -60,9 +60,13 @@ async function jellyfin(t: TestContext) {
     subtitleWait: 0,
     /** Subtitles that are files beside the video. */
     beside: [] as object[],
+    /** The address of a video that's kept on another server. */
+    elsewhere: undefined as string | undefined,
     /** What it was asked about videos: "details m", "file m". */
     asked: [] as string[],
+    /** Who asked for the last video, and for the last subtitles. */
     authorization: '',
+    subtitlesFor: '',
     reports: [] as { what: string; [field: string]: any }[],
     at: (what: string) => it.reports.filter((r) => r.what === what).map((r) => Math.round(r.PositionTicks / TICKS)),
   };
@@ -78,6 +82,7 @@ async function jellyfin(t: TestContext) {
     }
     if (part[4] === 'Subtitles') {
       it.subtitles.push(`${part[5]} ${part[7]}`);
+      it.subtitlesFor = asked.headers.authorization ?? '';
       await moment(it.subtitleWait);
       return void res.writeHead(it.subtitleWait < 0 ? 404 : 200).end('WEBVTT');
     }
@@ -117,7 +122,7 @@ async function jellyfin(t: TestContext) {
     if (part[1] === 'Shows') return json(res, { Items: [item('e1'), item('e2')].slice(asked.path.includes('startItemId=e2') ? 1 : 0) });
     if (part[1] === 'MediaSegments') return json(res, { Items: [] });
     if (part[3] === 'PlaybackInfo') {
-      const source = { Id: part[2], Container: 'mkv', Bitrate: 8_200_000, MediaStreams: [...STREAMS, ...it.beside], DefaultAudioStreamIndex: 2 };
+      const source = { Id: part[2], Container: 'mkv', Bitrate: 8_200_000, MediaStreams: [...STREAMS, ...it.beside], DefaultAudioStreamIndex: 2, ...(it.elsewhere && { IsRemote: true, Path: it.elsewhere }) };
       const ask = JSON.parse(asked.body);
       it.asked.push(`file ${part[2]}`);
       if (ask.EnableDirectPlay) return json(res, { PlaySessionId: 'p', MediaSources: [source] });
@@ -530,6 +535,19 @@ describe('the Windows player', { skip: process.platform === 'win32', concurrency
     await moment();
     assert.equal(shown(p), 'ita');
     assert.deepEqual(p.remembered, []);
+  });
+
+  test('a video that’s kept on another server isn’t told who’s watching', async (t) => {
+    const server = await jellyfin(t);
+    const other = await serve(t, (_, res) => res.writeHead(206, { 'Content-Range': 'bytes 0-99999/100000', 'Content-Length': 100_000 }).end(Buffer.alloc(100_000)));
+    server.elsewhere = `${other.url}/film.mkv`;
+    server.beside = [FILE];
+    const p = player(t, server);
+    await p.play('e1', { subtitleIndex: 6 });
+    await until(() => shown(p) === 'ita');
+    assert.deepEqual(other.asked.map((x) => [x.path, x.headers.authorization]), [['/film.mkv', undefined]]);
+    // Its subtitles come from the server, which has to know.
+    assert.equal(server.subtitlesFor, 'MediaBrowser Token="secret"');
   });
 
   test('the video doesn’t wait for slow ones, and shows them once they’re there', async (t) => {

@@ -103,6 +103,8 @@ import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import kotlinx.coroutines.withTimeoutOrNull
+import okhttp3.Headers.Companion.toHeaders
+import okhttp3.HttpUrl.Companion.toHttpUrlOrNull
 import okhttp3.Request
 
 /** A word about what just changed (§8): "Forward 20 s", "Muted". [side] is -1 or 1 for a double tap's, beside the finger. */
@@ -662,7 +664,7 @@ class PlayerModel(app: Application) : AndroidViewModel(app) {
             play(
                 ToPlay(
                     media, if (address.method == PlayMethod.Transcode) From.Converted else From.Server,
-                    OkHttpDataSource.Factory(graph.okForVideo).setDefaultRequestProperties(mapOf("Authorization" to jf.authorization)).setTransferListener(came),
+                    OkHttpDataSource.Factory(graph.okForVideo).setDefaultRequestProperties(jf.signIn(address.url)).setTransferListener(came),
                     Patience { lost = true }, servedSubtitles(jf, src), asked.limit?.bitrate?.toDouble() ?: bitrateOf(src),
                 ),
             )
@@ -1115,10 +1117,10 @@ class PlayerModel(app: Application) : AndroidViewModel(app) {
 
     /** Text subtitles the server serves as separate files (§11: styled and switchable on the phone). */
     private fun servedSubtitles(jf: Jellyfin, src: MediaSource): Map<Int, SubtitleFile> = src.subtitleStreams.mapNotNull { s ->
-        val address = s.deliveryUrl?.takeIf { s.deliveryMethod == "External" }?.let { jf.absolute(it).toUri() } ?: return@mapNotNull null
-        val ext = address.lastPathSegment?.substringAfterLast('.', "")?.lowercase().orEmpty()
-        subtitleFile(address, ext.ifEmpty { s.codec?.lowercase().orEmpty() }, s) {
-            fetchSubtitles(graph.ok, Request.Builder().url(address.toString()).header("Authorization", jf.authorization).build())
+        val address = s.deliveryUrl?.takeIf { s.deliveryMethod == "External" }?.let(jf::absolute)?.toHttpUrlOrNull() ?: return@mapNotNull null
+        val ext = address.pathSegments.last().substringAfterLast('.', "").lowercase()
+        subtitleFile(address.toString().toUri(), ext.ifEmpty { s.codec?.lowercase().orEmpty() }, s) {
+            fetchSubtitles(graph.ok, Request.Builder().url(address).headers(jf.signIn(address.toString()).toHeaders()).build())
         }
     }.toMap()
 

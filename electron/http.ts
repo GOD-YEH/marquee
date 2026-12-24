@@ -24,6 +24,19 @@ export function readableError(e: any): Error {
   return unreachable('Couldn’t reach the server.');
 }
 
+/** Whether an address is on the signed-in server (which may sit under a path, as https://host/jellyfin). The sign-in goes nowhere else. */
+export function onServer(url: string, server: string): boolean {
+  try {
+    // Compared as addresses, not text: "HTTP://NAS:80" and "http://nas/" are the same place.
+    const at = new URL(url);
+    const base = new URL(server);
+    const root = base.pathname.replace(/\/+$/, '');
+    return at.origin === base.origin && (at.pathname === root || at.pathname.startsWith(`${root}/`));
+  } catch {
+    return false;
+  }
+}
+
 /** Whether the server is there at all. Any answer counts, but it has to come soon. */
 export const answers = (server: string): Promise<boolean> =>
   fetch(`${server}/System/Info/Public`, { cache: 'no-store', signal: AbortSignal.timeout(4_000) }).then(

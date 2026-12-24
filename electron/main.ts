@@ -6,6 +6,7 @@ import path from 'node:path';
 import { pathToFileURL } from 'node:url';
 import crypto from 'node:crypto';
 import { Downloads, MEDIA_SCHEME } from './downloads';
+import { onServer } from './http';
 import { Playback, THUMBS_SCHEME } from './playback';
 import { Superseded } from './playerInfo';
 import { savedQuality } from './quality';
@@ -234,19 +235,6 @@ const downloadFolder = () => loadSettings().downloadFolder || path.join(app.getP
 const authHeader = (s: Session) =>
   `MediaBrowser Client="Marquee", Device="${process.platform === 'darwin' ? 'Mac' : 'Windows'}", DeviceId="${loadSettings().deviceId}", ` +
   `Version="${app.getVersion()}", Token="${s.token}"`;
-
-/** Whether an address is on the signed-in server (which may sit under a path, as https://host/jellyfin). */
-function onServer(url: string, server: string) {
-  try {
-    // Compared as addresses, not text: "HTTP://NAS:80" and "http://nas/" are the same place.
-    const at = new URL(url);
-    const base = new URL(server);
-    const root = base.pathname.replace(/\/+$/, '');
-    return at.origin === base.origin && (at.pathname === root || at.pathname.startsWith(`${root}/`));
-  } catch {
-    return false;
-  }
-}
 
 /**
  * The page's requests to the signed-in server that it can't add headers to itself (the video, scrub

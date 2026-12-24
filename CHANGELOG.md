@@ -17,6 +17,7 @@ Releases are on [GitHub Releases](https://github.com/GOD-YEH/marquee/releases): 
 
 ### Fixed
 
+- **Windows and Android: a video that’s kept on another server isn’t told who you are.** A library can hold links to files elsewhere (`.strm`), and Marquee sent your server’s sign-in along when it opened one. Now that goes to your own server only, as on the Mac and the web. If you have links to servers you don’t trust, sign out and in again: that ends the old sign-in.
 - **Mac and web: a video goes on by itself after a lost connection.** Sometimes it was left paused, though it was loaded again.
 - **Android: subtitles that can’t be loaded don’t stop the video any more.** It says so and plays on, and choosing them again tries once more.
 - **Mac: a file that’s replaced on the server while you watch** carries on with the new one, after what was loaded has played.

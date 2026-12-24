@@ -87,12 +87,14 @@ const event = (name, more = {}) => {
   tellAll();
 };
 
+/** What it says of who's asking. */
+const headers = () => Object.fromEntries(options['http-header-fields'].map((h) => [h.slice(0, h.indexOf(':')), h.slice(h.indexOf(':') + 1).trim()]));
+
 /** Streams the file from `from` seconds on. */
 function fetchFrom(f, from) {
   f.req?.destroy();
   Object.assign(f, { from, to: from, done: false });
-  const headers = Object.fromEntries(options['http-header-fields'].map((h) => [h.slice(0, h.indexOf(':')), h.slice(h.indexOf(':') + 1).trim()]));
-  const req = (f.req = http.get(f.url, { headers: { ...headers, Range: `bytes=${Math.round(from * BYTES)}-` } }));
+  const req = (f.req = http.get(f.url, { headers: { ...headers(), Range: `bytes=${Math.round(from * BYTES)}-` } }));
   const over = () => f.req === req && (f.done = true);
   return new Promise((resolve, reject) => {
     req.on('response', (res) => {
@@ -218,7 +220,7 @@ function run(command) {
           setTimeout(tellAll);
           done();
         };
-        http.get(a[0], add).on('error', fail);
+        http.get(a[0], { headers: headers() }, add).on('error', fail);
       });
     case 'stop': // what the Stop key of a keyboard does
       return void setTimeout(() => {

@@ -256,6 +256,17 @@ class JellyfinClientTest {
 
     private val base get() = server.url("/jf").toString()
 
+    @Test
+    fun theSignInGoesToTheServerOnly() {
+        fun jf(server: String) = Jellyfin(Session(server, "secret", "u1", "chai"), http)
+        val nas = jf("http://nas:8096")
+        for (url in listOf("http://nas:8096/Videos/1/stream", "HTTP://NAS:8096/", "http://nas:8096")) assertEquals(url, nas.authorization, nas.signIn(url)["Authorization"])
+        for (url in listOf("http://nas/Videos/1", "https://nas:8096/Videos/1", "http://nas:8096.example.com/", "http://other:8096/", "/storage/a.mkv", "")) assertEquals(url, emptyMap<String, String>(), nas.signIn(url))
+        val home = jf("https://home.example.com/jellyfin/")
+        assertTrue(home.signIn("https://home.example.com/jellyfin/Videos/1").isNotEmpty())
+        assertEquals("beside it", emptyMap<String, String>(), home.signIn("https://home.example.com/jellyfin2/Videos/1"))
+    }
+
     @Test fun signsInAndSendsHeader() = runTest {
         server.enqueue(MockResponse().setBody("""{"AccessToken":"tok","User":{"Id":"u1","Name":"chai"},"Extra":1}"""))
         val s = JellyfinAuth(http).login(base.trimEnd('/'), "chai", "pw")
