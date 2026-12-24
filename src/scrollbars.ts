@@ -16,7 +16,7 @@ const root = document.documentElement;
 /** Draws the scroll bar of `list` in `host`, whose right edge it's at, and keeps it in step. Returns how to take it away again. */
 export function scrollBar(list: HTMLElement, host: HTMLElement): () => void {
   const bar = document.createElement('div');
-  bar.className = list === root ? 'bar page-bar' : 'bar';
+  bar.className = list === root ? 'scroll-bar page-bar' : 'scroll-bar';
   bar.setAttribute('aria-hidden', 'true');
   const thumb = bar.appendChild(document.createElement('i'));
   host.appendChild(bar);

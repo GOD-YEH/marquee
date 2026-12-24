@@ -98,7 +98,7 @@ h2 {
 /* ---------- Scroll bars (src/scrollbars.ts) ---------- */
 /* With a mouse or a trackpad what scrolls has one of ours: a pill that floats over it, there while it scrolls.
    Where the pointer comes near, the pill gets the capsule it runs in, as the header's has. */
-.bar {
+.scroll-bar {
   position: absolute;
   z-index: 1;
   inset: var(--sp-3) 0 var(--sp-3) auto;
@@ -110,8 +110,8 @@ h2 {
   z-index: 55; /* over the header's shade */
   inset: calc(var(--nav-h) + var(--sp-1)) 0 calc(var(--page-end) + var(--sp-3)) auto;
 }
-.bar::before,
-.bar i {
+.scroll-bar::before,
+.scroll-bar i {
   position: absolute;
   border-radius: var(--r-full);
   opacity: 0;
@@ -121,34 +121,34 @@ h2 {
     right var(--t-base) var(--ease-out),
     background var(--t-fast) linear;
 }
-.bar::before {
+.scroll-bar::before {
   content: '';
   inset: -2px 3px;
   background: var(--glass);
   box-shadow: var(--glass-edge);
 }
-.bar i {
+.scroll-bar i {
   top: 0;
   right: 6px;
   width: 6px;
   background: rgba(255, 255, 255, 0.36);
   box-shadow: 0 0 0 0.5px rgba(0, 0, 0, 0.25); /* over a bright picture */
 }
-.bar:is(.on, :hover, .held) i,
-.bar:is(:hover, .held)::before {
+.scroll-bar:is(.on, :hover, .held) i,
+.scroll-bar:is(:hover, .held)::before {
   opacity: 1;
   transition-duration: var(--t-fast), var(--t-base), var(--t-base), var(--t-fast);
 }
-.bar:is(:hover, .held) i {
+.scroll-bar:is(:hover, .held) i {
   right: 5px;
   width: 8px;
   background: rgba(255, 255, 255, 0.55);
 }
-.bar.held i {
+.scroll-bar.held i {
   background: rgba(255, 255, 255, 0.8);
 }
 /* Nothing to scroll. */
-.bar.none {
+.scroll-bar.none {
   visibility: hidden;
 }
 @media (hover: hover) and (pointer: fine) {
@@ -160,7 +160,7 @@ h2 {
   }
 }
 @media not all and (hover: hover) and (pointer: fine) {
-  .bar {
+  .scroll-bar {
     display: none;
   }
 }
