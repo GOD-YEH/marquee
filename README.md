@@ -177,7 +177,7 @@ The same in every app (Android with a keyboard). Change any of them in Settings 
 
 ## 🔧 How the players work
 
-**Windows.** mpv plays in its own window. The controls are drawn in a transparent window pinned above it (an *owned* window, set up with a couple of Win32 calls through [`koffi`](https://koffi.dev)), and they follow mpv as it moves, resizes and goes fullscreen.
+**Windows.** mpv plays in its own window, which has no title bar, so the picture goes up to its edge. The controls are drawn in a transparent window pinned above it (an *owned* window, set up with a couple of Win32 calls through [`koffi`](https://koffi.dev)), and they follow mpv as it moves, resizes and goes fullscreen. What a title bar is for is among them: minimize, maximize and close, and a strip along the top to drag the window by.
 
 - **Frosted glass** — a window can't blur what's underneath it, so mpv does it. [`marquee-glass.glsl`](resources/mpv/shaders/marquee-glass.glsl) is a two-pass Gaussian blur that runs only inside the controls' rounded rectangles. The overlay reports those rectangles, with their current opacity, every frame through `glsl-shader-opts`. If the shader can't load, the controls fall back to a near-solid tint.
 - **Picture modes** — [`marquee-colour.glsl`](resources/mpv/shaders/marquee-colour.glsl) applies Vivid or Cinema to the decoded picture before it's scaled; the app switches it through the same `glsl-shader-opts` as the glass.

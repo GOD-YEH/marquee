@@ -267,6 +267,11 @@ export interface OverlayState {
   volume: number;
   muted: boolean;
   fullscreen: boolean;
+  /** Windows: how mpv's window stands. It has no title bar, so the controls do what one is for. An older mpv of the
+      person's own keeps its title bar, and then this isn't there. */
+  window?: PlayerWindow;
+  /** Windows: the mouse goes through the controls' window wherever nothing is drawn on it, so there has to be something everywhere. */
+  veil?: boolean;
   tracks: TrackInfo[];
   /** Where chapters start, in seconds, and what they're called (in the same order; empty when unnamed). */
   chapters: number[];
@@ -347,6 +352,18 @@ export interface GlassLayout {
   high: number;
 }
 
+/** Windows: how the player's window stands on the screen. */
+export interface PlayerWindow {
+  maximized: boolean;
+  /** Windows keeps an edge around it to size it by, on every side but the top. Before Windows 11 there's none. */
+  edged: boolean;
+  /** Its corners are round. They aren't when it's maximized, or beside another window. */
+  round: boolean;
+}
+
+/** What a window is taken hold of by: the title bar it would have, or an edge or a corner, by its point of the compass. */
+export type Grip = 'bar' | 'n' | 'ne' | 'e' | 'se' | 's' | 'sw' | 'w' | 'nw';
+
 export type OverlayCommand =
   /** `mediaKey`: from the keyboard's Play key, which Windows hands to mpv as well. */
   | { type: 'toggle-pause'; mediaKey?: boolean }
@@ -367,6 +384,11 @@ export type OverlayCommand =
   | { type: 'sid'; id: number | 'no' }
   | { type: 'cycle'; prop: 'audio' | 'sub' }
   | { type: 'fullscreen' }
+  /** Windows: what the buttons and the menu of a title bar do. `front`: mpv's window gets the keyboard, for Windows' own keys. */
+  | { type: 'window'; to: 'minimize' | 'maximize' | 'front' }
+  | { type: 'window'; to: 'menu'; byKey?: boolean }
+  /** Windows: the mouse has hold of the window, its button still down. From there Windows moves or sizes it. */
+  | { type: 'grab'; by: Grip }
   | { type: 'skip' }
   | { type: 'next' }
   /** Hides Up Next, and the next episode doesn't play by itself after this one. */
