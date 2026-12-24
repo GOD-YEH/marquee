@@ -124,6 +124,21 @@ test('a server that takes a while to begin isn’t a slow connection', () => {
   assert.deepEqual(run('j-----....w', 6_000_000), [10, 6_000_000]);
 });
 
+test('of a video that comes in pieces, the best second says how fast the connection is', () => {
+  // While it waits for the next piece hardly anything seems to come.
+  const second = (k: KeepingUp, came: number, least: boolean) => k.tick(true, came * 1e6, 4e6, least);
+  for (const least of [true, false]) {
+    const k = new KeepingUp();
+    k.tick(false, 1.8e6, 4e6, least);
+    const said = [1.8, 1.8, 4.6].map((came) => second(k, came, least));
+    assert.deepEqual(said, least ? [undefined, undefined, undefined] : [undefined, undefined, 2.5e6]);
+  }
+  // It's slow all the same when the best isn't enough.
+  const k = new KeepingUp();
+  k.tick(false, 1.8e6, 4e6, true);
+  assert.deepEqual([1.8, 1.8, 2.6].map((came) => second(k, came, true)), [undefined, undefined, 2.6e6]);
+});
+
 test('a connection that’s gone isn’t a slow one', () => {
   assert.equal(run('....----------', 90_000_000), undefined);
   assert.equal(run('....-----ww......', 90_000_000), undefined);
@@ -139,9 +154,9 @@ function keeper(t: TestContext, standing?: Quality) {
   const k = new QualityKeeper(() => standing);
   /** Four seconds that go well, and one that doesn’t (it's `last`), with `came` bits in each. */
   const slow = (came: number, limit?: Limit, last: Partial<Look> = {}) => {
-    const look = { passed: 1, played: 1, rate: 1, ahead: 2, came };
+    const look = { passed: 1, played: 1, rate: 1, ahead: 2, waited: false, came };
     for (let i = 0; i < 4; i++) assert.equal(k.second('home', FILM, limit, look), undefined);
-    return k.second('home', FILM, limit, { ...look, played: 0.4, ...last });
+    return k.second('home', FILM, limit, { ...look, played: 0.4, waited: true, ...last });
   };
   return { k, slow };
 }
@@ -190,8 +205,10 @@ test('with plenty loaded it isn’t the connection that a video stands still for
 
 test('a computer that’s slow with the picture isn’t a slow connection', (t) => {
   const { slow } = keeper(t);
-  // It draws the first pictures of another stream one at a time, with a few seconds loaded.
-  assert.equal(slow(5e6, LIMITS[3], { played: 0.1, ahead: 3.6 }), undefined);
+  // It draws the first pictures of another stream one at a time. mpv knows that it doesn't wait for more of it.
+  assert.equal(slow(3e6, LIMITS[3], { played: 0.1, waited: false }), undefined);
+  // A browser says that it does, but there are a few seconds loaded.
+  assert.equal(slow(3e6, LIMITS[3], { played: 0.1, ahead: 3.6 }), undefined);
   // It didn't answer for a while, and then twice at once.
   assert.equal(slow(6e6, undefined, { passed: 0.01, played: 0 }), undefined);
 });

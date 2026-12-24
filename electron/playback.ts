@@ -45,8 +45,6 @@ interface Current {
   limit?: Limit;
   /** It couldn't be had: the video stays as it is, until something else is picked. */
   whole?: boolean;
-  /** The bits that came in each of the last seconds in which something of a smaller one came. */
-  pieces?: number[];
   /** What it last played with, to go back to when a change can't be had. */
   plays?: { audio?: number; sub?: number; limit?: Limit; picked?: Quality };
   audioIndex?: number;
@@ -127,7 +125,7 @@ export class Playback {
   private quality = new QualityKeeper(() => this.opts.quality?.());
   /** For Auto: where the video was when it was last looked at. */
   private lookTimer?: NodeJS.Timeout;
-  private before?: { now: number; played: number };
+  private before?: { now: number; played: number; waited: boolean };
   private volumeTimer?: NodeJS.Timeout;
   private cur?: Current;
   private progressTimer?: NodeJS.Timeout;
@@ -380,6 +378,7 @@ export class Playback {
       case 'seeking':
         if (name === 'seeking') this.seeking = !!v;
         else this.starved = !!v;
+        if (this.starved && this.before) this.before.waited = true;
         this.jumped = true;
         // mpv has got through again by itself, before reconnect() had to do it.
         if (this.loaded && this.lost && !this.lost.ended && !this.waiting) this.goOn(this.mpv!, this.lost.at);
@@ -735,18 +734,15 @@ export class Playback {
     if (!this.ready || this.atEnd || c.local || typeof played !== 'number') return this.moved();
     const { before } = this;
     const now = performance.now();
-    this.before = { now, played };
+    this.before = { now, played, waited: this.starved };
     if (c.whole || !before || this.state.paused) return;
-    let came = (speed ?? 0) * 8;
-    if (c.limit) {
-      // The server makes it in pieces, and mpv counts the time between them too: the connection is as fast as in the best of those seconds.
-      if (came) c.pieces = [...(c.pieces ?? []), came].slice(-8);
-      came = Math.max(0, ...(c.pieces ?? []));
-      // mpv doesn't read more than it needs, so this can only show that the connection carries more than it did.
-      this.quality.brings(came, true);
-    }
+    const came = (speed ?? 0) * 8;
+    // The server makes it in pieces, and mpv counts the time between them too: the connection is as fast as in the best of those seconds.
+    const least = !!c.limit;
+    // mpv doesn't read more than it needs, so this can only show that the connection carries more than it did.
+    if (least) this.quality.brings(came, true);
     const { bufferedTo = played, props } = this.state;
-    const look = { passed: (now - before.now) / LOOK.ms, played: played - before.played, rate: props.speed || 1, ahead: bufferedTo - played, came };
+    const look = { passed: (now - before.now) / LOOK.ms, played: played - before.played, rate: props.speed || 1, ahead: bufferedTo - played, waited: before.waited, came, least };
     const limit = this.quality.second(c.req.session.server, c.source, c.limit, look);
     if (!limit) return;
     this.notice(comingDown(limit));

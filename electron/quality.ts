@@ -126,8 +126,11 @@ export class KeepingUp {
     this.dry = [];
   }
 
-  /** `waiting`: it stood still for the last second. `came`: what came in it. `takes`: what a second of the video takes. */
-  tick(waiting: boolean, came: number, takes: number): number | undefined {
+  /**
+   * `waiting`: it stood still for the last second. `came`: what came in it, or `least` so much. `takes`: what a second
+   * of the video takes.
+   */
+  tick(waiting: boolean, came: number, takes: number, least = false): number | undefined {
     const now = ++this.second;
     // It counts from the first of it on: until then the server was only getting ready.
     if (came || this.came.length) this.came = [...this.came, came].slice(-8);
@@ -136,7 +139,7 @@ export class KeepingUp {
     // Nothing at all isn't slow: the connection is gone, and what comes after that is a start of its own.
     if (!came && !this.came.at(-2)) return void this.jumped();
     this.dry = [...this.dry.filter((s) => now - s < DRY.within), now];
-    const speed = this.came.reduce((a, b) => a + b, 0) / this.came.length;
+    const speed = least ? Math.max(...this.came) : this.came.reduce((a, b) => a + b, 0) / this.came.length;
     const slow = this.came.length >= SURE && speed < takes * 0.95;
     if (!speed || (!slow && this.dry.length < DRY.most)) return undefined;
     this.jumped();
@@ -157,8 +160,12 @@ export interface Look {
   played: number;
   rate: number;
   ahead: number;
+  /** Whether it had to wait for more of the video in that time, as the player says. */
+  waited: boolean;
   /** The bits a second that came in. */
   came: number;
+  /** The connection carries more than that: the time between two pieces of the video was counted as well. */
+  least?: boolean;
 }
 
 /** After so many seconds without a look (the computer slept, say) nobody knows what happened in between. */
@@ -166,8 +173,8 @@ const BLIND = 3;
 /** Two looks closer together than this come from a player that was busy: the second one isn't another second. */
 const BUSY = 0.5;
 /**
- * With enough loaded for so many seconds, it stands still for something else than the connection: someone paused it, or
- * the computer is slow with the picture. After a wait the players go on with less than that.
+ * With enough loaded for so many seconds, it's something else than the connection that it waits for: a browser says so
+ * too when the computer is slow with the picture. After a wait the players go on with less than that.
  */
 const LOADED = 3;
 
@@ -227,11 +234,11 @@ export class QualityKeeper {
    * Another second of a video that plays (see KeepingUp). The answer is what it has to come down to, when that's left
    * to Marquee and the connection doesn't keep up.
    */
-  second(server: string, source: any, limit: Limit | undefined, { passed, played, rate, ahead, came }: Look): Limit | undefined {
+  second(server: string, source: any, limit: Limit | undefined, { passed, played, rate, ahead, waited, came, least }: Look): Limit | undefined {
     const bits = limit?.bitrate ?? bitrateOf(source);
     if (this.chosen !== 'auto' || !bits || passed > BLIND || passed < BUSY) return undefined;
-    const waiting = played < (passed * rate) / 2 && ahead < LOADED * rate;
-    const speed = this.keeping.tick(waiting, came, bits * rate);
+    const waiting = waited && played < (passed * rate) / 2 && ahead < LOADED * rate;
+    const speed = this.keeping.tick(waiting, came, bits * rate, least);
     const to = speed && lower(limitsFor(source), bits, speed);
     if (!speed || !to) return undefined;
     this.pace = { server, speed, at: Date.now() };

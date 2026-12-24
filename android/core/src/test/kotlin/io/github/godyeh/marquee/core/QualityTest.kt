@@ -161,9 +161,9 @@ class QualityTest {
     private val film = file(25_000_000, 1920, 1080)
 
     /** Four seconds that go well, and one that doesn't: in [passed] seconds it played [played]. With [bits] in each. */
-    private fun slow(bits: Double, limit: Limit? = null, passed: Double = 1.0, played: Double = 0.4, rate: Float = 1f, ahead: Double = 2.0): Limit? {
-        repeat(4) { assertNull(keeper.second("wifi", film, limit, Look(1.0, 1.0, 1f, 2.0, bits))) }
-        return keeper.second("wifi", film, limit, Look(passed, played, rate, ahead, bits))
+    private fun slow(bits: Double, limit: Limit? = null, passed: Double = 1.0, played: Double = 0.4, rate: Float = 1f, ahead: Double = 2.0, waited: Boolean = true): Limit? {
+        repeat(4) { assertNull(keeper.second("wifi", film, limit, Look(1.0, 1.0, 1f, 2.0, false, bits))) }
+        return keeper.second("wifi", film, limit, Look(passed, played, rate, ahead, waited, bits))
     }
 
     @Test fun autoKnowsASlowConnectionForAWhile() {
@@ -202,8 +202,10 @@ class QualityTest {
     }
 
     @Test fun aPhoneThatsSlowWithThePictureIsntASlowConnection() {
-        // It draws the first pictures of another stream one at a time, with a few seconds loaded.
-        assertNull(slow(5e6, LIMITS[3], played = 0.1, ahead = 3.6))
+        // It draws the first pictures of another stream one at a time, and doesn't wait for more of it.
+        assertNull(slow(3e6, LIMITS[3], played = 0.1, waited = false))
+        // Media3 says that it does, but there are a few seconds loaded.
+        assertNull(slow(3e6, LIMITS[3], played = 0.1, ahead = 3.6))
         // It didn't answer for a while, and then twice at once.
         assertNull(slow(6e6, passed = 0.01, played = 0.0))
     }

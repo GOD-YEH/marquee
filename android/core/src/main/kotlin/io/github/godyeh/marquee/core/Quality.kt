@@ -187,9 +187,10 @@ data class QualityState(val chosen: Quality, val now: Limit?, val limits: List<L
 
 /**
  * What the player saw of a video since it last looked, about a second ago: [passed] seconds since then, [played] seconds
- * of the video at the [rate] it's meant to play, how many more seconds are loaded, and the [bits] a second that came in.
+ * of the video at the [rate] it's meant to play, how many more seconds are loaded, whether it had to wait for more of it
+ * in that time (as Media3 says), and the [bits] a second that came in.
  */
-data class Look(val passed: Double, val played: Double, val rate: Float, val ahead: Double, val bits: Double)
+data class Look(val passed: Double, val played: Double, val rate: Float, val ahead: Double, val waited: Boolean, val bits: Double)
 
 /** After so many seconds without a look (it was paused with the screen off, say) nobody knows what happened in between. */
 private const val BLIND = 3
@@ -198,8 +199,8 @@ private const val BLIND = 3
 private const val BUSY = 0.5
 
 /**
- * With enough loaded for so many seconds, it stands still for something else than the connection: someone paused it, or
- * the phone is slow with the picture. After a wait the player goes on with less than that.
+ * With enough loaded for so many seconds, it's something else than the connection that it waits for: Media3 says so too
+ * when the phone is slow with the picture. After a wait the player goes on with less than that.
  */
 private const val LOADED = 3
 
@@ -262,7 +263,7 @@ class QualityKeeper(private val clock: () -> Long, private val standing: () -> Q
     fun second(connection: String, source: MediaSource, limit: Limit?, look: Look): Limit? {
         val takes = limit?.bitrate?.toDouble() ?: bitrateOf(source) ?: return null
         if (chosen != Quality.Auto || look.passed > BLIND || look.passed < BUSY) return null
-        val waiting = look.played < look.passed * look.rate / 2 && look.ahead < LOADED * look.rate
+        val waiting = look.waited && look.played < look.passed * look.rate / 2 && look.ahead < LOADED * look.rate
         val speed = keeping.tick(waiting, look.bits, takes * look.rate) ?: return null
         val to = lower(limitsFor(source), takes, speed) ?: return null
         pace = Pace(connection, speed, clock())

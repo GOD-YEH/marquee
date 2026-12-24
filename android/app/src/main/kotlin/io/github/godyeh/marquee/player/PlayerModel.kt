@@ -318,8 +318,11 @@ class PlayerModel(app: Application) : AndroidViewModel(app) {
     /** How fast it comes from the server. */
     private var arrivals: Arrivals? = null
 
-    /** When Marquee last looked whether the connection keeps up, and where the video was; null when it starts to. */
-    private var looked: Pair<Long, Long>? = null
+    /** When Marquee last looked whether the connection keeps up, where the video was, and whether it has waited for more of it since. */
+    private class Seen(val at: Long, val ms: Long, var waited: Boolean)
+
+    /** Null when it starts to look. */
+    private var looked: Seen? = null
 
     // ---- The sheet with subtitles, sound and picture
 
@@ -364,6 +367,7 @@ class PlayerModel(app: Application) : AndroidViewModel(app) {
 
         override fun onPlaybackStateChanged(state: Int) {
             buffering = state == Player.STATE_BUFFERING
+            if (buffering) looked?.waited = true
             if (state == Player.STATE_READY) onReady()
             if (state == Player.STATE_ENDED) onEnded()
         }
@@ -1302,7 +1306,7 @@ class PlayerModel(app: Application) : AndroidViewModel(app) {
     private fun keepUp() {
         val now = SystemClock.elapsedRealtime()
         val before = looked
-        if (before != null && now - before.first < 1_000) return
+        if (before != null && now - before.at < 1_000) return
         val src = source
         val came = arrivals
         if (src == null || came == null || loading || heldMs != null || asking || reconnecting || lost) {
@@ -1311,8 +1315,8 @@ class PlayerModel(app: Application) : AndroidViewModel(app) {
             return
         }
         val at = player.currentPosition
-        looked = now to at
-        val passed = (now - (before?.first ?: now)) / 1000.0
+        looked = Seen(now, at, waited = buffering)
+        val passed = (now - (before?.at ?: now)) / 1000.0
         val bits = came.perSecond(passed)
         if (limit != null) came.news()?.let(keeper::brings)
         showQuality()
@@ -1323,7 +1327,7 @@ class PlayerModel(app: Application) : AndroidViewModel(app) {
         val to = when {
             most != null && most.bitrate < (limit?.bitrate ?: Long.MAX_VALUE) -> most
             before == null || paused -> null
-            else -> keeper.second(place, src, limit, Look(passed, (at - before.second) / 1000.0, speed, (player.bufferedPosition - at) / 1000.0, bits))
+            else -> keeper.second(place, src, limit, Look(passed, (at - before.ms) / 1000.0, speed, (player.bufferedPosition - at) / 1000.0, before.waited, bits))
         } ?: return
         say(comingDown(to))
         limitTo(to)
