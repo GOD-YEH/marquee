@@ -48,6 +48,15 @@ fun codecName(codec: String?, profile: String? = null): String {
     return if ("atmos" in p) "$name Atmos" else name
 }
 
+/** "4K", "1080p", "720p" or "SD", by how wide a picture is: a film in cinema format has fewer lines than its size is called. */
+fun sizeName(width: Int?): String = when {
+    width == null || width <= 0 -> ""
+    width >= 3800 -> "4K"
+    width >= 1900 -> "1080p"
+    width >= 1260 -> "720p"
+    else -> "SD"
+}
+
 /** "5.1" for six channels. */
 fun channelsName(n: Int?): String = when {
     n == null || n < 1 -> ""

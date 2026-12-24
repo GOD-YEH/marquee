@@ -86,16 +86,18 @@ fun subtitleSpot(line: Float?, inLines: Boolean, centered: Boolean): SubtitleSpo
 
 // ---- How it plays
 
-/** How the video reaches the phone, for the playback stats: as it is, or what the server changes on the way. */
-fun howItPlays(source: MediaSource?, plan: StreamPlan?, local: Boolean, convert: Convert, burnedIn: Boolean): String {
+/** How the video reaches the phone, for the playback stats: as it is, or what the server changes on the way. [limit]: what it keeps to. */
+fun howItPlays(source: MediaSource?, plan: StreamPlan?, local: Boolean, convert: Convert, burnedIn: Boolean, limit: Limit? = null): String {
     if (local) return "The downloaded file"
     if (plan == null || plan.method == PlayMethod.DirectPlay) return "Direct (the original file)"
+    val burned = if (burnedIn) ", subtitles burned in" else ""
+    if (limit != null) return convertedTo(limit) + burned
     // The server says in the stream's address what this phone couldn't take as it is.
     val reasons = source?.transcodingUrl.orEmpty().substringAfter('?', "").split('&')
         .firstOrNull { it.startsWith("TranscodeReasons=", ignoreCase = true) }?.substringAfter('=').orEmpty()
         .replace("%2C", ",", ignoreCase = true).split(',').filter { it.isNotEmpty() }
     val soundOnly = convert != Convert.All && !burnedIn && reasons.isNotEmpty() && reasons.all { SOUND_REASON.containsMatchIn(it) }
-    return (if (soundOnly) "Sound converted by the server, picture as it is" else "Converted by the server") + if (burnedIn) ", subtitles burned in" else ""
+    return (if (soundOnly) "Sound converted by the server, picture as it is" else "Converted by the server") + burned
 }
 
 private val SOUND_REASON = Regex("^(Audio|SecondaryAudio|Container)")
