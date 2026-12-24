@@ -8,6 +8,7 @@ import crypto from 'node:crypto';
 import { Downloads, MEDIA_SCHEME } from './downloads';
 import { Playback, THUMBS_SCHEME } from './playback';
 import { Superseded } from './playerInfo';
+import { savedQuality } from './quality';
 import { PlayerWindows } from './playerWindow';
 import { Updater } from './updater';
 import { PICTURE_MODES, type AppCommand, type GlassLayout, type OverlayCommand, type OverlayState, type PlayRequest, type PlayerEvent, type PictureMode, type Session, type Settings, type WindowState } from './types';
@@ -331,6 +332,7 @@ const playback = new Playback({
   autoplayNext: () => loadSettings().autoplayNext ?? true,
   pictureMode: () => loadSettings().pictureMode ?? 'standard',
   savePictureMode: (mode) => saveSettings({ ...loadSettings(), pictureMode: mode }),
+  quality: () => savedQuality(loadSettings().quality),
   windows: playerWindows,
   emit,
   closing: () => win && showMainWindow(),

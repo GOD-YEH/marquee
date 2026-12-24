@@ -2,6 +2,7 @@
 // the server makes from it while it plays. Plain functions with no Electron or DOM imports, shared by the pages and both
 // players. Android has the same rules in core/Quality.kt.
 import { codecName, sizeName } from './names';
+import type { QualityState } from './types';
 
 /** `auto`: the file as it is, and less once the connection doesn't keep up with it. A number: at most so many bits a second. */
 export type Quality = 'auto' | 'original' | number;
@@ -36,6 +37,10 @@ export const qualityName = (q: Quality): string => {
   const l = limitOf(q);
   return l ? `${limitName(l)} · ${rateName(l.bitrate)}` : q === 'auto' ? 'Auto' : 'Original';
 };
+/** What the player says when a server can't make a smaller one, when Auto comes down, and in the statistics. */
+export const NOT_CONVERTED = 'Your server can’t convert this video, so it plays as it is';
+export const comingDown = (l: Limit) => `Switching to ${limitName(l)} for your connection`;
+export const convertedTo = (l: Limit) => `Converted by the server to ${limitName(l)}, at most ${rateName(l.bitrate)}`;
 /** Everything there is to choose from, for Settings. */
 export const QUALITIES: Quality[] = ['auto', 'original', ...LIMITS.map((l) => l.bitrate)];
 /** What was saved, as one of those. */
@@ -135,5 +140,77 @@ export class KeepingUp {
     if (!speed || (!slow && this.dry.length < DRY.most)) return undefined;
     this.jumped();
     return speed;
+  }
+}
+
+// ---------- For the players ----------
+
+/** A connection that didn't keep up counts as that slow for so long, for the videos after this one too. Then it's tried anew. */
+const PACE_MS = 30 * 60_000;
+
+/** What a player keeps about quality while it's there: what's chosen, and how its connection does. */
+export class QualityKeeper {
+  /** Picked in the player. It stays for the episodes that follow, until the player is closed. */
+  picked?: Quality;
+  private keeping = new KeepingUp();
+  /** How fast a server's connection was when it didn't keep up. */
+  private pace?: { server: string; speed: number; at: number };
+
+  /** `standing`: the choice in Settings. */
+  constructor(private standing: () => Quality | undefined) {}
+
+  get chosen(): Quality {
+    return this.picked ?? this.standing() ?? 'auto';
+  }
+
+  /** What the server has to keep to for a video, by what's chosen: undefined when its file takes no more than that. */
+  limitFor(server: string, source: any): Limit | undefined {
+    const known = this.pace?.server === server && Date.now() - this.pace.at < PACE_MS;
+    const limit = this.chosen === 'auto' ? startsWith(source, known ? this.pace!.speed : undefined) : limitOf(this.chosen);
+    return limit && (bitrateOf(source) ?? Infinity) > limit.bitrate ? limit : undefined;
+  }
+
+  /** A better one than `now` for a converted video that has to be loaded from another place anyway: `limit` undefined is its file. */
+  better(server: string, source: any, now: Limit): { limit: Limit | undefined } | undefined {
+    const limit = this.chosen === 'auto' ? this.limitFor(server, source) : now;
+    return !limit || limit.bitrate > now.bitrate ? { limit } : undefined;
+  }
+
+  /** For the controls. `limit`: what the server keeps to now. Undefined when there's nothing smaller to choose. */
+  state(source: any, limit: Limit | undefined): QualityState | undefined {
+    const limits = limitsFor(source);
+    if (!limits.length) return undefined;
+    const q = this.chosen;
+    // A choice this file takes less than, or that can't be had, comes to the same as its file.
+    return { chosen: q === 'auto' || (typeof q === 'number' && limit) ? q : 'original', now: limit, limits, file: fileName(source) };
+  }
+
+  /** Another stream is open. */
+  opened() {
+    this.keeping = new KeepingUp();
+  }
+
+  /** It's in another place now: what it waits for there says nothing about the connection yet. */
+  moved() {
+    this.keeping.jumped();
+  }
+
+  /** How fast a converted video comes, once the connection is known to be slow. `least`: it carries at least so much. */
+  brings(speed: number, least = false) {
+    if (this.pace) this.pace = { ...this.pace, speed: least ? Math.max(this.pace.speed, speed) : speed, at: Date.now() };
+  }
+
+  /**
+   * Another second of a video that plays at `rate` times its speed (see KeepingUp). The answer is what it has to come
+   * down to, when that's left to Marquee and the connection doesn't keep up.
+   */
+  second(server: string, source: any, limit: Limit | undefined, waiting: boolean, came: number, rate: number): Limit | undefined {
+    const bits = limit?.bitrate ?? bitrateOf(source);
+    if (this.chosen !== 'auto' || !bits) return undefined;
+    const speed = this.keeping.tick(waiting, came, bits * rate);
+    const to = speed && lower(limitsFor(source), bits, speed);
+    if (!speed || !to) return undefined;
+    this.pace = { server, speed, at: Date.now() };
+    return to;
   }
 }

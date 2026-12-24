@@ -30,15 +30,17 @@
 import { authHeader } from '../api/jellyfin';
 import { answers, fetchJson, isUnreachable, unreachable } from '../../electron/http';
 import { PLAYER_DEFAULTS, REMEMBERED_PROPS } from '../../electron/types';
-import type { LocalMedia, OverlayCommand, OverlayState, PictureMode, PictureModeState, PlayRequest, PlayerEvent, PlayerProp, PlayerProps, QualityState, Session, TrackInfo, UpscalingState } from '../../electron/types';
+import type { LocalMedia, OverlayCommand, OverlayState, PictureMode, PictureModeState, PlayRequest, PlayerEvent, PlayerProp, PlayerProps, QualityState, Session, UpscalingState } from '../../electron/types';
 // HDR video: a canvas can only show it in standard range, so it isn't upscaled or given a picture mode.
-import { codecName, fileLine, pictureModeLine, soundLine, streamTrack, trackNotice } from '../../electron/names';
+import { codecName, fileLine, pictureModeLine, soundLine, trackNotice } from '../../electron/names';
 import {
   blankState as sharedBlankState, carryOn, chapterAt, chapterFrom, chaptersOf, followsOn, isHdr, previewOf, QUIET_MS, RECONNECTING, REPORT_MS, ReportQueue, RETRY_MS,
   shapeOf, STALL_MS, Superseded, TICKS, titles, trickplayFor,
 } from '../../electron/playerInfo';
-import { audioChoice, pickAudio, pickSub, placeInFile, standIn, subChoice, trackAfter, type AudioChoice, type SubChoice, type TrackMemory } from '../../electron/tracks';
-import { bitrateOf, fileName, KeepingUp, limitName, limitOf, limitsFor, lower, rateName, startsWith, within, type Limit, type Quality } from '../../electron/quality';
+import {
+  audioChoice, isImageSub, pickAudio, pickSub, placeInFile, sourceTracks, standIn, subChoice, trackAfter, type AudioChoice, type SubChoice, type TrackMemory,
+} from '../../electron/tracks';
+import { bitrateOf, comingDown, convertedTo, NOT_CONVERTED, QualityKeeper, within, type Limit, type Quality } from '../../electron/quality';
 import { parseAssText, parseVtt, type Cue } from './vtt';
 import { segmentAt, segmentKey, segmentsFrom, skipLabel, skippedLabel, type Segment, type SkipPrefs } from '../../electron/segments';
 import { Upscaler, type UpscaleStatus, type UpscaleView } from './upscaler';
@@ -52,9 +54,6 @@ const blankState = () => sharedBlankState({ unsupported: UNSUPPORTED, maxVolume:
 /** Ceiling for what the server may send, in bits per second. High enough that it never limits a home network. */
 const MAX_BITRATE = 120_000_000;
 
-/** How long the speed of a connection that was too slow counts for the videos after it. */
-const PACE_MS = 30 * 60_000;
-
 /** Styled subtitle formats drawn by libass (PlayerHost's AssSubtitles) with their own fonts and placement. */
 const ASS_SUBS = new Set(['ass', 'ssa']);
 /** Attachments that are fonts, by codec, MIME type or file name (MKVs label them inconsistently). */
@@ -65,10 +64,6 @@ export interface AssTrack {
   content: string;
   fonts: string[];
 }
-
-/** Subtitle formats that are pictures, not text: the server has to burn them into the video for a browser. */
-const IMAGE_SUBS = new Set(['pgs', 'pgssub', 'hdmv_pgs_subtitle', 'dvdsub', 'dvd_subtitle', 'dvbsub', 'dvb_subtitle', 'vobsub', 'xsub']);
-const isImageSub = (codec?: string) => IMAGE_SUBS.has((codec || '').toLowerCase());
 
 /** How long a downloaded title waits for the server's fresh details before playing with the saved ones. */
 const LOCAL_DETAILS_MS = 4_000;
@@ -220,12 +215,9 @@ export class WebPlayer {
   private retryAt = 0;
   private retryAfresh = false;
   private stallTimer?: number;
-  /** The quality picked in the player. It stays for the episodes that follow, until the player is closed. */
-  private picked?: Quality;
-  /** For Auto: whether the connection keeps up, how fast it was when it didn't, and how much was played and loaded a second ago. */
-  private keeping = new KeepingUp();
+  private quality = new QualityKeeper(() => this.opts.quality?.());
+  /** For Auto: how much was played and loaded a second ago. */
   private keepTimer?: number;
-  private pace?: { server: string; speed: number; at: number };
   private before?: { now: number; played: number; loaded: number };
   /** When the browser last had to start decoding afresh (HLS), so it isn't tried over and over. */
   private decodedAfresh = -Infinity;
@@ -401,7 +393,7 @@ export class WebPlayer {
     const vol = this.opts.volume();
     // The speed and the quality someone picked stay for the episodes that follow, until they close the player.
     const speed = this.active ? this.state.props.speed : PLAYER_DEFAULTS.speed;
-    if (!this.active) this.picked = undefined;
+    if (!this.active) this.quality.picked = undefined;
     this.state = {
       ...blankState(),
       volume: vol.volume,
@@ -451,7 +443,7 @@ export class WebPlayer {
       burnedIn: false,
       local,
     };
-    c.limit = this.limitFor(c);
+    c.limit = this.quality.limitFor(c.req.session.server, c.source);
     this.cur = c;
     // The window takes the picture's shape while it opens, not once it plays with the controls already up.
     const shape = shapeOf(guess);
@@ -563,7 +555,7 @@ export class WebPlayer {
     }
     c.plays = this.playsNow(c);
     if (c.method === 'DirectPlay') c.playsAsIs = true;
-    this.keeping = new KeepingUp();
+    this.quality.opened();
     this.moved();
     this.pushState({ loading: false, buffering: false, status: undefined, tracks: tracksOf(c), duration: this.duration(video) });
     this.keepAwake();
@@ -808,7 +800,7 @@ export class WebPlayer {
   private loadWhole(c: Current, at: number): Promise<void> {
     c.limit = undefined;
     c.whole = true;
-    if (this.quality() !== 'auto') this.notice('Your server can’t convert this video, so it plays as it is');
+    if (this.quality.chosen !== 'auto') this.notice(NOT_CONVERTED);
     return this.load(c, at);
   }
 
@@ -1057,33 +1049,16 @@ export class WebPlayer {
 
   // ---------- Quality (electron/quality.ts) ----------
 
-  private quality(): Quality {
-    return this.picked ?? this.opts.quality?.() ?? 'auto';
-  }
-
-  /** What the server has to keep to for this video, by what's chosen: undefined when its file takes no more than that. */
-  private limitFor(c: Current): Limit | undefined {
-    const q = this.quality();
-    const known = this.pace && this.pace.server === c.req.session.server && Date.now() - this.pace.at < PACE_MS;
-    const limit = q === 'auto' ? startsWith(c.source, known ? this.pace!.speed : undefined) : limitOf(q);
-    return limit && (bitrateOf(c.source) ?? Infinity) > limit.bitrate ? limit : undefined;
-  }
-
   private qualityState(c: Current): QualityState | undefined {
-    const limits = limitsFor(c.source);
-    if (c.playingLocal || !limits.length) return undefined;
-    const q = this.quality();
-    // A choice this file takes less than, or that can't be had, comes to the same as its file.
-    const chosen = q === 'auto' || (typeof q === 'number' && c.limit) ? q : 'original';
-    return { chosen, now: c.limit, limits, file: fileName(c.source) };
+    return c.playingLocal ? undefined : this.quality.state(c.source, c.limit);
   }
 
   private setQuality(q: Quality) {
     const c = this.cur;
     if (!c || this.state.quality?.chosen === q) return;
-    this.picked = q;
+    this.quality.picked = q;
     c.whole = false;
-    this.setLimit(c, this.limitFor(c));
+    this.setLimit(c, this.quality.limitFor(c.req.session.server, c.source));
   }
 
   /** At another quality, from where it is now. */
@@ -1098,7 +1073,7 @@ export class WebPlayer {
 
   /** The video is in another place now, or another stream: what it waits for there says nothing about the connection yet. */
   private moved() {
-    this.keeping.jumped();
+    this.quality.moved();
     this.before = undefined;
   }
 
@@ -1107,26 +1082,24 @@ export class WebPlayer {
     const speed = (loaded * 8000) / Math.max(1, loading.end - loading.first);
     const was = c.pieces;
     c.pieces = was ? was + (speed - was) * 0.3 : speed;
-    if (c.limit && this.pace) this.pace = { ...this.pace, speed: c.pieces, at: Date.now() };
+    if (c.limit) this.quality.brings(c.pieces);
   }
 
   /** Once a second: whether the connection keeps up with the video, and what then, when that's left to Marquee. */
   private keepUp() {
     const [c, v] = [this.cur, this.video];
     if (!c?.started || !v || this.opening() || this.retryTimer || c.playingLocal) return this.moved();
-    const bits = c.limit?.bitrate ?? bitrateOf(c.source);
-    if (this.quality() !== 'auto' || c.whole || !bits) return;
+    if (c.whole) return;
     const [at, before] = [{ now: performance.now(), played: v.currentTime, loaded: bufferedEnd(v) ?? v.currentTime }, this.before];
     this.before = at;
     if (!before || this.state.paused) return;
     // A page in the background is asked less often than once a second.
     const passed = (at.now - before.now) / 1000;
-    const speed = this.hls ? (c.pieces ?? 0) : (Math.max(0, at.loaded - before.loaded) * bits) / passed;
-    const slow = this.keeping.tick(at.played - before.played < (passed * v.playbackRate) / 2, speed, bits * v.playbackRate);
-    const limit = slow && lower(limitsFor(c.source), bits, slow);
-    if (!slow || !limit) return;
-    this.pace = { server: c.req.session.server, speed: slow, at: Date.now() };
-    this.notice(`Switching to ${limitName(limit)} for your connection`);
+    const came = this.hls ? (c.pieces ?? 0) : (Math.max(0, at.loaded - before.loaded) * (bitrateOf(c.source) ?? 0)) / passed;
+    const waiting = at.played - before.played < (passed * v.playbackRate) / 2;
+    const limit = this.quality.second(c.req.session.server, c.source, c.limit, waiting, came, v.playbackRate);
+    if (!limit) return;
+    this.notice(comingDown(limit));
     // It couldn't be had: this one stays as it is.
     void this.setLimit(c, limit)?.then(() => c.limit !== limit && (c.whole = true));
   }
@@ -1242,7 +1215,7 @@ export class WebPlayer {
   }
 
   private playsNow(c: Current): Current['plays'] {
-    return { audio: c.audioIndex, sub: c.subtitleIndex, converted: c.forceTranscode, limit: c.limit, picked: this.picked };
+    return { audio: c.audioIndex, sub: c.subtitleIndex, converted: c.forceTranscode, limit: c.limit, picked: this.quality.picked };
   }
 
   /** Back to the tracks and the quality that played before the ones just chosen. False when it isn't about those. */
@@ -1256,7 +1229,7 @@ export class WebPlayer {
     c.subtitleIndex = was.sub;
     c.forceTranscode = was.converted;
     c.limit = was.limit;
-    this.picked = was.picked;
+    this.quality.picked = was.picked;
     this.pushState({ tracks: tracksOf(c), quality: this.qualityState(c) });
     this.rememberTracks(c, { audio, sub });
     return true;
@@ -1464,12 +1437,10 @@ export class WebPlayer {
     const v = this.running();
     const t = clamp(to, 0, (v ? this.duration(v) : this.state.duration) || Infinity);
     const c = this.cur;
-    if (v && c?.limit && this.quality() === 'auto' && !isLoaded(v, t)) {
-      // It has to be loaded from there anyway: at a better quality, if the connection has become fast enough.
-      const limit = this.limitFor(c);
-      if (!limit || limit.bitrate > c.limit.bitrate) void this.setLimit(c, limit, t);
-      else v.currentTime = t;
-    } else if (v) v.currentTime = t;
+    // Where it has to be loaded from anyway, it comes at a better quality, if the connection has become fast enough.
+    const better = v && c?.limit && !isLoaded(v, t) && this.quality.better(c.req.session.server, c.source, c.limit);
+    if (better) void this.setLimit(c, better.limit, t);
+    else if (v) v.currentTime = t;
     else if (c) c.at = this.retryAt = t;
     this.pushState({ position: t });
   }
@@ -1630,8 +1601,10 @@ export class WebPlayer {
     if (wasBurnedIn || (sub && isImageSub(sub.Codec))) {
       if (c.playsAsIs) c.forceTranscode = false;
       this.setSubtitles([]);
-      void this.reload(this.now());
-    } else void this.loadSubtitles(c);
+      return void this.reload(this.now());
+    }
+    if (c.plays) c.plays.sub = id;
+    void this.loadSubtitles(c);
   }
 
   /** Report a track change, and keep it as the show's choice (a change during playback is the user's pick). */
@@ -1773,7 +1746,7 @@ export class WebPlayer {
 
   private howLine(c: Current): string {
     if (c.method === 'DirectPlay') return c.playingLocal ? 'The downloaded file' : 'Direct (the original file)';
-    if (c.limit) return `Converted by the server to ${limitName(c.limit)}, at most ${rateName(c.limit.bitrate)}`;
+    if (c.limit) return convertedTo(c.limit);
     // The server says in the stream's address what this player couldn't take as it is.
     const why = new URLSearchParams(String(c.source?.TranscodingUrl || '').split('?')[1]).get('TranscodeReasons') || '';
     const reasons = why.split(',').filter(Boolean);
@@ -1912,27 +1885,8 @@ function withTimeout<T>(p: Promise<T>, ms: number, message: string) {
   });
 }
 
-/** Audio and subtitle tracks for the settings sheet, from Jellyfin's stream list. `id` is the Jellyfin stream index. */
-function tracksOf(c: Current): TrackInfo[] {
-  const streams: any[] = c.source?.MediaStreams || [];
-  const out: TrackInfo[] = [];
-  for (const x of streams) {
-    if (x.Type !== 'Audio' && x.Type !== 'Subtitle') continue;
-    const audio = x.Type === 'Audio';
-    out.push({
-      id: x.Index,
-      type: audio ? 'audio' : 'sub',
-      ...streamTrack(x),
-      selected: audio ? x.Index === c.audioIndex : x.Index === c.subtitleIndex,
-    });
-  }
-  // With no audio choice made yet, the first track is what plays.
-  if (c.audioIndex == null) {
-    const first = out.find((t) => t.type === 'audio');
-    if (first) first.selected = true;
-  }
-  return out;
-}
+/** Audio and subtitle tracks for the settings sheet. */
+const tracksOf = (c: Current) => sourceTracks(c.source, c.audioIndex, c.subtitleIndex);
 
 /** What the server is told this player can take (Jellyfin's DeviceProfile). */
 interface Profile {

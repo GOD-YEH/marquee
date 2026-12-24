@@ -7,25 +7,46 @@ import { answers, fetchJson, REQUEST_TIMEOUT_MS } from './http';
 import { Mpv } from './mpv';
 import { segmentAt, segmentKey, segmentsFrom, skipLabel, skippedLabel, type Segment, type SkipPrefs } from './segments';
 import { codecName, fileLine, pictureModeLine, soundLine, trackNotice } from './names';
+import { comingDown, convertedTo, NOT_CONVERTED, QualityKeeper, within, type Limit, type Quality } from './quality';
 import {
   blankState, carryOn, chapterAt, chapterFrom, chaptersOf, followsOn, isHdr, previewOf, QUIET_MS, RECONNECTING, REPORT_MS, ReportQueue, RETRY_MS, STALL_MS, Superseded,
   TICKS, titles, trickplayFor,
 } from './playerInfo';
 import type { PlayerWindows } from './playerWindow';
 import { PICTURE_MODES, PLAYER_DEFAULTS, REMEMBERED_PROPS } from './types';
-import { audioChoice, pickAudio, pickSub, subChoice, trackAfter, type AudioChoice, type SubChoice, type TrackMemory } from './tracks';
-import type { GlassLayout, LocalMedia, OverlayCommand, OverlayState, PictureMode, PictureModeState, PlayRequest, PlayerEvent, PlayerProp, PlayerProps, Session, TrackInfo } from './types';
+import { audioChoice, isImageSub, pickAudio, pickSub, sourceTracks, subChoice, trackAfter, type AudioChoice, type SubChoice, type TrackMemory } from './tracks';
+import type {
+  GlassLayout, LocalMedia, OverlayCommand, OverlayState, PictureMode, PictureModeState, PlayRequest, PlayerEvent, PlayerProp, PlayerProps, QualityState, Session, TrackInfo,
+} from './types';
 
 /** Private address the overlay loads scrubbing thumbnails from (see thumbnailSheet). */
 export const THUMBS_SCHEME = 'marquee-thumbs';
+
+/** A video as mpv gets it. */
+interface Stream {
+  /** Where mpv reads it: the server's address, or the downloaded file. */
+  url: string;
+  /** What the server calls this playing of it. */
+  session?: string;
+  /** The server makes it from the file while it plays. Its sound and subtitles go by the server's numbers. */
+  converted?: boolean;
+  /** Its subtitles are drawn into the picture. */
+  burnedIn?: boolean;
+}
 
 interface Current {
   req: PlayRequest;
   item: any;
   source: any;
-  /** Where mpv reads it: the server's address, or the downloaded file. */
-  url: string;
-  playSessionId?: string;
+  /** The file as it is, and what mpv has open: that, or something smaller. */
+  file: Stream;
+  stream?: Stream;
+  /** What the server has to keep to (electron/quality.ts). Undefined for the file as it is. */
+  limit?: Limit;
+  /** It couldn't be had: the video stays as it is, until something else is picked. */
+  whole?: boolean;
+  /** What it last played with, to go back to when a change can't be had. */
+  plays?: { audio?: number; sub?: number; limit?: Limit; picked?: Quality };
   audioIndex?: number;
   subtitleIndex?: number;
   /** Intros, recaps, credits… from the server, and what Settings says to do in each. */
@@ -66,6 +87,24 @@ const PICTURE = '~~/shaders/marquee-colour.glsl';
 /** Too slow: this share of the frames came too late to be shown, this many checks in a row. */
 export const TOO_SLOW = { ms: 1_500, share: 0.2, times: 2 };
 
+/** How often Auto looks at the connection. */
+export const LOOK = { ms: 1_000 };
+/** What the server is told when it's to make something smaller (Jellyfin's DeviceProfile). mpv plays all of it. */
+const TO_CONVERT = {
+  Name: 'Marquee (mpv)',
+  DirectPlayProfiles: [],
+  TranscodingProfiles: [
+    {
+      Container: 'ts', Type: 'Video', Protocol: 'hls', Context: 'Streaming', VideoCodec: 'hevc,h264', AudioCodec: 'aac,ac3,eac3,mp3', MaxAudioChannels: '6',
+      MinSegments: 1, BreakOnNonKeyFrames: true,
+    },
+  ],
+  // Text comes beside the video. Subtitles that are pictures aren't here, so the server draws them into it.
+  SubtitleProfiles: ['srt', 'subrip', 'ass', 'ssa', 'vtt', 'webvtt'].map((Format) => ({ Format, Method: 'External' })),
+};
+/** Subtitles that take longer than this to come are worth a word. */
+const SLOW_SUBTITLES_MS = 1_500;
+
 /** How long mpv has to act on the keyboard's Play key before Marquee does. */
 const PLAY_KEY_MS = 250;
 
@@ -80,7 +119,13 @@ export class Playback {
   private all = new Set<Mpv>();
   /** Counts plays and stops: a play() that finds a newer number has been overtaken. */
   private playSeq = 0;
+  /** Counts the times a video was opened: a load() that finds a newer number has been overtaken. */
+  private loads = 0;
   private reports = new ReportQueue();
+  private quality = new QualityKeeper(() => this.opts.quality?.());
+  /** For Auto: where the video was when it was last looked at. */
+  private lookTimer?: NodeJS.Timeout;
+  private before?: { now: number; played: number };
   private volumeTimer?: NodeJS.Timeout;
   private cur?: Current;
   private progressTimer?: NodeJS.Timeout;
@@ -136,6 +181,8 @@ export class Playback {
       /** Picture mode (Standard unless changed), and saving the choice. */
       pictureMode: () => PictureMode;
       savePictureMode: (mode: PictureMode) => void;
+      /** What videos start with (electron/quality.ts): Auto unless changed. */
+      quality?: () => Quality | undefined;
       /** Whether the next episode plays by itself at the end of this one. */
       autoplayNext: () => boolean;
       /** What to do in intros, credits and the rest (Settings > Skipping). */
@@ -202,11 +249,11 @@ export class Playback {
     return {
       ItemId: c.item.Id,
       MediaSourceId: c.source.Id,
-      PlaySessionId: c.playSessionId,
+      PlaySessionId: c.stream?.session ?? c.file.session,
       PositionTicks: Math.round(this.state.position * TICKS),
       IsPaused: this.state.paused,
       CanSeek: true,
-      PlayMethod: 'DirectPlay',
+      PlayMethod: c.stream?.converted ? 'Transcode' : 'DirectPlay',
       AudioStreamIndex: c.audioIndex,
       SubtitleStreamIndex: c.subtitleIndex ?? -1,
       ...extra,
@@ -386,6 +433,8 @@ export class Playback {
         break;
       }
       case 'track-list':
+        // A converted video has one sound track and no subtitles: what there is to choose from is what the file has.
+        if (this.cur?.stream?.converted) break;
         this.pushState({ tracks: (Array.isArray(v) ? v : []).map(toTrack).filter((t: TrackInfo) => t.type !== 'video') });
         this.syncSelection(!opening);
         break;
@@ -447,6 +496,7 @@ export class Playback {
     } else if (msg.event === 'file-loaded' || msg.event === 'playback-restart') {
       this.jumped = true;
     } else if (msg.event === 'seek') {
+      this.moved();
       clearTimeout(this.seekTimer);
       this.seekTimer = setTimeout(() => {
         if (this.cur?.started) this.report('/Sessions/Playing/Progress', this.progressBody({ EventName: 'TimeUpdate' }));
@@ -501,8 +551,10 @@ export class Playback {
     this.saveVolume();
     // The server hears in the background: waiting for its answer would keep the player on the screen.
     const reported = this.reportStopped();
+    this.freeConverter();
     this.letGo();
     this.cur = undefined;
+    this.quality.picked = undefined;
     this.thumbs = undefined;
     this.lastShaders = this.lastShaderOpts = '';
     this.glassLayout = undefined;
@@ -527,7 +579,18 @@ export class Playback {
     if (!this.cur?.started) return;
     this.cur.started = false;
     clearInterval(this.progressTimer);
+    clearInterval(this.lookTimer);
     await this.report('/Sessions/Playing/Stopped', this.progressBody());
+  }
+
+  /** Has the server stop making the video that's open, rather than find out for itself later. */
+  private freeConverter() {
+    const c = this.cur;
+    const id = c?.stream?.converted && c.stream.session;
+    if (!id) return;
+    c.stream!.session = undefined;
+    const of = `deviceId=${encodeURIComponent(this.opts.deviceId())}&playSessionId=${encodeURIComponent(id)}`;
+    this.api(c.req.session, `/Videos/ActiveEncodings?${of}`, { method: 'DELETE' }).catch(() => undefined);
   }
 
   stop() {
@@ -603,9 +666,7 @@ export class Playback {
     }
     // Still nothing, or mpv sits waiting on a connection that's gone: the video is opened again.
     const at = this.state.position;
-    await this.load(c, mpv, at);
-    this.goOn(mpv, at);
-    void this.addOtherSubtitles(mpv, c);
+    this.goesOn(c, mpv, await this.load(c, mpv, at), at);
   }
 
   /** The video goes on from `at` seconds, or from where it was moved to meanwhile, and stays paused if it was paused. */
@@ -636,6 +697,54 @@ export class Playback {
       if (there) wait(STALL_MS, () => void this.reconnect(c, false));
       else void this.reconnect(c, false);
     });
+  }
+
+  // ---------- Quality (electron/quality.ts) ----------
+
+  private qualityState(c: Current): QualityState | undefined {
+    return c.local ? undefined : this.quality.state(c.source, c.limit);
+  }
+
+  private setQuality(q: Quality) {
+    const c = this.cur;
+    if (!c || c.local || this.state.quality?.chosen === q) return;
+    this.quality.picked = q;
+    c.whole = false;
+    void this.setLimit(c, this.quality.limitFor(c.req.session.server, c.source));
+  }
+
+  /** At another quality, from where it is now or from `at` seconds. */
+  private setLimit(c: Current, limit: Limit | undefined, at?: number) {
+    const same = c.limit === limit;
+    c.limit = limit;
+    this.pushState({ quality: this.qualityState(c) });
+    return same ? undefined : this.reopen(c, at);
+  }
+
+  /** The video is in another place now: what it waits for there says nothing about the connection yet. */
+  private moved() {
+    this.quality.moved();
+    this.before = undefined;
+  }
+
+  /** Once a second: whether the connection keeps up with the video, and what then, when that's left to Marquee. */
+  private async keepUp(c: Current, mpv: Mpv) {
+    const [played, speed] = await Promise.all(['time-pos', 'cache-speed'].map((p) => mpv.get<number>(p).catch(() => undefined)));
+    if (this.cur !== c || this.mpv !== mpv) return;
+    if (!this.ready || this.atEnd || c.local || typeof played !== 'number') return this.moved();
+    const { before } = this;
+    this.before = { now: performance.now(), played };
+    if (c.whole || !before || this.state.paused) return;
+    const came = (speed ?? 0) * 8;
+    // mpv doesn't read more than it needs, so this can only show that the connection carries more than it did.
+    if (c.limit) this.quality.brings(came, true);
+    const rate = this.state.props.speed || 1;
+    const waiting = played - before.played < (((this.before.now - before.now) / 1000) * rate) / 2;
+    const limit = this.quality.second(c.req.session.server, c.source, c.limit, waiting, came, rate);
+    if (!limit) return;
+    this.notice(comingDown(limit));
+    // It couldn't be had: this one stays as it is.
+    void this.setLimit(c, limit)?.then(() => c.limit !== limit && (c.whole = true));
   }
 
   // ---------- Subtitle lift ----------
@@ -822,10 +931,13 @@ export class Playback {
         mpv.command('cycle', 'mute').catch(ignore);
         break;
       case 'aid':
-        mpv.set('aid', c.id).catch(ignore);
+        this.setTrack(mpv, 'audio', c.id);
         break;
       case 'sid':
-        mpv.set('sid', c.id).catch(ignore);
+        this.setTrack(mpv, 'sub', c.id);
+        break;
+      case 'quality':
+        this.setQuality(c.quality);
         break;
       case 'cycle': {
         const list = this.state.tracks.filter((t) => t.type === c.prop);
@@ -834,7 +946,7 @@ export class Playback {
           if (!this.state.loading) this.notice(c.prop === 'sub' ? 'No subtitles' : 'Only one audio track');
           break;
         }
-        mpv.set(c.prop === 'sub' ? 'sid' : 'aid', next < 0 ? 'no' : next).catch(ignore);
+        this.setTrack(mpv, c.prop, next < 0 ? 'no' : next);
         this.notice(trackNotice(list, next));
         break;
       }
@@ -955,9 +1067,12 @@ export class Playback {
     const range = { pq: 'HDR', hlg: 'HLG' }[video?.gamma as string];
     const rate = (n: unknown, unit: string) => (typeof n === 'number' && n > 0 ? `${Number(n.toFixed(3))} ${unit}` : '');
     const mode = this.pictureModeState();
+    const smaller = c.stream?.converted && c.limit;
+    const how = smaller ? convertedTo(smaller) : c.local ? 'The downloaded file' : 'Direct (the original file)';
+    const picture = [video && `${video.w}×${video.h}`, !smaller && codecName(vs?.Codec), rate(fps, 'fps'), range, smaller && vs && `source ${codecName(vs.Codec)} ${vs.Width}×${vs.Height}`];
     return [
-      `Playback: ${c.local ? 'The downloaded file' : 'Direct (the original file)'}`,
-      `Picture: ${[video && `${video.w}×${video.h}`, codecName(vs?.Codec), rate(fps, 'fps'), range].filter(Boolean).join(' · ') || 'None'}`,
+      `Playback: ${how}${c.stream?.burnedIn ? ', subtitles burned in' : ''}`,
+      `Picture: ${picture.filter(Boolean).join(' · ') || 'None'}`,
       `Shown at: ${[`${this.osd.w - this.osd.ml * 2}×${this.osd.h - this.osd.mt * 2}`, rate(screen, 'Hz')].filter(Boolean).join(' · ')}`,
       decoder && `Decoded by: ${decoder === 'no' ? 'The processor' : `The graphics card (${decoder})`}`,
       `Audio: ${as ? soundLine(as) : 'None'}`,
@@ -972,8 +1087,20 @@ export class Playback {
   /** Moves to `to` seconds, or has it go on from there once it's open. */
   private seekTo(to: number) {
     const at = Math.max(0, Math.min(to, this.state.duration || Infinity));
-    if (this.ready) void this.mpv?.command('seek', at, 'absolute+exact').catch(() => undefined);
+    if (this.ready) void this.jump(at);
     this.pushState({ position: at });
+  }
+
+  /** Where it has to be loaded from anyway, it comes at a better quality, if the connection has become fast enough. */
+  private async jump(at: number) {
+    const [c, mpv] = [this.cur, this.mpv];
+    const better = c?.limit && this.quality.better(c.req.session.server, c.source, c.limit);
+    if (better) {
+      const cache = await mpv!.get<any>('demuxer-cache-state').catch(() => undefined);
+      if (this.cur !== c || this.mpv !== mpv || !this.ready) return;
+      if (!cache?.['seekable-ranges']?.some((r: any) => at >= r.start && at <= r.end)) return void this.setLimit(c, better.limit, at);
+    }
+    await mpv?.command('seek', at, 'absolute+exact').catch(() => undefined);
   }
 
   private toChapter(by: number) {
@@ -992,26 +1119,53 @@ export class Playback {
   private syncSelection(report = true) {
     const c = this.cur;
     if (!c) return;
-    const jf: any[] = c.source.MediaStreams || [];
-    const pick = (type: 'audio' | 'sub', kind: 'Audio' | 'Subtitle'): number | undefined => {
+    const pick = (type: 'audio' | 'sub'): number | undefined => {
       if (!this.state.tracks.some((t) => t.type === type)) return undefined;
       const sel = this.state.tracks.find((t) => t.type === type && t.selected);
-      if (!sel) return kind === 'Subtitle' ? -1 : undefined;
-      if (sel.external) return externalIndex(sel.src || '');
-      const pos = this.state.tracks.filter((t) => t.type === type && !t.external).indexOf(sel);
-      return jf.filter((x) => x.Type === kind && !x.IsExternal)[pos]?.Index;
+      return sel ? this.streamIndex(c, sel) : type === 'sub' ? -1 : undefined;
     };
-    const audio = pick('audio', 'Audio');
-    const sub = pick('sub', 'Subtitle');
+    const audio = pick('audio');
+    const sub = pick('sub');
     const audioChanged = audio !== undefined && audio !== c.audioIndex;
     const subChanged = sub !== undefined && sub !== c.subtitleIndex;
     if (audio !== undefined) c.audioIndex = audio;
     if (sub !== undefined) c.subtitleIndex = sub;
-    if (report && (audioChanged || subChanged)) {
-      this.report('/Sessions/Playing/Progress', this.progressBody({ EventName: subChanged ? 'SubtitleTrackChange' : 'AudioTrackChange' }));
-      // A change during playback is the user's choice: use it for the rest of the show.
-      this.rememberTracks(c, { audio: audioChanged, sub: subChanged });
-    }
+    if (c.plays) Object.assign(c.plays, { audio: c.audioIndex, sub: c.subtitleIndex });
+    if (report && (audioChanged || subChanged)) this.trackChanged(c, { audio: audioChanged, sub: subChanged });
+  }
+
+  /** The server's number for a track in the list on the screen. */
+  private streamIndex(c: Current, t: TrackInfo): number | undefined {
+    if (c.stream?.converted) return t.id;
+    if (t.external) return externalIndex(t.src || '');
+    const place = this.state.tracks.filter((x) => x.type === t.type && !x.external).indexOf(t);
+    const kind = t.type === 'audio' ? 'Audio' : 'Subtitle';
+    return ((c.source.MediaStreams || []) as any[]).filter((x) => x.Type === kind && !x.IsExternal)[place]?.Index;
+  }
+
+  /** A change during playback is the user's choice: the server hears of it, and it counts for the rest of the show. */
+  private trackChanged(c: Current, which: { audio?: boolean; sub?: boolean }) {
+    if (!c.started) return;
+    this.report('/Sessions/Playing/Progress', this.progressBody({ EventName: which.sub ? 'SubtitleTrackChange' : 'AudioTrackChange' }));
+    this.rememberTracks(c, which);
+  }
+
+  /** Another sound or subtitle, by its number in the list on the screen, or none. */
+  private setTrack(mpv: Mpv, type: 'audio' | 'sub', id: number | 'no') {
+    const c = this.cur;
+    // mpv goes from one to the other by itself in a file that has them all, and says so (syncSelection).
+    if (!c || (this.loaded && !c.stream?.converted)) return void mpv.set(type === 'sub' ? 'sid' : 'aid', id).catch(() => undefined);
+    const track = this.state.tracks.find((t) => t.type === type && t.id === id);
+    const index = track ? this.streamIndex(c, track) : -1;
+    if (index === undefined || (type === 'audio' && !track) || index === (type === 'audio' ? c.audioIndex : (c.subtitleIndex ?? -1))) return;
+    if (type === 'audio') c.audioIndex = index;
+    else c.subtitleIndex = index;
+    this.pushState({ tracks: this.state.tracks.map((t) => (t.type === type ? { ...t, selected: t === track } : t)) });
+    this.trackChanged(c, { [type]: true });
+    // The server puts the sound into it, and subtitles that are pictures.
+    if (type === 'audio' || !this.loaded || c.stream?.burnedIn || isImageSub(streamAt(c, index)?.Codec)) return void this.reopen(c);
+    if (c.plays) c.plays.sub = index;
+    void this.showSubtitle(mpv, c);
   }
 
   /** Saves the current audio and/or subtitle track of an episode as the choice for its show. */
@@ -1054,6 +1208,7 @@ export class Playback {
     const seq = ++this.playSeq;
     // The server hears that the last video stopped in the background; this one doesn't wait for its answer.
     void this.reportStopped();
+    this.freeConverter();
     // The last video stops where it is, and the controls already show what's known about this one.
     this.letGo();
     this.cur = undefined;
@@ -1139,9 +1294,9 @@ export class Playback {
       req,
       item,
       source,
-      url,
+      file: { url, session: playSessionId },
+      limit: local ? undefined : this.quality.limitFor(s.server, source),
       local,
-      playSessionId,
       audioIndex: req.audioIndex ?? pickAudio(streams, memory?.audio) ?? source.DefaultAudioStreamIndex,
       subtitleIndex: req.subtitleIndex ?? pickSub(streams, memory?.sub) ?? source.DefaultSubtitleStreamIndex ?? -1,
       started: false,
@@ -1172,6 +1327,7 @@ export class Playback {
       backdrop: backdrop ?? previewOf(s.server, item).backdrop,
       duration: (item.RunTimeTicks ?? 0) / TICKS,
       ...chaptersOf(item),
+      quality: this.qualityState(cur),
       trickplay: tp && { ...tp.view, url: `${THUMBS_SCHEME}://sheet/{sheet}.jpg?item=${encodeURIComponent(item.Id)}` },
     };
     this.pushState({});
@@ -1200,47 +1356,156 @@ export class Playback {
       throw e;
     }
 
-    cur.started = true;
-    // Tracks picked by hand on the detail page become the show's choice.
-    if (req.remember) this.rememberTracks(cur, req.remember);
-    void this.report('/Sessions/Playing', this.progressBody());
+    this.goesOn(cur, mpv, file, at);
+  }
+
+  /** The video is open and goes on from `at` seconds. The first time, the server and the app hear that it plays. */
+  private goesOn(c: Current, mpv: Mpv, file: number, at: number) {
+    const first = !c.started;
+    c.started = true;
+    if (first) {
+      // Tracks picked by hand on the detail page become the show's choice.
+      if (c.req.remember) this.rememberTracks(c, c.req.remember);
+      void this.report('/Sessions/Playing', this.progressBody());
+    }
     this.goOn(mpv, at);
     // The artwork stays until mpv has drawn something to fade into.
-    const showing = () => this.cur === cur && this.pushState({ opening: false });
+    const { loads } = this;
+    const showing = () => this.cur === c && this.loads === loads && this.pushState({ opening: false });
     void mpv.drawn(file, OPEN_MS).then(showing, showing);
-    void this.addOtherSubtitles(mpv, cur);
+    void (c.stream?.converted ? this.showSubtitle(mpv, c) : this.addOtherSubtitles(mpv, c));
+    if (!first) return;
     clearInterval(this.progressTimer);
     this.progressTimer = setInterval(() => {
       if (this.cur?.started) this.report('/Sessions/Playing/Progress', this.progressBody({ EventName: 'TimeUpdate' }));
     }, 10_000);
-    this.opts.emit({ type: 'started', itemId: item.Id, title });
+    clearInterval(this.lookTimer);
+    this.lookTimer = setInterval(() => void this.keepUp(c, mpv), LOOK.ms);
+    this.opts.emit({ type: 'started', itemId: c.item.Id, title: titles(c.item).title });
   }
 
-  /** Opens the video at `at` seconds, paused, with its sound and subtitles chosen. Resolves to the file's number in mpv. */
+  /**
+   * Opens the video at `at` seconds, paused, with its quality, sound and subtitles as they're chosen. Resolves to the
+   * file's number in mpv. When they're chosen anew meanwhile, another load takes its place.
+   */
   private async load(c: Current, mpv: Mpv, at: number): Promise<number> {
+    const n = ++this.loads;
     const still = () => {
-      if (this.cur !== c || this.mpv !== mpv) throw new Superseded();
+      if (this.cur !== c || this.mpv !== mpv || this.loads !== n) throw new Superseded();
     };
     this.loaded = this.seeking = this.starved = this.atEnd = false;
     clearTimeout(this.stallTimer);
     // Paused: it would begin with mpv's own choice of sound and subtitles.
     await this.tellPaused(mpv, true);
     still();
+    this.freeConverter();
     const { title, subtitle } = titles(c.item);
     const options: Record<string, string> = { 'force-media-title': subtitle ? `${title} · ${subtitle}` : title };
     if (at > 0) options.start = String(at);
-    const file = await mpv.open(c.url, options, OPEN_MS).catch((e) => {
-      still();
-      throw new Error(`The video couldn’t be opened (${e.message}).`);
-    });
-    still();
+    let file: number | undefined;
+    while (file === undefined) {
+      try {
+        const stream = await this.streamFor(c);
+        still();
+        file = await mpv.open(stream.url, options, OPEN_MS).catch((e) => {
+          throw new Error(`The video couldn’t be opened (${e.message}).`);
+        });
+        still();
+        c.stream = stream;
+      } catch (e) {
+        still();
+        // Nothing has played yet, and it's only something smaller that can't be had: the file as it is, then.
+        const smaller = c.limit && !c.plays && (await answers(c.req.session.server));
+        still();
+        if (!smaller) throw e;
+        this.playWhole(c);
+      }
+    }
     await this.applyTracks(mpv, c);
     still();
     const now = await Promise.all(ABOUT_THE_VIDEO.map((p) => mpv.get(p).catch(() => undefined)));
     still();
     this.loaded = true;
+    c.plays = { audio: c.audioIndex, sub: c.subtitleIndex, limit: c.limit, picked: this.quality.picked };
+    this.quality.opened();
+    this.moved();
+    if (c.stream!.converted) this.pushState({ tracks: sourceTracks(c.source, c.audioIndex, c.subtitleIndex) });
     ABOUT_THE_VIDEO.forEach((p, i) => this.onVideoProp(p, now[i], true));
     return file;
+  }
+
+  /** The file as it is, or what the server makes of it to keep to the limit. */
+  private async streamFor(c: Current): Promise<Stream> {
+    if (!c.limit) return c.file;
+    const s = c.req.session;
+    const info = await this.api(s, `/Items/${c.item.Id}/PlaybackInfo?userId=${s.userId}`, {
+      method: 'POST',
+      body: JSON.stringify({
+        UserId: s.userId,
+        MediaSourceId: c.source.Id,
+        AudioStreamIndex: c.audioIndex,
+        SubtitleStreamIndex: c.subtitleIndex ?? -1,
+        StartTimeTicks: 0,
+        IsPlayback: true,
+        AutoOpenLiveStream: true,
+        EnableDirectPlay: false,
+        EnableDirectStream: true,
+        EnableTranscoding: true,
+        AllowVideoStreamCopy: true,
+        AllowAudioStreamCopy: true,
+        MaxStreamingBitrate: c.limit.bitrate,
+        DeviceProfile: within(TO_CONVERT, c.limit),
+      }),
+    });
+    const made = ((info?.MediaSources || []) as any[]).find((m) => m.Id === c.source.Id)?.TranscodingUrl;
+    if (made) return { url: s.server + made, session: info.PlaySessionId, converted: true, burnedIn: isImageSub(streamAt(c, c.subtitleIndex)?.Codec) };
+    // The server doesn't convert, or not for this account.
+    this.playWhole(c);
+    return c.file;
+  }
+
+  private playWhole(c: Current) {
+    c.limit = undefined;
+    c.whole = true;
+    this.pushState({ quality: this.qualityState(c) });
+    if (this.quality.chosen !== 'auto') this.notice(NOT_CONVERTED);
+  }
+
+  /** Opens the video again where it is, or at `at` seconds: at another quality, or with a track that what's open doesn't have. */
+  private async reopen(c: Current, at = this.state.position): Promise<void> {
+    const { mpv } = this;
+    if (!mpv?.alive) return; // it isn't there yet, and opens the video with what's chosen by then
+    this.lost = undefined;
+    this.pushState({ position: at, buffering: true, status: undefined, prompt: undefined });
+    const loading = this.load(c, mpv, at);
+    const { loads } = this;
+    try {
+      this.goesOn(c, mpv, await loading, at);
+    } catch (e: any) {
+      if (e instanceof Superseded) return;
+      const there = await answers(c.req.session.server);
+      if (this.cur !== c || this.loads !== loads) return;
+      const why = e?.message || String(e);
+      if (!there && c.started) return void this.reconnect(c, false);
+      if (!this.undo(c)) return this.fail(why);
+      this.notice(`Couldn’t switch. ${why}`);
+      return this.reopen(c);
+    }
+  }
+
+  /** Back to the sound, the subtitles and the quality from before the ones just chosen. False when it isn't about those. */
+  private undo(c: Current): boolean {
+    const was = c.plays;
+    c.plays = undefined;
+    const [audio, sub] = [was?.audio !== c.audioIndex, (was?.sub ?? -1) !== (c.subtitleIndex ?? -1)];
+    if (!was || !(audio || sub || was.limit !== c.limit)) return false;
+    c.audioIndex = was.audio;
+    c.subtitleIndex = was.sub;
+    c.limit = was.limit;
+    this.quality.picked = was.picked;
+    this.pushState({ quality: this.qualityState(c) });
+    this.rememberTracks(c, { audio, sub });
+    return true;
   }
 
   /**
@@ -1286,8 +1551,34 @@ export class Playback {
   private async addSubtitle(mpv: Mpv, c: Current, sub: any) {
     // A download's subtitles are beside it (subtitle-<index>.srt); ones that didn't come stay on the server.
     const saved = c.local?.subtitles.find((x) => x.index === sub.Index);
-    const url = saved ? saved.path : `${c.req.session.server}/Videos/${c.item.Id}/${c.source.Id}/Subtitles/${sub.Index}/0/Stream.${subtitleExt(sub.Codec)}`;
-    await mpv.command('sub-add', url, 'auto', sub.Title || '', sub.Language || '').catch(() => undefined);
+    const url = saved ? saved.path : `${c.req.session.server}/Videos/${c.item.Id}/${c.source.Id}/Subtitles/${sub.Index}/0/Stream.${subtitleExt(sub)}`;
+    // The server may have to read it out of the video first: that takes it minutes with a large one.
+    await mpv.send(['sub-add', url, 'auto', sub.Title || '', sub.Language || ''], true).catch(() => undefined);
+  }
+
+  /** mpv's number for a subtitle it was given. */
+  private async subtitleTrack(mpv: Mpv, index: number): Promise<number | undefined> {
+    const tracks = (await mpv.get<any[]>('track-list').catch(() => undefined)) ?? [];
+    return tracks.find((t) => t.type === 'sub' && t.external && externalIndex(String(t['external-filename'] || '')) === index)?.id;
+  }
+
+  /** The chosen subtitle of a converted video: it comes beside it, unless it's in the picture already. */
+  private async showSubtitle(mpv: Mpv, c: Current) {
+    const [index, { loads }] = [c.subtitleIndex ?? -1, this];
+    const wanted = () => this.cur === c && this.mpv === mpv && this.loads === loads && (c.subtitleIndex ?? -1) === index;
+    await mpv.set('sid', 'no').catch(() => undefined);
+    const sub = streamAt(c, index);
+    if (!sub || isImageSub(sub.Codec) || !wanted()) return;
+    let track = await this.subtitleTrack(mpv, index);
+    if (track === undefined) {
+      const slow = setTimeout(() => wanted() && this.notice('Loading subtitles…'), SLOW_SUBTITLES_MS);
+      await this.addSubtitle(mpv, c, sub);
+      clearTimeout(slow);
+      track = await this.subtitleTrack(mpv, index);
+    }
+    if (!wanted()) return;
+    if (track === undefined) this.notice('Couldn’t load those subtitles');
+    else await mpv.set('sid', track).catch(() => undefined);
   }
 
   /** The subtitle files that weren't chosen, for the Subtitles tab: fetched once the video plays, which doesn't wait for them. */
@@ -1301,6 +1592,12 @@ export class Playback {
 
   /** Map the chosen Jellyfin streams to mpv track ids, adding the chosen subtitle if it's a file of its own. */
   private async applyTracks(mpv: Mpv, c: Current) {
+    if (c.stream?.converted) {
+      // The server put the chosen sound into it, alone. mpv would look for the number it had in the file before.
+      const sound = ((await mpv.get<any[]>('track-list').catch(() => undefined)) ?? []).find((t) => t.type === 'audio');
+      if (sound) await mpv.set('aid', sound.id).catch(() => undefined);
+      return void (await mpv.set('sid', 'no').catch(() => undefined));
+    }
     const streams: any[] = c.source.MediaStreams || [];
     c.firstSubtitle = c.subtitleIndex;
     const file = streams.find((x) => x.Type === 'Subtitle' && x.IsExternal && x.Index === c.subtitleIndex);
@@ -1425,6 +1722,8 @@ export class Playback {
   }
 }
 
+const streamAt = (c: Current, index: number | undefined) => ((c.source.MediaStreams || []) as any[]).find((x) => x.Index === index);
+
 /** A track in mpv's list, as the controls show it. */
 function toTrack(t: any): TrackInfo {
   return {
@@ -1449,9 +1748,9 @@ function externalIndex(src: string): number | undefined {
   return m ? Number(m[1] ?? m[2]) : undefined;
 }
 
-function subtitleExt(codec?: string) {
-  const c = (codec || 'srt').toLowerCase();
-  if (c === 'subrip') return 'srt';
-  if (c === 'webvtt') return 'vtt';
-  return c;
+/** The form to ask for a subtitle in: its own, if it's a file or styled. The server gives the rest of what's in a video as SRT. */
+function subtitleExt(sub: any) {
+  const c = (sub.Codec || 'srt').toLowerCase();
+  if (c === 'subrip' || (!sub.IsExternal && c !== 'ass' && c !== 'ssa')) return 'srt';
+  return c === 'webvtt' ? 'vtt' : c;
 }

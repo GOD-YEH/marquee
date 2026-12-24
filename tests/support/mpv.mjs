@@ -4,7 +4,9 @@
 // 1000 bytes a second, so how far it can play is what has arrived. The device id in a video's address
 // says how it's to behave: "50x300x30" plays 50 seconds of video in one, takes 300 ms to end when told
 // to, after its pipe has closed, and shows 30 frames in a hundred too late until it's drawn as lightly
-// as possible. "50x300x30x1" has no sound to keep up with, so it plays that much slower instead.
+// as possible. "50x300x30x1" has no sound to keep up with, so it plays that much slower instead. A
+// playlist (.m3u8) is a video that the server converts: it has one sound track, and the "bitrate" in its
+// address, where a file has 8.2 Mbps.
 import http from 'node:http';
 import net from 'node:net';
 
@@ -19,6 +21,8 @@ const arg = (name) => all(name)[0];
 
 const options = { pause: false, volume: Number(arg('volume') ?? 100), mute: arg('mute') === 'yes', fullscreen: process.argv.includes('--fs'), aid: 1, sid: 1, 'http-header-fields': [], profile: arg('profile'), 'glsl-shaders': all('glsl-shaders-append') };
 let entry = 0;
+/** What has come in lately, for "cache-speed": when, and how many bytes. */
+let came = [];
 /** The open file: `from`..`to` is what's here of it, in seconds. */
 let file;
 let idle = true;
@@ -26,15 +30,16 @@ let quitting = false;
 let sock;
 
 const say = (msg) => sock?.write(JSON.stringify(msg) + '\n');
+const converted = () => /\.m3u8\?/.test(file.url);
 const tracks = () =>
-  [
+  (converted() ? [{ id: 1, type: 'video', selected: true }, { id: 1, type: 'audio', codec: 'aac' }, ...file.added] : [
     { id: 1, type: 'video', selected: true },
     { id: 1, type: 'audio', lang: 'eng', codec: 'aac' },
     { id: 2, type: 'audio', lang: 'fre', codec: 'ac3' },
     { id: 1, type: 'sub', lang: 'eng', codec: 'subrip' },
     { id: 2, type: 'sub', lang: 'ger', codec: 'ass' },
     ...file.added,
-  ].map((t) => (t.type === 'video' ? t : { ...t, selected: options[t.type === 'sub' ? 'sid' : 'aid'] === t.id }));
+  ]).map((t) => (t.type === 'video' ? t : { ...t, selected: options[t.type === 'sub' ? 'sid' : 'aid'] === t.id }));
 
 /** Every property that can be asked for. Undefined: unavailable, as without a file. */
 function prop(name) {
@@ -56,6 +61,13 @@ function prop(name) {
   if (name === 'paused-for-cache') return file.starved;
   if (name === 'eof-reached') return file.eof;
   if (name === 'track-list') return tracks();
+  // In bytes for each second of the video, however fast it plays here.
+  if (name === 'cache-speed') {
+    const second = 1000 / speed;
+    came = came.filter((c) => c.at > performance.now() - second);
+    return Math.round((came.reduce((sum, c) => sum + c.bytes, 0) / BYTES) * (Number(/[?&]bitrate=(\d+)/.exec(file.url)?.[1] ?? 8_200_000) / 8));
+  }
+  if (name === 'demuxer-cache-state') return { 'seekable-ranges': [{ start: file.from, end: file.to }] };
   if (name === 'chapter-list') return [];
   return undefined;
 }
@@ -86,7 +98,11 @@ function fetchFrom(f, from) {
       if (res.statusCode >= 400) return reject(new Error(`HTTP ${res.statusCode}`));
       const total = /\/(\d+)$/.exec(res.headers['content-range'] || '')?.[1] ?? res.headers['content-length'];
       f.duration = Number(total) / BYTES;
-      res.on('data', (d) => f.req === req && (f.to += d.length / BYTES));
+      res.on('data', (d) => {
+        if (f.req !== req) return;
+        f.to += d.length / BYTES;
+        came.push({ at: performance.now(), bytes: d.length });
+      });
       res.on('error', over);
       res.on('close', over);
       resolve();
@@ -193,8 +209,16 @@ function run(command) {
       if (f) Object.assign(f, { from: -1, to: -1 });
       return;
     case 'sub-add':
-      f?.added.push({ id: 3 + f.added.length, type: 'sub', title: a[2], lang: a[3], external: true, 'external-filename': a[0] });
-      return void setTimeout(tellAll);
+      return new Promise((done, fail) => {
+        const add = (res) => {
+          res.resume();
+          if (res.statusCode >= 400) return fail(new Error('error running command'));
+          f?.added.push({ id: 3 + f.added.length, type: 'sub', title: a[2], lang: a[3], external: true, 'external-filename': a[0] });
+          setTimeout(tellAll);
+          done();
+        };
+        http.get(a[0], add).on('error', fail);
+      });
     case 'stop': // what the Stop key of a keyboard does
       return void setTimeout(() => {
         close('stop');
@@ -208,6 +232,30 @@ function run(command) {
   }
 }
 
+/** One command after the other, except for those that go beside them. */
+const waiting = [];
+let busy = false;
+function next() {
+  while (!busy && waiting.length) {
+    const { command, request_id, async: aside } = waiting.shift();
+    const reply = (error, data) => say({ request_id, error, data });
+    let answer;
+    try {
+      answer = run(command);
+    } catch (e) {
+      reply(e.message);
+      continue;
+    }
+    if (!(answer instanceof Promise)) {
+      reply('success', answer);
+      continue;
+    }
+    busy = !aside;
+    const over = () => aside || ((busy = false), next());
+    answer.then(() => reply('success'), (e) => reply(e.message)).then(over);
+  }
+}
+
 net
   .createServer((s) => {
     sock = s;
@@ -216,13 +264,9 @@ net
     s.on('data', (d) => {
       buf += d;
       for (let nl; (nl = buf.indexOf('\n')) >= 0; buf = buf.slice(nl + 1)) {
-        const { command, request_id } = JSON.parse(buf.slice(0, nl));
-        try {
-          say({ request_id, error: 'success', data: run(command) });
-        } catch (e) {
-          say({ request_id, error: e.message });
-        }
+        waiting.push(JSON.parse(buf.slice(0, nl)));
       }
+      next();
     });
     s.on('error', () => undefined);
     s.on('close', () => quitting || process.exit(0)); // the test has gone
