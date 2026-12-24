@@ -6,6 +6,10 @@ Releases are on [GitHub Releases](https://github.com/GOD-YEH/marquee/releases): 
 
 ## [Unreleased]
 
+### Added
+
+- **A picture of the moment above the timeline, for every video,** in all four apps: point at the timeline, or drag along it. Marquee takes the pictures from the video itself when the server hasn't made any, and from the downloaded file for a downloaded title, so they're there without a connection too. (Only the time shows for a file without an index, for a format your device can't decode, and for Dolby Vision without an HDR10 layer.)
+
 ### Changed
 
 - **Everything moves about 1.4 times as fast,** in all four apps: pages, menus, the player opening and closing, full screen, and the small movements too.

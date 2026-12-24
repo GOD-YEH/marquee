@@ -85,12 +85,12 @@ async function wake() {
 }
 /** Points at the timeline in two places. There's a picture of each, which the controls have made out of the video's file. */
 async function previews(what) {
-  // Five spots across its middle, or nothing: the server's own pictures aren't on a canvas.
+  // Spots all over it, or nothing: the server's own pictures aren't on a canvas.
   const picture = () =>
     controls.eval(`(() => {
       const c = document.querySelector('canvas.tl-picture');
-      const row = c && c.getContext('2d').getImageData(0, c.height >> 1, c.width, 1).data;
-      return row ? [0.1, 0.3, 0.5, 0.7, 0.9].map((x) => [...row.slice(4 * Math.floor(x * c.width)).slice(0, 3)].join()) : null;
+      const spot = (x, y) => [...c.getContext('2d').getImageData(x * c.width, y * c.height, 1, 1).data.slice(0, 3)].join();
+      return c && [0.1, 0.5, 0.9].flatMap((y) => [0.1, 0.3, 0.5, 0.7, 0.9].map((x) => spot(x, y)));
     })()`);
   await wake();
   const line = await at('.tl-track');
