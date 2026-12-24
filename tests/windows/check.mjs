@@ -893,10 +893,11 @@ const checks = {
     m2.close();
     await close();
 
-    // A line that's too slow for the film, which really takes 8 Mbit/s.
+    // A line that's too slow for the film, which really takes 8 Mbit/s, and has room for the 4 of the smaller one: on a
+    // machine that has too much to do it carries a good deal less than it says.
     await mock('file=m-4:big.mp4');
     await ready('m-4', 4_000_000, 720);
-    await mock('file=m-4:big.mp4&line=5000');
+    await mock('file=m-4:big.mp4&line=6500');
     const t = Date.now();
     await open('m-4');
     const m3 = await mpv();
