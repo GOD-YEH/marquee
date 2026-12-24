@@ -107,6 +107,10 @@ async function previews(what) {
     await screen('preview');
   }
   ok(`pictures ${what}`, seen.every((x) => x.now), seen);
+  const lines = async (on) => (await (await mpv()).get('sub-visibility')) === on;
+  ok('the lines step aside for them', await until(() => lines(false), 2000));
+  await wake();
+  ok('and come back', await until(() => lines(true), 2000));
 }
 /** The header's buttons that can be pressed now (Back can't on Home), each with its middle on the screen. */
 async function header() {

@@ -6,6 +6,14 @@ Releases are on [GitHub Releases](https://github.com/GOD-YEH/marquee/releases): 
 
 ## [Unreleased]
 
+### Changed
+
+- **Mac, Windows and web: subtitles step aside while you point at the timeline,** as they already did while you drag it. The preview used to cover the middle of the line. After a click the preview goes, and the subtitles are back until you move the pointer again.
+
+## [0.7.3] - 2026-12-24
+
+A picture of every moment above the timeline, a Windows player without a title bar, and quicker movement everywhere.
+
 ### Added
 
 - **Quality, in the player and in Settings** (Mac and web so far): Auto, the original, or a smaller version that your server makes as you watch, from 4K at 40 Mbps down to 360p. Auto plays the original and changes to something smaller by itself when your connection can’t keep up, instead of stopping every few seconds.
@@ -394,7 +402,8 @@ The first public release: a Jellyfin player for Windows 10 and 11 that plays vid
 - Skip Intro (Enter), Up Next (N) and the next episode playing on its own.
 - Subtitle styling: any installed font (including Chinese, Japanese and Korean), colour, outline, position and delay.
 
-[Unreleased]: https://github.com/GOD-YEH/marquee/compare/v0.7.2...HEAD
+[Unreleased]: https://github.com/GOD-YEH/marquee/compare/v0.7.3...HEAD
+[0.7.3]: https://github.com/GOD-YEH/marquee/compare/v0.7.2...v0.7.3
 [0.7.2]: https://github.com/GOD-YEH/marquee/compare/v0.7.1...v0.7.2
 [0.7.1]: https://github.com/GOD-YEH/marquee/compare/v0.7.0...v0.7.1
 [0.7.0]: https://github.com/GOD-YEH/marquee/compare/v0.6.2...v0.7.0
