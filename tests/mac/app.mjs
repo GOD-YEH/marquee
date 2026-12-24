@@ -128,8 +128,11 @@ export async function screen(name) {
   }
   return file;
 }
-/** Films the whole screen for `seconds` while `what` happens. */
-export async function film(name, seconds, what) {
+/**
+ * Films the whole screen for `seconds` while `what` happens, and has it happen again if macOS made no film, as it now
+ * and then does on GitHub's machines. So `what` ends where it began.
+ */
+export async function film(name, seconds, what, again = true) {
   const file = next(name, 'mov');
   const p = spawn('screencapture', ['-x', '-v', `-V${seconds}`, file], { stdio: ['ignore', 'inherit', 'inherit'] });
   running.push(p);
@@ -138,6 +141,7 @@ export async function film(name, seconds, what) {
   await sleep(1500);
   await what();
   await done;
-  if (!(await until(() => fs.statSync(file).size > 0, 3000))) console.log(`     (no film of ${name})`);
-  return file;
+  if (await until(() => fs.statSync(file).size > 0, 3000)) return file;
+  console.log(`     (no film of ${name}${again ? ', so once more' : ''})`);
+  return again ? film(name, seconds, what, false) : file;
 }
