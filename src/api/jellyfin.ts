@@ -105,6 +105,9 @@ export interface Item {
   ProductionLocations?: string[];
   /** false when the server doesn't allow this account to download it. */
   CanDownload?: boolean;
+  ServerId?: string;
+  /** Its pages elsewhere, such as TMDB's (src/links.ts). */
+  ExternalUrls?: { Name?: string; Url?: string }[];
 }
 
 export interface ItemsResult {
@@ -128,6 +131,7 @@ export const ITEM_FIELDS = [
   'ParentId',
   'CanDownload',
   'ProductionLocations',
+  'ExternalUrls',
   // For the player, which then needn't ask for the title again (electron/types.ts, PlayRequest).
   'Chapters',
   'Trickplay',

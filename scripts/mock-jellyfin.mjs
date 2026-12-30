@@ -689,7 +689,7 @@ if (SHOWCASE)
 const episodesOf = (seriesId) => [...items.values()].filter((x) => x.Type === 'Episode' && x.SeriesId === seriesId);
 
 // What Jellyfin leaves out of a list unless it's asked for (the item's own address has everything).
-const ASKED_FOR = ['CanDownload', 'Chapters', 'ChildCount', 'DateCreated', 'Genres', 'MediaSources', 'Overview', 'ParentId', 'People', 'PrimaryImageAspectRatio', 'SortName', 'Studios', 'Taglines', 'Trickplay'];
+const ASKED_FOR = ['CanDownload', 'Chapters', 'ChildCount', 'DateCreated', 'ExternalUrls', 'Genres', 'MediaSources', 'Overview', 'ParentId', 'People', 'PrimaryImageAspectRatio', 'SortName', 'Studios', 'Taglines', 'Trickplay'];
 /** An item as a list gives it: with the fields that were asked for. */
 const listed = (q) => {
   const fields = (q.get('fields') || '').split(',');
@@ -700,8 +700,20 @@ const listed = (q) => {
   };
 };
 
+/** Its pages elsewhere, under the names servers have given them. Glass Harbor's are on none. */
+function externalUrls(it) {
+  const kind = { Movie: 'movie', Series: 'tv', Person: 'person' }[it.Type];
+  if (!kind || it.Name === 'Glass Harbor') return [];
+  const n = [...it.Id].reduce((sum, c) => sum + c.charCodeAt(0), 0);
+  return [
+    { Name: 'IMDb', Url: `https://www.imdb.com/${kind === 'person' ? 'name/nm' : 'title/tt'}${String(n).padStart(7, '0')}` },
+    { Name: 'TheMovieDb', Url: `https://www.themoviedb.org/${kind}/${n}` },
+    ...(kind === 'tv' ? [{ Name: 'TheTVDB', Url: `https://thetvdb.com/?tab=series&id=${n}` }] : []),
+  ];
+}
+
 function withUserData(it) {
-  const out = { ...it, ImageBlurHashes: blurHashes(it) };
+  const out = { ...it, ImageBlurHashes: blurHashes(it), ServerId: 'mock', ExternalUrls: externalUrls(it) };
   delete out._palette;
   if (['Movie', 'Episode'].includes(it.Type)) {
     const u = ud(it.Id);

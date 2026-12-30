@@ -17,6 +17,7 @@ import { streamTrack, trackLine } from '../../electron/names';
 import { carryOn } from '../../electron/playerInfo';
 import { firstTracks, type TrackMemory } from '../../electron/tracks';
 import Img from '../components/Img';
+import LinksButton from '../components/LinksButton';
 import Logo from '../components/Logo';
 import { ArtMarks, imageWidth } from '../components/Card';
 import Clamp from '../components/Clamp';
@@ -196,6 +197,7 @@ function Header({ item, waits: more }: { item: Saved; waits: boolean }) {
         <WatchedButton item={it} />
         <FavoriteButton item={it} />
         {video && <DownloadButton item={it} sourceId={source?.Id} />}
+        {!it.offline && <LinksButton item={it} />}
       </div>
       {video && <DownloadStatus itemId={it.Id} />}
 

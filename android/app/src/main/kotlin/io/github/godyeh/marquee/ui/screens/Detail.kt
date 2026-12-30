@@ -100,6 +100,7 @@ import io.github.godyeh.marquee.ui.components.ErrorBox
 import io.github.godyeh.marquee.ui.components.Facts
 import io.github.godyeh.marquee.ui.components.FailedPage
 import io.github.godyeh.marquee.ui.components.FavoriteButton
+import io.github.godyeh.marquee.ui.components.LinksButton
 import io.github.godyeh.marquee.ui.components.LinkedName
 import io.github.godyeh.marquee.ui.components.Marks
 import io.github.godyeh.marquee.ui.components.MqButton
@@ -428,6 +429,7 @@ private fun DetailHead(given: Item, more: Boolean, saved: Boolean, places: Detai
             WatchedButton(it, m, wide = compact)
             FavoriteButton(it, m, wide = compact)
             if (video) DownloadButton(it, source?.id, m, wide = compact)
+            if (!saved) LinksButton(it, m, wide = compact)
         }
         if (compact) {
             // Play across the page, and the rest in equal parts under it.

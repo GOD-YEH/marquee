@@ -1,6 +1,6 @@
 # Privacy policy
 
-*Last updated: 23 December 2026*
+*Last updated: 30 December 2026*
 
 Marquee is a player for your own [Jellyfin](https://jellyfin.org) server. This policy covers the Marquee apps for Android, Windows, macOS and the web.
 
@@ -20,6 +20,8 @@ Marquee talks to the Jellyfin server you sign in to, which you or someone you tr
 What the server does with that is up to whoever runs it. Jellyfin's own policies apply to the server, not this one.
 
 The Windows app, and the Android app when installed from GitHub, also ask GitHub whether a newer version of Marquee is out, and download it from there. Those requests carry nothing about you beyond what any web request carries, such as your IP address.
+
+A title's page has links to its pages elsewhere, such as TMDB and IMDb. They come from your server, and nothing is asked of those sites until you choose one: then it opens in your browser.
 
 ## What Marquee keeps on the device
 

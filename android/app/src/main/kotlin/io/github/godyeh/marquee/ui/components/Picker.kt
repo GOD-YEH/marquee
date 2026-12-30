@@ -9,6 +9,7 @@ import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.interaction.collectIsFocusedAsState
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.ColumnScope
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -175,17 +176,7 @@ private fun Choosing(open: Boolean, label: String, options: List<String>, select
         }
         return
     }
-    DropdownMenu(
-        expanded = open,
-        onDismissRequest = onClose,
-        offset = DpOffset(0.dp, 6.dp),
-        shape = MqShape.box,
-        containerColor = MqColor.glassSolid,
-        tonalElevation = 0.dp,
-        shadowElevation = 16.dp,
-        border = BorderStroke(0.5.dp, MqColor.glassEdge),
-        modifier = Modifier.widthIn(min = 220.dp, max = 420.dp),
-    ) {
+    MqDropdown(open, onClose) {
         options.forEachIndexed { i, o ->
             MenuRow(
                 o, if (i == selected) R.drawable.ic_check else null, MqColor.accent, MqColor.text, MenuItemShape, i == selected, null,
@@ -195,5 +186,20 @@ private fun Choosing(open: Boolean, label: String, options: List<String>, select
     }
 }
 
+/** A menu under what opens it, on a tablet. */
+@Composable
+internal fun MqDropdown(open: Boolean, onClose: () -> Unit, content: @Composable ColumnScope.() -> Unit) = DropdownMenu(
+    expanded = open,
+    onDismissRequest = onClose,
+    offset = DpOffset(0.dp, 6.dp),
+    shape = MqShape.box,
+    containerColor = MqColor.glassSolid,
+    tonalElevation = 0.dp,
+    shadowElevation = 16.dp,
+    border = BorderStroke(0.5.dp, MqColor.glassEdge),
+    modifier = Modifier.widthIn(min = 220.dp, max = 420.dp),
+    content = content,
+)
+
 /** A menu's corners, less the 4 dp between them. */
-private val MenuItemShape = RoundedCornerShape(18.dp)
+internal val MenuItemShape = RoundedCornerShape(18.dp)

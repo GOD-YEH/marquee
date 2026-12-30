@@ -54,6 +54,7 @@ function Account() {
           Sign Out
         </button>
       </SetRow>
+      <LinkRow label="Open Jellyfin in Your Browser" href={server} />
     </Group>
   );
 }

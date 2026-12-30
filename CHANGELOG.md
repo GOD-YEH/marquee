@@ -6,6 +6,14 @@ Releases are on [GitHub Releases](https://github.com/GOD-YEH/marquee/releases): 
 
 ## [Unreleased]
 
+## [0.8.2] - 2026-12-30
+
+Links to TMDB, IMDb and your server’s own website.
+
+### Added
+
+- **A way out to TMDB, IMDb and your server’s website,** in all four apps. A round button with an arrow, beside the heart on a title’s or a person’s page, opens a short menu: their pages on TMDB, IMDb and wherever else your server knows them, and their page on Jellyfin’s own website. They open in your browser. Settings › Account has a way to the website itself.
+
 ## [0.8.1] - 2026-12-30
 
 Videos and their subtitles start sooner, and going on in the middle of a film takes a moment.
@@ -441,7 +449,8 @@ The first public release: a Jellyfin player for Windows 10 and 11 that plays vid
 - Skip Intro (Enter), Up Next (N) and the next episode playing on its own.
 - Subtitle styling: any installed font (including Chinese, Japanese and Korean), colour, outline, position and delay.
 
-[Unreleased]: https://github.com/GOD-YEH/marquee/compare/v0.8.1...HEAD
+[Unreleased]: https://github.com/GOD-YEH/marquee/compare/v0.8.2...HEAD
+[0.8.2]: https://github.com/GOD-YEH/marquee/compare/v0.8.1...v0.8.2
 [0.8.1]: https://github.com/GOD-YEH/marquee/compare/v0.8.0...v0.8.1
 [0.8.0]: https://github.com/GOD-YEH/marquee/compare/v0.7.3...v0.8.0
 [0.7.3]: https://github.com/GOD-YEH/marquee/compare/v0.7.2...v0.7.3

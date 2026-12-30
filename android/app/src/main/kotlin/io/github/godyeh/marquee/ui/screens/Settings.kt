@@ -19,7 +19,6 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.platform.LocalUriHandler
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.unit.dp
 import io.github.godyeh.marquee.BuildConfig
@@ -42,6 +41,7 @@ import io.github.godyeh.marquee.ui.components.MqButton
 import io.github.godyeh.marquee.ui.components.MqGroup
 import io.github.godyeh.marquee.ui.components.MqSwitchRow
 import io.github.godyeh.marquee.ui.components.PickerRow
+import io.github.godyeh.marquee.ui.components.rememberVisit
 import io.github.godyeh.marquee.ui.rememberLoad
 import io.github.godyeh.marquee.ui.theme.LocalMqLayout
 import io.github.godyeh.marquee.ui.theme.MqColor
@@ -82,6 +82,7 @@ private fun Account() {
         GroupRow(s.userName, facts = listOf(s.serverName, s.server), before = { Avatar(s.server, me, size = MqSize.ctlH) }) {
             MqButton("Sign Out", { app.signOut() }, small = true)
         }
+        LinkRow("Open Jellyfin in Your Browser", s.server)
     }
 }
 
@@ -164,8 +165,8 @@ private fun About() {
 /** A row that opens a page in the browser. */
 @Composable
 private fun LinkRow(label: String, url: String) {
-    val links = LocalUriHandler.current
-    GroupRow(label, onClick = { links.openUri(url) }) {
+    val visit = rememberVisit()
+    GroupRow(label, onClick = { visit(url) }) {
         Icon(painterResource(R.drawable.ic_out), contentDescription = "Opens in your browser", tint = MqColor.muted, modifier = Modifier.size(18.dp))
     }
 }

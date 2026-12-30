@@ -4,6 +4,7 @@ import { useApp, useAsync, useRefreshWhenShown, useTitle } from '../ctx';
 import { imageWidth } from '../components/Card';
 import Clamp from '../components/Clamp';
 import Grid from '../components/Grid';
+import LinksButton from '../components/LinksButton';
 import Img from '../components/Img';
 import ErrorBox from '../components/ErrorBox';
 import { SkeletonGrid } from '../components/Skeleton';
@@ -45,7 +46,14 @@ export default function Person({ id, title: given }: { id: string; title: string
         </div>
         <h1>{name || <span className="skel skel-title" />}</h1>
         <div className="person-facts">{facts}</div>
-        <div className="person-mark">{p && <FavoriteButton item={{ ...p, Type: 'Person' }} />}</div>
+        <div className="person-mark">
+          {p && (
+            <>
+              <FavoriteButton item={{ ...p, Type: 'Person' }} />
+              <LinksButton item={p} />
+            </>
+          )}
+        </div>
         {p?.Overview && <Clamp text={p.Overview} lines={5} className="person-bio" />}
         {!p && person.loading && (
           <div className="person-bio" aria-hidden="true">

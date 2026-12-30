@@ -291,7 +291,7 @@ class JellyfinAuth(private val http: JellyfinHttp) {
 
 /** Fields the title page needs, and the player after it. */
 private const val ITEM_FIELDS =
-    "Overview,PrimaryImageAspectRatio,Genres,Taglines,Studios,ChildCount,MediaSources,MediaStreams,People,ParentId,CanDownload,ProductionLocations,Chapters,Trickplay"
+    "Overview,PrimaryImageAspectRatio,Genres,Taglines,Studios,ChildCount,MediaSources,MediaStreams,People,ParentId,CanDownload,ProductionLocations,ExternalUrls,Chapters,Trickplay"
 private const val LIST_FIELDS = "Overview,PrimaryImageAspectRatio,ChildCount,Genres,Taglines"
 
 /** A picture's address, and the soft version of it (BlurHash) to show until it's there. */

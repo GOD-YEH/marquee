@@ -2749,6 +2749,9 @@ div.picker {
 }
 .person-mark {
   grid-area: mark;
+  display: flex;
+  align-items: flex-start;
+  gap: var(--sp-3);
   margin-top: var(--sp-4);
 }
 .person-bio {
@@ -3766,6 +3769,7 @@ input.switch:focus:not(:focus-visible) {
     margin-bottom: var(--sp-8);
   }
   .person-mark {
+    gap: var(--sp-2);
     margin-top: var(--sp-3);
   }
   .search-box {
