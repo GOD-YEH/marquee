@@ -74,10 +74,10 @@ class PageFocus {
     }
 
     /** Gives it to what had it last, or to the page's main thing. A page that's still loading has neither yet: then the first thing there is, after a while. */
-    internal suspend fun comes(page: FocusRequester) {
+    internal suspend fun comes(page: FocusRequester, chosen: () -> Boolean) {
         val began = SystemClock.uptimeMillis()
         val back = last
-        while (!here) {
+        while (!here && !chosen()) {
             withFrameNanos { }
             val waited = SystemClock.uptimeMillis() - began
             if (back != null && there.any { !it.main && it.key == back && it.take() }) return
@@ -134,12 +134,12 @@ val LocalPageFocus = compositionLocalOf<PageFocus?> { null }
 
 /** The focus comes to the [page] that's opened or come back to, once its [group] has something to give it to. Not while fingers are used. */
 @Composable
-internal fun FocusComes(page: PageFocus, group: FocusRequester, inBars: () -> Boolean) {
+internal fun FocusComes(page: PageFocus, group: FocusRequester, chosenInBars: () -> Boolean) {
     val keys = LocalInputModeManager.current.inputMode == InputMode.Keyboard
     val leaving = LocalScreen.current?.leaving == true
     LaunchedEffect(keys, leaving) {
         // Chosen in the header or the tab bar, it stays there: the next place may be the one that's meant.
-        if (keys && !leaving && !(page.fresh && inBars())) page.comes(group)
+        if (keys && !leaving) page.comes(group) { page.fresh && chosenInBars() }
     }
 }
 

@@ -11,9 +11,7 @@ import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.asPaddingValues
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
-import androidx.compose.foundation.layout.navigationBars
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.layout.statusBars
 import androidx.compose.foundation.lazy.LazyListState
 import androidx.compose.foundation.lazy.grid.LazyGridState
 import androidx.compose.material3.MaterialTheme
@@ -52,16 +50,18 @@ import io.github.godyeh.marquee.ui.theme.MqColor
 import io.github.godyeh.marquee.ui.theme.MqSize
 import io.github.godyeh.marquee.ui.theme.MqSpace
 import io.github.godyeh.marquee.ui.theme.MqType
+import io.github.godyeh.marquee.ui.theme.bottom
 import io.github.godyeh.marquee.ui.theme.textScale
+import io.github.godyeh.marquee.ui.theme.top
 import kotlin.math.roundToInt
 
 /** Space the header takes at the top: the status bar and the header itself. */
 @Composable
-fun headerTop(): Dp = WindowInsets.statusBars.asPaddingValues().calculateTopPadding() + LocalMqLayout.current.headerH
+fun headerTop(): Dp = WindowInsets.top.asPaddingValues().calculateTopPadding() + LocalMqLayout.current.headerH
 
 /** Room at the bottom: the navigation bar, plus the tab bar on a phone. */
 @Composable
-fun bottomInset(): Dp = WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding() + LocalTabBarSpace.current
+fun bottomInset(): Dp = WindowInsets.bottom.asPaddingValues().calculateBottomPadding() + LocalTabBarSpace.current
 
 /**
  * How a list moves for what a keyboard or a remote comes to: out from under the header and the bar at the bottom, and

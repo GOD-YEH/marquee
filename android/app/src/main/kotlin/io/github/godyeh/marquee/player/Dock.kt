@@ -43,7 +43,6 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.LocalTextStyle
 import androidx.compose.material3.Text
 import androidx.compose.material3.TooltipBox
-import androidx.compose.material3.TooltipDefaults
 import androidx.compose.material3.rememberTooltipState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
@@ -124,6 +123,7 @@ import io.github.godyeh.marquee.ui.collectIsHeldAsState
 import io.github.godyeh.marquee.ui.components.NameTip
 import io.github.godyeh.marquee.ui.components.focusRing
 import io.github.godyeh.marquee.ui.components.pressScale
+import io.github.godyeh.marquee.ui.components.rememberTipPlace
 import io.github.godyeh.marquee.ui.rememberActing
 import io.github.godyeh.marquee.ui.rememberLast
 import io.github.godyeh.marquee.ui.solidGlass
@@ -276,7 +276,7 @@ internal fun PlayerButton(
     val lit by animateFloatAsState(if (pressed || on == true || hovered && rest.alpha > 0f) 1f else if (hovered) 0.65f else 0f, MqMotion.fading(if (pressed) MqMotion.press else MqMotion.fast), label = "lit")
     val there by animateFloatAsState(if (enabled) 1f else 0.32f, MqMotion.fading(), label = "enabled")
     Box(modifier, propagateMinConstraints = true) {
-        TooltipBox(TooltipDefaults.rememberPlainTooltipPositionProvider(), { NameTip(label) }, rememberTooltipState()) {
+        TooltipBox(rememberTipPlace(), { NameTip(label) }, rememberTooltipState()) {
             Box(
                 Modifier
                     .fillMaxSize()

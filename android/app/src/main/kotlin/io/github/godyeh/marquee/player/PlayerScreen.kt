@@ -50,6 +50,7 @@ import androidx.compose.runtime.withFrameNanos
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.focus.focusProperties
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.graphics.Brush
@@ -133,7 +134,7 @@ fun PlayerScreen(model: PlayerModel, levels: Levels, mouse: () -> Boolean, inPip
         val stay = model.paused || model.loading || scrubbing || resting || model.sheet != null || touchExploring()
         val controls = here && (model.controlsVisible || stay)
         val dock = controls && model.error == null
-        HidesControls(model, stay)
+        HidesControls(model, stay, steered = focus.onControls)
 
         val open = here && model.sheet != null
         val asking = model.prompt.takeIf { here && !open && (it is SegmentAction.Button || it == SegmentAction.Next && model.next != null) }
@@ -183,7 +184,7 @@ fun PlayerScreen(model: PlayerModel, levels: Levels, mouse: () -> Boolean, inPip
         if (bare) return@BoxWithConstraints
 
         // Over the controls while they fade away, so a tap then is one on the picture.
-        Touch(model, frame, levels, mouse, scrub, zoom, controls, Modifier.zIndex(if (controls) 0f else 1f).focusRequester(focus.picture).focusable())
+        Touch(model, frame, levels, mouse, scrub, zoom, controls, Modifier.zIndex(if (controls) 0f else 1f).focusRequester(focus.picture).focusProperties { canFocus = focus.toPicture }.focusable())
         Controls(model, frame, controls, bar, scrub, peek, focus, rests, onPip)
         focus.Follow(controls, asking != null, model.sheet != null, model.error != null)
 
@@ -226,13 +227,23 @@ internal class PlayerFocus(private val model: PlayerModel) {
     var onControls by mutableStateOf(false)
     var onOthers by mutableStateOf(false)
 
+    /** It's as large as the screen, so an arrow at the end of the controls would go there: only this does. */
+    var toPicture = false
+        private set
+
+    private fun back() {
+        toPicture = true
+        runCatching { picture.requestFocus() }
+        toPicture = false
+    }
+
     @Composable
     fun Follow(vararg shown: Boolean) {
         SideEffect { model.controlsFocused = onControls || onOthers }
         LaunchedEffect(*shown.toTypedArray(), onControls, onOthers) {
             // What had it may only have moved it on.
             withFrameNanos { }
-            if (!onControls && !onOthers) runCatching { picture.requestFocus() }
+            if (!onControls && !onOthers) back()
         }
         LaunchedEffect(model.focusTick) {
             if (model.focusTick == 0) return@LaunchedEffect
@@ -251,16 +262,22 @@ internal class PlayerFocus(private val model: PlayerModel) {
     }
 }
 
-/** The controls leave 2.8 s after the last touch while the video plays; longer for someone who has asked the phone for more time. */
+/**
+ * The controls leave 2.8 s after the last touch while the video plays; longer for someone who has asked the phone for
+ * more time, or who's going from one to the next with a remote ([steered]).
+ */
 @Composable
-private fun HidesControls(model: PlayerModel, stay: Boolean) {
-    val wait = LocalAccessibilityManager.current?.calculateRecommendedTimeoutMillis(MqMotion.controlsHideMs, containsIcons = true, containsText = true, containsControls = true) ?: MqMotion.controlsHideMs
+private fun HidesControls(model: PlayerModel, stay: Boolean, steered: Boolean) {
+    val least = if (steered) STEERED_MS else MqMotion.controlsHideMs
+    val wait = LocalAccessibilityManager.current?.calculateRecommendedTimeoutMillis(least, containsIcons = true, containsText = true, containsControls = true) ?: least
     LaunchedEffect(model.inputTick, stay, model.controlsVisible, wait) {
         if (!model.controlsVisible || stay) return@LaunchedEffect
         delay(wait)
         model.hideControls()
     }
 }
+
+private const val STEERED_MS = 5_000L
 
 /** With a screen reader on, controls that vanish by themselves can't be found again. */
 @Composable

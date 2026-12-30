@@ -131,6 +131,9 @@ class Navigator(private val context: Context, val controller: NavHostController,
     /** Something in the header or the tab bar has the focus. */
     internal var inBars = false
 
+    /** An arrow has been pressed: until then the focus is only where the system puts it when the app starts. */
+    internal var steered = false
+
     /** Goes to one of the places there are to switch between: on a phone ([tabs]) they're the tab bar's. */
     fun place(target: String, tabs: Boolean) {
         val t = Tab.of(target)

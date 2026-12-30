@@ -604,7 +604,9 @@ describe('the Windows player', { skip: process.platform === 'win32', concurrency
     await until(() => p.state.hasNext);
     assert.equal(server.asked.filter((x) => x.endsWith('e2')).length, 0);
     await until(() => server.asked.filter((x) => x.endsWith('e2')).length === 2);
-    assert.ok(p.state.position > 39 && p.state.position < 60, `at ${p.state.position} s of 100`);
+    // The player's own: what the controls were told last is up to a quarter of a second old, which is 2.5 s here.
+    const at = (p.playback as any).state.position as number;
+    assert.ok(at > 39 && at < 60, `at ${at} s of 100`);
     p.playback.command({ type: 'next' });
     await until(() => p.count('started') === 2);
     assert.equal(server.asked.filter((x) => x.endsWith('e2')).length, 2, 'and not again');

@@ -29,7 +29,6 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.ime
 import androidx.compose.foundation.layout.isImeVisible
-import androidx.compose.foundation.layout.navigationBars
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.union
@@ -114,6 +113,7 @@ import io.github.godyeh.marquee.ui.theme.MqShape
 import io.github.godyeh.marquee.ui.theme.MqSize
 import io.github.godyeh.marquee.ui.theme.MqSpace
 import io.github.godyeh.marquee.ui.theme.MqType
+import io.github.godyeh.marquee.ui.theme.bottom
 import io.github.godyeh.marquee.ui.theme.thisDevice
 import io.github.godyeh.marquee.update.UpdateNote
 import kotlin.math.roundToInt
@@ -247,7 +247,7 @@ private fun NavGraphBuilder.screen(route: String, arguments: List<NamedNavArgume
         val nav = LocalNav.current
         val group = remember { FocusRequester() }
         CompositionLocalProvider(LocalScreen provides screen, LocalPlace provides entry.id, LocalPageFocus provides focus, LocalBringIntoViewSpec provides rememberInView()) {
-            FocusComes(focus, group) { nav.inBars }
+            FocusComes(focus, group) { nav.inBars && nav.steered }
             Box(Modifier.fillMaxSize().goesWhole(screen).onFocusChanged { focus.here = it.hasFocus }.focusRequester(group).focusGroup()) {
                 content(entry)
                 if (transition.targetState == EnterExitState.PostExit) Box(Modifier.matchParentSize().pointerInput(Unit) { swallowTouches() })
@@ -269,6 +269,7 @@ private fun PageKeys(nav: Navigator, top: NavBackStackEntry?) {
             private var turning: Job? = null
 
             override fun arrow(code: Int): Boolean {
+                nav.steered = true
                 on?.goingDown = code == KeyEvent.KEYCODE_DPAD_DOWN
                 return !nav.inBars && on?.catchUp() == true
             }
@@ -349,7 +350,7 @@ private fun BoxScope.Notes(signedIn: Boolean) {
     }
     val lift by animateDpAsState(under, MqMotion.arriving(MqMotion.base), label = "over the bar")
     Column(
-        Modifier.align(Alignment.BottomCenter).windowInsetsPadding(WindowInsets.navigationBars.union(WindowInsets.ime)).padding(bottom = lift),
+        Modifier.align(Alignment.BottomCenter).windowInsetsPadding(WindowInsets.bottom.union(WindowInsets.ime)).padding(bottom = lift),
         horizontalAlignment = Alignment.CenterHorizontally,
     ) {
         ToastHost()

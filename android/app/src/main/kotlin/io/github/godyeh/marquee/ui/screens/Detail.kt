@@ -118,6 +118,7 @@ import io.github.godyeh.marquee.ui.components.ValueRow
 import io.github.godyeh.marquee.ui.components.WatchedButton
 import io.github.godyeh.marquee.ui.components.WordsWidth
 import io.github.godyeh.marquee.ui.components.bannerFacts
+import io.github.godyeh.marquee.ui.components.bannerPlace
 import io.github.godyeh.marquee.ui.components.nameGap
 import io.github.godyeh.marquee.ui.components.onWay
 import io.github.godyeh.marquee.ui.components.rowGap
@@ -154,7 +155,7 @@ private fun detailPlaces(): DetailPlaces {
     val layout = LocalMqLayout.current
     val h = windowHeight()
     // On a phone its name is at the foot of the picture.
-    if (layout.compact) return minOf(layout.width * 1.04f, h * 0.56f).coerceAtLeast(300.dp).let { DetailPlaces(it, top = it - 128.dp, minHead = 0.dp) }
+    if (layout.compact) return minOf(layout.width * 1.04f, h * 0.56f).coerceAtLeast(minOf(300.dp, h * 0.7f)).let { DetailPlaces(it, top = it - 128.dp, minHead = 0.dp) }
     // Sideways the words move up under the header, so Play is in sight.
     val low = h <= 480.dp
     val picture = maxOf(minOf(600.dp, h), minOf(h * 0.88f, layout.width * 0.6f))
@@ -268,7 +269,7 @@ private fun Backdrop(it: Item, saved: Boolean, flight: Flight, height: Dp, gone:
             .clearAndSetSemantics {},
     ) {
         // Cut off at its own edges, wherever it is: on its way from a card further down it's outside its place here.
-        Box(Modifier.fillMaxSize().flies(flight).clipToBounds()) {
+        Box(bannerPlace(height).flies(flight).clipToBounds()) {
             Box(
                 Modifier.fillMaxSize().graphicsLayer {
                     val p = if (reduced) 0f else (gone() / far).coerceIn(0f, 1f)

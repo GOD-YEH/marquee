@@ -21,6 +21,7 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
@@ -40,7 +41,6 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.PlainTooltip
 import androidx.compose.material3.Text
 import androidx.compose.material3.TooltipBox
-import androidx.compose.material3.TooltipDefaults
 import androidx.compose.material3.TooltipScope
 import androidx.compose.material3.rememberTooltipState
 import androidx.compose.runtime.Composable
@@ -69,6 +69,7 @@ import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.drawscope.clipRect
 import androidx.compose.ui.graphics.drawscope.translate
 import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.clearAndSetSemantics
@@ -87,7 +88,12 @@ import androidx.compose.ui.text.input.TextFieldValue
 import androidx.compose.ui.text.input.VisualTransformation
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
+import androidx.compose.ui.unit.IntOffset
+import androidx.compose.ui.unit.IntRect
+import androidx.compose.ui.unit.IntSize
+import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.window.PopupPositionProvider
 import io.github.godyeh.marquee.ui.collectIsHeldAsState
 import io.github.godyeh.marquee.ui.glassy
 import io.github.godyeh.marquee.ui.keepsFocus
@@ -99,6 +105,7 @@ import io.github.godyeh.marquee.ui.theme.MqSize
 import io.github.godyeh.marquee.ui.theme.MqSpace
 import io.github.godyeh.marquee.ui.theme.MqType
 import io.github.godyeh.marquee.ui.theme.textScale
+import io.github.godyeh.marquee.ui.theme.top
 import io.github.godyeh.marquee.ui.titleKeys
 
 /*
@@ -318,7 +325,7 @@ fun MqIconButton(
     // The tooltip puts a box of its own round the button, so where the button goes has to be said outside it.
     Box(modifier.keepsFocus(label), contentAlignment = Alignment.Center) {
         TooltipBox(
-            positionProvider = TooltipDefaults.rememberPlainTooltipPositionProvider(),
+            positionProvider = rememberTipPlace(),
             tooltip = { NameTip(label) },
             state = rememberTooltipState(),
         ) {
@@ -345,7 +352,24 @@ fun MqIconButton(
     }
 }
 
-/** A button's name, which a long press on it shows. */
+/** Over a button's middle, or under it where there's no room; never past the window's edge. */
+@Composable
+internal fun rememberTipPlace(): PopupPositionProvider {
+    val density = LocalDensity.current
+    val gap = with(density) { 6.dp.roundToPx() }
+    val top = WindowInsets.top.getTop(density) + gap
+    return remember(gap, top) {
+        object : PopupPositionProvider {
+            override fun calculatePosition(anchorBounds: IntRect, windowSize: IntSize, layoutDirection: LayoutDirection, popupContentSize: IntSize): IntOffset {
+                val x = anchorBounds.center.x - popupContentSize.width / 2
+                val over = anchorBounds.top - gap - popupContentSize.height
+                return IntOffset(x.coerceIn(gap, maxOf(gap, windowSize.width - gap - popupContentSize.width)), if (over >= top) over else anchorBounds.bottom + gap)
+            }
+        }
+    }
+}
+
+/** A button's name, which a long press on it shows, a pointer that rests on it, or a remote that goes there. */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 internal fun TooltipScope.NameTip(name: String) {

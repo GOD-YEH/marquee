@@ -14,6 +14,7 @@ import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.interaction.collectIsFocusedAsState
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxScope
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
@@ -51,6 +52,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.clipToBounds
 import androidx.compose.ui.draw.drawBehind
+import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
@@ -62,6 +64,7 @@ import androidx.compose.ui.input.pointer.PointerEventPass
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalViewConfiguration
+import androidx.compose.ui.platform.LocalWindowInfo
 import androidx.compose.ui.platform.ViewConfiguration
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.clearAndSetSemantics
@@ -145,13 +148,18 @@ val BannerCrop = BiasAlignment(0f, -0.6f)
 /**
  * The shade on the picture at the top of Home and of a title's page: from below into the page and, where the
  * words are beside the picture rather than under it, from the lower left. The rest of it keeps its own light.
+ * One that begins beside the window's edge ([bannerPlace]) comes out of the page there.
  */
 @Composable
 fun Modifier.topShade(): Modifier {
     val page = LocalPage.current
     val compact = LocalMqLayout.current.compact
+    val window = LocalMqLayout.current.width
     return drawBehind {
         val c = page.value
+        if (size.width < window.toPx() - 1f) {
+            drawRect(Brush.horizontalGradient(0f to c, 0.05f to c.copy(alpha = 0.95f), 0.18f to c.copy(alpha = 0.55f), 0.32f to c.copy(alpha = 0.16f), 0.42f to c.copy(alpha = 0f)))
+        }
         if (compact) {
             drawRect(fade(c, 0.22f to 0f, 0.42f to 0.22f, 0.72f to 0.78f, 0.99f to 1f, 1f to 1f, endY = size.height))
             return@drawBehind
@@ -167,6 +175,19 @@ fun Modifier.topShade(): Modifier {
         drawRect(fade(c, 0.48f to 0f, 0.68f to 0.32f, 0.88f to 0.82f, 1f to 1f, endY = size.height))
     }
 }
+
+/**
+ * Where the large picture is in a place that's [height] high: all of it, but in a window much wider than any picture
+ * at the right, as only a strip of it would show otherwise. The words have the left to themselves there.
+ */
+@Composable
+internal fun BoxScope.bannerPlace(height: Dp): Modifier {
+    val most = height * WIDEST
+    return if (LocalMqLayout.current.width <= most) Modifier.fillMaxSize() else Modifier.align(Alignment.CenterEnd).fillMaxHeight().width(most)
+}
+
+/** How many times as wide as it's high. */
+private const val WIDEST = 2.9f
 
 /** Which pick is showing, and the turning from one to the next. */
 @Stable
@@ -217,7 +238,7 @@ fun heroHeight(): Dp {
     val layout = LocalMqLayout.current
     val h = windowHeight()
     val left = (h - bottomInset() - landRowHeight() - (if (layout.compact) MqSpace.sp4 else MqSpace.sp6)) / (1f - heroFoot())
-    return if (layout.compact) minOf(left, layout.width * 1.5f).coerceAtLeast(420.dp) else minOf(left, h * 0.84f, layout.width * 0.56f).coerceAtLeast(minOf(460.dp, h))
+    return if (layout.compact) minOf(left, layout.width * 1.5f).coerceAtLeast(minOf(420.dp, h - bottomInset())) else minOf(left, h * 0.84f, layout.width * 0.56f).coerceAtLeast(minOf(460.dp, h))
 }
 
 /** How far up the page's rows start into the picks, where their shade has turned into the page. */
@@ -229,7 +250,7 @@ private fun heroFoot() = if (LocalMqLayout.current.compact) 0.05f else 0.09f
 
 /**
  * The picks at the top of Home (components/Hero.tsx), each for 9 seconds. The lit dot fills up as the
- * time runs, and waits while a finger is on the pick or when it's out of sight. A swipe or a dot turns
+ * time runs, and waits while a finger or a remote's focus is on the pick, or when it's out of sight. A swipe or a dot turns
  * to another; with reduced motion only those do. [scrolled] is how far the page has gone, in pixels.
  */
 @Composable
@@ -248,14 +269,18 @@ fun Hero(items: List<Item>, height: Dp, scrolled: () -> Float, modifier: Modifie
     val n = items.size
     val now = items[picks.at]
     var touched by remember { mutableStateOf(false) }
+    // Its buttons would go from under whoever is on them, also while a video plays over the page.
+    var steered by remember { mutableStateOf(false) }
+    val front = LocalWindowInfo.current.isWindowFocused
     val heightPx = with(density) { height.toPx() }
     val away by remember(heightPx) { derivedStateOf { scrolled() > 0.7f * heightPx } }
     // A title opened from here comes back to the pick it was on, so that doesn't change while the page goes.
     val leaving = LocalScreen.current?.transition?.targetState == EnterExitState.PostExit
 
     LaunchedEffect(leaving) { if (leaving) picks.stay() }
-    LaunchedEffect(now.id, touched, away, leaving, reduced, n) {
-        if (n < 2 || reduced || touched || away || leaving) return@LaunchedEffect
+    val waits = touched || steered || !front || away || leaving
+    LaunchedEffect(now.id, waits, reduced, n) {
+        if (n < 2 || reduced || waits) return@LaunchedEffect
         drift(picks.time, 1f, ((1f - picks.time) * STAY_MS).roundToInt()) { picks.time = it }
         picks.to(picks.at + 1)
     }
@@ -282,6 +307,7 @@ fun Hero(items: List<Item>, height: Dp, scrolled: () -> Float, modifier: Modifie
             .height(height)
             .clipToBounds()
             .semantics { paneTitle = "Featured"; isTraversalGroup = true }
+            .onFocusChanged { if (front) steered = it.hasFocus }
             .pointerInput(Unit) {
                 awaitEachGesture {
                     awaitFirstDown(requireUnconsumed = false, pass = PointerEventPass.Initial)
@@ -313,9 +339,9 @@ fun Hero(items: List<Item>, height: Dp, scrolled: () -> Float, modifier: Modifie
                 alpha = 1f - 0.65f * (s / far).coerceIn(0f, 1f)
             },
         ) {
-            shown.forEach { x -> key(x.id) { HeroPicture(x, first = !picks.turned, away = away, onSpot = { spots[x.id] = it }) } }
+            shown.forEach { x -> key(x.id) { HeroPicture(x, first = !picks.turned, away = away, onSpot = { spots[x.id] = it }, bannerPlace(height)) } }
         }
-        Spacer(Modifier.matchParentSize().topShade())
+        Spacer(bannerPlace(height).topShade())
         shown.forEach { x ->
             key(x.id) {
                 HeroWords(
@@ -350,7 +376,7 @@ private fun rememberPickLoader(): suspend (Item) -> Unit {
 }
 
 @Composable
-private fun HeroPicture(it: Item, first: Boolean, away: Boolean, onSpot: (ArtSpot) -> Unit) {
+private fun HeroPicture(it: Item, first: Boolean, away: Boolean, onSpot: (ArtSpot) -> Unit, modifier: Modifier) {
     val reduced = LocalReducedMotion.current
     val shown = remember { Animatable(if (first) 1f else 0f) }
     LaunchedEffect(Unit) { shown.animateTo(1f, MqMotion.fading(FADE_MS)) }
@@ -362,7 +388,7 @@ private fun HeroPicture(it: Item, first: Boolean, away: Boolean, onSpot: (ArtSpo
     val art = remember(jf, it) { jf.backdrop(it) }
     val spot = rememberArtSpot(it.id, art, corner = 0.dp, banner = true, foot = heroFoot()) { zoom }
     SideEffect { onSpot(spot) }
-    Box(Modifier.fillMaxSize().artSpot(spot, LocalNav.current.carries).graphicsLayer { alpha = shown.value; clip = true }) {
+    Box(modifier.artSpot(spot, LocalNav.current.carries).graphicsLayer { alpha = shown.value; clip = true }) {
         Artwork(
             art, Modifier.fillMaxSize().graphicsLayer { scaleX = zoom; scaleY = zoom }.pagePicture(art?.url),
             shape = null, wide = true, alignment = BannerCrop, whole = true,
@@ -375,6 +401,8 @@ private fun HeroWords(it: Item, on: Boolean, first: Boolean, spot: () -> ArtSpot
     val nav = LocalNav.current
     val jf = LocalJf.current
     val layout = LocalMqLayout.current
+    // Its name stays clear of the header on a low screen.
+    val lines = if (heroHeight() < 440.dp) PICK_LINES - 1 else PICK_LINES
     val clock = remember { Animatable(if (first) WORDS_MS.toFloat() else 0f) }
     LaunchedEffect(Unit) { clock.animateTo(WORDS_MS.toFloat(), tween(WORDS_MS, easing = LinearEasing)) }
     val here by animateFloatAsState(if (on) 1f else 0f, MqMotion.leaving(), label = "words")
@@ -388,7 +416,7 @@ private fun HeroWords(it: Item, on: Boolean, first: Boolean, spot: () -> ArtSpot
     Column(modifier.graphicsLayer { alpha = here }.then(if (on) Modifier else Modifier.clearAndSetSemantics {})) {
         TitleLogo(it.name, remember(jf, it) { jf.logo(it) }, Modifier.line(0).tells(telling, Says.NAME))
         Facts(bannerFacts(it), Modifier.line(1).tells(telling, Says.FACTS), telling = telling)
-        it.overview?.let { o -> PickOverview(o, Modifier.padding(top = MqSpace.sp3).line(2).tells(telling, Says.ABOUT)) }
+        it.overview?.let { o -> PickOverview(o, Modifier.padding(top = MqSpace.sp3).line(2).tells(telling, Says.ABOUT), lines) }
         Row(Modifier.padding(top = if (layout.compact) MqSpace.sp5 else MqSpace.sp6).line(3), horizontalArrangement = Arrangement.spacedBy(MqSpace.sp3)) {
             MqButton("Play", { nav.play(it) }, (if (on) Modifier.mainFocus() else Modifier).tells(telling, Says.PLAY).onWay { nav.ready(it) }, kind = ButtonKind.Primary, icon = R.drawable.ic_play)
             MqButton("More Info", { nav.open(it, spot()) }, Modifier.onBanner(nav.carries))
@@ -398,10 +426,10 @@ private fun HeroWords(it: Item, on: Boolean, first: Boolean, spot: () -> ArtSpot
 
 /** What a pick is about, as wide as there's room for: its page has it as wide. */
 @Composable
-internal fun PickOverview(text: String, modifier: Modifier = Modifier) {
+internal fun PickOverview(text: String, modifier: Modifier = Modifier, lines: Int = PICK_LINES) {
     Text(
         text, color = MqColor.text2, style = MaterialTheme.typography.bodyLarge.copy(lineHeight = 1.55.em),
-        maxLines = PICK_LINES, overflow = TextOverflow.Ellipsis, modifier = modifier.fillMaxWidth(),
+        maxLines = lines, overflow = TextOverflow.Ellipsis, modifier = modifier.fillMaxWidth(),
     )
 }
 
