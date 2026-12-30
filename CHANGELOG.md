@@ -6,6 +6,27 @@ Releases are on [GitHub Releases](https://github.com/GOD-YEH/marquee/releases): 
 
 ## [Unreleased]
 
+## [0.9.0] - 2026-12-30
+
+The Android app fits any screen, from a phone to AR glasses and a TV, and takes a controller, a remote or a mouse as well as your fingers.
+
+### Added
+
+- **Android: a game controller, a remote, a keyboard and a mouse reach everything.** Arrows or the left stick move, A or OK opens, B goes back, X or holding OK shows what a title can do, L1 and R1 go to the next place, L2 and R2 turn the page, the right stick scrolls. In the player they skip, change the volume and open the subtitles and the sound. A mouse, a trackpad or an air pointer can click, drag, right-click and use its wheel. All of them are in [Shortcuts](docs/SHORTCUTS.md).
+- **Android: Settings › Controls** shows what each button does, while a controller, a remote or a keyboard is connected.
+- **Android: made for more than phones and tablets.** Marquee fits small and low screens, unfolded phones, resizable windows, a second screen, very wide ones and TVs. It keeps clear of cameras and navigation buttons at the side, plays on the screen it’s on, and is in a TV’s own list of apps.
+
+### Changed
+
+- **The large picture at the top fits a very wide window,** in all four apps. Only a strip of it showed there; now it stands at the right, and comes out of the page’s colour beside the words.
+- **Android: the focus is where you’d look for it.** A page opens with it on Play, going back puts it on what you had opened, and after scrolling by hand the next arrow goes on from what you see.
+- **Android: the player’s controls stay longer** while you use a remote on them: five seconds, where they could be gone before you got there.
+
+### Fixed
+
+- **Android: on a low screen the tabs and the page’s own bar no longer take half of it,** and a title’s name stays clear of the header.
+- **Android: a button’s name no longer runs past the edge of the screen** or lies over the clock.
+
 ## [0.8.2] - 2026-12-30
 
 Mark a whole season as watched, links to TMDB, IMDb and your server’s own website, a way to reload a page, and Recently Added opens with the newest first.
@@ -458,7 +479,8 @@ The first public release: a Jellyfin player for Windows 10 and 11 that plays vid
 - Skip Intro (Enter), Up Next (N) and the next episode playing on its own.
 - Subtitle styling: any installed font (including Chinese, Japanese and Korean), colour, outline, position and delay.
 
-[Unreleased]: https://github.com/GOD-YEH/marquee/compare/v0.8.2...HEAD
+[Unreleased]: https://github.com/GOD-YEH/marquee/compare/v0.9.0...HEAD
+[0.9.0]: https://github.com/GOD-YEH/marquee/compare/v0.8.2...v0.9.0
 [0.8.2]: https://github.com/GOD-YEH/marquee/compare/v0.8.1...v0.8.2
 [0.8.1]: https://github.com/GOD-YEH/marquee/compare/v0.8.0...v0.8.1
 [0.8.0]: https://github.com/GOD-YEH/marquee/compare/v0.7.3...v0.8.0

@@ -5,6 +5,7 @@ import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.interaction.collectIsFocusedAsState
+import androidx.compose.foundation.interaction.collectIsHoveredAsState
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
@@ -18,7 +19,6 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.isImeVisible
-import androidx.compose.foundation.layout.navigationBars
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.widthIn
@@ -57,6 +57,7 @@ import io.github.godyeh.marquee.ui.theme.MqMotion
 import io.github.godyeh.marquee.ui.theme.MqShape
 import io.github.godyeh.marquee.ui.theme.MqSpace
 import io.github.godyeh.marquee.ui.theme.MqType
+import io.github.godyeh.marquee.ui.theme.bottom
 
 /** The places on a phone's tab bar, in order (§7). Settings stays at the top right. */
 enum class Tab(val route: String, val label: String, @param:DrawableRes val icon: Int) {
@@ -107,7 +108,7 @@ fun TabBar(choosing: Selection?, modifier: Modifier = Modifier) {
     Floats(!WindowInsets.isImeVisible, modifier, from = DpOffset(0.dp, TabBarHeight / 2), already = true) {
         BoxWithConstraints(
             Modifier
-                .windowInsetsPadding(WindowInsets.navigationBars)
+                .windowInsetsPadding(WindowInsets.bottom)
                 .padding(horizontal = MqSpace.sp4, vertical = MqSpace.sp2)
                 .widthIn(max = 520.dp)
                 .fillMaxWidth()
@@ -143,7 +144,7 @@ fun TabBar(choosing: Selection?, modifier: Modifier = Modifier) {
 fun TabBarFade(modifier: Modifier = Modifier) {
     val page = LocalPage.current
     val shown by animateFloatAsState(if (WindowInsets.isImeVisible) 0f else 1f, MqMotion.fading(MqMotion.base), label = "tab bar fade")
-    val under = WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding()
+    val under = WindowInsets.bottom.asPaddingValues().calculateBottomPadding()
     Spacer(
         modifier.fillMaxWidth().height(under + TabBarSpace + MqSpace.sp6).drawBehind {
             if (shown > 0f) drawRect(fade(page.value, 0f to 0f, 0.16f to 0.26f, 0.42f to 0.76f, 0.7f to 1f, 1f to 1f), alpha = shown)
@@ -187,7 +188,8 @@ internal fun BarItem(
         if (pressed) MqMotion.arriving(MqMotion.press) else MqMotion.lively(),
         label = "tab press",
     )
-    val tint by animateColorAsState(color, MqMotion.fading(), label = "tab tint")
+    val hovered by source.collectIsHoveredAsState()
+    val tint by animateColorAsState(if (hovered && color == MqColor.muted) MqColor.text2 else color, MqMotion.fading(), label = "tab tint")
     val dim by animateFloatAsState(if (enabled) 1f else 0.4f, MqMotion.fading(), label = "tab enabled")
     Column(
         modifier

@@ -17,7 +17,6 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.height
-import androidx.compose.foundation.layout.navigationBars
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
@@ -90,6 +89,7 @@ import io.github.godyeh.marquee.ui.theme.MqShape
 import io.github.godyeh.marquee.ui.theme.MqSize
 import io.github.godyeh.marquee.ui.theme.MqSpace
 import io.github.godyeh.marquee.ui.theme.MqType
+import io.github.godyeh.marquee.ui.theme.bottom
 import io.github.godyeh.marquee.ui.theme.textScale
 
 /*
@@ -436,7 +436,7 @@ fun SelectBar(choosing: Selection?, modifier: Modifier = Modifier) {
     Floats(bar?.there == true, modifier, from = DpOffset(0.dp, MqSpace.sp4), scale = 0.96f, comes = MqMotion.slow) {
         if (bar == null) return@Floats
         val info = bar.info
-        val place = Modifier.windowInsetsPadding(WindowInsets.navigationBars).padding(bottom = MqSpace.sp6).height(high)
+        val place = Modifier.windowInsetsPadding(WindowInsets.bottom).padding(bottom = MqSpace.sp6).height(high)
         if (high == TabBarHeight) {
             val width = minOf(LocalMqLayout.current.width - MqSpace.sp4 * 2, 560.dp)
             Box(place.width(width).glassy(MqShape.full, thick = true)) { PhoneBar(bar, width) }

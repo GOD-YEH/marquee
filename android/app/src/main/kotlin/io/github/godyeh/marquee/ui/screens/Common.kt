@@ -11,15 +11,14 @@ import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.asPaddingValues
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
-import androidx.compose.foundation.layout.navigationBars
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.layout.statusBars
 import androidx.compose.foundation.lazy.LazyListState
 import androidx.compose.foundation.lazy.grid.LazyGridState
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.State
 import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
@@ -37,6 +36,7 @@ import androidx.lifecycle.viewmodel.compose.viewModel
 import io.github.godyeh.marquee.ui.AppViewModel
 import io.github.godyeh.marquee.ui.LocalApp
 import io.github.godyeh.marquee.ui.LocalNav
+import io.github.godyeh.marquee.ui.LocalPageFocus
 import io.github.godyeh.marquee.ui.LocalScreen
 import io.github.godyeh.marquee.ui.LocalTabBarSpace
 import io.github.godyeh.marquee.ui.Routes
@@ -50,16 +50,18 @@ import io.github.godyeh.marquee.ui.theme.MqColor
 import io.github.godyeh.marquee.ui.theme.MqSize
 import io.github.godyeh.marquee.ui.theme.MqSpace
 import io.github.godyeh.marquee.ui.theme.MqType
+import io.github.godyeh.marquee.ui.theme.bottom
 import io.github.godyeh.marquee.ui.theme.textScale
+import io.github.godyeh.marquee.ui.theme.top
 import kotlin.math.roundToInt
 
 /** Space the header takes at the top: the status bar and the header itself. */
 @Composable
-fun headerTop(): Dp = WindowInsets.statusBars.asPaddingValues().calculateTopPadding() + LocalMqLayout.current.headerH
+fun headerTop(): Dp = WindowInsets.top.asPaddingValues().calculateTopPadding() + LocalMqLayout.current.headerH
 
 /** Room at the bottom: the navigation bar, plus the tab bar on a phone. */
 @Composable
-fun bottomInset(): Dp = WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding() + LocalTabBarSpace.current
+fun bottomInset(): Dp = WindowInsets.bottom.asPaddingValues().calculateBottomPadding() + LocalTabBarSpace.current
 
 /**
  * How a list moves for what a keyboard or a remote comes to: out from under the header and the bar at the bottom, and
@@ -189,10 +191,12 @@ private suspend fun ScrollableState.toTop(target: String, app: AppViewModel, go:
     if (canScrollBackward) go() else if (Routes.reloads(target)) app.reloadPage(says = target == Routes.HOME)
 }
 
-/** [toTop] when the place [target] is chosen. */
+/** [toTop] when the place [target] is chosen. It's also what a controller's stick and Page Down scroll. */
 @Composable
 fun ScrollTopOn(target: String, state: LazyListState) {
     val nav = LocalNav.current
+    val focus = LocalPageFocus.current
+    SideEffect { focus?.scroll = state }
     val app = LocalApp.current
     val reduced = LocalReducedMotion.current
     LaunchedEffect(state, reduced) {
@@ -203,6 +207,8 @@ fun ScrollTopOn(target: String, state: LazyListState) {
 @Composable
 fun ScrollTopOn(target: String, state: LazyGridState) {
     val nav = LocalNav.current
+    val focus = LocalPageFocus.current
+    SideEffect { focus?.scroll = state }
     val app = LocalApp.current
     val reduced = LocalReducedMotion.current
     LaunchedEffect(state, reduced) {

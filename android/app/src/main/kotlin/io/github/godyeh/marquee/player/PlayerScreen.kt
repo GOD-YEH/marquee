@@ -14,6 +14,9 @@ import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.snap
 import androidx.compose.foundation.background
 import androidx.compose.foundation.focusable
+import androidx.compose.foundation.hoverable
+import androidx.compose.foundation.interaction.MutableInteractionSource
+import androidx.compose.foundation.interaction.collectIsHoveredAsState
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
@@ -47,6 +50,7 @@ import androidx.compose.runtime.withFrameNanos
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.focus.focusProperties
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.graphics.Brush
@@ -98,7 +102,7 @@ import kotlinx.coroutines.delay
  * the player is on its way out: then there's only the picture, or its artwork.
  */
 @Composable
-fun PlayerScreen(model: PlayerModel, levels: Levels, inPip: Boolean, settled: Boolean, closing: Boolean, hidePicture: Boolean, onPip: (() -> Unit)?) {
+fun PlayerScreen(model: PlayerModel, levels: Levels, mouse: () -> Boolean, inPip: Boolean, settled: Boolean, closing: Boolean, hidePicture: Boolean, onPip: (() -> Unit)?) {
     // Back closes the sheet, and then the video: its sound stops at once, whatever the screen does on its way out.
     BackHandler {
         when (model.sheet) {
@@ -114,6 +118,7 @@ fun PlayerScreen(model: PlayerModel, levels: Levels, inPip: Boolean, settled: Bo
         val text = textScale()
         val frame = remember(maxWidth, maxHeight, edges, text) { Frame(maxWidth, maxHeight, edges, text) }
         val scrub = remember { mutableStateOf<Long?>(null) }
+        val peek = remember { mutableStateOf<Long?>(null) }
         val zoom = remember(model) { Zoom(model.fit) }
         LaunchedEffect(model.fit, zoom.held) {
             if (!zoom.held) animate(zoom.at, if (model.fit) 0f else 1f, animationSpec = MqMotion.moving()) { v, _ -> zoom.at = v }
@@ -124,18 +129,21 @@ fun PlayerScreen(model: PlayerModel, levels: Levels, inPip: Boolean, settled: Bo
         val here = settled && !closing && !bare
         val busy = model.loading || model.buffering
         val scrubbing by remember { derivedStateOf { scrub.value != null } }
-        val stay = model.paused || model.loading || scrubbing || model.sheet != null || touchExploring()
+        val rests = remember { MutableInteractionSource() }
+        val resting by rests.collectIsHoveredAsState()
+        val stay = model.paused || model.loading || scrubbing || resting || model.sheet != null || touchExploring()
         val controls = here && (model.controlsVisible || stay)
         val dock = controls && model.error == null
-        HidesControls(model, stay)
+        HidesControls(model, stay, steered = focus.onControls)
 
         val open = here && model.sheet != null
         val asking = model.prompt.takeIf { here && !open && (it is SegmentAction.Button || it == SegmentAction.Next && model.next != null) }
         val promptSize = remember { mutableStateOf(IntSize.Zero) }
 
         // The timeline's preview is right where the lines are, and shows another moment: they step aside while it's
-        // dragged, and so does what's offered.
-        val lines = animateFloatAsState(if (rememberHeld(scrubbing, 150)) 0f else 1f, MqMotion.fading(), label = "lines")
+        // dragged or pointed at, and so does what's offered.
+        val peeking by remember { derivedStateOf { peek.value != null } }
+        val lines = animateFloatAsState(if (rememberHeld(scrubbing || peeking && dock, 150)) 0f else 1f, MqMotion.fading(), label = "lines")
 
         // Nothing covers the picture's words while something about them is chosen: they stand on the sheet's upper edge
         // and go with it. Held upright the whole picture goes up to the top line, with its lines, and the sheet has the
@@ -176,8 +184,8 @@ fun PlayerScreen(model: PlayerModel, levels: Levels, inPip: Boolean, settled: Bo
         if (bare) return@BoxWithConstraints
 
         // Over the controls while they fade away, so a tap then is one on the picture.
-        Touch(model, frame, levels, scrub, zoom, controls, Modifier.zIndex(if (controls) 0f else 1f).focusRequester(focus.picture).focusable())
-        Controls(model, frame, controls, bar, scrub, focus, onPip)
+        Touch(model, frame, levels, mouse, scrub, zoom, controls, Modifier.zIndex(if (controls) 0f else 1f).focusRequester(focus.picture).focusProperties { canFocus = focus.toPicture }.focusable())
+        Controls(model, frame, controls, bar, scrub, peek, focus, rests, onPip)
         focus.Follow(controls, asking != null, model.sheet != null, model.error != null)
 
         Box(Modifier.fillMaxSize().zIndex(2f).onFocusChanged { focus.onOthers = it.hasFocus }) {
@@ -219,13 +227,23 @@ internal class PlayerFocus(private val model: PlayerModel) {
     var onControls by mutableStateOf(false)
     var onOthers by mutableStateOf(false)
 
+    /** It's as large as the screen, so an arrow at the end of the controls would go there: only this does. */
+    var toPicture = false
+        private set
+
+    private fun back() {
+        toPicture = true
+        runCatching { picture.requestFocus() }
+        toPicture = false
+    }
+
     @Composable
     fun Follow(vararg shown: Boolean) {
         SideEffect { model.controlsFocused = onControls || onOthers }
         LaunchedEffect(*shown.toTypedArray(), onControls, onOthers) {
             // What had it may only have moved it on.
             withFrameNanos { }
-            if (!onControls && !onOthers) runCatching { picture.requestFocus() }
+            if (!onControls && !onOthers) back()
         }
         LaunchedEffect(model.focusTick) {
             if (model.focusTick == 0) return@LaunchedEffect
@@ -244,16 +262,22 @@ internal class PlayerFocus(private val model: PlayerModel) {
     }
 }
 
-/** The controls leave 2.8 s after the last touch while the video plays; longer for someone who has asked the phone for more time. */
+/**
+ * The controls leave 2.8 s after the last touch while the video plays; longer for someone who has asked the phone for
+ * more time, or who's going from one to the next with a remote ([steered]).
+ */
 @Composable
-private fun HidesControls(model: PlayerModel, stay: Boolean) {
-    val wait = LocalAccessibilityManager.current?.calculateRecommendedTimeoutMillis(MqMotion.controlsHideMs, containsIcons = true, containsText = true, containsControls = true) ?: MqMotion.controlsHideMs
+private fun HidesControls(model: PlayerModel, stay: Boolean, steered: Boolean) {
+    val least = if (steered) STEERED_MS else MqMotion.controlsHideMs
+    val wait = LocalAccessibilityManager.current?.calculateRecommendedTimeoutMillis(least, containsIcons = true, containsText = true, containsControls = true) ?: least
     LaunchedEffect(model.inputTick, stay, model.controlsVisible, wait) {
         if (!model.controlsVisible || stay) return@LaunchedEffect
         delay(wait)
         model.hideControls()
     }
 }
+
+private const val STEERED_MS = 5_000L
 
 /** With a screen reader on, controls that vanish by themselves can't be found again. */
 @Composable
@@ -275,8 +299,8 @@ private fun safeEdges(): Edges {
     }
 }
 
-/** Any touch on the controls keeps them there a while longer. */
-internal fun Modifier.pokes(model: PlayerModel): Modifier = pointerInput(model) {
+/** Any touch on the controls keeps them there a while longer, and a pointer for as long as it [rests] on them. */
+internal fun Modifier.pokes(model: PlayerModel, rests: MutableInteractionSource? = null): Modifier = (if (rests != null) hoverable(rests) else this).pointerInput(model) {
     awaitPointerEventScope {
         while (true) {
             awaitPointerEvent(PointerEventPass.Initial)
@@ -288,7 +312,7 @@ internal fun Modifier.pokes(model: PlayerModel): Modifier = pointerInput(model) 
 // ---- The controls
 
 @Composable
-private fun Controls(model: PlayerModel, frame: Frame, shown: Boolean, dock: Boolean, scrub: MutableState<Long?>, focus: PlayerFocus, onPip: (() -> Unit)?) {
+private fun Controls(model: PlayerModel, frame: Frame, shown: Boolean, dock: Boolean, scrub: MutableState<Long?>, peek: MutableState<Long?>, focus: PlayerFocus, rests: MutableInteractionSource, onPip: (() -> Unit)?) {
     // As it opens the title comes first, and the bar follows. It gives its place to the sheet quickly.
     val opened = remember { booleanArrayOf(false) }
     val top = rememberEntrance(shown)
@@ -299,12 +323,12 @@ private fun Controls(model: PlayerModel, frame: Frame, shown: Boolean, dock: Boo
         if (!top.gone) {
             // A soft shade, so what's on it reads over bright scenes. It has no edge to see.
             Box(Modifier.fillMaxWidth().height(frame.below + 88.dp).graphicsLayer { alpha = top.alpha.value }.background(TopShade))
-            TopLine(model, frame, onPip, Modifier.comes(top, (-8).dp))
+            TopLine(model, frame, rests, onPip, Modifier.comes(top, (-8).dp))
         }
         if (!low.gone) {
             Dock(
-                model, frame, dock, scrub, focus,
-                Modifier.align(Alignment.BottomCenter).padding(bottom = frame.barBottom).comes(low, 12.dp).pokes(model),
+                model, frame, dock, scrub, peek, focus,
+                Modifier.align(Alignment.BottomCenter).padding(bottom = frame.barBottom).comes(low, 12.dp).pokes(model, rests),
             )
         }
     }
@@ -312,14 +336,14 @@ private fun Controls(model: PlayerModel, frame: Frame, shown: Boolean, dock: Boo
 
 /** Close where the pages have Back, what's playing, and at the other end what's about the screen. */
 @Composable
-private fun TopLine(model: PlayerModel, frame: Frame, onPip: (() -> Unit)?, modifier: Modifier) {
+private fun TopLine(model: PlayerModel, frame: Frame, rests: MutableInteractionSource, onPip: (() -> Unit)?, modifier: Modifier) {
     // The buttons look 44 high; a finger has 48, which reaches [out] over their edges.
     val out = (MqSize.touch - MqSize.ctlH) / 2
     Row(
         modifier.fillMaxWidth().padding(start = frame.headStart - out, end = frame.headEnd - out, top = frame.headTop - out).height(MqSize.touch),
         verticalAlignment = Alignment.CenterVertically,
     ) {
-        PlayerButton(R.drawable.ic_close, "Close", { model.stop() }, Modifier.pokes(model).size(MqSize.touch), glass = true)
+        PlayerButton(R.drawable.ic_close, "Close", { model.stop() }, Modifier.pokes(model, rests).size(MqSize.touch), glass = true)
         Spacer(Modifier.width(12.dp - out))
         Box(Modifier.weight(1f)) {
             // A note over the middle has room beside the names where there's any.
@@ -335,7 +359,7 @@ private fun TopLine(model: PlayerModel, frame: Frame, onPip: (() -> Unit)?, modi
         // Beside the picture the sheet has the whole height.
         val there by animateFloatAsState(if (frame.short && model.sheet != null) 0f else 1f, MqMotion.fading(), label = "screen")
         if (there > 0f) {
-            Box(Modifier.pokes(model).graphicsLayer { alpha = there; compositingStrategy = CompositingStrategy.ModulateAlpha }) {
+            Box(Modifier.pokes(model, rests).graphicsLayer { alpha = there; compositingStrategy = CompositingStrategy.ModulateAlpha }) {
                 Box(Modifier.matchParentSize().padding(out).solidGlass(MqShape.full, MqColor.glassOver))
                 Row {
                     // A 36 circle to look at, 4 inside the capsule, and to a finger all of its half.

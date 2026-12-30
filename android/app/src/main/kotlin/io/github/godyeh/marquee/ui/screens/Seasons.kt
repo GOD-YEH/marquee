@@ -366,7 +366,7 @@ private fun EpisodeRow(episode: Item, s: SeasonsState) {
         shape = MqShape.box, scale = 1f, lit = MqColor.panel2,
         onLongClick = { if (picks.on) picks.through(ep.id) else nav.showActions(ep, select = if (can) ({ picks.begin(ep.id) }) else null) },
         longClickLabel = if (picks.on) "Select up to here" else "Actions",
-        checked = chosen, enabled = !picks.on || can,
+        checked = chosen, enabled = !picks.on || can, name = ep.id, onPlay = { nav.play(ep) }.takeIf { !picks.on },
         modifier = Modifier.fillMaxWidth().pictureRow().choosable(picks, first = ep.id == s.able.firstOrNull()?.id).graphicsLayer { alpha = dim },
     ) {
         if (layout.compact) {

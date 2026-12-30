@@ -25,6 +25,7 @@ import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.Text
 import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.Stable
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
@@ -40,6 +41,8 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import io.github.godyeh.marquee.R
+import io.github.godyeh.marquee.ui.LocalPageFocus
+import io.github.godyeh.marquee.ui.SheetControls
 import io.github.godyeh.marquee.ui.solidGlass
 import io.github.godyeh.marquee.ui.theme.MqColor
 import io.github.godyeh.marquee.ui.theme.MqShape
@@ -84,6 +87,7 @@ fun MqSheet(title: String?, onDismiss: () -> Unit, content: @Composable ColumnSc
         scrimColor = MqColor.behindSheet,
         contentWindowInsets = { WindowInsets(0) },
     ) {
+        SheetControls()
         Column(
             Modifier
                 .fillMaxWidth()
@@ -104,7 +108,7 @@ fun MqSheet(title: String?, onDismiss: () -> Unit, content: @Composable ColumnSc
                     modifier = Modifier.padding(start = MqSpace.sp5, end = MqSpace.sp5, top = 14.dp, bottom = MqSpace.sp2).semantics { heading() },
                 )
             }
-            content(sheet)
+            CompositionLocalProvider(LocalPageFocus provides null) { content(sheet) }
         }
     }
 }

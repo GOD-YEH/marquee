@@ -19,7 +19,10 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.input.pointer.PointerEventType
+import androidx.compose.ui.input.pointer.PointerIcon
 import androidx.compose.ui.input.pointer.PointerId
+import androidx.compose.ui.input.pointer.isSecondaryPressed
+import androidx.compose.ui.input.pointer.pointerHoverIcon
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.onClick
@@ -51,9 +54,12 @@ class Zoom(fit: Boolean) {
  * left or right third goes 10 s back or ahead, and every tap after it 10 s more; in the middle it plays
  * or pauses. Sideways drags move through the video; up and down is the volume on the right half and
  * the brightness on the left. Two fingers make the picture fill the screen, or fit it back in.
+ *
+ * A [mouse] is the desktop's: a click plays or pauses, a double one fills the screen, the wheel is the volume, and its
+ * pointer goes when the controls do.
  */
 @Composable
-internal fun Touch(model: PlayerModel, frame: Frame, levels: Levels, scrub: MutableState<Long?>, zoom: Zoom, controls: Boolean, modifier: Modifier = Modifier) {
+internal fun Touch(model: PlayerModel, frame: Frame, levels: Levels, mouse: () -> Boolean, scrub: MutableState<Long?>, zoom: Zoom, controls: Boolean, modifier: Modifier = Modifier) {
     val shown by rememberUpdatedState(controls)
     val edges by rememberUpdatedState(frame.edges)
     val scope = rememberCoroutineScope()
@@ -68,18 +74,25 @@ internal fun Touch(model: PlayerModel, frame: Frame, levels: Levels, scrub: Muta
                     true
                 }
             }
+            .pointerHoverIcon(if (controls) PointerIcon.Default else NoPointer)
             // A mouse shows the controls by moving.
             .pointerInput(model) {
                 awaitPointerEventScope {
                     while (true) {
                         val e = awaitPointerEvent()
                         if (e.type == PointerEventType.Move && e.changes.none { it.pressed }) model.poke()
+                        if (e.type != PointerEventType.Scroll) continue
+                        val level = levels.volume ?: continue
+                        levels.volume = (level - e.changes.fold(0f) { d, c -> d + c.scrollDelta.y } * WHEEL).coerceIn(0f, 1f)
+                        model.say("Volume ${((levels.volume ?: 0f) * 100).roundToInt()}%")
+                        model.poke()
                     }
                 }
             }
             .pointerInput(model) {
                 awaitEachGesture {
                     val down = awaitFirstDown()
+                    if (currentEvent.buttons.isSecondaryPressed) return@awaitEachGesture
                     val from = down.position
                     val wasShown = shown
                     val margin = EDGE.toPx()
@@ -102,7 +115,8 @@ internal fun Touch(model: PlayerModel, frame: Frame, levels: Levels, scrub: Muta
                         if (on.isEmpty()) {
                             c.consume()
                             finished = true
-                            if (drag.kind == null && c.uptimeMillis - down.uptimeMillis < LONG_MS) taps.tap(from.x, size.width.toFloat(), NEAR.toPx(), wasShown)
+                            if (drag.kind == null && mouse()) taps.click(from.x, NEAR.toPx())
+                            else if (drag.kind == null && c.uptimeMillis - down.uptimeMillis < LONG_MS) taps.tap(from.x, size.width.toFloat(), NEAR.toPx(), wasShown)
                             break
                         }
                         if (drag.kind == Drag.Kind.Pinch) continue
@@ -120,6 +134,11 @@ internal fun Touch(model: PlayerModel, frame: Frame, levels: Levels, scrub: Muta
 }
 
 private val EDGE = 16.dp
+
+/** One notch of a wheel. */
+private const val WHEEL = 0.05f
+
+private val NoPointer = PointerIcon(android.view.PointerIcon.TYPE_NULL)
 private val NEAR = 60.dp
 private const val LONG_MS = 500L
 
@@ -154,6 +173,21 @@ private class Taps(private val model: PlayerModel, private val scope: CoroutineS
             !wasShown -> model.poke()
             else -> hide = after { model.hideControls() }
         }
+    }
+
+    fun click(x: Float, near: Float) {
+        val now = SystemClock.uptimeMillis()
+        hide?.cancel()
+        if (model.sheet != null) return model.openSheet(null)
+        if (now - lastAt < DOUBLE_MS && abs(x - lastX) < near) {
+            lastAt = 0
+            model.toggleFit()
+        } else {
+            lastAt = now
+            lastX = x
+            hide = after { model.togglePlay() }
+        }
+        model.poke()
     }
 
     private fun after(block: () -> Unit) = scope.launch {

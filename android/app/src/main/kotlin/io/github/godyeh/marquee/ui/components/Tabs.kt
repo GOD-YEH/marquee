@@ -6,6 +6,7 @@ import androidx.compose.foundation.ScrollState
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.interaction.collectIsFocusedAsState
+import androidx.compose.foundation.interaction.collectIsHoveredAsState
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Row
@@ -40,6 +41,7 @@ import io.github.godyeh.marquee.ui.choice
 import io.github.godyeh.marquee.ui.collectIsHeldAsState
 import io.github.godyeh.marquee.ui.glassy
 import io.github.godyeh.marquee.ui.glides
+import io.github.godyeh.marquee.ui.keepsFocus
 import io.github.godyeh.marquee.ui.solidGlass
 import io.github.godyeh.marquee.ui.theme.LocalReducedMotion
 import io.github.godyeh.marquee.ui.theme.MqColor
@@ -87,9 +89,11 @@ private fun TabItem(o: Choice, on: Boolean, onClick: () -> Unit, modifier: Modif
     val source = remember { MutableInteractionSource() }
     val pressed by source.collectIsHeldAsState()
     val focused by source.collectIsFocusedAsState()
-    val tint by animateColorAsState(if (on || pressed) MqColor.text else MqColor.text2, MqMotion.fading(), label = "tab")
+    val hovered by source.collectIsHoveredAsState()
+    val tint by animateColorAsState(if (on || pressed || hovered) MqColor.text else MqColor.text2, MqMotion.fading(), label = "tab")
     Box(
         modifier
+            .keepsFocus(o.name)
             .focusRing(focused, MqShape.full, inside = true)
             .height(MqSize.ctlHSm)
             .selectable(selected = on, interactionSource = source, indication = null, role = Role.Tab, onClick = onClick),

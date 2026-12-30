@@ -61,6 +61,7 @@ fun LibraryTiles(libs: List<Item>) {
             label = v.name,
             shape = MqShape.art,
             scale = 0.98f,
+            grows = 1.03f,
             modifier = Modifier.weight(1f).aspectRatio(16f / 9f),
         ) {
             Box(Modifier.fillMaxSize().artEdge(MqShape.art)) {

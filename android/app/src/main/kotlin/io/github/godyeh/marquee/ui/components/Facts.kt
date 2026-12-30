@@ -187,7 +187,9 @@ fun TitleLogo(name: String, logo: Art?, modifier: Modifier = Modifier, episode: 
     val under = nameGap()
     if (logo != null && !failed) {
         val width = if (layout.compact) layout.width * 0.72f else minOf(460.dp, layout.width * 0.4f)
-        val height = if (layout.compact) 116.dp else minOf(160.dp, windowHeight() * 0.2f)
+        val window = windowHeight()
+        // On a low screen the lines under it take most of what's left below the header.
+        val height = if (layout.compact) 116.dp else minOf(160.dp, window * if (window <= 480.dp) 0.15f else 0.2f)
         Box(modifier.padding(bottom = under).widthIn(max = width).fillMaxWidth().height(height).semantics { heading() }, contentAlignment = Alignment.BottomStart) {
             AsyncImage(
                 logo.url, contentDescription = name, modifier = Modifier.fillMaxSize(),

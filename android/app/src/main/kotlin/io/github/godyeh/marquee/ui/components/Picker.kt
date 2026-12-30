@@ -7,6 +7,7 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.interaction.collectIsFocusedAsState
+import androidx.compose.foundation.interaction.collectIsHoveredAsState
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.ColumnScope
@@ -51,6 +52,7 @@ import androidx.compose.ui.unit.DpOffset
 import androidx.compose.ui.unit.dp
 import io.github.godyeh.marquee.R
 import io.github.godyeh.marquee.ui.collectIsHeldAsState
+import io.github.godyeh.marquee.ui.keepsFocus
 import io.github.godyeh.marquee.ui.theme.LocalMqLayout
 import io.github.godyeh.marquee.ui.theme.MqColor
 import io.github.godyeh.marquee.ui.theme.MqMotion
@@ -82,11 +84,13 @@ fun MqPicker(
     val focused by source.collectIsFocusedAsState()
     val pressed by source.collectIsHeldAsState()
     val scale = pressScale(pressed)
-    val fill by animateColorAsState(if (pressed || open) MqColor.fill3 else MqColor.fill2, MqMotion.fading(), label = "fill")
+    val hovered by source.collectIsHoveredAsState()
+    val fill by animateColorAsState(if (pressed || hovered || open) MqColor.fill3 else MqColor.fill2, MqMotion.fading(), label = "fill")
     val now = options.getOrElse(selected) { "" }
     Box(modifier.widthIn(max = maxWidth)) {
         Row(
             Modifier
+                .keepsFocus(label)
                 .graphicsLayer { scaleX = scale; scaleY = scale }
                 .focusRing(focused, MqShape.full)
                 .height(MqSize.ctlHSm)
@@ -120,6 +124,7 @@ fun PickerRow(label: String, options: List<String>, selected: Int, onSelect: (In
         Row(
             Modifier
                 .fillMaxWidth()
+                .keepsFocus(label)
                 .rowPress(source)
                 .clickable(interactionSource = source, indication = null, role = Role.DropdownList) { open = true }
                 .semantics(mergeDescendants = true) { contentDescription = "$label: $now" }

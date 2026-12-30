@@ -65,7 +65,7 @@ fun SettingsScreen() {
         item("settings") {
             Column(Modifier.padding(horizontal = pad).widthIn(max = 720.dp).fillMaxWidth()) {
                 PageTitle("Settings", padded = false)
-                Column(verticalArrangement = Arrangement.spacedBy(MqSpace.sp8)) { Account(); Playback(); StreamingQuality(); Skipping(); Downloads(); About() }
+                Column(verticalArrangement = Arrangement.spacedBy(MqSpace.sp8)) { Account(); Playback(); StreamingQuality(); Skipping(); Downloads(); Controls(); About() }
             }
         }
     }

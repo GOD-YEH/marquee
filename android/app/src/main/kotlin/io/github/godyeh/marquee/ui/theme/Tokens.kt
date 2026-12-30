@@ -120,7 +120,7 @@ object MqSpace {
     val sp16 = 64.dp
 
     /** A page's side padding: 20 on a phone, else clamp(24, 4vw, 64). */
-    fun pad(screenWidth: Dp): Dp = if (screenWidth < MqSize.compactMax) sp5 else (screenWidth * 0.04f).coerceIn(24.dp, 64.dp)
+    fun pad(screenWidth: Dp, compact: Boolean = screenWidth < MqSize.compactMax): Dp = if (compact) sp5 else (screenWidth * 0.04f).coerceIn(24.dp, 64.dp)
 }
 
 object MqSize {
@@ -142,13 +142,21 @@ object MqSize {
     /** Phone (compact) layout under this width, desktop layout above it (§5). */
     val compactMax = 720.dp
 
+    /** Unless it's this wide and lower than that: then there's no room for a bar at the top and one at the bottom. */
+    val lowMin = 560.dp
+    val lowMax = 440.dp
+
+    /** A TV may cut off its picture's edges, so nothing to read is nearer to them than this. */
+    val tvSide = 48.dp
+    val tvTop = 12.dp
+
     /** `poster-w`: clamp(100, 27vw, 150) on a phone, else clamp(140, 11.5vw, 200). */
-    fun posterW(screenWidth: Dp): Dp =
-        if (screenWidth < compactMax) (screenWidth * 0.27f).coerceIn(100.dp, 150.dp) else (screenWidth * 0.115f).coerceIn(140.dp, 200.dp)
+    fun posterW(screenWidth: Dp, compact: Boolean = screenWidth < compactMax): Dp =
+        if (compact) (screenWidth * 0.27f).coerceIn(100.dp, 150.dp) else (screenWidth * 0.115f).coerceIn(140.dp, 200.dp)
 
     /** `land-w`: clamp(220, 72vw, 300) on a phone, else clamp(240, 19vw, 340). */
-    fun landW(screenWidth: Dp): Dp =
-        if (screenWidth < compactMax) (screenWidth * 0.72f).coerceIn(220.dp, 300.dp) else (screenWidth * 0.19f).coerceIn(240.dp, 340.dp)
+    fun landW(screenWidth: Dp, compact: Boolean = screenWidth < compactMax): Dp =
+        if (compact) (screenWidth * 0.72f).coerceIn(220.dp, 300.dp) else (screenWidth * 0.19f).coerceIn(240.dp, 340.dp)
 }
 
 /**
@@ -236,6 +244,9 @@ object MqMotion {
     fun <T> fading(ms: Int = fast, delay: Int = 0): FiniteAnimationSpec<T> = tween(ms, delay, LinearEasing)
 
     const val pressScale = 0.97f
+
+    /** A card under a pointer, or with the focus. */
+    const val cardScale = 1.04f
     const val shimmer = 1600
 
     /** Player controls hide after this long without input while playing (§8). */

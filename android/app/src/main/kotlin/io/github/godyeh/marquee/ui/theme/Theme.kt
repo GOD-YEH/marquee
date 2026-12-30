@@ -7,6 +7,14 @@ import android.os.Handler
 import android.os.Looper
 import android.provider.Settings
 import androidx.compose.animation.core.FiniteAnimationSpec
+import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.WindowInsetsSides
+import androidx.compose.foundation.layout.captionBar
+import androidx.compose.foundation.layout.displayCutout
+import androidx.compose.foundation.layout.navigationBars
+import androidx.compose.foundation.layout.only
+import androidx.compose.foundation.layout.statusBars
+import androidx.compose.foundation.layout.union
 import androidx.compose.material3.ColorScheme
 import androidx.compose.material3.LocalTextStyle
 import androidx.compose.material3.MaterialTheme
@@ -31,6 +39,7 @@ import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.LineBreak
 import androidx.compose.ui.unit.Dp
+import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.TextUnit
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.em
@@ -38,24 +47,46 @@ import androidx.compose.ui.unit.em
 /** True when the system asks for less motion (animations off): no transforms, auto-advance or shimmer (§2.6). */
 val LocalReducedMotion = staticCompositionLocalOf { false }
 
-/** Layout facts derived from the window, so screens size cards and padding the same way. */
-data class MqLayout(val width: Dp, val compact: Boolean, val pad: Dp, val posterW: Dp, val landW: Dp, val headerH: Dp)
+/**
+ * Layout facts derived from the window, so screens size cards and padding the same way. [side] is what the system or
+ * the camera takes at the left or the right, which [pad] already keeps clear of; [tv], a screen across the room.
+ */
+data class MqLayout(val width: Dp, val compact: Boolean, val pad: Dp, val posterW: Dp, val landW: Dp, val headerH: Dp, val side: Dp = 0.dp, val tv: Boolean = false)
 
-val LocalMqLayout = staticCompositionLocalOf { layoutFor(400.dp) }
+val LocalMqLayout = staticCompositionLocalOf { layoutFor(400.dp, 800.dp) }
 
-private fun layoutFor(width: Dp): MqLayout {
-    val compact = width < MqSize.compactMax
+internal fun layoutFor(width: Dp, height: Dp, side: Dp = 0.dp, tv: Boolean = false): MqLayout {
+    // A small phone on its side, or small glasses: a bar at the top and another at the bottom would leave too little between them.
+    val low = width >= MqSize.lowMin && height < MqSize.lowMax
+    val compact = width < MqSize.compactMax && !low
+    val pad = maxOf(MqSpace.pad(width, compact), if (tv) MqSize.tvSide else 0.dp, if (side > 0.dp) side + MqSpace.sp3 else 0.dp)
     return MqLayout(
-        width, compact, MqSpace.pad(width), MqSize.posterW(width), MqSize.landW(width),
-        headerH = if (compact) MqSize.phoneHeader else MqSize.header,
+        width, compact, pad, MqSize.posterW(width, compact), MqSize.landW(width, compact),
+        headerH = if (compact) MqSize.phoneHeader else MqSize.header, side, tv,
     )
 }
 
-/** "this phone" or "this tablet", for sentences about what's kept on it. */
+/** What's at a window's top: the status bar, the title bar it has in a desktop's window, a camera. */
+val WindowInsets.Companion.top: WindowInsets
+    @Composable get() = statusBars.union(captionBar).union(displayCutout).only(WindowInsetsSides.Top).union(WindowInsets(top = if (LocalMqLayout.current.tv) MqSize.tvTop else 0.dp))
+
+/** What's at its bottom: the navigation bar, and a title bar that's down there. */
+val WindowInsets.Companion.bottom: WindowInsets
+    @Composable get() = navigationBars.union(captionBar).only(WindowInsetsSides.Bottom).union(WindowInsets(bottom = if (LocalMqLayout.current.tv) MqSize.tvTop else 0.dp))
+
+/** "this phone", "this tablet" or "this TV", for sentences about what's kept on it. */
 @Composable
 fun thisDevice(): String = thisDevice(LocalConfiguration.current)
 
-fun thisDevice(c: Configuration): String = if (c.smallestScreenWidthDp >= 600) "this tablet" else "this phone"
+fun thisDevice(c: Configuration): String = when {
+    c.isTv -> "this TV"
+    // Glasses, a box, a computer.
+    c.touchscreen == Configuration.TOUCHSCREEN_NOTOUCH -> "this device"
+    c.smallestScreenWidthDp >= 600 -> "this tablet"
+    else -> "this phone"
+}
+
+val Configuration.isTv: Boolean get() = uiMode and Configuration.UI_MODE_TYPE_MASK == Configuration.UI_MODE_TYPE_TELEVISION
 
 /** Every Material colour role is set from Marquee tokens; none is left at its default (§11, Android). */
 private val MarqueeColors: ColorScheme = darkColorScheme(
@@ -175,11 +206,15 @@ private fun reducedMotion(): Boolean {
 
 @Composable
 fun MarqueeTheme(content: @Composable () -> Unit) {
-    val width = with(LocalDensity.current) { LocalWindowInfo.current.containerSize.width.toDp() }
+    val density = LocalDensity.current
+    val (width, height) = with(density) { LocalWindowInfo.current.containerSize.let { it.width.toDp() to it.height.toDp() } }
+    val tv = LocalConfiguration.current.isTv
+    val sides = WindowInsets.navigationBars.union(WindowInsets.displayCutout).union(WindowInsets.captionBar)
+    val side = with(density) { maxOf(sides.getLeft(density, LayoutDirection.Ltr), sides.getRight(density, LayoutDirection.Ltr)).toDp() }
     MaterialTheme(colorScheme = MarqueeColors, motionScheme = MarqueeMotion, typography = MarqueeType, shapes = MarqueeShapes) {
         CompositionLocalProvider(
             LocalReducedMotion provides reducedMotion(),
-            LocalMqLayout provides remember(width) { layoutFor(width) },
+            LocalMqLayout provides remember(width, height, side, tv) { layoutFor(width, height, side, tv) },
             // Most words are one line: those needn't look for the best place to break.
             LocalTextStyle provides MarqueeType.bodyLarge.copy(lineBreak = LineBreak.Simple),
             content = content,

@@ -104,6 +104,10 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
     /** Set by the downloads notification: the signed-in app opens its Downloads screen. */
     var openDownloads by mutableStateOf(false)
 
+    /** The pages, once signed in, for a controller's, a remote's and a keyboard's buttons. */
+    internal var pages: Pages? = null
+    val sticks = Sticks { key -> pageKey(key.keyCode)?.let { pages?.pressed(it) } }
+
     /** Settings is on top: it says itself what the note about a new version would. */
     var inSettings by mutableStateOf(false)
 
@@ -469,6 +473,7 @@ class ScreenStore : ViewModel() {
     val loads = HashMap<String, Any>()
     val header = HeaderInfo()
     val selection = Selection()
+    val focus = PageFocus()
 }
 
 /**

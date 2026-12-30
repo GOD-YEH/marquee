@@ -16,7 +16,6 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.layout.statusBars
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.material3.Text
@@ -57,6 +56,7 @@ import io.github.godyeh.marquee.ui.theme.MqShape
 import io.github.godyeh.marquee.ui.theme.MqSize
 import io.github.godyeh.marquee.ui.theme.MqSpace
 import io.github.godyeh.marquee.ui.theme.MqType
+import io.github.godyeh.marquee.ui.theme.top
 
 /**
  * The header (§5, §7), one for all screens: it stays where it is while they change under it. It's no bar,
@@ -74,8 +74,11 @@ fun Header(modifier: Modifier = Modifier) {
     // Upright too: a phone turned sideways gets the wide header, and that lights the place you're in.
     val libraries = LocalApp.current.views.orEmpty().filter { it.collectionType in SUPPORTED_LIBRARIES }
     val places = remember(libraries) { listOf(Choice(Routes.HOME, "Home")) + libraries.map { Choice(Routes.library(it.id, it.name, it.collectionType), it.name) } }
-    SideEffect { nav.places = places.mapTo(hashSetOf(Routes.FAVORITES, Routes.SEARCH, Routes.DOWNLOADS, Routes.SETTINGS)) { it.key as String } }
-    Box(modifier.windowInsetsPadding(WindowInsets.statusBars).fillMaxWidth().height(layout.headerH)) {
+    SideEffect {
+        nav.along = places.map { it.key as String } + TOOLS.map { it.first }
+        nav.places = nav.along.toSet()
+    }
+    Box(modifier.windowInsetsPadding(WindowInsets.top).fillMaxWidth().height(layout.headerH)) {
         if (layout.compact) PhoneHeader(top) else TabletHeader(top, places)
     }
 }
@@ -113,7 +116,7 @@ private fun PhoneHeader(entry: NavBackStackEntry) {
     val info = headerOf(entry)
     val target = Navigator.targetOf(entry)
     val pastTab = Tab.of(target) == null
-    Row(Modifier.fillMaxSize().padding(horizontal = MqSpace.sp4), verticalAlignment = Alignment.CenterVertically) {
+    Row(Modifier.fillMaxSize().padding(horizontal = maxOf(MqSpace.sp4, LocalMqLayout.current.pad - MqSpace.sp1)), verticalAlignment = Alignment.CenterVertically) {
         Box(Modifier.weight(1f), contentAlignment = Alignment.CenterStart) {
             // The tab bar names a tab's own page, and so does its heading. Only Home, which has none, shows the logo.
             // They share the corner: the one that goes is gone before the other can be read.

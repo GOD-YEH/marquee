@@ -118,6 +118,7 @@ import io.github.godyeh.marquee.ui.components.ValueRow
 import io.github.godyeh.marquee.ui.components.WatchedButton
 import io.github.godyeh.marquee.ui.components.WordsWidth
 import io.github.godyeh.marquee.ui.components.bannerFacts
+import io.github.godyeh.marquee.ui.components.bannerPlace
 import io.github.godyeh.marquee.ui.components.nameGap
 import io.github.godyeh.marquee.ui.components.onWay
 import io.github.godyeh.marquee.ui.components.rowGap
@@ -125,6 +126,7 @@ import io.github.godyeh.marquee.ui.components.titleFacts
 import io.github.godyeh.marquee.ui.components.topShade
 import io.github.godyeh.marquee.ui.flies
 import io.github.godyeh.marquee.ui.follows
+import io.github.godyeh.marquee.ui.mainFocus
 import io.github.godyeh.marquee.ui.pageColor
 import io.github.godyeh.marquee.ui.pagePicture
 import io.github.godyeh.marquee.ui.rememberActing
@@ -153,7 +155,7 @@ private fun detailPlaces(): DetailPlaces {
     val layout = LocalMqLayout.current
     val h = windowHeight()
     // On a phone its name is at the foot of the picture.
-    if (layout.compact) return minOf(layout.width * 1.04f, h * 0.56f).coerceAtLeast(300.dp).let { DetailPlaces(it, top = it - 128.dp, minHead = 0.dp) }
+    if (layout.compact) return minOf(layout.width * 1.04f, h * 0.56f).coerceAtLeast(minOf(300.dp, h * 0.7f)).let { DetailPlaces(it, top = it - 128.dp, minHead = 0.dp) }
     // Sideways the words move up under the header, so Play is in sight.
     val low = h <= 480.dp
     val picture = maxOf(minOf(600.dp, h), minOf(h * 0.88f, layout.width * 0.6f))
@@ -267,7 +269,7 @@ private fun Backdrop(it: Item, saved: Boolean, flight: Flight, height: Dp, gone:
             .clearAndSetSemantics {},
     ) {
         // Cut off at its own edges, wherever it is: on its way from a card further down it's outside its place here.
-        Box(Modifier.fillMaxSize().flies(flight).clipToBounds()) {
+        Box(Modifier.bannerPlace(this, height).flies(flight).clipToBounds()) {
             Box(
                 Modifier.fillMaxSize().graphicsLayer {
                     val p = if (reduced) 0f else (gone() / far).coerceIn(0f, 1f)
@@ -421,7 +423,7 @@ private fun DetailHead(given: Item, more: Boolean, saved: Boolean, places: Detai
             val what = if (it.type == "Series") (next ?: it).let { n -> n to PlayRequest(n.id) } else it to request
             val says = listOfNotNull(if (resume) "Resume" else "Play", if (it.type == "Series" && next != null) episodeLabel(next) else null).joinToString(" ")
             MqButton(
-                says, { nav.play(what.first, what.second) }, m.tellsPlay(flight, 4).onWay { nav.ready(what.first, what.second) }, kind = ButtonKind.Primary, icon = R.drawable.ic_play,
+                says, { nav.play(what.first, what.second) }, m.mainFocus().tellsPlay(flight, 4).onWay { nav.ready(what.first, what.second) }, kind = ButtonKind.Primary, icon = R.drawable.ic_play,
                 progress = if (resume) (progressPct(plays) / 100).toFloat() else null, sub = if (resume) remaining(plays) else null, height = if (compact) MqSize.touch else MqSize.ctlH,
                 before = if (pick && says != "Play") Before("Play", left = { 1 - 2 * flight.turned }, there = { 2 * flight.turned - 1 }) else null,
             )

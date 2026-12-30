@@ -63,6 +63,7 @@ import io.github.godyeh.marquee.ui.components.SkeletonGrid
 import io.github.godyeh.marquee.ui.components.gridColumns
 import io.github.godyeh.marquee.ui.components.gridGap
 import io.github.godyeh.marquee.ui.components.gridRowGap
+import io.github.godyeh.marquee.ui.mainFocus
 import io.github.godyeh.marquee.ui.rememberLoad
 import io.github.godyeh.marquee.ui.rememberSwap
 import io.github.godyeh.marquee.ui.swaps
@@ -335,7 +336,7 @@ fun LibraryScreen(id: String, title: String, collectionType: String?, recent: Bo
                     items(total, key = { "$which at $it" }, contentType = { CARD }) { i ->
                         val it = list[i]
                         val m = Modifier.swaps(this).fillMaxWidth().arriving(come, rise = 8.dp).graphicsLayer { alpha = dim }.padding(bottom = gridRowGap())
-                        if (it != null) ItemCard(it, m) else SkeletonCard(m)
+                        if (it != null) ItemCard(it, if (i == 0) m.mainFocus() else m) else SkeletonCard(m)
                     }
                     if (total == 0 && !model.stale) {
                         item(span = whole, key = "empty") {

@@ -18,8 +18,10 @@ import android.graphics.drawable.Icon
 import android.os.Build
 import android.os.Bundle
 import android.util.Rational
+import android.view.Display
 import android.view.InputDevice
 import android.view.KeyEvent
+import android.view.MotionEvent
 import android.view.WindowManager
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
@@ -46,9 +48,15 @@ import androidx.media3.session.SessionToken
 import com.google.common.util.concurrent.ListenableFuture
 import io.github.godyeh.marquee.R
 import io.github.godyeh.marquee.graph
+import io.github.godyeh.marquee.ui.MouseAsFinger
+import io.github.godyeh.marquee.ui.Sticks
+import io.github.godyeh.marquee.ui.asOk
+import io.github.godyeh.marquee.ui.pass
 import io.github.godyeh.marquee.ui.theme.MarqueeTheme
 import io.github.godyeh.marquee.ui.theme.MqMotion
 import kotlin.math.roundToInt
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.collectLatest
 import kotlinx.coroutines.launch
 
 /**
@@ -95,13 +103,23 @@ class PlayerActivity : ComponentActivity() {
         // Android opens the small window by itself (12 and later), so it has to know beforehand.
         lifecycleScope.launch { snapshotFlow { listOf(model.paused, model.pictured, model.error, model.videoSize, model.title) }.collect { updatePip() } }
 
+        // A controller's second stick, for as long as it's held.
+        lifecycleScope.launch {
+            snapshotFlow { sticks.y != 0f }.collectLatest { held ->
+                while (held) {
+                    louder(-sticks.y * 0.03f)
+                    delay(50)
+                }
+            }
+        }
+
         setContent {
             MarqueeTheme {
                 val dark by animateFloatAsState(if (behindBlack.value) 1f else 0f, MqMotion.arriving(LEAVE_MS), label = "leaving")
                 Box(Modifier.fillMaxSize()) {
                     LimitedText {
                         PlayerScreen(
-                            model, levels, inPip = inPip.value, settled = settled.value, closing = closing.value,
+                            model, levels, { mouse.mouse }, inPip = inPip.value, settled = settled.value, closing = closing.value,
                             // The video's own surface would show through the window as that fades.
                             hidePicture = dark == 1f, onPip = if (hasPip) ::enterPip else null,
                         )
@@ -153,7 +171,7 @@ class PlayerActivity : ComponentActivity() {
         if (turned || isFinishing) return
         turned = true
         val here = resources.configuration
-        if (here.smallestScreenWidthDp < LARGE_DP) {
+        if (here.smallestScreenWidthDp < LARGE_DP && canTurn()) {
             sideways = true
             requestedOrientation = ActivityInfo.SCREEN_ORIENTATION_SENSOR_LANDSCAPE
         }
@@ -161,6 +179,12 @@ class PlayerActivity : ComponentActivity() {
         // Android may have its own reasons not to turn: then the controls fit the window as it is.
         else window.decorView.postDelayed({ settled.value = true }, TURN_WAIT_MS * 2)
     }
+
+    /** A television, glasses, another screen the phone is connected to, or a window beside others: none of them turn. */
+    private fun canTurn(): Boolean =
+        packageManager.hasSystemFeature(PackageManager.FEATURE_SCREEN_PORTRAIT) && !isInMultiWindowMode &&
+            resources.configuration.uiMode and Configuration.UI_MODE_TYPE_MASK != Configuration.UI_MODE_TYPE_TELEVISION &&
+            ContextCompat.getDisplayOrDefault(this).displayId == Display.DEFAULT_DISPLAY
 
     override fun onEnterAnimationComplete() {
         super.onEnterAnimationComplete()
@@ -318,13 +342,34 @@ class PlayerActivity : ComponentActivity() {
         }
     }
 
-    // ---- Keys (§8): a keyboard's or a remote's, the same as on the desktop
+    // ---- A mouse or an air pointer (Touch.kt says what its button does)
+
+    private val mouse = MouseAsFinger()
+
+    override fun dispatchTouchEvent(event: MotionEvent): Boolean = mouse.pass(event) { super.dispatchTouchEvent(it) }
+
+    // ---- Keys (§8): a keyboard's, the same as on the desktop, a remote's or a controller's
+
+    private val sticks = Sticks { dispatchKeyEvent(it) }
+
+    override fun dispatchGenericMotionEvent(event: MotionEvent): Boolean {
+        sticks.moved(event)
+        return super.dispatchGenericMotionEvent(event)
+    }
+
+    private fun louder(by: Float) {
+        val level = levels.volume ?: return
+        levels.volume = (level + by).coerceIn(0f, 1f)
+        model.say("Volume ${((levels.volume ?: 0f) * 100).roundToInt()}%")
+    }
 
     @SuppressLint("RestrictedApi")
     override fun dispatchKeyEvent(event: KeyEvent): Boolean {
-        val plain = !event.isCtrlPressed && !event.isAltPressed && !event.isMetaPressed
-        if (event.action == KeyEvent.ACTION_DOWN && plain && !inPip.value && !closing.value && key(event)) return true
-        return super.dispatchKeyEvent(event)
+        val e = event.asOk()
+        val plain = !e.isCtrlPressed && !e.isAltPressed && !e.isMetaPressed
+        if (e.action == KeyEvent.ACTION_DOWN && plain && !inPip.value && !closing.value && key(e)) return true
+        // Otherwise Android makes another key of a controller's.
+        return super.dispatchKeyEvent(e) || KeyEvent.isGamepadButton(e.keyCode)
     }
 
     /** What a key does; false when it's for the controls, or for Android. */
@@ -346,9 +391,7 @@ class PlayerActivity : ComponentActivity() {
                     model.focusControls()
                     return true
                 }
-                val level = levels.volume ?: return true
-                levels.volume = (level + if (e.keyCode == KeyEvent.KEYCODE_DPAD_UP) 0.05f else -0.05f).coerceIn(0f, 1f)
-                model.say("Volume ${((levels.volume ?: 0f) * 100).roundToInt()}%")
+                louder(if (e.keyCode == KeyEvent.KEYCODE_DPAD_UP) 0.05f else -0.05f)
                 return true
             }
             KeyEvent.KEYCODE_TAB -> {
@@ -370,7 +413,21 @@ class PlayerActivity : ComponentActivity() {
             KeyEvent.KEYCODE_I -> once(e) { model.toggleStats() }
             KeyEvent.KEYCODE_N -> once(e) { model.playNext() }
             KeyEvent.KEYCODE_ESCAPE -> once(e) { if (model.sheet != null) model.openSheet(null) else model.stop() }
-            KeyEvent.KEYCODE_Q, KeyEvent.KEYCODE_DEL -> once(e) { model.stop() }
+            KeyEvent.KEYCODE_Q, KeyEvent.KEYCODE_DEL, KeyEvent.KEYCODE_MEDIA_STOP -> once(e) { model.stop() }
+            // A remote's own keys, and a controller's buttons.
+            KeyEvent.KEYCODE_BUTTON_START, KeyEvent.KEYCODE_MEDIA_PLAY_PAUSE -> once(e) { model.togglePlay() }
+            KeyEvent.KEYCODE_BUTTON_L1, KeyEvent.KEYCODE_MEDIA_REWIND, KeyEvent.KEYCODE_MEDIA_SKIP_BACKWARD -> model.seekBy(-10)
+            KeyEvent.KEYCODE_BUTTON_R1, KeyEvent.KEYCODE_MEDIA_FAST_FORWARD, KeyEvent.KEYCODE_MEDIA_SKIP_FORWARD -> model.seekBy(10)
+            KeyEvent.KEYCODE_BUTTON_L2 -> model.seekBy(-60)
+            KeyEvent.KEYCODE_BUTTON_R2 -> model.seekBy(60)
+            KeyEvent.KEYCODE_MEDIA_PREVIOUS, KeyEvent.KEYCODE_CHANNEL_DOWN -> once(e) { model.chapter(false) }
+            KeyEvent.KEYCODE_MEDIA_NEXT, KeyEvent.KEYCODE_CHANNEL_UP -> once(e) { model.forwardOne() }
+            KeyEvent.KEYCODE_BUTTON_X, KeyEvent.KEYCODE_CAPTIONS -> once(e) { model.openSheet(if (model.sheet == SheetTab.Subtitles) null else SheetTab.Subtitles) }
+            KeyEvent.KEYCODE_BUTTON_Y, KeyEvent.KEYCODE_MENU, KeyEvent.KEYCODE_MEDIA_AUDIO_TRACK ->
+                once(e) { model.openSheet(if (model.sheet == null || model.sheet == SheetTab.Subtitles) model.gearTab else null) }
+            KeyEvent.KEYCODE_BUTTON_SELECT, KeyEvent.KEYCODE_TV_ZOOM_MODE -> once(e) { model.toggleFit() }
+            KeyEvent.KEYCODE_INFO -> once(e) { model.toggleStats() }
+            KeyEvent.KEYCODE_BUTTON_B -> once(e) { onBackPressedDispatcher.onBackPressed() }
             else -> return false
         }
         model.poke()

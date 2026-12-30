@@ -16,10 +16,12 @@ import androidx.compose.foundation.clickable
 import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.interaction.collectIsFocusedAsState
+import androidx.compose.foundation.interaction.collectIsHoveredAsState
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
@@ -39,7 +41,6 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.PlainTooltip
 import androidx.compose.material3.Text
 import androidx.compose.material3.TooltipBox
-import androidx.compose.material3.TooltipDefaults
 import androidx.compose.material3.TooltipScope
 import androidx.compose.material3.rememberTooltipState
 import androidx.compose.runtime.Composable
@@ -68,6 +69,7 @@ import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.drawscope.clipRect
 import androidx.compose.ui.graphics.drawscope.translate
 import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.clearAndSetSemantics
@@ -86,9 +88,15 @@ import androidx.compose.ui.text.input.TextFieldValue
 import androidx.compose.ui.text.input.VisualTransformation
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
+import androidx.compose.ui.unit.IntOffset
+import androidx.compose.ui.unit.IntRect
+import androidx.compose.ui.unit.IntSize
+import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.window.PopupPositionProvider
 import io.github.godyeh.marquee.ui.collectIsHeldAsState
 import io.github.godyeh.marquee.ui.glassy
+import io.github.godyeh.marquee.ui.keepsFocus
 import io.github.godyeh.marquee.ui.theme.LocalReducedMotion
 import io.github.godyeh.marquee.ui.theme.MqColor
 import io.github.godyeh.marquee.ui.theme.MqMotion
@@ -97,6 +105,8 @@ import io.github.godyeh.marquee.ui.theme.MqSize
 import io.github.godyeh.marquee.ui.theme.MqSpace
 import io.github.godyeh.marquee.ui.theme.MqType
 import io.github.godyeh.marquee.ui.theme.textScale
+import io.github.godyeh.marquee.ui.theme.top
+import io.github.godyeh.marquee.ui.titleKeys
 
 /*
  * The controls (docs/STANDARDS.md §4). They look 44 or 36 dp high; Compose gives every one of them a touch
@@ -130,12 +140,12 @@ fun Modifier.focusRing(focused: Boolean, shape: Shape, color: Color = MqColor.fo
     }
 }
 
-/** What's pressed gives way at once, and comes back with a little spring (§2.6). Still with reduced motion. */
+/** What's pressed gives way at once, and comes back with a little spring (§2.6), to [rest]. Still with reduced motion. */
 @Composable
-fun pressScale(pressed: Boolean, to: Float = MqMotion.pressScale): Float {
+fun pressScale(pressed: Boolean, to: Float = MqMotion.pressScale, rest: Float = 1f): Float {
     val reduced = LocalReducedMotion.current
     val s by animateFloatAsState(
-        if (pressed && !reduced) to else 1f,
+        if (reduced) 1f else if (pressed) to else rest,
         if (pressed) MqMotion.arriving(MqMotion.press) else MqMotion.spring(),
         label = "press",
     )
@@ -186,11 +196,13 @@ fun MqButton(
     val source = remember { MutableInteractionSource() }
     val pressed by source.collectIsHeldAsState()
     val focused by source.collectIsFocusedAsState()
+    val hovered by source.collectIsHoveredAsState()
+    val lit = pressed || hovered
     val scale = pressScale(pressed)
     val fill by animateColorAsState(
         when (kind) {
-            ButtonKind.Primary -> if (danger) MqColor.danger else if (pressed) MqColor.primaryPressed else MqColor.primary
-            ButtonKind.Plain -> if (pressed) MqColor.fill3 else MqColor.fill2
+            ButtonKind.Primary -> if (danger) MqColor.danger else if (lit) MqColor.primaryPressed else MqColor.primary
+            ButtonKind.Plain -> if (lit) MqColor.fill3 else MqColor.fill2
             ButtonKind.Link -> Color.Transparent
         },
         MqMotion.fading(if (pressed) MqMotion.press else MqMotion.fast), label = "fill",
@@ -198,12 +210,13 @@ fun MqButton(
     val fg = when (kind) {
         ButtonKind.Primary -> MqColor.onAccent
         ButtonKind.Plain -> if (danger) MqColor.danger else MqColor.text
-        ButtonKind.Link -> if (pressed) MqColor.text else MqColor.muted
+        ButtonKind.Link -> if (lit) MqColor.text else MqColor.muted
     }
     val dim by animateFloatAsState(if (enabled || busy) 1f else 0.5f, MqMotion.fading(), label = "enabled")
     val name = if (small || kind == ButtonKind.Link) MaterialTheme.typography.labelMedium else MaterialTheme.typography.labelLarge
     Box(
         modifier
+            .keepsFocus(text)
             .graphicsLayer { scaleX = scale; scaleY = scale; alpha = dim }
             .focusRing(focused, MqShape.full)
             .clip(MqShape.full)
@@ -262,8 +275,8 @@ fun MqIconButton(
     glass: Boolean = false,
     /** As wide as its place: a capsule instead of a circle. */
     wide: Boolean = false,
-    /** Where you are: its highlight is drawn by the row it's in. */
-    active: Boolean = false,
+    /** One of several places, and where you are or not: its highlight is drawn by the row it's in. */
+    active: Boolean? = null,
     on: Boolean? = null,
     onColor: Color = MqColor.accent,
     iconSize: Dp = 20.dp,
@@ -281,19 +294,21 @@ fun MqIconButton(
     val source = remember { MutableInteractionSource() }
     val pressed by source.collectIsHeldAsState()
     val focused by source.collectIsFocusedAsState()
+    val hovered by source.collectIsHoveredAsState()
+    val lit = pressed || hovered && active == null
     val scale = pressScale(pressed, if (round || glass) MqMotion.pressScale else 0.9f)
     val tint by animateColorAsState(
         when {
             on == true -> onColor
-            active || pressed || round || glass -> MqColor.text
+            active == true || pressed || hovered || round || glass -> MqColor.text
             else -> restTint
         },
         MqMotion.fading(), label = "tint",
     )
     val fill by animateColorAsState(
         when {
-            round -> if (pressed) MqColor.fill3 else MqColor.fill2
-            pressed -> MqColor.fill2
+            round -> if (lit) MqColor.fill3 else MqColor.fill2
+            lit -> MqColor.fill2
             else -> MqColor.fill2.copy(alpha = 0f)
         },
         MqMotion.fading(if (pressed) MqMotion.press else MqMotion.fast), label = "fill",
@@ -308,9 +323,9 @@ fun MqIconButton(
     LaunchedEffect(stroke) { stroke.animateTo(1f, MqMotion.moving(MqMotion.base)) }
     val size = if (round || glass) MqSize.ctlH else MqSize.ctlHSm
     // The tooltip puts a box of its own round the button, so where the button goes has to be said outside it.
-    Box(modifier, contentAlignment = Alignment.Center) {
+    Box(modifier.keepsFocus(label), contentAlignment = Alignment.Center) {
         TooltipBox(
-            positionProvider = TooltipDefaults.rememberPlainTooltipPositionProvider(),
+            positionProvider = rememberTipPlace(),
             tooltip = { NameTip(label) },
             state = rememberTooltipState(),
         ) {
@@ -337,7 +352,24 @@ fun MqIconButton(
     }
 }
 
-/** A button's name, which a long press on it shows. */
+/** Over a button's middle, or under it where there's no room; never past the window's edge. */
+@Composable
+internal fun rememberTipPlace(): PopupPositionProvider {
+    val density = LocalDensity.current
+    val gap = with(density) { 6.dp.roundToPx() }
+    val top = WindowInsets.top.getTop(density) + gap
+    return remember(gap, top) {
+        object : PopupPositionProvider {
+            override fun calculatePosition(anchorBounds: IntRect, windowSize: IntSize, layoutDirection: LayoutDirection, popupContentSize: IntSize): IntOffset {
+                val x = anchorBounds.center.x - popupContentSize.width / 2
+                val over = anchorBounds.top - gap - popupContentSize.height
+                return IntOffset(x.coerceIn(gap, maxOf(gap, windowSize.width - gap - popupContentSize.width)), if (over >= top) over else anchorBounds.bottom + gap)
+            }
+        }
+    }
+}
+
+/** A button's name, which a long press on it shows, a pointer that rests on it, or a remote that goes there. */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 internal fun TooltipScope.NameTip(name: String) {
@@ -365,11 +397,13 @@ fun MqChip(text: String, on: Boolean?, onClick: () -> Unit, modifier: Modifier =
     val source = remember { MutableInteractionSource() }
     val pressed by source.collectIsHeldAsState()
     val focused by source.collectIsFocusedAsState()
+    val hovered by source.collectIsHoveredAsState()
     val scale = pressScale(pressed)
-    val fill by animateColorAsState(if (on == true) MqColor.accentSoft else if (pressed) MqColor.fill3 else MqColor.fill2, MqMotion.fading(), label = "fill")
+    val fill by animateColorAsState(if (on == true) MqColor.accentSoft else if (pressed || hovered) MqColor.fill3 else MqColor.fill2, MqMotion.fading(), label = "fill")
     val fg by animateColorAsState(if (on == true) MqColor.accent else MqColor.text, MqMotion.fading(), label = "text")
     Row(
         modifier
+            .keepsFocus(text)
             .graphicsLayer { scaleX = scale; scaleY = scale }
             .focusRing(focused, MqShape.full)
             .height(MqSize.ctlHSm)
@@ -508,22 +542,30 @@ fun Pressable(
     longClickLabel: String? = null,
     /** How far it gives way; 1 for something as wide as the screen, which lights up instead. */
     scale: Float = MqMotion.pressScale,
+    /** How large it is while a pointer or the focus is on it. */
+    grows: Float = 1f,
     lit: Color = Color.Transparent,
     /** Whether what's in it is cut off at its [shape]. */
     clips: Boolean = true,
     /** One of several to choose from: whether it's chosen. It keeps a soft panel behind it then. */
     checked: Boolean? = null,
     enabled: Boolean = true,
+    /** What it's found again by when its page is come back to. */
+    name: String? = label,
+    onPlay: (() -> Unit)? = null,
     content: @Composable () -> Unit,
 ) {
     val source = remember { MutableInteractionSource() }
     val pressed by source.collectIsHeldAsState()
     val focused by source.collectIsFocusedAsState()
-    val s = pressScale(pressed, scale)
-    val light by animateFloatAsState(if (pressed) 1f else 0f, MqMotion.fading(if (pressed) MqMotion.press else MqMotion.fast), label = "lit")
+    val hovered by source.collectIsHoveredAsState()
+    val s = pressScale(pressed, scale, rest = if (hovered || focused) grows else 1f)
+    val light by animateFloatAsState(if (pressed) 1f else if (hovered) 0.6f else 0f, MqMotion.fading(if (pressed) MqMotion.press else MqMotion.fast), label = "lit")
     val stays by animateFloatAsState(if (checked == true) 1f else 0f, MqMotion.fading(), label = "chosen")
     Box(
         modifier
+            .keepsFocus(name)
+            .then(if (onLongClick != null || onPlay != null) Modifier.titleKeys(onLongClick, onPlay) else Modifier)
             .graphicsLayer { scaleX = s; scaleY = s }
             .focusRing(focused, shape)
             .then(if (clips) Modifier.clip(shape) else Modifier)
