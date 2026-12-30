@@ -4,7 +4,7 @@ import { memo, useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { flushSync } from 'react-dom';
 import { Jellyfin, setDeviceId, type Item, type Session } from './api/jellyfin';
 import { moveFocus } from './arrows';
-import { Ctx, Now, Opened, Shown, type AppCtx, type Route, type Views } from './ctx';
+import { Ctx, Now, Opened, Shown, type AppCtx, type MenuFrom, type Route, type Views } from './ctx';
 import Nav from './components/Nav';
 import UpdateBanner from './components/UpdateBanner';
 import ItemMenu, { type MenuAt } from './components/ItemMenu';
@@ -256,7 +256,7 @@ function SignedIn({ session, onSignOut, onExpired }: { session: Session; onSignO
   const changed = useCallback(() => setRefreshKey((k) => k + 1), []);
   const views = useViews(jf, changed);
   const [menu, setMenu] = useState<MenuAt | null>(null);
-  const openMenu = useCallback((item: Item, x: number, y: number, select?: () => void, under?: DOMRect) => setMenu({ item, x, y, select, under }), []);
+  const openMenu = useCallback((item: Item, x: number, y: number, from?: MenuFrom) => setMenu({ ...from, item, x, y }), []);
   const closeMenu = useCallback(() => setMenu(null), []);
   const menuShown = useExit(menu, '--t-fast');
 
@@ -453,7 +453,7 @@ const Screen = memo(function Screen({ route: r, top }: { route: Route; top: bool
             {r.name === 'search' && <Search />}
             {r.name === 'favorites' && <Favorites />}
             {r.name === 'libraries' && <Libraries />}
-            {r.name === 'settings' && <Settings />}
+            {r.name === 'settings' && <Settings page={r.page} />}
             {r.name === 'downloads' && <Downloads />}
           </ErrorBoundary>
         </Shown.Provider>

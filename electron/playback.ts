@@ -335,7 +335,7 @@ export class Playback {
     if (cfg) args.unshift(`--config-dir=${cfg}`, '--config=yes', ...this.wantedShaders().map((x) => `--glsl-shaders-append=${x}`));
     if (cfg && this.drawing) args.push(`--profile=${DRAWING[this.drawing]}`);
     this.lastShaders = String(this.wantedShaders());
-    // Keys come from Settings > Player Keys; mpv's own default keys stay off, so a key the user
+    // Keys come from Settings > Keyboard Shortcuts; mpv's own default keys stay off, so a key the user
     // took away from an action (q to close, say) doesn't fall back to mpv quitting itself.
     const keys = this.opts.inputConf();
     if (keys) args.push(`--input-conf=${keys}`, '--input-default-bindings=no');

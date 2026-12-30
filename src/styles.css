@@ -2975,23 +2975,30 @@ div.picker {
 label.set-row {
   cursor: pointer;
 }
+button.set-row {
+  width: 100%;
+  text-align: left;
+}
 /* A row that is itself what you press lights up while it's pressed. */
-label.set-row:active,
-a.set-row:active {
+.set-row:is(label, a, button):active {
   background: var(--panel-2);
 }
-/* A row that goes somewhere else. */
-a.set-row > svg {
+/* A row that goes somewhere else: to a page with more of them, which it says something about, or out to the browser. */
+.set-value {
+  margin-right: calc(-1 * var(--sp-2));
+  color: var(--muted);
+}
+.set-row:is(a, button) > svg {
   flex: 0 0 auto;
   color: var(--dim);
   transition: color var(--t-fast) linear;
 }
-a.set-row:focus-visible {
+.set-row:is(a, button):focus-visible {
   border-radius: var(--r-box);
   outline-offset: -2px;
 }
 @media (hover: hover) {
-  a.set-row:hover > svg {
+  .set-row:is(a, button):hover > svg {
     color: var(--text);
   }
 }

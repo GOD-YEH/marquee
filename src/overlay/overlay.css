@@ -233,7 +233,7 @@ html.overlay-mode body {
 .ov .ib.on {
   background-color: var(--fill-3);
 }
-.ov .ib:disabled {
+.ov :is(.ib, .step):disabled {
   opacity: 0.32;
   pointer-events: none;
 }
@@ -677,10 +677,9 @@ html.overlay-mode body {
   -webkit-mask: linear-gradient(transparent, #000 var(--sp-3), #000 calc(100% - var(--sp-3)), transparent);
   mask: linear-gradient(transparent, #000 var(--sp-3), #000 calc(100% - var(--sp-3)), transparent);
 }
-/* A row at the top stands on the line of the heading beside it. */
-.ov .col > .row-btn:first-child {
-  margin-top: calc((32px - var(--row-h)) / 2);
-  margin-bottom: calc((32px - var(--row-h)) / 2);
+/* The first of a list stands on the line of the setting beside it. */
+.ov .col > .opts:first-child {
+  margin-top: calc((var(--row-h) - var(--opt-h)) / 2);
 }
 /* No room for two side by side: one under the other. */
 @container sheet (max-width: 579px) {
@@ -729,6 +728,9 @@ html.overlay-mode body {
   animation: fade-in var(--t-fast) linear;
   transition: background-color var(--t-fast) linear;
 }
+.ov .row > .reset {
+  margin: 0 calc(-1 * var(--sp-3)) 0 0;
+}
 .ov .row {
   display: flex;
   align-items: center;
@@ -737,16 +739,17 @@ html.overlay-mode body {
   margin: 0;
 }
 .ov .row-label {
-  flex: 0 0 80px;
+  flex: 0 0 auto;
   white-space: nowrap;
+}
+/* Sliders under each other start on one line. */
+.ov .row-label.even {
+  flex-basis: 80px;
 }
 .ov .pair {
   display: grid;
   grid-template-columns: 1fr 1fr;
   column-gap: var(--sp-8);
-}
-.ov .pair .row-label {
-  flex-basis: auto;
 }
 .ov .row-label.wide {
   flex: 1 1 auto;
@@ -762,6 +765,10 @@ html.overlay-mode body {
   margin-left: auto;
   display: flex;
   align-items: center;
+}
+.ov .row-ctl.fill {
+  flex: 1;
+  margin: 0;
 }
 .ov .row-slider {
   flex: 1;

@@ -1,26 +1,23 @@
 import { useState } from 'react';
-import { useApp, useAsync, useTitle } from '../ctx';
+import { useApp, useAsync, useTitle, type SettingsPage } from '../ctx';
 import { APP_VERSION } from '../api/jellyfin';
 import Avatar from '../components/Avatar';
 import { updateText, useUpdateState } from '../components/UpdateBanner';
 import { BUILD_COMMIT, IN_PAGE_PLAYER, IS_MAC_APP, IS_WEB } from '../platform';
+import { playerKeysChanged } from '../../electron/keys';
 import PlayerKeys from './PlayerKeys';
 import { HAS_DOWNLOADS, HERE, showDownloads, useDownloads } from '../downloads';
 import { formatBytes, isComing } from '../../electron/downloadRules';
 import { SHOW_IN } from './Downloads';
 import Facts from '../components/Facts';
-import { Group, LinkRow, SetRow, SwitchRow } from '../components/Group';
+import { Group, LinkRow, PageRow, SetRow, SwitchRow } from '../components/Group';
 import Picker from '../components/Picker';
 import { QUALITIES, qualityName, savedQuality } from '../../electron/quality';
-import { SEGMENT_NAMES, SEGMENT_TYPES, skipMode, type SkipMode } from '../../electron/segments';
+import { SEGMENT_NAMES, SEGMENT_TYPES, SKIP_LABELS, skipMode, skipSummary, type SkipMode } from '../../electron/segments';
 import { saveSettings, useSettings } from '../settings';
 import { notify } from '../toast';
 
-const SKIP_CHOICES: { value: SkipMode; label: string }[] = [
-  { value: 'button', label: 'Show Skip Button' },
-  { value: 'auto', label: 'Skip Automatically' },
-  { value: 'off', label: 'Don’t Skip' },
-];
+const SKIP_CHOICES = (['button', 'auto', 'off'] as SkipMode[]).map((value) => ({ value, label: SKIP_LABELS[value] }));
 
 const QUALITY_CHOICES = QUALITIES.map((value) => ({ value, label: qualityName(value) }));
 
@@ -158,7 +155,50 @@ function About() {
   );
 }
 
-export default function Settings() {
+/** What the player does with intros, recaps and the like. */
+function Skipping() {
+  const skip = useSettings()?.skip;
+  useTitle('Skipping');
+  return (
+    <div className="page settings">
+      <h1>Skipping</h1>
+      <Group note="Where your server has marked them. With another episode after this one, skipping the credits plays it.">
+        {SEGMENT_TYPES.map((t) => (
+          <SetRow key={t} label={SEGMENT_NAMES[t]}>
+            <Picker label={SEGMENT_NAMES[t]} value={skipMode(skip, t)} choices={SKIP_CHOICES} onChange={(mode) => void saveSettings({ skip: { ...skip, [t]: mode } })} />
+          </SetRow>
+        ))}
+      </Group>
+    </div>
+  );
+}
+
+/** Every key, and a way to change the player's. */
+function Keys() {
+  const s = useSettings();
+  useTitle('Keyboard Shortcuts');
+  return (
+    <div className="page settings">
+      <h1>Keyboard Shortcuts</h1>
+      <Group title="On Every Page">
+        {APP_KEYS.map(({ label, sub, keys }) => (
+          <SetRow key={label} keys label={label} sub={sub}>
+            {keys.map((k) => (
+              <kbd key={k} className="key">
+                {k}
+              </kbd>
+            ))}
+          </SetRow>
+        ))}
+      </Group>
+      <PlayerKeys custom={s?.playerKeys} onSave={(playerKeys) => saveSettings({ playerKeys })} />
+    </div>
+  );
+}
+
+/** What there is to choose. A long list has a page of its own, whose row says what's chosen there. */
+function Main() {
+  const { go } = useApp();
   const s = useSettings();
   useTitle('Settings');
 
@@ -181,45 +221,28 @@ export default function Settings() {
           on={s?.autoplayNext ?? true}
           onChange={(autoplayNext) => void saveSettings({ autoplayNext })}
         />
+        <PageRow label="Skipping" sub="Intros, recaps, credits and more" value={skipSummary(s?.skip)} onClick={() => go({ name: 'settings', page: 'skipping' })} />
         <SetRow label="Streaming Quality" sub="Auto plays the original, or something smaller when your connection can’t keep up">
           <Picker label="Streaming Quality" value={savedQuality(s?.quality)} choices={QUALITY_CHOICES} onChange={(quality) => void saveSettings({ quality })} />
         </SetRow>
         {!IN_PAGE_PLAYER && <MpvSettings />}
       </Group>
 
-      <Group title="Skipping" note="Where your server has marked them. With another episode after this one, skipping the credits plays it.">
-        {SEGMENT_TYPES.map((t) => (
-          <SetRow key={t} label={SEGMENT_NAMES[t]}>
-            <Picker
-              label={SEGMENT_NAMES[t]}
-              value={skipMode(s?.skip, t)}
-              choices={SKIP_CHOICES}
-              onChange={(mode) => void saveSettings({ skip: { ...(s?.skip || {}), [t]: mode } })}
-            />
-          </SetRow>
-        ))}
-      </Group>
-
       {HAS_DOWNLOADS && <DownloadSettings />}
 
-      <About />
-
       {HAS_KEYS && (
-        <>
-          <Group title="Keys in the App">
-            {APP_KEYS.map(({ label, sub, keys }) => (
-              <SetRow key={label} keys label={label} sub={sub}>
-                {keys.map((k) => (
-                  <kbd key={k} className="key">
-                    {k}
-                  </kbd>
-                ))}
-              </SetRow>
-            ))}
-          </Group>
-          <PlayerKeys custom={s?.playerKeys} onSave={(playerKeys) => saveSettings({ playerKeys })} />
-        </>
+        <Group title="Controls">
+          <PageRow label="Keyboard Shortcuts" value={playerKeysChanged(s?.playerKeys) ? 'Custom' : undefined} onClick={() => go({ name: 'settings', page: 'keys' })} />
+        </Group>
       )}
+
+      <About />
     </div>
   );
+}
+
+export default function Settings({ page }: { page?: SettingsPage }) {
+  if (page === 'skipping') return <Skipping />;
+  if (page === 'keys') return <Keys />;
+  return <Main />;
 }

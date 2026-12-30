@@ -178,7 +178,7 @@ export default function PlayerOverlay() {
     if (tab && tab !== 'subtitles') setLastTab(tab);
   };
 
-  // The player keys, with the user's changes from Settings > Player Keys (electron/keys.ts).
+  // The player keys, with the user's changes from Settings > Keyboard Shortcuts (electron/keys.ts).
   const [keys, setKeys] = useState(() => playerKeys());
   const keysRef = useRef(keys);
   keysRef.current = keys;
@@ -542,7 +542,7 @@ export default function PlayerOverlay() {
             )}
           </div>
         )}
-        {sheet.shown && <SettingsPanel s={s} tab={sheet.shown} setTab={openPanel} onClose={() => setPanel(null)} onTall={onTall} leaving={sheet.leaving} />}
+        {sheet.shown && <SettingsPanel s={s} tab={sheet.shown} setTab={openPanel} compact={compact} onClose={() => setPanel(null)} onTall={onTall} leaving={sheet.leaving} />}
         <div className="ov-dock">
           <div className="g bar" data-glass>
             <div className="bar-row">

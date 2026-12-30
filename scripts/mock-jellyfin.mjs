@@ -688,6 +688,8 @@ if (SHOWCASE)
     Object.assign(ud(id), { PlaybackPositionTicks: Math.round((items.get(id).RunTimeTicks / TICKS) * part) * TICKS, LastPlayedDate: iso(now - (1 + i * 5) * 3600e3) }),
   );
 
+const preferences = new Map(); // /DisplayPreferences: which and whose -> all of it
+
 const episodesOf = (seriesId) => [...items.values()].filter((x) => x.Type === 'Episode' && x.SeriesId === seriesId);
 
 // What Jellyfin leaves out of a list unless it's asked for (the item's own address has everything).
@@ -1131,6 +1133,16 @@ const server = http.createServer(async (req, res) => {
       for (const id of targets) Object.assign(ud(id), { Played: on, PlaybackPositionTicks: 0 });
     } else u.IsFavorite = on;
     return send(res, 200, u);
+  }
+  // What an app keeps with an account. Like Jellyfin, it wants all of it back, and answers with more than was put in.
+  if (parts[0] === 'DisplayPreferences' && parts[1]) {
+    const key = [parts[1], q.get('client')].join();
+    const kept = preferences.get(key) ?? { Id: parts[1], Client: q.get('client'), SortBy: 'SortName', SortOrder: 'Ascending', RememberIndexing: false, PrimaryImageHeight: 250, PrimaryImageWidth: 250, CustomPrefs: {} };
+    if (req.method !== 'POST') return send(res, 200, { ...kept, CustomPrefs: { chromecastVersion: 'stable', skipForwardLength: '30000', ...kept.CustomPrefs } });
+    const { SortBy, CustomPrefs } = await readBody(req);
+    if (!SortBy || !CustomPrefs) return send(res, 400, { error: 'all of it is wanted back' });
+    preferences.set(key, { ...kept, SortBy, CustomPrefs });
+    return send(res, 204);
   }
   if (parts[0] === 'MediaSegments') {
     // Harbor Lights has one of each kind; Starfall Academy the usual two. Movies have none.

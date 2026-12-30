@@ -99,6 +99,7 @@ export default function Row({
   onOpen,
   now,
   lines,
+  onRemove,
 }: {
   title: string;
   items: Item[];
@@ -110,6 +111,8 @@ export default function Row({
   now?: string;
   /** What's written under each, in place of the usual. */
   lines?: (it: Item) => CardLines;
+  /** Takes one out, from its menu. */
+  onRemove?: (it: Item) => void;
 }) {
   const arrive = useArrive();
   if (!items.length) return null;
@@ -118,7 +121,7 @@ export default function Row({
       <RowHead title={title} onOpen={onOpen} />
       <Scroller className={variant} ids={items.map((it) => it.Id)} start={now ? items.findIndex((it) => it.Id === now) : 0}>
         {items.map((it) => (
-          <Card key={it.Id} item={it} variant={variant} playOnClick={playOnClick} now={it.Id === now} lines={lines} />
+          <Card key={it.Id} item={it} variant={variant} playOnClick={playOnClick} now={it.Id === now} lines={lines} onRemove={onRemove} />
         ))}
       </Scroller>
     </section>

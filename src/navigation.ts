@@ -9,13 +9,15 @@ import { IS_WEB } from './platform';
 import { transition, type Step } from './transition';
 import { initialStack, pushStack, replaceStack, stepsBack } from './web/routes';
 
+/** What sets a screen apart from others of its kind that have the same id, or none. */
+const which = (r: Route) => (r.name === 'detail' ? r.seasonId : r.name === 'settings' ? r.page : undefined) ?? '';
 /** A screen's identity: two routes with the same one are the same screen. */
-export const routeKey = (r: Route) => [r.name, 'id' in r ? r.id : '', r.name === 'detail' ? (r.seasonId ?? '') : ''].join(':');
+export const routeKey = (r: Route) => [r.name, 'id' in r ? r.id : '', which(r)].join(':');
 const same = (a: Route, b: Route) => routeKey(a) === routeKey(b);
 /** Whether `a` is what's left of `b` after going back some screens. */
 const under = (a: Route[], b: Route[]) => a.length < b.length && a.every((r, i) => same(r, b[i]));
 
-const isPlace = (r: Route) => r.name !== 'detail' && r.name !== 'person' && !(r.name === 'library' && r.inside);
+const isPlace = (r: Route) => r.name !== 'detail' && r.name !== 'person' && !(r.name === 'library' && r.inside) && !(r.name === 'settings' && r.page);
 /** Where in the stack the place is that the screen on top belongs to: the nearest one at or under it. */
 export const placeAt = (stack: Route[]) => Math.max(0, stack.map(isPlace).lastIndexOf(true));
 
@@ -38,9 +40,10 @@ export function useNavigation() {
   const [stack, setStack] = useState<Route[]>(() => (IS_WEB ? initialStack() : [{ name: 'home' }]));
   /** The stack as it is about to be: a second click builds on the first even before it's drawn. */
   const now = useRef(stack);
-  /** Per screen: how far down it was, what on it opened the next one, and how it was opened itself. */
+  /** Per screen: how far down it was, the artwork on it that the next one was opened from, what had the focus then, and how it was opened itself. */
   const scrolls = useRef<number[]>([]);
   const openers = useRef<(WeakRef<Element> | undefined)[]>([]);
+  const focused = useRef<(WeakRef<Element> | undefined)[]>([]);
   const steps = useRef<Step[]>([]);
   const returning = useRef(false);
 
@@ -55,6 +58,7 @@ export function useNavigation() {
     } else {
       scrolls.current[cur.length - 1] = window.scrollY;
       openers.current[cur.length - 1] = from ? new WeakRef(from) : undefined;
+      focused.current[cur.length - 1] = document.activeElement ? new WeakRef(document.activeElement) : undefined;
       steps.current[next.length - 1] = step;
     }
     const opener = back ? openers.current[next.length - 1]?.deref() : undefined;
@@ -65,7 +69,7 @@ export function useNavigation() {
       // The keyboard starts from the new screen, or from what was opened when coming back to it.
       const top = topScreen();
       if (top && !top.contains(document.activeElement)) {
-        const el = opener?.closest<HTMLElement>('[tabindex], button');
+        const el = (opener ?? (back ? focused.current[next.length - 1]?.deref() : undefined))?.closest<HTMLElement>('[tabindex], button');
         (el && top.contains(el) ? el : top).focus({ preventScroll: true });
       }
     };

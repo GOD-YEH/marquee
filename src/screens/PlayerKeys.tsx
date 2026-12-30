@@ -1,9 +1,9 @@
-// Settings > Keys in the Player: every player shortcut, each one changeable. Click a key and press the new
+// Settings › Keyboard Shortcuts, the player's: every one of them can be changed. Click a key and press the new
 // one; the plus adds another key for the same action. A key another action had moves over (and says
 // so). Esc and the media play/pause key stay as they are. Saved as the changes from the defaults
 // (Settings.playerKeys); the player reads them when it opens.
 import { useEffect, useRef, useState } from 'react';
-import { comboLabel, comboOf, FIXED_KEYS, PLAYER_ACTIONS, playerKeys, type KeyMap, type PlayerAction } from '../../electron/keys';
+import { comboLabel, comboOf, FIXED_KEYS, PLAYER_ACTIONS, playerKeys, playerKeysChanged, type KeyMap, type PlayerAction } from '../../electron/keys';
 import { Group, SetRow } from '../components/Group';
 import { CloseIcon, PlusIcon } from '../components/Icons';
 
@@ -17,7 +17,6 @@ export default function PlayerKeys({ custom, onSave }: { custom?: KeyMap; onSave
   const keys = playerKeys(custom);
   const [rec, setRec] = useState<Recording>(null);
   const [note, setNote] = useState<{ action: PlayerAction; text: string } | null>(null);
-  const changed = PLAYER_ACTIONS.some((a) => custom?.[a.id]);
 
   const save = (next: Record<PlayerAction, string[]>) => {
     // Keep only what differs from the defaults, so a later change to a default still reaches everyone else.
@@ -75,10 +74,10 @@ export default function PlayerKeys({ custom, onSave }: { custom?: KeyMap; onSave
 
   return (
     <Group
-      title="Keys in the Player"
+      title="While Something Plays"
       note="Click a key to change it, then press the new one. Esc always steps back out of the player."
       action={
-        changed && (
+        playerKeysChanged(custom) && (
           <button
             className="btn link"
             onClick={() => {

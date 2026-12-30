@@ -1,4 +1,4 @@
-import { useMemo, useRef, useState } from 'react';
+import { useCallback, useMemo, useRef, useState } from 'react';
 import { useApp, useArrive, useAsync, useNow, useRefreshWhenShown, useTitle } from '../ctx';
 import type { Item } from '../api/jellyfin';
 import Hero, { SkeletonHero } from '../components/Hero';
@@ -12,26 +12,17 @@ import { useDownloads } from '../downloads';
 import { keep, recall, useKept } from '../kept';
 import { useRoom } from '../motion';
 import { useAway } from '../reach';
+import { notify } from '../toast';
+import { continueWatching, removal, toAsk } from '../watching';
 import { useOnline } from './Downloads';
 
 export default function Home() {
-  const { jf, changed } = useApp();
+  const { changed } = useApp();
   const { views } = useNow();
-  const refreshKey = useRefreshWhenShown();
   useTitle();
 
-  const resume = useKept('resume', () => jf.resume().then((r) => r.Items), [jf, refreshKey]);
-  const nextUp = useKept('nextUp', () => jf.nextUp().then((r) => r.Items), [jf, refreshKey]);
+  const { resume, watching, ready, remove } = useWatching();
   const picks = usePicks();
-
-  // Continue Watching and Next Up are shown together, like most streaming apps: one card for each show.
-  const watching = useMemo(() => {
-    const seen = new Set<string>();
-    return [...(resume.data ?? []), ...(nextUp.data ?? [])].filter((it) => {
-      const key = it.SeriesId || it.Id;
-      return !seen.has(key) && seen.add(key);
-    });
-  }, [resume.data, nextUp.data]);
 
   // Without the server, what's downloaded still plays (desktop app).
   const saved = useDownloads((d) => d.entries.filter((e) => e.state === 'done' && !e.away).length);
@@ -58,10 +49,10 @@ export default function Home() {
           ) : (
             <ErrorBox title={resume.data ? 'Couldn’t reach your server' : 'Couldn’t load your library'} detail={resume.data ? 'What you see is from last time. Marquee keeps trying.' : failed} onRetry={retry} />
           ))}
-        {!resume.data && resume.loading ? (
-          <SkeletonRow title="Continue Watching" variant="landscape" count={6} />
+        {ready ? (
+          <Row title="Continue Watching" items={watching} variant="landscape" playOnClick onRemove={remove} />
         ) : (
-          <Row title="Continue Watching" items={watching} variant="landscape" playOnClick />
+          <SkeletonRow title="Continue Watching" variant="landscape" count={6} />
         )}
         {views.items.filter((v) => v.CollectionType !== 'boxsets').map((v) => <Latest key={v.Id} view={v} quiet={lost} />)}
         {views.status === 'loading' && <SkeletonRow />}
@@ -87,6 +78,36 @@ export default function Home() {
     </div>
   );
 }
+
+/** Continue Watching (src/watching.ts). What's taken out goes at once, and is back with a message if the server says no. */
+function useWatching() {
+  const { jf, changed } = useApp();
+  const refreshKey = useRefreshWhenShown();
+  const removed = useKept<string>('removed', () => jf.removed(), [jf, refreshKey]);
+  // Taken out just now, which the server may not know yet.
+  const [mine, setMine] = useState<string[]>([]);
+  const most = toAsk(removed.data);
+  const resume = useKept('resume', () => jf.resume(most).then((r) => r.Items), [jf, refreshKey, most]);
+  const nextUp = useKept('nextUp', () => jf.nextUp(most).then((r) => r.Items), [jf, refreshKey, most]);
+  const [halfway, next] = [resume.data ?? NONE, nextUp.data ?? NONE];
+  const watching = useMemo(() => continueWatching(halfway, next, [...(removed.data ?? []), ...mine]), [halfway, next, removed.data, mine]);
+  const remove = useCallback(
+    (it: Item) => {
+      const one = removal(it, halfway, next);
+      setMine((m) => [...m, one]);
+      notify('Removed until you play it again');
+      jf.takeOut(one).then(changed, (e) => {
+        setMine((m) => m.filter((x) => x !== one));
+        notify(`Couldn’t update Continue Watching. ${e?.message || e}`, 'error');
+      });
+    },
+    [jf, changed, halfway, next],
+  );
+  // On a new device what was taken out isn't known yet: it would show for a moment.
+  const ready = (!!resume.data || !resume.loading) && (!!removed.data || !removed.loading);
+  return { resume, watching, ready, remove };
+}
+const NONE: Item[] = [];
 
 /** What's new in one library. `quiet` leaves out its own error when Home already says the server can't be reached. */
 function Latest({ view, quiet }: { view: Item; quiet: boolean }) {

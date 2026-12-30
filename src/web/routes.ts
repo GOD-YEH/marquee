@@ -7,7 +7,7 @@
 //   /person/:id           A person
 //   /search?q=…           Search
 //   /favorites            Favorites
-//   /settings             Settings
+//   /settings             Settings (/settings/skipping and /settings/keys, its own pages)
 //
 // Each history entry also stores the whole screen stack, so going back
 // restores the screens behind the current one exactly as they were, and how
@@ -34,7 +34,7 @@ export function routeToPath(r: Route): string {
     case 'libraries':
       return '/libraries';
     case 'settings':
-      return '/settings';
+      return r.page ? `/settings/${r.page}` : '/settings';
     // Only the desktop app has downloads; the web version never opens this.
     case 'downloads':
       return '/downloads';
@@ -61,16 +61,17 @@ export function pathToRoute(loc: { pathname: string; search: string }): Route {
   if (a === 'search') return { name: 'search' };
   if (a === 'favorites') return { name: 'favorites' };
   if (a === 'libraries') return { name: 'libraries' };
-  if (a === 'settings') return { name: 'settings' };
+  if (a === 'settings') return b === 'skipping' || b === 'keys' ? { name: 'settings', page: b } : { name: 'settings' };
   return { name: 'home' };
 }
 
-/** The stack to start with: the one saved in this history entry (a reload), else Home plus the linked screen. */
+/** The stack to start with: the one saved in this history entry (a reload), else Home plus the linked screen, and what that's in. */
 export function initialStack(): Route[] {
   const saved = history.state?.stack;
   if (Array.isArray(saved) && saved.length) return saved as Route[];
   const r = pathToRoute(location);
-  return r.name === 'home' ? [r] : [{ name: 'home' }, r];
+  if (r.name === 'home') return [r];
+  return r.name === 'settings' && r.page ? [{ name: 'home' }, { name: 'settings' }, r] : [{ name: 'home' }, r];
 }
 
 /** How many of the app's own pages the browser's Back can go through from here. */

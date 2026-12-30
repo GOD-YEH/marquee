@@ -1,6 +1,8 @@
 import { createContext, useContext, useEffect, useRef, useState, useSyncExternalStore } from 'react';
 import type { Item, Jellyfin } from './api/jellyfin';
 
+export type SettingsPage = 'skipping' | 'keys';
+
 export type Route =
   | { name: 'home' }
   /**
@@ -13,7 +15,8 @@ export type Route =
   | { name: 'search' }
   | { name: 'favorites' }
   | { name: 'libraries' }
-  | { name: 'settings' }
+  /** `page`: one further in, opened from its row. */
+  | { name: 'settings'; page?: SettingsPage }
   /** Desktop app only (src/downloads.ts). */
   | { name: 'downloads' };
 
@@ -29,6 +32,16 @@ export interface PlayOptions {
   remember?: { audio?: boolean; sub?: boolean };
 }
 
+/** Where a title's menu is opened, and what else can be done with the title there. */
+export interface MenuFrom {
+  /** The button that opens it, which it doesn't cover. */
+  under?: DOMRect;
+  /** Starts choosing several, with this one. */
+  select?: () => void;
+  /** Takes it out of Continue Watching. */
+  remove?: () => void;
+}
+
 /** What screens can do. These stay the same for as long as someone is signed in, so using them never redraws anything. */
 export interface AppCtx {
   jf: Jellyfin;
@@ -41,11 +54,8 @@ export interface AppCtx {
   /** It's likely to be played next: what that needs from the server is asked for now (src/play.ts, onWay). */
   ready: (item: Item, opts?: PlayOptions) => void;
   signOut: () => void;
-  /**
-   * Open the actions menu for an item at a point in the window. `select`: starts choosing several where it is, with it.
-   * `under`: the button that opens it, which the menu doesn't cover.
-   */
-  openMenu: (item: Item, x: number, y: number, select?: () => void, under?: DOMRect) => void;
+  /** Open the actions menu for an item at a point in the window. */
+  openMenu: (item: Item, x: number, y: number, from?: MenuFrom) => void;
   /** Watched state or favorites changed here: lists made from them load again. */
   changed: () => void;
 }

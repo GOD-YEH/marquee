@@ -22,8 +22,11 @@ function plain(value: unknown) {
   if (v.startsWith('#')) return v.slice(-6);
   return v && Number.isFinite(Number(v)) ? String(Math.round(Number(v) * 1000)) : v;
 }
+const changed = (s: OverlayState, ...props: PlayerProp[]) => props.some((p) => plain(s.props[p]) !== plain(PLAYER_DEFAULTS[p]));
 /** What puts these back as they were, when one of them has been changed. */
-const resets = (s: OverlayState, ...props: PlayerProp[]) => (props.some((p) => plain(s.props[p]) !== plain(PLAYER_DEFAULTS[p])) ? () => reset(...props) : undefined);
+const resets = (s: OverlayState, ...props: PlayerProp[]) => (changed(s, ...props) ? () => reset(...props) : undefined);
+/** What a row says about the page behind it, so that nobody loses what they set there. */
+const custom = (yes: boolean) => (yes ? 'Custom' : '');
 
 const TABS: [Tab, string][] = [
   ['subtitles', 'Subtitles'],
@@ -31,10 +34,20 @@ const TABS: [Tab, string][] = [
   ['video', 'Video'],
 ];
 
+/** The pages further in, each opened from a row: on a tab, or on the page it's `under`. */
+type Page = 'appearance' | 'font' | 'quality' | 'tuning';
+const PAGES: Record<Page, { title: string; under?: Page }> = {
+  appearance: { title: 'Appearance' },
+  font: { title: 'Font', under: 'appearance' },
+  quality: { title: 'Quality' },
+  tuning: { title: 'Fine Tuning' },
+};
+
 export default function SettingsPanel({
   s,
   tab,
   setTab,
+  compact,
   onClose,
   onTall,
   leaving,
@@ -42,19 +55,21 @@ export default function SettingsPanel({
   s: OverlayState;
   tab: Tab;
   setTab: (t: Tab) => void;
+  /** The bar has no room for the volume, so it's here. */
+  compact: boolean;
   onClose: () => void;
   /** How tall it is, or is about to be: the subtitles go above it. */
   onTall: (px: number) => void;
   /** Closing: it fades away before it's gone. */
   leaving?: boolean;
 }) {
-  // A page further in, opened from one of the tabs' rows (like a settings app). The next video may not have one.
-  const [further, setPage] = useState<'font' | 'quality' | null>(null);
+  // A page further in, opened from a row (like a settings app). The next video may not have one.
+  const [further, setPage] = useState<Page | null>(null);
   useEffect(() => setPage(null), [tab]);
   const page = further === 'quality' && !s.quality ? null : further;
 
   // What comes in slides from the side it's on: tabs lie side by side, and those pages are further in.
-  const place = TABS.findIndex(([t]) => t === tab) + (page ? 10 : 0);
+  const place = TABS.findIndex(([t]) => t === tab) + (page ? (PAGES[page].under ? 20 : 10) : 0);
   const was = useRef({ place, from: '' });
   if (was.current.place !== place) was.current = { place, from: place > was.current.place ? 'from-right' : 'from-left' };
   const ref = useRef<HTMLDivElement>(null);
@@ -65,17 +80,19 @@ export default function SettingsPanel({
       <div key={place} className={`sheet-body ${was.current.from}`}>
         {page === 'font' && <FontPicker current={String(s.props['sub-font'])} onPick={(f) => set('sub-font', f.family)} />}
         {page === 'quality' && <QualityPicker q={s.quality!} />}
-        {!page && tab === 'subtitles' && <Subtitles s={s} onFont={() => setPage('font')} />}
-        {!page && tab === 'audio' && <Audio s={s} />}
-        {!page && tab === 'video' && <Video s={s} onQuality={() => setPage('quality')} />}
+        {page === 'appearance' && <Appearance s={s} open={setPage} />}
+        {page === 'tuning' && <Tuning s={s} />}
+        {!page && tab === 'subtitles' && <Subtitles s={s} open={setPage} />}
+        {!page && tab === 'audio' && <Audio s={s} compact={compact} />}
+        {!page && tab === 'video' && <Video s={s} open={setPage} />}
       </div>
       <div className="sheet-foot">
         {page ? (
           <>
-            <button className="sheet-btn" onClick={() => setPage(null)} title="Back">
+            <button className="sheet-btn" onClick={() => setPage(PAGES[page].under ?? null)} title="Back">
               <ChevronLeft size={20} />
             </button>
-            <div className="sheet-title">{page === 'font' ? 'Font' : 'Quality'}</div>
+            <div className="sheet-title">{PAGES[page].title}</div>
           </>
         ) : (
           <Seg className="big" label="Settings" value={tab} options={TABS} onChange={(t) => setTab(t as Tab)} stretch />
@@ -150,30 +167,34 @@ const SUB_COLORS = [
   ['BDBDBD', 'Gray'],
 ];
 
-function Subtitles({ s, onFont }: { s: OverlayState; onFont: () => void }) {
+const APPEARANCE: PlayerProp[] = ['sub-font', 'sub-scale', 'sub-pos', 'sub-bold', 'sub-italic', 'sub-color', 'sub-border-style', 'sub-border-size', 'sub-shadow-offset', 'sub-ass-override'];
+
+function Subtitles({ s, open }: { s: OverlayState; open: (p: Page) => void }) {
+  return (
+    <>
+      <div className="col">
+        <TrackList label="Subtitle track" tracks={s.tracks.filter((t) => t.type === 'sub')} offOption onPick={(id) => cmd({ type: 'sid', id })} />
+      </div>
+      <div className="col">
+        <Delay s={s} prop="sub-delay" step={0.1} text={(v) => (v === 0 ? '0 s' : `${v > 0 ? '+' : ''}${v.toFixed(1)} s`)} />
+        <FurtherRow label="Appearance" value={custom(changed(s, ...APPEARANCE))} onClick={() => open('appearance')} />
+      </div>
+    </>
+  );
+}
+
+/** How subtitles look. */
+function Appearance({ s, open }: { s: OverlayState; open: (p: Page) => void }) {
   const p = s.props;
   const color = String(p['sub-color']).replace('#', '').slice(-6).toUpperCase();
   const font = subFont(String(p['sub-font']));
   return (
     <>
       <div className="col">
-        <TrackList label="Subtitle track" tracks={s.tracks.filter((t) => t.type === 'sub')} offOption onPick={(id) => cmd({ type: 'sid', id })} />
-        <Section title="Position and Timing" onReset={resets(s, 'sub-pos', 'sub-delay')}>
-          <SliderRow label="Position" min={50} max={100} step={1} value={p['sub-pos']} text={(v) => (v >= 100 ? 'Bottom' : `${Math.round(100 - v)}% up`)} onChange={(v) => set('sub-pos', v)} onReset={() => reset('sub-pos')} />
-          <Stepper label="Delay" value={p['sub-delay']} step={0.1} text={(v) => (v === 0 ? '0 s' : `${v > 0 ? '+' : ''}${v.toFixed(1)} s`)} onChange={(v) => set('sub-delay', v)} />
-        </Section>
-        {!hidden(s, 'sub-ass-override') && (
-          <Section title="Styled Subtitles">
-            <Row label="Use my style" hint="Apply these settings to anime (ASS) subtitles too" wide>
-              <Switch label="Use my style" on={p['sub-ass-override'] === 'force'} onChange={(v) => set('sub-ass-override', v ? 'force' : 'scale')} />
-            </Row>
-          </Section>
-        )}
-      </div>
-      <div className="col">
-        <Section title="Text" onReset={resets(s, 'sub-font', 'sub-scale', 'sub-bold', 'sub-italic')}>
-          <FurtherRow label="Font" value={font?.label ?? (String(p['sub-font']) || 'Default')} css={font?.css} onClick={onFont} />
+        <Section title="Text" onReset={resets(s, 'sub-font', 'sub-scale', 'sub-pos', 'sub-bold', 'sub-italic')}>
+          <FurtherRow label="Font" value={font?.label ?? (String(p['sub-font']) || 'Default')} css={font?.css} onClick={() => open('font')} />
           <SliderRow label="Size" min={0.5} max={2} step={0.05} value={p['sub-scale']} text={(v) => `${Math.round(v * 100)}%`} onChange={(v) => set('sub-scale', v)} onReset={() => reset('sub-scale')} />
+          <SliderRow label="Position" min={50} max={100} step={1} value={p['sub-pos']} text={(v) => (v >= 100 ? 'Bottom' : `${Math.round(100 - v)}% up`)} onChange={(v) => set('sub-pos', v)} onReset={() => reset('sub-pos')} />
           <div className="pair">
             <Row label="Bold">
               <Switch label="Bold" on={!!p['sub-bold']} onChange={(v) => set('sub-bold', v)} />
@@ -183,6 +204,8 @@ function Subtitles({ s, onFont }: { s: OverlayState; onFont: () => void }) {
             </Row>
           </div>
         </Section>
+      </div>
+      <div className="col">
         <Section title="Style" onReset={resets(s, 'sub-color', 'sub-border-style', 'sub-border-size', 'sub-shadow-offset')}>
           <Row label="Color">
             <div className="swatches">
@@ -205,6 +228,11 @@ function Subtitles({ s, onFont }: { s: OverlayState; onFont: () => void }) {
           </Row>
           <SliderRow label="Outline" min={0} max={5} step={0.5} value={p['sub-border-size']} text={(v) => (v === 0 ? 'Off' : v.toFixed(1))} onChange={(v) => set('sub-border-size', v)} onReset={() => reset('sub-border-size')} />
           <SliderRow label="Shadow" min={0} max={4} step={0.5} value={p['sub-shadow-offset']} text={(v) => (v === 0 ? 'Off' : v.toFixed(1))} onChange={(v) => set('sub-shadow-offset', v)} onReset={() => reset('sub-shadow-offset')} />
+          {!hidden(s, 'sub-ass-override') && (
+            <Row label="Styled subtitles too" hint="Anime (ASS) has a look of its own" wide>
+              <Switch label="Styled subtitles too" on={p['sub-ass-override'] === 'force'} onChange={(v) => set('sub-ass-override', v ? 'force' : 'scale')} />
+            </Row>
+          )}
         </Section>
       </div>
     </>
@@ -240,28 +268,31 @@ function FontPicker({ current, onPick }: { current: string; onPick: (f: SubFont)
     <>
       <div className="col">
         {group('Standard')}
-        <div className="note">Plain subtitles (SRT) use this font. Anime (ASS) subtitles keep their own fonts unless “Use my style” is on.</div>
+        <div className="note">Plain subtitles (SRT) use this font. Anime (ASS) subtitles keep their own unless “Styled subtitles too” is on.</div>
       </div>
       <div className="col">{(['Chinese', 'Japanese', 'Korean'] as const).map(group)}</div>
     </>
   );
 }
 
-function Audio({ s }: { s: OverlayState }) {
-  const p = s.props;
+const SPEEDS = [0.5, 0.75, 1, 1.25, 1.5, 2];
+
+function Audio({ s, compact }: { s: OverlayState; compact: boolean }) {
+  const most = s.maxVolume ?? 130;
+  const speed = Math.round(Number(s.props.speed) * 100) / 100;
+  const to = (v?: number) => (v ? () => set('speed', v) : undefined);
   return (
     <>
       <div className="col">
         <TrackList label="Audio track" tracks={s.tracks.filter((t) => t.type === 'audio')} onPick={(id) => cmd({ type: 'aid', id })} />
       </div>
       <div className="col">
-        <Section title="Sound" onReset={hidden(s, 'audio-delay') ? undefined : resets(s, 'audio-delay')}>
-          <SliderRow label="Volume" min={0} max={s.maxVolume ?? 130} step={1} value={s.muted ? 0 : s.volume} text={(v) => `${Math.round(v)}%`} onChange={(v) => cmd({ type: 'volume', value: v })} onReset={() => cmd({ type: 'volume', value: 100 })} />
-          {!hidden(s, 'audio-delay') && <Stepper label="Delay" value={p['audio-delay']} step={0.05} text={(v) => `${v > 0 ? '+' : ''}${Math.round(v * 1000)} ms`} onChange={(v) => set('audio-delay', v)} />}
-        </Section>
-        <Section title="Speed" onReset={resets(s, 'speed')}>
-          <Seg label="Speed" value={String(p.speed)} options={[0.5, 0.75, 1, 1.25, 1.5, 2].map((v) => [String(v), `${v}×`])} onChange={(v) => set('speed', Number(v))} stretch />
-        </Section>
+        {/* The bar has a slider for it too, up to what's normal. */}
+        {(compact || most > 100) && (
+          <SliderRow label="Volume" min={0} max={most} step={1} value={s.muted ? 0 : s.volume} text={(v) => `${Math.round(v)}%`} onChange={(v) => cmd({ type: 'volume', value: v })} onReset={() => cmd({ type: 'volume', value: 100 })} />
+        )}
+        {!hidden(s, 'audio-delay') && <Delay s={s} prop="audio-delay" step={0.05} text={(v) => `${v > 0 ? '+' : ''}${Math.round(v * 1000)} ms`} />}
+        <Stepper label="Speed" text={`${speed}×`} less={to(SPEEDS.filter((v) => v < speed).pop())} more={to(SPEEDS.find((v) => v > speed))} onReset={resets(s, 'speed')} />
       </div>
     </>
   );
@@ -323,57 +354,65 @@ function QualityPicker({ q }: { q: QualityState }) {
   );
 }
 
-function Video({ s, onQuality }: { s: OverlayState; onQuality: () => void }) {
-  const p = s.props;
+const TUNING: PlayerProp[] = ['brightness', 'contrast', 'saturation', 'gamma', 'video-aspect-override', 'video-zoom', 'panscan', 'deband', 'deinterlace'];
+
+function Video({ s, open }: { s: OverlayState; open: (p: Page) => void }) {
   const q = s.quality;
+  return (
+    <>
+      <div className="col">
+        {q && <FurtherRow label="Quality" value={[qualityName(q.chosen), q.chosen === 'auto' && q.now && limitName(q.now)].filter(Boolean).join(' · ')} onClick={() => open('quality')} />}
+        {s.pictureMode && (
+          <Row label="Picture" hint={pictureModeHint(s.pictureMode)} fill>
+            <Seg
+              label="Picture mode"
+              value={s.pictureMode.mode}
+              options={[
+                ['standard', 'Standard'],
+                ['vivid', 'Vivid'],
+                ['cinema', 'Cinema'],
+              ]}
+              onChange={(m) => cmd({ type: 'picture-mode', mode: m as PictureModeState['mode'] })}
+              stretch
+            />
+          </Row>
+        )}
+      </div>
+      <div className="col">
+        <Row label="Statistics">
+          <Switch label="Statistics" on={!!s.stats} onChange={() => cmd({ type: 'stats' })} />
+        </Row>
+        <FurtherRow label="Fine Tuning" value={custom(changed(s, ...TUNING) || s.upscaling?.on === false)} onClick={() => open('tuning')} />
+      </div>
+    </>
+  );
+}
+
+/** What few need, and seldom: the picture's levels, how it fits, and what's done to it. */
+function Tuning({ s }: { s: OverlayState }) {
+  const p = s.props;
   const n = Number(p['video-aspect-override']);
   const aspect = ASPECTS.find(([, , a]) => (a < 0 ? !(n > 0) : Math.abs(a - n) < 0.01))?.[0] ?? '-1';
   const deint = String(p.deinterlace) === 'yes' || (p.deinterlace as unknown) === true;
   const signed = (v: number) => (Math.round(v) === 0 ? '0' : `${v > 0 ? '+' : ''}${Math.round(v)}`);
-  const levels = resets(s, 'brightness', 'contrast', 'saturation', 'gamma');
-  const moded = !!s.pictureMode && s.pictureMode.mode !== 'standard';
+  const level = (label: string, prop: 'brightness' | 'contrast' | 'saturation' | 'gamma', most = 50) =>
+    !hidden(s, prop) && <SliderRow label={label} min={-most} max={most} step={1} origin={0} value={p[prop]} text={signed} onChange={(v) => set(prop, v)} onReset={() => reset(prop)} />;
   return (
     <>
       <div className="col">
-        {q && <FurtherRow label="Quality" value={[qualityName(q.chosen), q.chosen === 'auto' && q.now && limitName(q.now)].filter(Boolean).join(' · ')} onClick={onQuality} />}
-        <Section
-          title="Picture"
-          onReset={
-            levels || moded
-              ? () => {
-                  levels?.();
-                  if (moded) cmd({ type: 'picture-mode', mode: 'standard' });
-                }
-              : undefined
-          }
-        >
-          {s.pictureMode && (
-            <div className="row" title={pictureModeHint(s.pictureMode)}>
-              <Seg
-                label="Picture mode"
-                value={s.pictureMode.mode}
-                options={[
-                  ['standard', 'Standard'],
-                  ['vivid', 'Vivid'],
-                  ['cinema', 'Cinema'],
-                ]}
-                onChange={(m) => cmd({ type: 'picture-mode', mode: m as PictureModeState['mode'] })}
-                stretch
-              />
-            </div>
-          )}
-          <SliderRow label="Brightness" min={-50} max={50} step={1} origin={0} value={p.brightness} text={signed} onChange={(v) => set('brightness', v)} onReset={() => reset('brightness')} />
-          <SliderRow label="Contrast" min={-50} max={50} step={1} origin={0} value={p.contrast} text={signed} onChange={(v) => set('contrast', v)} onReset={() => reset('contrast')} />
-          <SliderRow label="Saturation" min={-100} max={100} step={1} origin={0} value={p.saturation} text={signed} onChange={(v) => set('saturation', v)} onReset={() => reset('saturation')} />
-          {!hidden(s, 'gamma') && <SliderRow label="Gamma" min={-50} max={50} step={1} origin={0} value={p.gamma} text={signed} onChange={(v) => set('gamma', v)} onReset={() => reset('gamma')} />}
+        <Section title="Picture" onReset={resets(s, 'brightness', 'contrast', 'saturation', 'gamma')}>
+          {level('Brightness', 'brightness')}
+          {level('Contrast', 'contrast')}
+          {level('Saturation', 'saturation', 100)}
+          {level('Gamma', 'gamma')}
         </Section>
       </div>
       <div className="col">
         <Section title="Frame" onReset={resets(s, 'video-aspect-override', 'video-zoom', 'panscan')}>
           {!hidden(s, 'video-aspect-override') && (
-            <div className="row">
+            <Row label="Aspect" hint="The picture’s aspect ratio" fill>
               <Seg label="Aspect ratio" value={aspect} options={ASPECTS.map(([v, l]) => [v, l])} onChange={(v) => set('video-aspect-override', v)} stretch />
-            </div>
+            </Row>
           )}
           <SliderRow label="Zoom" min={-0.5} max={1} step={0.05} origin={0} value={p['video-zoom']} text={(v) => `${Math.round(Math.pow(2, v) * 100)}%`} onChange={(v) => set('video-zoom', v)} onReset={() => reset('video-zoom')} />
         </Section>
@@ -393,9 +432,6 @@ function Video({ s, onQuality }: { s: OverlayState; onQuality: () => void }) {
               <Switch label="Upscaling" on={s.upscaling.on} onChange={(v) => cmd({ type: 'upscaling', on: v })} />
             </Row>
           )}
-          <Row label="Statistics">
-            <Switch label="Statistics" on={!!s.stats} onChange={() => cmd({ type: 'stats' })} />
-          </Row>
         </Section>
       </div>
     </>
@@ -404,17 +440,20 @@ function Video({ s, onQuality }: { s: OverlayState; onQuality: () => void }) {
 
 // ---------------- Building blocks ----------------
 
-/** `onReset` when there's something to reset. */
+/** Puts things back as they were. Only there when something has been changed. */
+const Reset = ({ of, onClick }: { of: string; onClick?: () => void }) =>
+  onClick ? (
+    <button className="reset" onClick={onClick} aria-label={`Reset ${of}`}>
+      Reset
+    </button>
+  ) : null;
+
 function Section({ title, onReset, children }: { title: string; onReset?: () => void; children: ReactNode }) {
   return (
     <section className="sec" aria-label={title}>
       <div className="sec-head">
         <span>{title}</span>
-        {onReset && (
-          <button className="reset" onClick={onReset} aria-label={`Reset ${title}`}>
-            Reset
-          </button>
-        )}
+        <Reset of={title} onClick={onReset} />
       </div>
       {children}
     </section>
@@ -422,15 +461,17 @@ function Section({ title, onReset, children }: { title: string; onReset?: () => 
 }
 
 /** A setting. A wide row shows its hint under the label; a narrow one has no room beside its control
- *  (the hint would run under it), so there the hint shows on hover instead. */
-function Row({ label, hint, wide, children }: { label: string; hint?: string; wide?: boolean; children: ReactNode }) {
+ *  (the hint would run under it), so there the hint shows on hover instead. `fill`: the control has all
+ *  the room there is. */
+function Row({ label, hint, wide, fill, onReset, children }: { label: string; hint?: string; wide?: boolean; fill?: boolean; onReset?: () => void; children: ReactNode }) {
   return (
     <div className="row" title={hint && !wide ? hint : undefined}>
       <div className={`row-label ${wide ? 'wide' : ''}`}>
         {label}
         {hint && wide && <small>{hint}</small>}
       </div>
-      <div className="row-ctl">{children}</div>
+      <Reset of={label} onClick={onReset} />
+      <div className={`row-ctl ${fill ? 'fill' : ''}`}>{children}</div>
     </div>
   );
 }
@@ -462,29 +503,35 @@ function SliderRow(props: {
   const v = Number(props.value) || 0;
   return (
     <div className="row">
-      <div className="row-label">{props.label}</div>
+      <div className="row-label even">{props.label}</div>
       <Slider className="row-slider" label={props.label} valueText={props.text} value={v} min={props.min} max={props.max} step={props.step} origin={props.origin} onChange={props.onChange} onReset={props.onReset} />
       <div className="row-val">{props.text(v)}</div>
     </div>
   );
 }
 
-function Stepper({ label, value, step, text, onChange }: { label: string; value: number; step: number; text: (v: number) => string; onChange: (v: number) => void }) {
-  const v = Number(value) || 0;
-  const go = (d: number) => onChange(Math.round((v + d) * 1000) / 1000);
+/** Less and more, with how much there is between them. One that's missing is at its end. */
+function Stepper({ label, text, less, more, onReset }: { label: string; text: string; less?: () => void; more?: () => void; onReset?: () => void }) {
   return (
-    <Row label={label}>
+    <Row label={label} onReset={onReset}>
       <div className="stepper">
-        <button className="step" onClick={() => go(-step)} aria-label={`Less ${label.toLowerCase()}`}>
+        <button className="step" onClick={less} disabled={!less} aria-label={`Less ${label.toLowerCase()}`}>
           <MinusIcon size={16} />
         </button>
-        <span>{text(v)}</span>
-        <button className="step" onClick={() => go(step)} aria-label={`More ${label.toLowerCase()}`}>
+        <span>{text}</span>
+        <button className="step" onClick={more} disabled={!more} aria-label={`More ${label.toLowerCase()}`}>
           <PlusIcon size={16} />
         </button>
       </div>
     </Row>
   );
+}
+
+/** How much later the subtitles or the sound come, or sooner. */
+function Delay({ s, prop, step, text }: { s: OverlayState; prop: 'sub-delay' | 'audio-delay'; step: number; text: (v: number) => string }) {
+  const v = Number(s.props[prop]) || 0;
+  const by = (d: number) => () => set(prop, Math.round((v + d) * 1000) / 1000);
+  return <Stepper label="Delay" text={text(v)} less={by(-step)} more={by(step)} onReset={resets(s, prop)} />;
 }
 
 /** Several side by side to choose from. `label` says what, for screen readers. */
