@@ -75,17 +75,31 @@ class Reserve : DefaultLoadControl(
     }
 }
 
-/** A video that keeps the last [keepUs] of what has played, so a jump back within that has nothing to load. */
+/**
+ * A video that keeps the last [keepUs] of what has played, so a jump back within that has nothing to load. When it
+ * [begins] in the middle, it does so at the key frame before that place, and so does a jump that asks for one ([toKey]):
+ * for any other place all from there on would have to be loaded first, and decoded.
+ */
 @OptIn(UnstableApi::class)
-class Kept(video: MediaSource, private val keepUs: Long) : WrappingMediaSource(video) {
+class Kept(video: MediaSource, private val keepUs: Long, private val begins: Boolean) : WrappingMediaSource(video) {
     override fun createPeriod(id: MediaSource.MediaPeriodId, allocator: Allocator, startPositionUs: Long): MediaPeriod =
-        KeptPeriod(super.createPeriod(id, allocator, startPositionUs), keepUs)
+        KeptPeriod(super.createPeriod(id, allocator, startPositionUs), keepUs, begins)
 
     override fun releasePeriod(period: MediaPeriod) = super.releasePeriod((period as KeptPeriod).period)
 }
 
+/** A key frame further back than this isn't what somebody meant who asked for a moment. In most films there's one every ten seconds or sooner. */
+private const val NEAR_US = 12_000_000L
+
+/** For a jump to [to] from [now], in ms: how far before that it may begin. Going on from here never takes it back. */
+@OptIn(UnstableApi::class)
+fun toKey(now: Long, to: Long) = SeekParameters(if (to < now) NEAR_US else min(NEAR_US, (to - now) * 1000), 0)
+
+/** Where to begin for [wanted], when the key frame before it is at [key]: there, unless that's more than [most] back. */
+fun quickly(wanted: Long, key: Long, most: Long) = if (key <= wanted && wanted - key <= most) key else wanted
+
 @OptIn(UnstableApi::class, ExperimentalApi::class)
-private class KeptPeriod(val period: MediaPeriod, private val keepUs: Long) : MediaPeriod, MediaPeriod.Callback {
+private class KeptPeriod(val period: MediaPeriod, private val keepUs: Long, private var begins: Boolean) : MediaPeriod, MediaPeriod.Callback {
     private var told: MediaPeriod.Callback? = null
 
     // From the last picture before that which can be shown by itself.
@@ -104,11 +118,15 @@ private class KeptPeriod(val period: MediaPeriod, private val keepUs: Long) : Me
     override fun getTrackGroups(): TrackGroupArray = period.trackGroups
     override fun getStreamKeys(selections: List<ExoTrackSelection>): List<StreamKey> = period.getStreamKeys(selections)
     override fun selectTracks(selections: Array<ExoTrackSelection?>, mayRetain: BooleanArray, streams: Array<SampleStream?>, resets: BooleanArray, positionUs: Long): Long =
-        period.selectTracks(selections, mayRetain, streams, resets, positionUs)
+        period.selectTracks(selections, mayRetain, streams, resets, if (begins) key(positionUs, NEAR_US) else positionUs).also { begins = false }
+
+    private fun key(positionUs: Long, most: Long) =
+        if (most == 0L) positionUs else quickly(positionUs, period.getAdjustedSeekPositionUs(positionUs, SeekParameters.PREVIOUS_SYNC), most)
+
     override fun readDiscontinuity(): Long = period.readDiscontinuity()
     override fun setUsesStreamPrerollFlags() = period.setUsesStreamPrerollFlags()
     override fun seekToUs(positionUs: Long): Long = period.seekToUs(positionUs)
-    override fun getAdjustedSeekPositionUs(positionUs: Long, seekParameters: SeekParameters): Long = period.getAdjustedSeekPositionUs(positionUs, seekParameters)
+    override fun getAdjustedSeekPositionUs(positionUs: Long, seekParameters: SeekParameters): Long = key(positionUs, seekParameters.toleranceBeforeUs)
     override fun getBufferedPositionUs(): Long = period.bufferedPositionUs
     override fun getNextLoadPositionUs(): Long = period.nextLoadPositionUs
     override fun continueLoading(loadingInfo: LoadingInfo): Boolean = period.continueLoading(loadingInfo)

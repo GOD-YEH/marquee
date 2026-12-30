@@ -32,6 +32,7 @@ import androidx.media3.datasource.okhttp.OkHttpDataSource
 import androidx.media3.effect.SingleColorLut
 import androidx.media3.exoplayer.DecoderReuseEvaluation
 import androidx.media3.exoplayer.ExoPlayer
+import androidx.media3.exoplayer.SeekParameters
 import androidx.media3.exoplayer.analytics.AnalyticsListener
 import androidx.media3.exoplayer.upstream.DefaultLoadErrorHandlingPolicy
 import io.github.godyeh.marquee.MarqueeApp
@@ -93,6 +94,7 @@ import io.github.godyeh.marquee.core.trackName
 import io.github.godyeh.marquee.ui.OnPage
 import java.io.File
 import kotlin.math.abs
+import kotlin.math.max
 import kotlin.math.sign
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
@@ -734,6 +736,9 @@ class PlayerModel(app: Application) : AndroidViewModel(app) {
         load(at)
     }
 
+    /** Where it was last begun: nothing before that is loaded. */
+    private var begunAt = 0L
+
     /** Gives the player the video that's on, from [at]. */
     private fun load(at: Long) {
         val video = playing ?: return
@@ -741,8 +746,9 @@ class PlayerModel(app: Application) : AndroidViewModel(app) {
         dryMs = 0
         keeper.opened()
         looked = null
-        player.setMediaSource(engine.source(video), at)
+        player.setMediaSource(engine.source(video, begins = !started), at)
         player.prepare()
+        begunAt = at
         heldMs = null
         loadSubtitles()
     }
@@ -1507,17 +1513,22 @@ class PlayerModel(app: Application) : AndroidViewModel(app) {
         say("${if (seconds < 0) "Back" else "Forward"} ${span(abs(burst))}", side)
     }
 
-    fun seekTo(ms: Long) {
+    /** [picked] on the timeline: a place that isn't loaded begins at the key frame before it, which is also the picture that showed there (§8). */
+    fun seekTo(ms: Long, picked: Boolean = false) {
         val to = ms.coerceAtLeast(0).let { if (durationMs > 0) it.coerceAtMost(durationMs) else it }
         if (heldMs != null) {
             heldMs = to
             moved = true
         } else {
             // Where it has to load anyway it comes as good as it can be had by now.
-            val better = if (to in player.currentPosition..player.bufferedPosition) null else limit?.let { l -> source?.let { keeper.better(place, it, l) } }
+            val here = to in max(begunAt, player.currentPosition - Reserve.behindUs(playing?.bits) / 1000)..player.bufferedPosition
+            if (!here) begunAt = to
+            val better = if (here) null else limit?.let { l -> source?.let { keeper.better(place, it, l) } }
             // What it waits for there says nothing about the connection yet.
             keeper.moved()
             looked = null
+            val quick = picked && !here && local == null && plan?.method == PlayMethod.DirectPlay
+            player.setSeekParameters(if (quick) toKey(player.currentPosition, to) else SeekParameters.EXACT)
             player.seekTo(to)
             if (better != null) limitTo(better.limit)
         }

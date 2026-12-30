@@ -390,7 +390,7 @@ private fun Timeline(model: PlayerModel, visible: Boolean, scrub: MutableState<L
                                 break
                             }
                         }
-                        if (letGo) scrub.value?.let(model::seekTo)
+                        if (letGo) scrub.value?.let { model.seekTo(it, picked = true) }
                         scrub.value = null
                         model.poke()
                     }

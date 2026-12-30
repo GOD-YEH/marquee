@@ -110,8 +110,8 @@ class Engine(context: Context, val effects: List<Effect>?, private val subtitles
         effects?.let(player::setVideoEffects)
     }
 
-    /** Reads the media with libass's extractor and parser, so ASS tracks reach this player's libass. */
-    fun source(video: ToPlay): MediaSource {
+    /** Reads the media with libass's extractor and parser, so ASS tracks reach this player's libass. [begins]: it hasn't played yet. */
+    fun source(video: ToPlay, begins: Boolean): MediaSource {
         val parsers = AssSubtitleParserFactory(ass)
         val source = DefaultMediaSourceFactory(video.data, DefaultExtractorsFactory().withAssMkvSupport(parsers, ass))
             .setSubtitleParserFactory(parsers)
@@ -119,7 +119,7 @@ class Engine(context: Context, val effects: List<Effect>?, private val subtitles
             .createMediaSource(video.item)
         reserve.from = video.from
         // (On the phone it's a moment away.)
-        val kept = if (video.from == From.Phone) source else Kept(source, Reserve.behindUs(video.bits))
+        val kept = if (video.from == From.Phone) source else Kept(source, Reserve.behindUs(video.bits), begins && video.from == From.Server)
         if (video.beside.isEmpty()) return kept
         return MergingMediaSource(kept, *video.beside.values.map { it.source(parsers) { subtitles.delayUs } }.toTypedArray())
     }

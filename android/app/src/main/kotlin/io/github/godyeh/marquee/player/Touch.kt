@@ -236,7 +236,7 @@ private class Drag(
     fun end(finished: Boolean) {
         when (kind) {
             Kind.Seek -> {
-                if (finished) scrub.value?.let(model::seekTo)
+                if (finished) scrub.value?.let { model.seekTo(it, picked = true) }
                 scrub.value = null
                 model.poke()
             }
