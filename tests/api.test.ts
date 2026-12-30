@@ -136,8 +136,9 @@ test('what was taken out of Continue Watching is kept with the account', async (
   assert.deepEqual([prefs.SortBy, prefs.CustomPrefs.skipForwardLength], ['SortName', '30000']);
   // Another device took one out meanwhile.
   prefs.CustomPrefs.removedFromContinueWatching += ',other||o2';
-  await jf.takeOut('film|2026-12-31T20:00:00|');
-  assert.deepEqual(await jf.removed(), ['show||e5', 'other||o2', 'film|2026-12-31T20:00:00|']);
+  const all = ['show||e5', 'other||o2', 'film|2026-12-31T20:00:00|'];
+  assert.deepEqual(await jf.takeOut(all[2]), all);
+  assert.deepEqual(await jf.removed(), all);
   assert.ok(s.asked.every((r) => r.path === '/DisplayPreferences/marquee?userId=me&client=Marquee'));
   // One that doesn't get through doesn't hold up the next.
   const answer = s.answer;

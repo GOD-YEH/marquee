@@ -29,6 +29,9 @@ enum class SkipMode(val label: String) {
 
 typealias SkipPrefs = Map<SegmentType, SkipMode>
 
+/** What's chosen, in a word: what goes for all of them, or that they differ. */
+fun skipSummary(prefs: SkipPrefs): String = SegmentType.entries.map { prefs[it] ?: SkipMode.Button }.distinct().singleOrNull()?.label ?: "Custom"
+
 /** A part of the video, in seconds. */
 data class Segment(val type: SegmentType, val start: Double, val end: Double) {
     val key: String get() = "$type@$start"

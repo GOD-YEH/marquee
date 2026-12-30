@@ -221,7 +221,7 @@ function Main() {
           on={s?.autoplayNext ?? true}
           onChange={(autoplayNext) => void saveSettings({ autoplayNext })}
         />
-        <PageRow label="Skipping" sub="Intros, recaps, credits and more" value={skipSummary(s?.skip)} onClick={() => go({ name: 'settings', page: 'skipping' })} />
+        <PageRow label="Skipping" sub="Intros, credits and more" value={skipSummary(s?.skip)} onClick={() => go({ name: 'settings', page: 'skipping' })} />
         <SetRow label="Streaming Quality" sub="Auto plays the original, or something smaller when your connection can’t keep up">
           <Picker label="Streaming Quality" value={savedQuality(s?.quality)} choices={QUALITY_CHOICES} onChange={(quality) => void saveSettings({ quality })} />
         </SetRow>

@@ -105,10 +105,9 @@ import kotlinx.coroutines.delay
 fun PlayerScreen(model: PlayerModel, levels: Levels, mouse: () -> Boolean, inPip: Boolean, settled: Boolean, closing: Boolean, hidePicture: Boolean, onPip: (() -> Unit)?) {
     // Back closes the sheet, and then the video: its sound stops at once, whatever the screen does on its way out.
     BackHandler {
-        when (model.sheet) {
+        when (val page = model.sheet) {
             null -> model.stop()
-            SheetTab.Quality -> model.openSheet(SheetTab.Video)
-            else -> model.openSheet(null)
+            else -> model.openSheet(page.under)
         }
     }
 
@@ -257,7 +256,7 @@ internal class PlayerFocus(private val model: PlayerModel) {
         LaunchedEffect(open) {
             if (open || tab == null || !onOthers) return@LaunchedEffect
             withFrameNanos { }
-            runCatching { (if (tab == SheetTab.Subtitles) words else gear).requestFocus() }
+            runCatching { (if (tab.tab == SheetTab.Subtitles) words else gear).requestFocus() }
         }
     }
 }

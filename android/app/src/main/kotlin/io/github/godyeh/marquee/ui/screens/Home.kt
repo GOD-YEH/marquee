@@ -22,7 +22,10 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalDensity
 import io.github.godyeh.marquee.R
 import io.github.godyeh.marquee.core.Item
+import io.github.godyeh.marquee.core.continueWatching
 import io.github.godyeh.marquee.core.fromLastTime
+import io.github.godyeh.marquee.core.removal
+import io.github.godyeh.marquee.core.toAsk
 import io.github.godyeh.marquee.ui.Arrives
 import io.github.godyeh.marquee.ui.Load
 import io.github.godyeh.marquee.ui.LocalApp
@@ -75,23 +78,17 @@ fun HomeScreen() {
     val layout = LocalMqLayout.current
     val libs = app.views?.filter { it.collectionType in SUPPORTED_LIBRARIES }
 
-    val resume = rememberLoad("home.resume", kept = true) { jf.resume().items }
-    val nextUp = rememberLoad("home.nextUp", kept = true) { jf.nextUp().items }
+    val watching = rememberWatching()
     val picks = rememberPicks()
     // Asked for here rather than by each row, so they're ready before they scroll into view.
     val latest = libs.orEmpty().filter { it.collectionType != "boxsets" }.map { v ->
         key(v.id) { v to rememberLoad("home.latest", v.id, kept = true) { jf.latest(v.id) } }
     }
 
-    // Continue Watching and Next Up are shown together, like most streaming apps: one card for each show.
-    val watching = remember(resume.data, nextUp.data) {
-        val seen = HashSet<String>()
-        (resume.data.orEmpty() + nextUp.data.orEmpty()).filter { seen.add(it.seriesId ?: it.id) }
-    }
     val saved = app.graph.downloads.entries.count { it.done }
     // Also when nothing failed because all of it could be shown from last time.
     val away = rememberAway()
-    val failed = app.viewsError ?: resume.error ?: AWAY.takeIf { away }
+    val failed = app.viewsError ?: watching.error ?: AWAY.takeIf { away }
     val nothing = libs != null && libs.isEmpty()
     val featured = picks.data.orEmpty()
 
@@ -118,14 +115,16 @@ fun HomeScreen() {
             item("failed", contentType = "note") {
                 Box(Modifier.makesRoom(this).padding(horizontal = layout.pad).padding(bottom = rowGap())) {
                     if (saved > 0) OfflineNote(saved, app::reload)
-                    else if (resume.data != null) ErrorBox("Couldn’t reach your server", if (away) AWAY else "What you see is from last time. $failed", app::reload)
+                    else if (watching.data != null) ErrorBox("Couldn’t reach your server", if (away) AWAY else "What you see is from last time. $failed", app::reload)
                     else ErrorBox("Couldn’t load your library", failed, app::reload)
                 }
             }
         }
         item("continue", contentType = "landscape-row") {
-            Arrives(resume.data != null || !resume.loading, Modifier.makesRoom(this, fades = false), waiting = { SkeletonRow("Continue Watching", landscape = true) }) {
-                CardRow("Continue Watching", watching, landscape = true, playOnClick = true)
+            Arrives(watching.data != null || !watching.loading, Modifier.makesRoom(this, fades = false), waiting = { SkeletonRow("Continue Watching", landscape = true) }) {
+                val lists = watching.data ?: return@Arrives
+                val cards = remember(lists, app.takenOut.toList()) { continueWatching(lists.halfway, lists.next, lists.removed + app.takenOut) }
+                CardRow("Continue Watching", cards, landscape = true, playOnClick = true, onRemove = { app.takeOut(removal(it, lists.halfway, lists.next)) })
             }
         }
         items(latest, key = { (v) -> "latest-" + v.id }, contentType = { "poster-row" }) { (v, load) -> Latest(v, load, quiet = failed != null, Modifier.makesRoom(this, fades = false)) }
@@ -164,6 +163,28 @@ private fun Latest(v: Item, load: Load<List<Item>>, quiet: Boolean, modifier: Mo
     Arrives(items != null, modifier, waiting = { SkeletonRow(title) }) {
         CardRow(title, items.orEmpty(), onOpen = { nav.go(Routes.library(v.id, v.name, v.collectionType, recent = true)) })
     }
+}
+
+/** What Continue Watching is made of (core, Watching.kt): what was stopped halfway, what comes next, and what was taken out. */
+private class Watching(val halfway: List<Item>, val next: List<Item>, val removed: List<String>)
+
+@Composable
+private fun rememberWatching(): Load<Watching> {
+    val jf = LocalJf.current
+    var load: Load<Watching>? = null
+    // How many to ask for depends on what was taken out. All of it changes at once: a card that goes makes room for the next.
+    suspend fun lists(removed: List<String>) = coroutineScope {
+        val next = async { runCatching { jf.nextUp(toAsk(removed)).items } }
+        val halfway = jf.resume(toAsk(removed)).items
+        val known = load?.data
+        // With nothing there yet it doesn't wait for what comes next, which takes some servers a while.
+        if (known == null) load?.set(Watching(halfway, emptyList(), removed))
+        Watching(halfway, next.await().getOrElse { known?.next.orEmpty() }, removed)
+    }
+    load = rememberLoad("home.watching", before = { lists(jf.removed()) }) {
+        lists(runCatching { jf.removed() }.getOrElse { load?.data?.removed.orEmpty() })
+    }
+    return load
 }
 
 private val PICKS = mapOf(

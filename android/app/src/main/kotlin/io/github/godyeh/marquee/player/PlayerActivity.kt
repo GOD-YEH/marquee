@@ -422,9 +422,9 @@ class PlayerActivity : ComponentActivity() {
             KeyEvent.KEYCODE_BUTTON_R2 -> model.seekBy(60)
             KeyEvent.KEYCODE_MEDIA_PREVIOUS, KeyEvent.KEYCODE_CHANNEL_DOWN -> once(e) { model.chapter(false) }
             KeyEvent.KEYCODE_MEDIA_NEXT, KeyEvent.KEYCODE_CHANNEL_UP -> once(e) { model.forwardOne() }
-            KeyEvent.KEYCODE_BUTTON_X, KeyEvent.KEYCODE_CAPTIONS -> once(e) { model.openSheet(if (model.sheet == SheetTab.Subtitles) null else SheetTab.Subtitles) }
+            KeyEvent.KEYCODE_BUTTON_X, KeyEvent.KEYCODE_CAPTIONS -> once(e) { model.openSheet(if (model.sheet?.tab == SheetTab.Subtitles) null else SheetTab.Subtitles) }
             KeyEvent.KEYCODE_BUTTON_Y, KeyEvent.KEYCODE_MENU, KeyEvent.KEYCODE_MEDIA_AUDIO_TRACK ->
-                once(e) { model.openSheet(if (model.sheet == null || model.sheet == SheetTab.Subtitles) model.gearTab else null) }
+                once(e) { model.openSheet(if (model.sheet == null || model.sheet?.tab == SheetTab.Subtitles) model.gearTab else null) }
             KeyEvent.KEYCODE_BUTTON_SELECT, KeyEvent.KEYCODE_TV_ZOOM_MODE -> once(e) { model.toggleFit() }
             KeyEvent.KEYCODE_INFO -> once(e) { model.toggleStats() }
             KeyEvent.KEYCODE_BUTTON_B -> once(e) { onBackPressedDispatcher.onBackPressed() }

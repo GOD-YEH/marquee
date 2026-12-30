@@ -131,7 +131,7 @@ private fun PhoneHeader(entry: NavBackStackEntry) {
             ) { it.Show() }
         }
         // In Settings itself the gear has nothing left to do.
-        val gear by animateFloatAsState(if (target == Routes.SETTINGS) 0f else 1f, MqMotion.fading(), label = "gear")
+        val gear by animateFloatAsState(if (Routes.inSettings(target)) 0f else 1f, MqMotion.fading(), label = "gear")
         if (gear > 0f) MqIconButton(R.drawable.ic_gear, "Settings", { nav.go(Routes.SETTINGS) }, Modifier.fades { gear }, glass = true)
     }
 }

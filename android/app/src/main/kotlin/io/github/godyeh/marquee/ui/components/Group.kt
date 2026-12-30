@@ -11,8 +11,11 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.selection.toggleable
+import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -29,12 +32,15 @@ import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.layout.Layout
+import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
+import io.github.godyeh.marquee.R
 import io.github.godyeh.marquee.ui.collectIsHeldAsState
 import io.github.godyeh.marquee.ui.keepsFocus
 import io.github.godyeh.marquee.ui.theme.MqColor
@@ -117,6 +123,15 @@ fun GroupRow(
         before?.invoke()
         RowWords(label, sub, facts, subColor, Modifier.weight(1f))
         control?.invoke()
+    }
+}
+
+/** A row that opens a page with more of them. [value] is what's chosen there, or that something there isn't as it was. */
+@Composable
+fun PageRow(label: String, sub: String? = null, value: String? = null, onClick: () -> Unit) = GroupRow(label, sub = sub, onClick = onClick) {
+    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(MqSpace.sp2)) {
+        if (value != null) Text(value, color = MqColor.muted, fontSize = MqType.md, textAlign = TextAlign.End, modifier = Modifier.widthIn(max = 160.dp))
+        Icon(painterResource(R.drawable.ic_chevron_right), contentDescription = null, tint = MqColor.muted, modifier = Modifier.size(18.dp))
     }
 }
 

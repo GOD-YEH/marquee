@@ -383,11 +383,13 @@ export class Jellyfin {
 
   private lastTakenOut: Promise<unknown> = Promise.resolve();
 
-  /** One more. They go one after the other, each from what's there by then: another device adds to it too. */
+  /** One more, and what it is with that. They go one after the other, each from what's there by then: another device adds to it too. */
   takeOut(one: string) {
     const done = this.lastTakenOut.then(async () => {
       const p = await this.get<Preferences>(this.prefs);
-      await this.post(this.prefs, { ...p, CustomPrefs: { ...p?.CustomPrefs, [REMOVED]: withRemoval(removedIn(p), one).join() } });
+      const all = withRemoval(removedIn(p), one);
+      await this.post(this.prefs, { ...p, CustomPrefs: { ...p?.CustomPrefs, [REMOVED]: all.join() } });
+      return all;
     });
     this.lastTakenOut = done.catch(() => undefined);
     return done;

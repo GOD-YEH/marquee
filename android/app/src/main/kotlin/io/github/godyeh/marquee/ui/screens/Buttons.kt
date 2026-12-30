@@ -16,8 +16,6 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.widthIn
-import androidx.compose.foundation.layout.size
-import androidx.compose.material3.Icon
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
@@ -30,16 +28,15 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalContext
-import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import io.github.godyeh.marquee.R
-import io.github.godyeh.marquee.ui.components.GroupRow
 import io.github.godyeh.marquee.ui.components.MqGroup
 import io.github.godyeh.marquee.ui.components.MqSheet
+import io.github.godyeh.marquee.ui.components.PageRow
 import io.github.godyeh.marquee.ui.theme.MqColor
 import io.github.godyeh.marquee.ui.theme.MqShape
 import io.github.godyeh.marquee.ui.theme.MqSpace
@@ -129,9 +126,7 @@ internal fun Controls() {
     var open by remember { mutableStateOf<Steering?>(null) }
     MqGroup("Controls") {
         there.forEach { (it, name) ->
-            GroupRow(it.row, sub = name.ifBlank { null }, onClick = { open = it }) {
-                Icon(painterResource(R.drawable.ic_chevron_right), contentDescription = null, tint = MqColor.muted, modifier = Modifier.size(18.dp))
-            }
+            PageRow(it.row, sub = name.ifBlank { null }) { open = it }
         }
     }
     open?.let { Buttons(it) { open = null } }

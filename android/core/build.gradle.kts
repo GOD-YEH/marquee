@@ -23,3 +23,6 @@ dependencies {
     testImplementation(libs.kotlinx.coroutines.test)
     testImplementation(libs.okhttp.mockwebserver)
 }
+
+// The examples of rules that are written twice, which the desktop's tests read too.
+tasks.test { inputs.dir("../../tests/examples") }

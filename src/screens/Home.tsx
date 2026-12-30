@@ -96,10 +96,17 @@ function useWatching() {
       const one = removal(it, halfway, next);
       setMine((m) => [...m, one]);
       notify('Removed until you play it again');
-      jf.takeOut(one).then(changed, (e) => {
-        setMine((m) => m.filter((x) => x !== one));
-        notify(`Couldn’t update Continue Watching. ${e?.message || e}`, 'error');
-      });
+      jf.takeOut(one).then(
+        (all) => {
+          // Home may have been left by now: it opens with this.
+          keep(jf.s, 'removed', all);
+          changed();
+        },
+        (e) => {
+          setMine((m) => m.filter((x) => x !== one));
+          notify(`Couldn’t update Continue Watching. ${e?.message || e}`, 'error');
+        },
+      );
     },
     [jf, changed, halfway, next],
   );

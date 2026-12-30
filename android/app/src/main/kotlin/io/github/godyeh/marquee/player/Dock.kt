@@ -90,6 +90,7 @@ import androidx.compose.ui.semantics.ProgressBarRangeInfo
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.disabled
 import androidx.compose.ui.semantics.progressBarRangeInfo
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.semantics.setProgress
@@ -161,7 +162,7 @@ internal val Digits: TextStyle
  */
 @Composable
 internal fun Dock(model: PlayerModel, frame: Frame, visible: Boolean, scrub: MutableState<Long?>, peek: MutableState<Long?>, focus: PlayerFocus, modifier: Modifier = Modifier) {
-    val subtitles = model.sheet == SheetTab.Subtitles
+    val subtitles = model.sheet?.tab == SheetTab.Subtitles
     val gear = model.sheet != null && !subtitles
     // Each button takes a finger halfway to the next one; the outer ones, and all of them upwards, as far as the bar's edge.
     val side = Frame.BAR_SIDE - frame.gap / 2
@@ -280,8 +281,10 @@ internal fun PlayerButton(
             Box(
                 Modifier
                     .fillMaxSize()
-                    .clickable(source, indication = null, enabled = enabled, role = Role.Button, onClick = onClick)
+                    // One that ends under the focus keeps it, or a remote would have lost its place.
+                    .clickable(source, indication = null, enabled = enabled || focused, role = Role.Button) { if (enabled) onClick() }
                     .semantics {
+                        if (!enabled) disabled()
                         contentDescription = label
                         if (on != null) stateDescription = if (on) "On" else "Off"
                     }
