@@ -1,5 +1,6 @@
 package io.github.godyeh.marquee.player
 
+import android.view.KeyEvent
 import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.SizeTransform
 import androidx.compose.animation.animateColorAsState
@@ -12,11 +13,14 @@ import androidx.compose.animation.slideInHorizontally
 import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.focusable
 import androidx.compose.foundation.gestures.awaitEachGesture
 import androidx.compose.foundation.gestures.awaitFirstDown
 import androidx.compose.foundation.gestures.detectTapGestures
+import androidx.compose.foundation.hoverable
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.interaction.collectIsFocusedAsState
+import androidx.compose.foundation.interaction.collectIsHoveredAsState
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxScope
@@ -70,6 +74,9 @@ import androidx.compose.ui.graphics.CompositingStrategy
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
+import androidx.compose.ui.input.key.KeyEventType
+import androidx.compose.ui.input.key.onKeyEvent
+import androidx.compose.ui.input.key.type
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.LayoutCoordinates
 import androidx.compose.ui.layout.layout
@@ -410,7 +417,8 @@ private fun Section(title: String, onReset: (() -> Unit)? = null, first: Boolean
             val source = remember { MutableInteractionSource() }
             val pressed by source.collectIsHeldAsState()
             val focused by source.collectIsFocusedAsState()
-            val fill by animateColorAsState(if (pressed) MqColor.fill2 else MqColor.fill2.copy(alpha = 0f), MqMotion.fading(), label = "fill")
+            val hovered by source.collectIsHoveredAsState()
+    val fill by animateColorAsState(if (pressed) MqColor.fill2 else if (hovered) MqColor.fill else MqColor.fill2.copy(alpha = 0f), MqMotion.fading(), label = "fill")
             // Its word lines up with what's under it.
             Box(
                 Modifier
@@ -461,7 +469,8 @@ private fun FurtherRow(label: String, value: String, modifier: Modifier = Modifi
     val source = remember { MutableInteractionSource() }
     val pressed by source.collectIsHeldAsState()
     val focused by source.collectIsFocusedAsState()
-    val fill by animateColorAsState(if (pressed) MqColor.fill2 else MqColor.fill2.copy(alpha = 0f), MqMotion.fading(if (pressed) MqMotion.press else MqMotion.fast), label = "fill")
+    val hovered by source.collectIsHoveredAsState()
+    val fill by animateColorAsState(if (pressed) MqColor.fill2 else if (hovered) MqColor.fill else MqColor.fill2.copy(alpha = 0f), MqMotion.fading(if (pressed) MqMotion.press else MqMotion.fast), label = "fill")
     Row(
         modifier
             .fillMaxWidth()
@@ -492,7 +501,7 @@ private fun SliderRow(label: String, value: Float, range: ClosedFloatingPointRan
     }
 }
 
-/** The player's one slider: a thin track, white up to the knob. A tap or a drag sets it, a double tap puts it back. */
+/** The player's one slider: a thin track, white up to the knob. A tap or a drag sets it, a double tap puts it back; the arrows move it by a step. */
 @Composable
 private fun PlayerSlider(label: String, value: Float, range: ClosedFloatingPointRange<Float>, step: Float, text: String, onChange: (Float) -> Unit, onReset: () -> Unit, modifier: Modifier) {
     var held by remember { mutableStateOf(false) }
@@ -501,10 +510,26 @@ private fun PlayerSlider(label: String, value: Float, range: ClosedFloatingPoint
     val reset by rememberUpdatedState(onReset)
     val haptics = LocalHapticFeedback.current
     val still = LocalReducedMotion.current
-    val knob by animateFloatAsState(if (held && !still) 1.25f else 1f, MqMotion.spring(), label = "knob")
+    val source = remember { MutableInteractionSource() }
+    val focused by source.collectIsFocusedAsState()
+    val hovered by source.collectIsHoveredAsState()
+    val knob by animateFloatAsState(if ((held || hovered || focused) && !still) 1.25f else 1f, MqMotion.spring(), label = "knob")
     Box(
         modifier
             .height(ROW)
+            .onKeyEvent {
+                val by = when (it.nativeKeyEvent.keyCode) {
+                    KeyEvent.KEYCODE_DPAD_LEFT -> -step
+                    KeyEvent.KEYCODE_DPAD_RIGHT -> step
+                    else -> return@onKeyEvent false
+                }
+                val to = (now + by).coerceIn(range)
+                if (it.type == KeyEventType.KeyDown && abs(to - now) > step / 2) change(to)
+                // At the end of it, the same arrow goes on to what's beside it.
+                it.type != KeyEventType.KeyDown || abs(to - now) > step / 2 || it.nativeKeyEvent.repeatCount > 0
+            }
+            .focusable(interactionSource = source)
+            .hoverable(source)
             .pointerInput(range, step) {
                 var tappedAt = 0L
                 awaitEachGesture {
@@ -555,6 +580,7 @@ private fun PlayerSlider(label: String, value: Float, range: ClosedFloatingPoint
                 drawRoundRect(Over.track, Offset(0f, top), Size(size.width, h), CornerRadius(h / 2))
                 drawRoundRect(Color.White, Offset(0f, top), Size(size.width * f, h), CornerRadius(h / 2))
                 drawKnob(Offset(size.width * f, size.height / 2), knob)
+                if (focused) drawCircle(MqColor.focus, 6.dp.toPx() * knob + 3.dp.toPx(), Offset(size.width * f, size.height / 2), style = Stroke(2.dp.toPx()))
             },
     )
 }
@@ -575,7 +601,8 @@ private fun <T : Any> Segmented(label: String, options: List<Pair<T, String>>, c
         for ((key, name) in options) {
             val source = remember { MutableInteractionSource() }
             val focused by source.collectIsFocusedAsState()
-            val tint by animateColorAsState(if (key == chosen) Over.text else Over.text2, MqMotion.fading(), label = "option")
+            val hovered by source.collectIsHoveredAsState()
+            val tint by animateColorAsState(if (key == chosen || hovered) Over.text else Over.text2, MqMotion.fading(), label = "option")
             Box(
                 (if (stretch) Modifier.weight(1f) else Modifier)
                     .fillMaxHeight()
@@ -655,7 +682,8 @@ private fun TrackRow(main: String, extra: String, on: Boolean, width: Dp = Dp.Un
     val source = remember { MutableInteractionSource() }
     val pressed by source.collectIsHeldAsState()
     val focused by source.collectIsFocusedAsState()
-    val fill by animateColorAsState(if (pressed) MqColor.fill2 else MqColor.fill2.copy(alpha = 0f), MqMotion.fading(if (pressed) MqMotion.press else MqMotion.fast), label = "fill")
+    val hovered by source.collectIsHoveredAsState()
+    val fill by animateColorAsState(if (pressed) MqColor.fill2 else if (hovered) MqColor.fill else MqColor.fill2.copy(alpha = 0f), MqMotion.fading(if (pressed) MqMotion.press else MqMotion.fast), label = "fill")
     val tint by animateColorAsState(if (on) Over.text else Over.text2, MqMotion.fading(), label = "text")
     val tick by animateFloatAsState(if (on) 1f else 0f, MqMotion.fading(), label = "tick")
     Row(

@@ -32,6 +32,7 @@ import io.github.godyeh.marquee.ui.artSpot
 import io.github.godyeh.marquee.ui.rememberArtSpot
 import io.github.godyeh.marquee.ui.theme.LocalMqLayout
 import io.github.godyeh.marquee.ui.theme.MqColor
+import io.github.godyeh.marquee.ui.theme.MqMotion
 import io.github.godyeh.marquee.ui.theme.MqShape
 import io.github.godyeh.marquee.ui.theme.MqSpace
 import io.github.godyeh.marquee.ui.theme.MqType
@@ -69,6 +70,7 @@ private fun PersonTile(who: CastMember, photo: Int) {
         name = p.id,
         shape = MqShape.box,
         clips = false,
+        grows = MqMotion.cardScale,
         modifier = Modifier.width(photo.dp),
     ) {
         Column(Modifier.fillMaxWidth().clearAndSetSemantics {}, horizontalAlignment = Alignment.CenterHorizontally) {

@@ -16,6 +16,7 @@ import androidx.compose.foundation.clickable
 import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.interaction.collectIsFocusedAsState
+import androidx.compose.foundation.interaction.collectIsHoveredAsState
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Row
@@ -132,12 +133,12 @@ fun Modifier.focusRing(focused: Boolean, shape: Shape, color: Color = MqColor.fo
     }
 }
 
-/** What's pressed gives way at once, and comes back with a little spring (§2.6). Still with reduced motion. */
+/** What's pressed gives way at once, and comes back with a little spring (§2.6), to [rest]. Still with reduced motion. */
 @Composable
-fun pressScale(pressed: Boolean, to: Float = MqMotion.pressScale): Float {
+fun pressScale(pressed: Boolean, to: Float = MqMotion.pressScale, rest: Float = 1f): Float {
     val reduced = LocalReducedMotion.current
     val s by animateFloatAsState(
-        if (pressed && !reduced) to else 1f,
+        if (reduced) 1f else if (pressed) to else rest,
         if (pressed) MqMotion.arriving(MqMotion.press) else MqMotion.spring(),
         label = "press",
     )
@@ -188,11 +189,13 @@ fun MqButton(
     val source = remember { MutableInteractionSource() }
     val pressed by source.collectIsHeldAsState()
     val focused by source.collectIsFocusedAsState()
+    val hovered by source.collectIsHoveredAsState()
+    val lit = pressed || hovered
     val scale = pressScale(pressed)
     val fill by animateColorAsState(
         when (kind) {
-            ButtonKind.Primary -> if (danger) MqColor.danger else if (pressed) MqColor.primaryPressed else MqColor.primary
-            ButtonKind.Plain -> if (pressed) MqColor.fill3 else MqColor.fill2
+            ButtonKind.Primary -> if (danger) MqColor.danger else if (lit) MqColor.primaryPressed else MqColor.primary
+            ButtonKind.Plain -> if (lit) MqColor.fill3 else MqColor.fill2
             ButtonKind.Link -> Color.Transparent
         },
         MqMotion.fading(if (pressed) MqMotion.press else MqMotion.fast), label = "fill",
@@ -200,7 +203,7 @@ fun MqButton(
     val fg = when (kind) {
         ButtonKind.Primary -> MqColor.onAccent
         ButtonKind.Plain -> if (danger) MqColor.danger else MqColor.text
-        ButtonKind.Link -> if (pressed) MqColor.text else MqColor.muted
+        ButtonKind.Link -> if (lit) MqColor.text else MqColor.muted
     }
     val dim by animateFloatAsState(if (enabled || busy) 1f else 0.5f, MqMotion.fading(), label = "enabled")
     val name = if (small || kind == ButtonKind.Link) MaterialTheme.typography.labelMedium else MaterialTheme.typography.labelLarge
@@ -265,8 +268,8 @@ fun MqIconButton(
     glass: Boolean = false,
     /** As wide as its place: a capsule instead of a circle. */
     wide: Boolean = false,
-    /** Where you are: its highlight is drawn by the row it's in. */
-    active: Boolean = false,
+    /** One of several places, and where you are or not: its highlight is drawn by the row it's in. */
+    active: Boolean? = null,
     on: Boolean? = null,
     onColor: Color = MqColor.accent,
     iconSize: Dp = 20.dp,
@@ -284,19 +287,21 @@ fun MqIconButton(
     val source = remember { MutableInteractionSource() }
     val pressed by source.collectIsHeldAsState()
     val focused by source.collectIsFocusedAsState()
+    val hovered by source.collectIsHoveredAsState()
+    val lit = pressed || hovered && active == null
     val scale = pressScale(pressed, if (round || glass) MqMotion.pressScale else 0.9f)
     val tint by animateColorAsState(
         when {
             on == true -> onColor
-            active || pressed || round || glass -> MqColor.text
+            active == true || pressed || hovered || round || glass -> MqColor.text
             else -> restTint
         },
         MqMotion.fading(), label = "tint",
     )
     val fill by animateColorAsState(
         when {
-            round -> if (pressed) MqColor.fill3 else MqColor.fill2
-            pressed -> MqColor.fill2
+            round -> if (lit) MqColor.fill3 else MqColor.fill2
+            lit -> MqColor.fill2
             else -> MqColor.fill2.copy(alpha = 0f)
         },
         MqMotion.fading(if (pressed) MqMotion.press else MqMotion.fast), label = "fill",
@@ -368,8 +373,9 @@ fun MqChip(text: String, on: Boolean?, onClick: () -> Unit, modifier: Modifier =
     val source = remember { MutableInteractionSource() }
     val pressed by source.collectIsHeldAsState()
     val focused by source.collectIsFocusedAsState()
+    val hovered by source.collectIsHoveredAsState()
     val scale = pressScale(pressed)
-    val fill by animateColorAsState(if (on == true) MqColor.accentSoft else if (pressed) MqColor.fill3 else MqColor.fill2, MqMotion.fading(), label = "fill")
+    val fill by animateColorAsState(if (on == true) MqColor.accentSoft else if (pressed || hovered) MqColor.fill3 else MqColor.fill2, MqMotion.fading(), label = "fill")
     val fg by animateColorAsState(if (on == true) MqColor.accent else MqColor.text, MqMotion.fading(), label = "text")
     Row(
         modifier
@@ -512,6 +518,8 @@ fun Pressable(
     longClickLabel: String? = null,
     /** How far it gives way; 1 for something as wide as the screen, which lights up instead. */
     scale: Float = MqMotion.pressScale,
+    /** How large it is while a pointer or the focus is on it. */
+    grows: Float = 1f,
     lit: Color = Color.Transparent,
     /** Whether what's in it is cut off at its [shape]. */
     clips: Boolean = true,
@@ -526,8 +534,9 @@ fun Pressable(
     val source = remember { MutableInteractionSource() }
     val pressed by source.collectIsHeldAsState()
     val focused by source.collectIsFocusedAsState()
-    val s = pressScale(pressed, scale)
-    val light by animateFloatAsState(if (pressed) 1f else 0f, MqMotion.fading(if (pressed) MqMotion.press else MqMotion.fast), label = "lit")
+    val hovered by source.collectIsHoveredAsState()
+    val s = pressScale(pressed, scale, rest = if (hovered || focused) grows else 1f)
+    val light by animateFloatAsState(if (pressed) 1f else if (hovered) 0.6f else 0f, MqMotion.fading(if (pressed) MqMotion.press else MqMotion.fast), label = "lit")
     val stays by animateFloatAsState(if (checked == true) 1f else 0f, MqMotion.fading(), label = "chosen")
     Box(
         modifier

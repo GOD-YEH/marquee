@@ -42,6 +42,7 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import io.github.godyeh.marquee.R
 import io.github.godyeh.marquee.ui.LocalPageFocus
+import io.github.godyeh.marquee.ui.SheetControls
 import io.github.godyeh.marquee.ui.solidGlass
 import io.github.godyeh.marquee.ui.theme.MqColor
 import io.github.godyeh.marquee.ui.theme.MqShape
@@ -86,6 +87,7 @@ fun MqSheet(title: String?, onDismiss: () -> Unit, content: @Composable ColumnSc
         scrimColor = MqColor.behindSheet,
         contentWindowInsets = { WindowInsets(0) },
     ) {
+        SheetControls()
         Column(
             Modifier
                 .fillMaxWidth()

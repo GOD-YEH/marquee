@@ -5,6 +5,7 @@ import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.interaction.collectIsFocusedAsState
+import androidx.compose.foundation.interaction.collectIsHoveredAsState
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
@@ -187,7 +188,8 @@ internal fun BarItem(
         if (pressed) MqMotion.arriving(MqMotion.press) else MqMotion.lively(),
         label = "tab press",
     )
-    val tint by animateColorAsState(color, MqMotion.fading(), label = "tab tint")
+    val hovered by source.collectIsHoveredAsState()
+    val tint by animateColorAsState(if (hovered && color == MqColor.muted) MqColor.text2 else color, MqMotion.fading(), label = "tab tint")
     val dim by animateFloatAsState(if (enabled) 1f else 0.4f, MqMotion.fading(), label = "tab enabled")
     Column(
         modifier

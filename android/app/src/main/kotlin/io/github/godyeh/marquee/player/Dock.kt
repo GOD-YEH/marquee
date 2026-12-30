@@ -22,6 +22,7 @@ import androidx.compose.foundation.gestures.awaitFirstDown
 import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.interaction.collectIsFocusedAsState
+import androidx.compose.foundation.interaction.collectIsHoveredAsState
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -45,6 +46,7 @@ import androidx.compose.material3.TooltipBox
 import androidx.compose.material3.TooltipDefaults
 import androidx.compose.material3.rememberTooltipState
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.MutableState
 import androidx.compose.runtime.ReadOnlyComposable
@@ -79,6 +81,7 @@ import androidx.compose.ui.graphics.drawscope.clipPath
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.lerp
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
+import androidx.compose.ui.input.pointer.PointerEventType
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.layout
 import androidx.compose.ui.layout.onSizeChanged
@@ -157,7 +160,7 @@ internal val Digits: TextStyle
  * the play keys between them, and the timeline right under.
  */
 @Composable
-internal fun Dock(model: PlayerModel, frame: Frame, visible: Boolean, scrub: MutableState<Long?>, focus: PlayerFocus, modifier: Modifier = Modifier) {
+internal fun Dock(model: PlayerModel, frame: Frame, visible: Boolean, scrub: MutableState<Long?>, peek: MutableState<Long?>, focus: PlayerFocus, modifier: Modifier = Modifier) {
     val subtitles = model.sheet == SheetTab.Subtitles
     val gear = model.sheet != null && !subtitles
     // Each button takes a finger halfway to the next one; the outer ones, and all of them upwards, as far as the bar's edge.
@@ -175,7 +178,7 @@ internal fun Dock(model: PlayerModel, frame: Frame, visible: Boolean, scrub: Mut
             Spacer(Modifier.weight(1f))
             Key(frame, R.drawable.ic_subtitles, "Subtitles", on = subtitles, end = side, modifier = Modifier.focusRequester(focus.words)) { model.openSheet(if (subtitles) null else SheetTab.Subtitles) }
         }
-        Timeline(model, visible, scrub, Modifier.align(Alignment.BottomCenter).padding(horizontal = Frame.LINE_SIDE).height(Frame.LINE))
+        Timeline(model, visible, scrub, peek, Modifier.align(Alignment.BottomCenter).padding(horizontal = Frame.LINE_SIDE).height(Frame.LINE))
     }
 }
 
@@ -268,7 +271,9 @@ internal fun PlayerButton(
     val pressed by source.collectIsHeldAsState()
     val focused by source.collectIsFocusedAsState()
     val scale = pressScale(pressed, if (glass) 0.95f else 0.9f)
-    val lit by animateFloatAsState(if (pressed || on == true) 1f else 0f, MqMotion.fading(if (pressed) MqMotion.press else MqMotion.fast), label = "lit")
+    val hovered by source.collectIsHoveredAsState()
+    // Under a pointer about half as bright, or where it has a circle already a step more.
+    val lit by animateFloatAsState(if (pressed || on == true || hovered && rest.alpha > 0f) 1f else if (hovered) 0.65f else 0f, MqMotion.fading(if (pressed) MqMotion.press else MqMotion.fast), label = "lit")
     val there by animateFloatAsState(if (enabled) 1f else 0.32f, MqMotion.fading(), label = "enabled")
     Box(modifier, propagateMinConstraints = true) {
         TooltipBox(TooltipDefaults.rememberPlainTooltipPositionProvider(), { NameTip(label) }, rememberTooltipState()) {
@@ -321,10 +326,11 @@ private fun SwapIcon(@DrawableRes icon: Int, size: Dp) {
 /**
  * Where the video is, drawn like the desktop's: a thin track that thickens while it's dragged, how much
  * has loaded, chapter marks, and a round knob. A tap or a drag anywhere on it moves the video; what's
- * there shows above it meanwhile. [scrub] is where a finger is taking the video, here or on the picture.
+ * there shows above it meanwhile. [scrub] is where a finger is taking the video, here or on the picture, and [peek]
+ * where a mouse rests on it: then nothing moves.
  */
 @Composable
-private fun Timeline(model: PlayerModel, visible: Boolean, scrub: MutableState<Long?>, modifier: Modifier) {
+private fun Timeline(model: PlayerModel, visible: Boolean, scrub: MutableState<Long?>, peek: MutableState<Long?>, modifier: Modifier) {
     val length = model.durationMs
     val at = remember { mutableLongStateOf(model.positionMs) }
     var width by remember { mutableIntStateOf(0) }
@@ -356,7 +362,8 @@ private fun Timeline(model: PlayerModel, visible: Boolean, scrub: MutableState<L
     }
 
     val seconds by remember(model) { derivedStateOf { (scrub.value ?: at.longValue) / 1000 } }
-    val held = scrub.value != null
+    val held = scrub.value != null || peek.value != null
+    DisposableEffect(Unit) { onDispose { peek.value = null } }
     val thick by animateDpAsState(if (held) 6.dp else 4.dp, MqMotion.arriving(MqMotion.base), label = "track")
     val knob by animateFloatAsState(if (held && !reduced) 1.25f else 1f, MqMotion.spring(), label = "knob")
     val marks = remember(model.chapters, length) {
@@ -371,6 +378,19 @@ private fun Timeline(model: PlayerModel, visible: Boolean, scrub: MutableState<L
                 .weight(1f)
                 .fillMaxHeight()
                 .onSizeChanged { width = it.width }
+                .pointerInput(length) {
+                    if (length <= 0) return@pointerInput
+                    awaitPointerEventScope {
+                        while (true) {
+                            val e = awaitPointerEvent()
+                            val c = e.changes.first()
+                            when (e.type) {
+                                PointerEventType.Enter, PointerEventType.Move -> peek.value = if (c.pressed) null else ((c.position.x / size.width).coerceIn(0f, 1f) * length).toLong()
+                                PointerEventType.Exit, PointerEventType.Press -> peek.value = null
+                            }
+                        }
+                    }
+                }
                 .pointerInput(length) {
                     if (length <= 0) return@pointerInput
                     awaitEachGesture {
@@ -423,7 +443,7 @@ private fun Timeline(model: PlayerModel, visible: Boolean, scrub: MutableState<L
                     }
                     drawKnob(Offset(played, mid), knob)
                 },
-        ) { Preview(model, scrub.value, length) }
+        ) { Preview(model, scrub.value ?: peek.value, length) }
         Clock("-${formatClock((length / 1000 - seconds).coerceAtLeast(0))}", TextAlign.End)
     }
 }

@@ -3,6 +3,7 @@ package io.github.godyeh.marquee.ui.components
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.interaction.collectIsFocusedAsState
+import androidx.compose.foundation.interaction.collectIsHoveredAsState
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
@@ -150,10 +151,11 @@ private fun RowWords(label: String, sub: String?, facts: List<String?>?, subColo
     }
 }
 
-/** A row lights up while it's pressed, and shows where the keyboard is. */
+/** A row lights up while it's pressed, a little under a pointer, and shows where the keyboard is. */
 @Composable
 internal fun Modifier.rowPress(source: MutableInteractionSource): Modifier {
     val pressed by source.collectIsHeldAsState()
     val focused by source.collectIsFocusedAsState()
-    return drawBehind { if (pressed) drawRect(MqColor.panel2) }.focusRing(focused, MqShape.box, inside = true)
+    val hovered by source.collectIsHoveredAsState()
+    return drawBehind { if (pressed) drawRect(MqColor.panel2) else if (hovered) drawRect(MqColor.panel) }.focusRing(focused, MqShape.box, inside = true)
 }

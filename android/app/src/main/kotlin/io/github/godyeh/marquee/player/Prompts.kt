@@ -15,6 +15,7 @@ import androidx.compose.foundation.clickable
 import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.interaction.collectIsFocusedAsState
+import androidx.compose.foundation.interaction.collectIsHoveredAsState
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxScope
@@ -236,7 +237,8 @@ private fun SkipButton(text: String, onClick: () -> Unit, modifier: Modifier) {
     val pressed by source.collectIsHeldAsState()
     val focused by source.collectIsFocusedAsState()
     val scale = pressScale(pressed, 0.95f)
-    val lit by animateFloatAsState(if (pressed) 1f else 0f, MqMotion.fading(if (pressed) MqMotion.press else MqMotion.fast), label = "lit")
+    val hovered by source.collectIsHoveredAsState()
+    val lit by animateFloatAsState(if (pressed || hovered) 1f else 0f, MqMotion.fading(if (pressed) MqMotion.press else MqMotion.fast), label = "lit")
     // It looks 44 high; a finger has 48.
     val out = (MqSize.touch - MqSize.ctlH) / 2
     Box(

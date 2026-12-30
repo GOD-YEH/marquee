@@ -16,10 +16,12 @@ import androidx.compose.runtime.CompositionLocalProvider
 import io.github.godyeh.marquee.ui.AppRoot
 import io.github.godyeh.marquee.ui.AppViewModel
 import io.github.godyeh.marquee.ui.LocalApp
+import io.github.godyeh.marquee.ui.MouseAsFinger
 import io.github.godyeh.marquee.ui.PageKey
 import io.github.godyeh.marquee.ui.asOk
 import io.github.godyeh.marquee.ui.isArrow
 import io.github.godyeh.marquee.ui.pageKey
+import io.github.godyeh.marquee.ui.pass
 import io.github.godyeh.marquee.ui.theme.MarqueeTheme
 
 class MainActivity : ComponentActivity() {
@@ -73,6 +75,10 @@ class MainActivity : ComponentActivity() {
         // Otherwise Android would make another key of it.
         return key != PageKey.Play || event.keyCode == KeyEvent.KEYCODE_BUTTON_START
     }
+
+    private val mouse = MouseAsFinger()
+
+    override fun dispatchTouchEvent(event: MotionEvent): Boolean = mouse.pass(event) { super.dispatchTouchEvent(it) }
 
     override fun dispatchGenericMotionEvent(event: MotionEvent): Boolean {
         app.sticks.moved(event)

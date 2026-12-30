@@ -7,6 +7,7 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.interaction.collectIsFocusedAsState
+import androidx.compose.foundation.interaction.collectIsHoveredAsState
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.ColumnScope
@@ -83,7 +84,8 @@ fun MqPicker(
     val focused by source.collectIsFocusedAsState()
     val pressed by source.collectIsHeldAsState()
     val scale = pressScale(pressed)
-    val fill by animateColorAsState(if (pressed || open) MqColor.fill3 else MqColor.fill2, MqMotion.fading(), label = "fill")
+    val hovered by source.collectIsHoveredAsState()
+    val fill by animateColorAsState(if (pressed || hovered || open) MqColor.fill3 else MqColor.fill2, MqMotion.fading(), label = "fill")
     val now = options.getOrElse(selected) { "" }
     Box(modifier.widthIn(max = maxWidth)) {
         Row(

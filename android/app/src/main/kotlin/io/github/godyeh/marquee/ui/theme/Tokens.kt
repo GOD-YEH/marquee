@@ -236,6 +236,9 @@ object MqMotion {
     fun <T> fading(ms: Int = fast, delay: Int = 0): FiniteAnimationSpec<T> = tween(ms, delay, LinearEasing)
 
     const val pressScale = 0.97f
+
+    /** A card under a pointer, or with the focus. */
+    const val cardScale = 1.04f
     const val shimmer = 1600
 
     /** Player controls hide after this long without input while playing (§8). */

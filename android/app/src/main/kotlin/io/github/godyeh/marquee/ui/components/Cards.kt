@@ -5,6 +5,7 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.interaction.collectIsFocusedAsState
+import androidx.compose.foundation.interaction.collectIsHoveredAsState
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxScope
@@ -152,8 +153,9 @@ fun ItemCard(
     val pressed by source.collectIsHeldAsState()
     val focused by source.collectIsFocusedAsState()
     val reduced = LocalReducedMotion.current
+    val hovered by source.collectIsHoveredAsState()
     val scale = animateFloatAsState(
-        if (pressed && !reduced) MqMotion.pressScale else 1f,
+        if (reduced) 1f else if (pressed) MqMotion.pressScale else if (hovered || focused) MqMotion.cardScale else 1f,
         if (pressed) MqMotion.arriving(MqMotion.press) else MqMotion.spring(),
         label = "press",
     )
