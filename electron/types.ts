@@ -26,6 +26,8 @@ export interface PlayRequest {
   remember?: { audio?: boolean; sub?: boolean };
   /** What the screen already knows about the video, so the player opens at once and fills in the rest. */
   preview?: PlayPreview;
+  /** The video's details, when the screen has all of them (src/api/jellyfin.ts, ITEM_FIELDS): they needn't be asked for again. */
+  item?: any;
 }
 
 export interface PlayPreview {
@@ -146,6 +148,13 @@ export interface LocalMedia {
   /** The video's path on disk (mpv opens it directly). */
   path: string;
   subtitles: { index: number; url: string; path: string; format: string }[];
+}
+
+/** What the Mac app has read ahead of a file that its player hasn't taken yet (electron/readAhead.ts). */
+export interface Kept {
+  bytes: number;
+  /** The rest of it can't be had from the server any more. */
+  over: boolean;
 }
 
 /**

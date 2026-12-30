@@ -42,6 +42,18 @@ class PlayerTest {
         assertEquals(0.0, previousChapter(emptyList(), 32.0), 0.0)
     }
 
+    @Test fun whenTheNextOneIsMadeReady() {
+        assertFalse(nearNext(at = 600.0, duration = 1400.0, loaded = 700.0, offered = false))
+        assertTrue(nearNext(at = 1345.0, duration = 1400.0, loaded = 1399.0, offered = false))
+        // It's offered already.
+        assertTrue(nearNext(at = 600.0, duration = 1400.0, loaded = 700.0, offered = true))
+        // The connection has enough to do.
+        assertFalse(nearNext(at = 1345.0, duration = 1400.0, loaded = 1348.0, offered = false))
+        assertTrue(nearNext(at = 1345.0, duration = 1400.0, loaded = 1356.0, offered = false))
+        assertTrue(nearNext(at = 1398.0, duration = 1400.0, loaded = 1399.5, offered = false))
+        assertFalse(nearNext(at = 0.0, duration = 0.0, loaded = 0.0, offered = false))
+    }
+
     private val streams = listOf(
         MediaStream(index = 1, type = "Audio", language = "eng", title = "Main"),
         MediaStream(index = 2, type = "Audio", language = "eng", title = "Commentary"),

@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { answers, fetchJson, httpMessage, isUnreachable, readableError } from '../electron/http';
+import { answers, fetchJson, httpMessage, isUnreachable, onServer, readableError } from '../electron/http';
 import { doubt, onReach, reached } from '../src/reach';
 import { json, serve } from './support/server';
 
@@ -33,6 +33,14 @@ test('reads what the server says', async (t) => {
   await assert.rejects(fetchJson(s.url, {}), { unreachable: true });
   s.answer = () => {};
   await assert.rejects(fetchJson(s.url, { signal: AbortSignal.timeout(30) }), { message: 'The server took too long to answer.' });
+});
+
+test('an address is on the server, or it isn’t', () => {
+  for (const url of ['http://nas:8096/Videos/1/stream', 'HTTP://NAS:8096/', 'http://nas:8096']) assert.equal(onServer(url, 'http://nas:8096'), true, url);
+  for (const url of ['http://nas/Videos/1', 'https://nas:8096/Videos/1', 'http://nas:8096.example.com/', 'http://other:8096/', 'C:\\Films\\a.mkv', '/films/a.mkv', '']) assert.equal(onServer(url, 'http://nas:8096'), false, url);
+  assert.equal(onServer('https://home.example.com/jellyfin/Videos/1', 'https://home.example.com/jellyfin/'), true);
+  assert.equal(onServer('https://home.example.com/jellyfin2/Videos/1', 'https://home.example.com/jellyfin'), false, 'beside it');
+  assert.equal(onServer('https://home.example.com:443/jellyfin', 'https://home.example.com/jellyfin'), true);
 });
 
 test('any answer means the server is there', async (t) => {

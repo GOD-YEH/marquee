@@ -6,9 +6,11 @@ import path from 'node:path';
 import { pathToFileURL } from 'node:url';
 import crypto from 'node:crypto';
 import { Downloads, MEDIA_SCHEME } from './downloads';
+import { onServer } from './http';
 import { Playback, THUMBS_SCHEME } from './playback';
 import { Superseded } from './playerInfo';
 import { savedQuality } from './quality';
+import { ReadAhead } from './readAhead';
 import { PlayerWindows } from './playerWindow';
 import { Updater } from './updater';
 import { PICTURE_MODES, type AppCommand, type GlassLayout, type OverlayCommand, type OverlayState, type PlayRequest, type PlayerEvent, type PictureMode, type Session, type Settings, type WindowState } from './types';
@@ -233,19 +235,6 @@ const downloadFolder = () => loadSettings().downloadFolder || path.join(app.getP
 const authHeader = (s: Session) =>
   `MediaBrowser Client="Marquee", Device="${process.platform === 'darwin' ? 'Mac' : 'Windows'}", DeviceId="${loadSettings().deviceId}", ` +
   `Version="${app.getVersion()}", Token="${s.token}"`;
-
-/** Whether an address is on the signed-in server (which may sit under a path, as https://host/jellyfin). */
-function onServer(url: string, server: string) {
-  try {
-    // Compared as addresses, not text: "HTTP://NAS:80" and "http://nas/" are the same place.
-    const at = new URL(url);
-    const base = new URL(server);
-    const root = base.pathname.replace(/\/+$/, '');
-    return at.origin === base.origin && (at.pathname === root || at.pathname.startsWith(`${root}/`));
-  } catch {
-    return false;
-  }
-}
 
 /**
  * The page's requests to the signed-in server that it can't add headers to itself (the video, scrub
@@ -603,6 +592,7 @@ function createWindow() {
     boundsBeforeFit = null;
     enablePlaybackMenu(false);
     playback.stop();
+    readAhead.close();
   });
   recoverFromCrashes(win);
 
@@ -707,6 +697,7 @@ ipcMain.handle('player:play', async (_e, req: PlayRequest) => {
     return { ok: false, error: err?.message || String(err), status: typeof err?.status === 'number' ? err.status : undefined };
   }
 });
+ipcMain.on('player:prepare', (_e, req: PlayRequest) => void playback.prepare(req));
 ipcMain.handle('player:stop', () => playback.stop());
 const updater = new Updater({
   emit: (s) => {
@@ -742,6 +733,7 @@ function playerClosed(w: BrowserWindow, reshape = true) {
   placeMacButtons(w);
   enablePlaybackMenu(false);
   keepAwake(false);
+  readAhead.close();
   macControls?.setActive(false);
   if (reshape) unfitWindow(w);
 }
@@ -758,6 +750,21 @@ function keepAwake(on: boolean) {
     awake = -1;
   }
 }
+/**
+ * macOS: a video's file on its way from the server to the page's player, which keeps too little of it by
+ * itself. The page asks for marquee-media://stream/<bits a second>/Videos/…, the rest as on the server, and for
+ * marquee-media://soon/… when it isn't playing yet.
+ */
+const readAhead = new ReadAhead((url, range, signal) => net.fetch(url, { headers: { Range: range, 'Accept-Encoding': 'identity' }, cache: 'no-store', signal }));
+async function serveStream(req: Request): Promise<Response> {
+  const s = currentSession();
+  const { host, pathname, search } = new URL(req.url);
+  const [, bits, file] = /^\/(\d+)(\/Videos\/[^/]+\/stream)$/.exec(pathname) ?? [];
+  if (!s || !file) return new Response(null, { status: 404 });
+  // signServerRequests adds the sign-in to what this asks for.
+  return readAhead.serve(s.server + file + search, Number(bits), req.headers.get('range'), host === 'soon').catch(() => Response.error());
+}
+ipcMain.handle('mac-player:kept', () => readAhead.kept);
 ipcMain.on('mac-player:state', (_e, s: OverlayState) => macControls?.setState(s));
 ipcMain.on('mac-player:playing', (_e, on: boolean) => process.platform === 'darwin' && keepAwake(!!on));
 ipcMain.on('mac-player:set-fullscreen', (_e, on: boolean) => win?.setFullScreen(!!on));
@@ -845,7 +852,7 @@ if (isFirstInstance)
     nativeTheme.themeSource = 'dark';
     protocol.handle(THUMBS_SCHEME, (req) => playback.thumbnailSheet(req.url));
     protocol.handle(APP_SCHEME, serveApp);
-    protocol.handle(MEDIA_SCHEME, (req) => downloads.serve(req));
+    protocol.handle(MEDIA_SCHEME, (req) => (/^(stream|soon)$/.test(new URL(req.url).host) ? serveStream(req) : downloads.serve(req)));
     signServerRequests();
     limitPermissions();
     // The saved sign-in is read while the window opens (`session:get` waits for it): on a Mac the

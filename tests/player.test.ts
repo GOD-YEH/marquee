@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { blankState, carryOn, chapterAt, chapterFrom, fileForStills, followsOn, isHdr, previewOf, ReportQueue, shapeOf, titles, trickplayFor } from '../electron/playerInfo';
+import { blankState, carryOn, chapterAt, chapterFrom, fileForStills, following, followsOn, isHdr, knows, nearNext, previewOf, ReportQueue, shapeOf, titles, trickplayFor } from '../electron/playerInfo';
+import type { PlayRequest } from '../electron/types';
 
 const TICKS = 10_000_000;
 
@@ -68,6 +69,31 @@ test('where a title carries on', () => {
   assert.equal(carryOn({ UserData: { PlaybackPositionTicks: 600 * TICKS } }), 600 * TICKS, 'length unknown');
   assert.equal(carryOn({}), undefined);
   assert.equal(carryOn(undefined), undefined);
+});
+
+test('the next episode is made ready near the end, once this one is here', () => {
+  const s = { ...blankState(), duration: 1400, position: 1300, bufferedTo: 1400 };
+  assert.equal(nearNext(s), false);
+  assert.equal(nearNext({ ...s, position: 1345 }), true);
+  assert.equal(nearNext({ ...s, prompt: { kind: 'next', title: '', code: '', auto: true } }), true, 'it’s offered already');
+  assert.equal(nearNext({ ...s, position: 1345, bufferedTo: 1348 }), false, 'the connection has enough to do');
+  assert.equal(nearNext({ ...s, position: 1345, bufferedTo: 1356 }), true);
+  assert.equal(nearNext({ ...s, position: 1398, bufferedTo: 1399.5 }), true);
+  assert.equal(nearNext({ ...s, position: 1345, paused: true }), false);
+  assert.equal(nearNext(blankState()), false);
+
+  const session = { server: 'http://nas', userId: 'u' } as PlayRequest['session'];
+  const next = { Id: 'e2', Type: 'Episode', Name: 'Two', SeriesName: 'The Show', RunTimeTicks: 1400 * TICKS, UserData: { PlaybackPositionTicks: 300 * TICKS } };
+  const req = following({ req: { session, itemId: 'e1', subtitleIndex: 4 }, next });
+  assert.deepEqual([req.session, req.itemId, req.startTicks, req.subtitleIndex, req.preview!.title], [session, 'e2', 300 * TICKS, undefined, 'The Show']);
+});
+
+test('what a screen has of a title is enough when it’s all of it', () => {
+  const req = (item?: object) => ({ session: {}, itemId: 'm', item }) as PlayRequest;
+  assert.equal(knows(req()), false);
+  assert.equal(knows(req({ MediaSources: [{}] })), false, 'as lists have it');
+  assert.equal(knows(req({ Chapters: [], MediaSources: [] })), false);
+  assert.equal(knows(req({ Chapters: [], MediaSources: [{}] })), true);
 });
 
 test('chapters', () => {

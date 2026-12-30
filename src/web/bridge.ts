@@ -140,6 +140,7 @@ const api: MarqueeApi = {
     active: () => undefined,
     state: () => undefined,
     playing: () => undefined,
+    kept: async () => ({ bytes: 0, over: false }),
     setFullScreen: () => undefined,
     onCommand: () => () => undefined,
     onFullScreen: () => () => undefined,

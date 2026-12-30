@@ -1,6 +1,7 @@
 import { memo, useRef } from 'react';
 import { cardLines, itemLabel, progressPct, type Item } from '../api/jellyfin';
 import { useApp } from '../ctx';
+import { onWay } from '../play';
 import { isMenuKey, useMenuPress } from '../press';
 import { useCurrent } from '../titles';
 import Img from './Img';
@@ -45,7 +46,7 @@ export function useOpen() {
  * the pointer, Play and the title's actions.
  */
 export function ArtMarks({ item, onPlay, onSelect }: { item: Item; onPlay?: () => void; onSelect?: () => void }) {
-  const { openMenu } = useApp();
+  const { openMenu, ready } = useApp();
   const pct = progressPct(item);
   const played = item.UserData?.Played;
   const left = item.UserData?.UnplayedItemCount;
@@ -74,6 +75,7 @@ export function ArtMarks({ item, onPlay, onSelect }: { item: Item; onPlay?: () =
               e.stopPropagation();
               onPlay();
             }}
+            {...onWay(() => ready(item))}
             title="Play"
             aria-label={`Play ${itemLabel(item)}`}
             tabIndex={-1}
@@ -118,7 +120,7 @@ export default memo(function Card({
   now?: boolean;
   lines?: (it: Item) => CardLines;
 }) {
-  const { jf, play, openMenu } = useApp();
+  const { jf, play, ready, openMenu } = useApp();
   const open = useOpen();
   const it = useCurrent(item);
   const wide = variant === 'landscape';
@@ -126,6 +128,7 @@ export default memo(function Card({
   const label = itemLabel(it);
   const activate = (el: HTMLElement) => (playOnClick ? play(it) : open(it, el.querySelector('.card-art')));
   const press = useMenuPress((x, y) => openMenu(it, x, y));
+  const way = playOnClick && onWay(() => ready(it));
 
   return (
     <div
@@ -145,7 +148,12 @@ export default memo(function Card({
           openMenu(it, r.left + 16, r.top + 16);
         } else onActivateKey(() => activate(el))(e);
       }}
+      {...way}
       {...press}
+      onPointerDown={(e) => {
+        if (way) way.onPointerDown(e);
+        press.onPointerDown(e);
+      }}
     >
       <div className="card-art">
         <Img art={wide ? jf.landscape(it, imageWidth(340)) : jf.poster(it, imageWidth(230))} alt={label} wide={wide} />

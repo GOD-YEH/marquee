@@ -32,6 +32,7 @@ import androidx.media3.exoplayer.audio.AudioRendererEventListener
 import androidx.media3.exoplayer.metadata.MetadataOutput
 import androidx.media3.exoplayer.source.DefaultMediaSourceFactory
 import androidx.media3.exoplayer.source.MediaSource
+import androidx.media3.exoplayer.source.MergingMediaSource
 import androidx.media3.exoplayer.text.TextOutput
 import androidx.media3.exoplayer.text.TextRenderer
 import androidx.media3.exoplayer.upstream.DefaultLoadErrorHandlingPolicy
@@ -50,6 +51,20 @@ import java.io.FileNotFoundException
 import java.io.IOException
 
 /**
+ * A video for a player: what it is and where it comes from, what reads it and how patiently, the subtitle files beside it
+ * by the numbers of their streams, and how many [bits] a second it takes, when that's known.
+ */
+@OptIn(UnstableApi::class)
+class ToPlay(
+    val item: MediaItem,
+    val from: From,
+    val data: DataSource.Factory,
+    val patience: LoadErrorHandlingPolicy,
+    val beside: Map<Int, SubtitleFile>,
+    val bits: Double? = null,
+)
+
+/**
  * One ExoPlayer, and the libass that draws its styled subtitles over the video (§11), which keeps
  * HDR and the picture modes' effects. ExoPlayer sets up its video effects only if it has them before
  * it first prepares, so a picture mode chosen later takes a new one; [PlayerModel] swaps them.
@@ -65,7 +80,10 @@ class Engine(context: Context, val effects: List<Effect>?, private val subtitles
 
     @Volatile private var playing = false
 
+    private val reserve = Reserve { subtitles.fonts?.coming == true }
+
     val player: ExoPlayer = ExoPlayer.Builder(context, Renderers(context, ass, subtitles) { if (!playing) main.post(redraw) })
+        .setLoadControl(reserve)
         .setAudioAttributes(AudioAttributes.Builder().setUsage(C.USAGE_MEDIA).setContentType(C.AUDIO_CONTENT_TYPE_MOVIE).build(), true)
         .setHandleAudioBecomingNoisy(true)
         // With the screen off and background sound on, the phone and its Wi-Fi stay awake for it.
@@ -92,13 +110,18 @@ class Engine(context: Context, val effects: List<Effect>?, private val subtitles
         effects?.let(player::setVideoEffects)
     }
 
-    /** Reads the media with libass's extractor and parser, so ASS tracks reach this player's libass. */
-    fun source(data: DataSource.Factory, item: MediaItem, patience: LoadErrorHandlingPolicy): MediaSource {
+    /** Reads the media with libass's extractor and parser, so ASS tracks reach this player's libass. [begins]: it hasn't played yet. */
+    fun source(video: ToPlay, begins: Boolean): MediaSource {
         val parsers = AssSubtitleParserFactory(ass)
-        return DefaultMediaSourceFactory(data, DefaultExtractorsFactory().withAssMkvSupport(parsers, ass))
+        val source = DefaultMediaSourceFactory(video.data, DefaultExtractorsFactory().withAssMkvSupport(parsers, ass))
             .setSubtitleParserFactory(parsers)
-            .setLoadErrorHandlingPolicy(patience)
-            .createMediaSource(item)
+            .setLoadErrorHandlingPolicy(video.patience)
+            .createMediaSource(video.item)
+        reserve.from = video.from
+        // (On the phone it's a moment away.)
+        val kept = if (video.from == From.Phone) source else Kept(source, Reserve.behindUs(video.bits), begins && video.from == From.Server)
+        if (video.beside.isEmpty()) return kept
+        return MergingMediaSource(kept, *video.beside.values.map { it.source(parsers) { subtitles.delayUs } }.toTypedArray())
     }
 
     fun scaleSubtitles() {
@@ -135,6 +158,9 @@ class SubtitleFeed : TextOutput {
     @Deprecated("Media3 still calls it next to onCues(CueGroup).")
     override fun onCues(cues: List<Cue>) = Unit
 
+    /** What comes with the film for its styled lines, which wait for it. */
+    @Volatile var fonts: Fonts? = null
+
     fun clear() {
         cues = emptyList()
     }
@@ -146,7 +172,7 @@ class SubtitleFeed : TextOutput {
  * now and then too.
  */
 @OptIn(UnstableApi::class)
-private class Renderers(context: Context, ass: AssHandler, private val feed: SubtitleFeed, private val worked: () -> Unit) : RenderersFactory {
+private class Renderers(context: Context, private val ass: AssHandler, private val feed: SubtitleFeed, private val worked: () -> Unit) : RenderersFactory {
     // A decoder that won't start (some phones' hardware ones, for some files) makes way for the next one.
     private val made = DefaultRenderersFactory(context).setEnableDecoderFallback(true).withAssSupport(ass)
 
@@ -158,14 +184,15 @@ private class Renderers(context: Context, ass: AssHandler, private val feed: Sub
         metadataRendererOutput: MetadataOutput,
     ): Array<Renderer> = made
         .createRenderers(eventHandler, videoRendererEventListener, audioRendererEventListener, feed, metadataRendererOutput)
-        .map { r -> if (r is AssRenderer) Shifted(r, feed, worked) else if (r is TextRenderer) Shifted(r, feed) else r }
+        .map { r -> if (r is AssRenderer) Shifted(r, feed, worked) { feed.fonts?.due(ass::ass) == true } else if (r is TextRenderer) Shifted(r, feed) else r }
         .toTypedArray()
 }
 
 /** A subtitle renderer that believes the video is somewhere else in time. */
 @OptIn(UnstableApi::class)
-private class Shifted(renderer: Renderer, private val feed: SubtitleFeed, private val worked: () -> Unit = {}) : ForwardingRenderer(renderer) {
+private class Shifted(renderer: Renderer, private val feed: SubtitleFeed, private val worked: () -> Unit = {}, private val waits: () -> Boolean = { false }) : ForwardingRenderer(renderer) {
     override fun render(positionUs: Long, elapsedRealtimeUs: Long) {
+        if (waits()) return
         super.render(positionUs - feed.delayUs, elapsedRealtimeUs)
         worked()
     }

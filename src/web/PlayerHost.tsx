@@ -10,8 +10,9 @@ import PlayerOverlay from '../overlay/PlayerOverlay';
 import { restsAt } from '../overlay/bits';
 import { motionToken, reducedMotion, useExit } from '../motion';
 import { NO_FONT } from './assLift';
-import type { Lifting } from './assWorker';
-import type { AssTrack, WebPlayer } from './player';
+import type { Added } from './assWorker';
+import type { WebPlayer } from './player';
+import type { AssTrack } from './subtitles';
 import { IS_MAC_APP } from '../platform';
 import { onPage } from './fromPage';
 import { cuesAt, type Cue } from './vtt';
@@ -137,6 +138,8 @@ function AssSubtitles({ engine, video, delay }: { engine: WebPlayer; video: Reac
 
   useEffect(() => {
     let shown: AssTrack | null = null;
+    /** How many of its lines the renderer has. */
+    let given = 0;
     /** Swaps the renderer for one with the track chosen now, once the one before it is gone. */
     const change = (track: AssTrack | null) => {
       if (track === shown) return;
@@ -144,10 +147,23 @@ function AssSubtitles({ engine, video, delay }: { engine: WebPlayer; video: Reac
       renderer.current = renderer.current.then(async (old) => {
         await old?.destroy().catch(() => undefined);
         const v = video.current;
+        given = 0;
         return track && v && shown === track ? startAss(v, track, -delayRef.current, () => engine.plainSubtitles(track)) : null;
       });
       lift(0);
     };
+    /** Gives it the lines that have come since. They're read out of the video as it plays (subtitles.ts). */
+    const feed = (track: AssTrack | null) =>
+      renderer.current.then((r) => {
+        const v = video.current;
+        if (!r || !v || !track || track !== shown) return;
+        const more = track.lines.slice(given);
+        given += more.length;
+        if (more.length) void (r.renderer as unknown as Added).addLines(more);
+        // It draws with each picture of the video. Paused, there's none to come.
+        const now = { mediaTime: v.currentTime, width: v.videoWidth, height: v.videoHeight } as VideoFrameCallbackMetadata;
+        if (v.paused && now.width) r.manualRender(now).catch(() => undefined);
+      });
     /** Moves the lines to where the controls want them, over `ms`. */
     const lift = (ms: number) =>
       renderer.current.then((r) => {
@@ -156,11 +172,13 @@ function AssSubtitles({ engine, video, delay }: { engine: WebPlayer; video: Reac
         // The black bar under the picture is room already.
         const picture = Math.min(v.clientHeight, (v.clientWidth * v.videoHeight) / v.videoWidth);
         const up = (v.clientHeight * engine.subLift) / 100 - (v.clientHeight - picture) / 2;
-        void (r.renderer as unknown as Lifting).liftLines(Math.max(0, up / picture), reducedMotion() ? 0 : ms);
+        void (r.renderer as unknown as Added).liftLines(Math.max(0, up / picture), reducedMotion() ? 0 : ms);
       });
     change(engine.ass);
+    feed(engine.ass);
     const off = engine.onSubtitles(() => {
       change(engine.ass);
+      feed(engine.ass);
       lift(motionToken('--t-slow')); // as the text subtitles move
     });
     const resized = () => lift(0);
@@ -185,9 +203,12 @@ function AssSubtitles({ engine, video, delay }: { engine: WebPlayer; video: Reac
 
 type Jassub = import('jassub').default;
 
+const sized = (v: HTMLVideoElement) => new Promise((r) => (v.videoWidth ? r(0) : v.addEventListener('resize', r, { once: true })));
+
 async function startAss(video: HTMLVideoElement, track: AssTrack, timeOffset: number, noFont: () => void): Promise<Jassub | null> {
   try {
-    const [{ default: JASSUB }, urls] = await Promise.all([import('jassub'), import('./jassubUrls')]);
+    // It's chosen before the video opens, whose size it needs.
+    const [{ default: JASSUB }, urls] = await Promise.all([import('jassub'), import('./jassubUrls'), sized(video)]);
     const r = new JASSUB({
       video,
       subContent: track.content,
@@ -239,7 +260,8 @@ function Subtitles({ engine, video, props: p }: { engine: WebPlayer; video: Reac
     let raf = 0;
     let last: Cue[] = [];
     const tick = () => {
-      const now = cuesAt(engine.cues, v.currentTime - delayRef.current);
+      // While a stream opens the element isn't at the right place yet. What was there stays as long as its track does.
+      const now = engine.finding ? last.filter((c) => engine.cues.includes(c)) : cuesAt(engine.cues, v.currentTime - delayRef.current);
       if (now.length !== last.length || now.some((c, i) => c !== last[i])) {
         last = now;
         setShown(now);

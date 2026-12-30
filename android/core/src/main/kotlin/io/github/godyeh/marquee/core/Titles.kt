@@ -12,8 +12,8 @@ class Titles(private val clock: () -> Long = System::nanoTime, private val chang
     /** In the order they were last seen. */
     private val seen = LinkedHashMap<String, Item>()
 
-    /** The titles that came with everything their page shows (cast, tracks, file details). */
-    private val whole = HashSet<String>()
+    /** The titles that came with everything their page shows (cast, tracks, file details), and when that was asked for. */
+    private val whole = HashMap<String, Long>()
 
     /** [at] is when it was asked for, or changed here: older news never replaces newer. */
     private class State(val data: UserData, val at: Long)
@@ -43,13 +43,13 @@ class Titles(private val clock: () -> Long = System::nanoTime, private val chang
             if (it.id.isEmpty()) continue
             val before = seen.remove(it.id) // newest last, so the oldest go first below
             seen[it.id] = if (before == null || everything) it else it.filledFrom(before)
-            if (everything) whole += it.id
+            if (everything) whole[it.id] = asked
             val data = it.userData
             if (data != null && it.id !in changing && asked >= (states[it.id]?.at ?: Long.MIN_VALUE)) put(it.id, data, asked)
         }
         val oldest = seen.keys.iterator()
         while (seen.size > MAX_SEEN && oldest.hasNext()) {
-            whole -= oldest.next()
+            whole.remove(oldest.next())
             oldest.remove()
         }
     }
@@ -57,6 +57,10 @@ class Titles(private val clock: () -> Long = System::nanoTime, private val chang
     /** A title seen before in any list, and whether everything its page shows is there. */
     @Synchronized
     fun known(id: String): Known? = seen[id]?.let { Known(it, id in whole) }
+
+    /** A title with everything its page shows, as the server said it after [since] ([now]) and as it is by now. Null when it hasn't. */
+    @Synchronized
+    fun fresh(id: String, since: Long = LAST_TIME): Item? = seen[id]?.takeIf { (whole[id] ?: LAST_TIME) > since }?.let(::current)
 
     /** Watched, favorite and progress of a title, when they're known. */
     @Synchronized

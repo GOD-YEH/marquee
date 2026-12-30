@@ -50,6 +50,25 @@ class TitlesTest {
         assertEquals(1, told.size)
     }
 
+    @Test fun asFreshAsTheServerSaidIt() {
+        assertNull(titles.fresh("a"))
+        // A list doesn't have all of it, and what was kept from last time isn't what the server says now.
+        titles.learn(listOf(Item(id = "a")), titles.now())
+        assertNull(titles.fresh("a"))
+        titles.learn(listOf(Item(id = "a")), Titles.LAST_TIME, everything = true)
+        assertNull(titles.fresh("a"))
+        titles.learn(listOf(Item(id = "a", chapters = listOf(Chapter(0, "Opening")), userData = UserData(playbackPositionTicks = 1))), titles.now(), everything = true)
+        titles.learn(listOf(Item(id = "a", userData = UserData(playbackPositionTicks = 7))), titles.now())
+        val fresh = titles.fresh("a")!!
+        assertEquals("Opening", fresh.chapters.single().name)
+        assertEquals(7, fresh.resumeTicks)
+        // It has been played since.
+        val played = titles.now()
+        assertNull(titles.fresh("a", played))
+        titles.learn(listOf(Item(id = "a")), titles.now(), everything = true)
+        assertEquals("a", titles.fresh("a", played)?.id)
+    }
+
     @Test fun aListDoesNotForgetWhatTheTitlePageKnew() {
         titles.learn(listOf(Item(id = "a", name = "A", people = listOf(Person(name = "Ava")), overview = "Long")), titles.now(), everything = true)
         titles.learn(listOf(Item(id = "a", name = "A2")), titles.now())

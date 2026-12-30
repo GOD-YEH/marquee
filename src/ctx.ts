@@ -35,6 +35,8 @@ export interface AppCtx {
   /** Goes to one of the places in the header or the tab bar (src/navigation.ts). */
   place: (r: Route) => void;
   play: (item: Item, opts?: PlayOptions) => void;
+  /** It's likely to be played next: what that needs from the server is asked for now (src/play.ts, onWay). */
+  ready: (item: Item, opts?: PlayOptions) => void;
   signOut: () => void;
   /** Open the actions menu for an item at a point in the window. `select`: starts choosing several where it is, with it. */
   openMenu: (item: Item, x: number, y: number, select?: () => void) => void;

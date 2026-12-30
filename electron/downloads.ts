@@ -52,7 +52,7 @@ interface Options {
   folder: () => string;
   session: () => Session | null;
   authHeader: (s: Session) => string;
-  /** The player can't read subtitles from inside the file (the Mac app's in-page player), so those are saved too. */
+  /** The player can't read subtitles out of every file (the Mac app's in-page player), so those are saved too. */
   saveEmbeddedSubtitles: boolean;
   /** The list changed: tell the screens. */
   emit: (info: DownloadsInfo) => void;

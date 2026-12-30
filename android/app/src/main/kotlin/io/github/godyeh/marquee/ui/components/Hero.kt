@@ -389,7 +389,7 @@ private fun HeroWords(it: Item, on: Boolean, first: Boolean, spot: () -> ArtSpot
         Facts(bannerFacts(it), Modifier.line(1).tells(telling, Says.FACTS), telling = telling)
         it.overview?.let { o -> PickOverview(o, Modifier.padding(top = MqSpace.sp3).line(2).tells(telling, Says.ABOUT)) }
         Row(Modifier.padding(top = if (layout.compact) MqSpace.sp5 else MqSpace.sp6).line(3), horizontalArrangement = Arrangement.spacedBy(MqSpace.sp3)) {
-            MqButton("Play", { nav.play(it) }, Modifier.tells(telling, Says.PLAY), kind = ButtonKind.Primary, icon = R.drawable.ic_play)
+            MqButton("Play", { nav.play(it) }, Modifier.tells(telling, Says.PLAY).onWay { nav.ready(it) }, kind = ButtonKind.Primary, icon = R.drawable.ic_play)
             MqButton("More Info", { nav.open(it, spot()) }, Modifier.onBanner(nav.carries))
         }
     }

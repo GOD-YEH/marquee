@@ -148,10 +148,16 @@ class Navigator(private val context: Context, val controller: NavHostController,
         }
     }
 
+    /** [it] is about to be played: what the server has to say about it first is asked for now (§8). */
+    fun ready(it: Item, request: PlayRequest = PlayRequest(it.id)) {
+        jf?.let { jf -> context.graph.ready.prepare(jf, request.copy(itemId = it.id)) }
+    }
+
     fun play(it: Item, request: PlayRequest = PlayRequest(it.id)) {
         // The player fades in over the app instead of the system's "another app opens" animation
         // (it runs in its own task, for picture-in-picture).
         val options = ActivityOptions.makeCustomAnimation(context, R.anim.player_open, R.anim.stay)
+        ready(it, request)
         // What this screen knows about the title shows in the player at once.
         val preview = previewOf(jf, context.graph.downloads, it, request.fromStart).let { p -> p.copy(onPage = pictures.lastOrNull { x -> x.url == p.backdrop }?.where()) }
         context.startActivity(PlayerActivity.intent(context, request.copy(itemId = it.id, preview = preview)), options.toBundle())

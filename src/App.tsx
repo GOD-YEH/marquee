@@ -350,7 +350,7 @@ function SignedIn({ session, onSignOut, onExpired }: { session: Session; onSignO
     };
   }, [back, place, find]);
 
-  const play = usePlay(jf, session, onExpired);
+  const { play, ready } = usePlay(jf, session, onExpired);
 
   const signOut = useCallback(() => {
     // The server is told in the background, so a slow or unreachable server can't hold up signing out.
@@ -358,7 +358,7 @@ function SignedIn({ session, onSignOut, onExpired }: { session: Session; onSignO
     onSignOut();
   }, [jf, onSignOut]);
 
-  const app = useMemo<AppCtx>(() => ({ jf, go, back, place, play, signOut, openMenu, changed }), [jf, go, back, place, play, signOut, openMenu, changed]);
+  const app = useMemo<AppCtx>(() => ({ jf, go, back, place, play, ready, signOut, openMenu, changed }), [jf, go, back, place, play, ready, signOut, openMenu, changed]);
   const now = useMemo(() => ({ views, refreshKey }), [views, refreshKey]);
 
   return (

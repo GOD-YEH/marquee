@@ -15,7 +15,7 @@ import {
 import { useApp, useArrive, useAsync, useRefreshWhenShown, useTitle } from '../ctx';
 import { streamTrack, trackLine } from '../../electron/names';
 import { carryOn } from '../../electron/playerInfo';
-import { pickAudio, pickSub, type TrackMemory } from '../../electron/tracks';
+import { firstTracks, type TrackMemory } from '../../electron/tracks';
 import Img from '../components/Img';
 import Logo from '../components/Logo';
 import { ArtMarks, imageWidth } from '../components/Card';
@@ -37,6 +37,7 @@ import {
 import type { DownloadEntry, DownloadState } from '../../electron/types';
 import { findDownload, HAS_DOWNLOADS, HERE, mediaUrl, savedItem, startDownloads, useDownload, useDownloads } from '../downloads';
 import { act, useSwap } from '../motion';
+import { onWay } from '../play';
 import { sayAfter, useRow, useSelection, type Selecting } from '../select';
 import { known, useCurrent, userData } from '../titles';
 import { notify } from '../toast';
@@ -115,7 +116,7 @@ function Backdrop({ item }: { item: Saved }) {
 }
 
 function Header({ item, waits: more }: { item: Saved; waits: boolean }) {
-  const { jf, play, go } = useApp();
+  const { jf, play, ready, go } = useApp();
   const live = useCurrent(item);
   // Offline, where it was left on this computer is newer than what the server last said.
   const it: Saved = item.offline ? item : live;
@@ -138,6 +139,7 @@ function Header({ item, waits: more }: { item: Saved; waits: boolean }) {
   const resume = !!plays && inProgress(plays);
 
   const opts = { mediaSourceId: source?.Id, audioIndex: tracks.audio, subtitleIndex: tracks.sub, remember: tracks.touched };
+  const playing: Parameters<typeof play> = it.Type === 'Series' ? [next || it] : [it, opts];
   // Room for what's still on its way, so nothing moves when it comes.
   const waits = video && more;
   const badges = mediaBadges(source);
@@ -174,7 +176,7 @@ function Header({ item, waits: more }: { item: Saved; waits: boolean }) {
       )}
 
       <div className="btns">
-        <button className="btn primary" onClick={() => (it.Type === 'Series' ? play(next || it) : play(it, opts))}>
+        <button className="btn primary" onClick={() => play(...playing)} {...onWay(() => ready(...playing))}>
           <PlayIcon size={18} /> {resume ? 'Resume' : 'Play'}
           {it.Type === 'Series' && next && ` ${episodeLabel(next)}`}
           {resume && (
@@ -187,7 +189,7 @@ function Header({ item, waits: more }: { item: Saved; waits: boolean }) {
           )}
         </button>
         {video && resume && (
-          <button className="btn glass round" onClick={() => play(it, { ...opts, fromStart: true })} title="Play from Start" aria-label="Play from Start">
+          <button className="btn glass round" onClick={() => play(it, { ...opts, fromStart: true })} {...onWay(() => ready(it, { ...opts, fromStart: true }))} title="Play from Start" aria-label="Play from Start">
             <RestartIcon size={18} />
           </button>
         )}
@@ -353,15 +355,13 @@ function useTracks(source?: MediaSource, memory?: TrackMemory | null) {
   // Only what's chosen here is kept as the show's choice. Until then it's the show's, or the file's own default.
   const [mine, setMine] = useState<{ source?: string; audio?: number; sub?: number }>({});
   const here = mine.source === source?.Id ? mine : {};
-  const streams = source?.MediaStreams || [];
-  const audio = here.audio ?? pickAudio(streams, memory?.audio) ?? source?.DefaultAudioStreamIndex ?? audioList[0]?.Index;
-  const sub = here.sub ?? pickSub(streams, memory?.sub) ?? source?.DefaultSubtitleStreamIndex ?? -1;
+  const { audioIndex, subtitleIndex } = firstTracks({ audioIndex: here.audio, subtitleIndex: here.sub }, source, memory ?? undefined);
   return {
     audioList,
     subList,
     // Not known until the title's details are here: then the player goes by the same rules itself.
-    audio: source && audio,
-    sub: source && sub,
+    audio: source && (audioIndex ?? audioList[0]?.Index),
+    sub: source && subtitleIndex,
     touched: { audio: here.audio !== undefined, sub: here.sub !== undefined },
     setAudio: (v: number) => setMine({ ...here, source: source?.Id, audio: v }),
     setSub: (v: number) => setMine({ ...here, source: source?.Id, sub: v }),

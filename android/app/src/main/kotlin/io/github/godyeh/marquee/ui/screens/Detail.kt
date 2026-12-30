@@ -118,6 +118,7 @@ import io.github.godyeh.marquee.ui.components.WatchedButton
 import io.github.godyeh.marquee.ui.components.WordsWidth
 import io.github.godyeh.marquee.ui.components.bannerFacts
 import io.github.godyeh.marquee.ui.components.nameGap
+import io.github.godyeh.marquee.ui.components.onWay
 import io.github.godyeh.marquee.ui.components.rowGap
 import io.github.godyeh.marquee.ui.components.titleFacts
 import io.github.godyeh.marquee.ui.components.topShade
@@ -413,15 +414,17 @@ private fun DetailHead(given: Item, more: Boolean, saved: Boolean, places: Detai
         val plays = if (it.type == "Series") next else it
         val resume = plays?.inProgress == true
         val play = @Composable { m: Modifier ->
+            // An episode of a show plays with its own tracks and version.
+            val what = if (it.type == "Series") (next ?: it).let { n -> n to PlayRequest(n.id) } else it to request
             val says = listOfNotNull(if (resume) "Resume" else "Play", if (it.type == "Series" && next != null) episodeLabel(next) else null).joinToString(" ")
             MqButton(
-                says, { if (it.type == "Series") nav.play(next ?: it) else nav.play(it, request) }, m.tellsPlay(flight, 4), kind = ButtonKind.Primary, icon = R.drawable.ic_play,
+                says, { nav.play(what.first, what.second) }, m.tellsPlay(flight, 4).onWay { nav.ready(what.first, what.second) }, kind = ButtonKind.Primary, icon = R.drawable.ic_play,
                 progress = if (resume) (progressPct(plays) / 100).toFloat() else null, sub = if (resume) remaining(plays) else null, height = if (compact) MqSize.touch else MqSize.ctlH,
                 before = if (pick && says != "Play") Before("Play", left = { 1 - 2 * flight.turned }, there = { 2 * flight.turned - 1 }) else null,
             )
         }
         val others = @Composable { m: Modifier ->
-            if (video && resume) MqIconButton(R.drawable.ic_restart, "Play from Start", { nav.play(it, request.copy(fromStart = true)) }, m, round = true, wide = compact, iconSize = 18.dp)
+            if (video && resume) MqIconButton(R.drawable.ic_restart, "Play from Start", { nav.play(it, request.copy(fromStart = true)) }, m.onWay { nav.ready(it, request) }, round = true, wide = compact, iconSize = 18.dp)
             WatchedButton(it, m, wide = compact)
             FavoriteButton(it, m, wide = compact)
             if (video) DownloadButton(it, source?.id, m, wide = compact)

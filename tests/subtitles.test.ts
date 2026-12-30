@@ -1,7 +1,9 @@
 import assert from 'node:assert/strict';
-import { test } from 'node:test';
+import { test, type TestContext } from 'node:test';
 import { liftLowest } from '../src/web/assLift';
+import { Subtitles, type Wanted } from '../src/web/subtitles';
 import { cuesAt, parseAssText, parseVtt, type Cue } from '../src/web/vtt';
+import { el, film, SAID } from './support/films';
 
 const words = (c: Cue) => c.lines.map((l) => l.map((s) => s.text).join('')).join('\n');
 
@@ -96,4 +98,166 @@ test('styled lines at the bottom move out of the controls’ way, and signs stay
   assert.deepEqual(lifted(600), [600], 'clear of them already');
   assert.deepEqual(liftLowest(Int32Array.from(piece(100, 890)), 1000, 0.2)[3], 100, 'a sign over the whole picture');
   assert.equal(liftLowest(new Int32Array(0), 1000, 0.2).length, 0);
+});
+
+// ---------------------------------------------------------------- where the player gets them (src/web/subtitles.ts)
+
+/** A player's subtitles, and a server that answers for a film with some inside, as long as `there` says so. */
+let films = 0;
+function player(t: TestContext, { bytes = new Uint8Array(film()), parts = true, codec = 'subrip', slow = false } = {}) {
+  const file = `film:${++films}`; // each server's is another
+  const asked: string[] = [];
+  const there = { file: true, server: true };
+  t.mock.method(globalThis, 'fetch', async (url: string, init?: RequestInit) => {
+    const range = /bytes=(\d+)-(\d+)/.exec(new Headers(init?.headers).get('Range') ?? '');
+    asked.push(range ? 'part' : url);
+    if (!there.file) throw new TypeError('Failed to fetch');
+    if (url.startsWith('saved:')) return new Response('1\n00:00:01,000 --> 00:00:02,000\nSaved', { status: 200 });
+    if (!parts) return new Response(bytes, { status: 200 });
+    return new Response(bytes.slice(Number(range![1]), Number(range![2]) + 1), { status: 206 });
+  });
+  let drawn = 0;
+  const notices: string[] = [];
+  const subs = new Subtitles(() => void drawn++, (n) => notices.push(n));
+  t.after(() => subs.close());
+  const answers: (() => void)[] = [];
+  const track = (index = 2, more: Partial<Wanted> = {}): Wanted => ({
+    key: `m ${index}`,
+    index,
+    codec,
+    styled: codec === 'ass',
+    file,
+    fonts: () => ['font:'],
+    server: async (format, stopped) => {
+      asked.push(format);
+      if (slow) await new Promise<void>((r, stop) => (answers.push(r), stopped.addEventListener('abort', stop)));
+      if (!there.server) return new Response('', { status: 500 });
+      return new Response(format === 'vtt' ? 'WEBVTT\n\n00:00:01.000 --> 00:00:02.000\nFrom the server\n' : `${STYLES}\n[Events]\nFormat: Layer, Start, End, Style, Text\nDialogue: 0,0:00:01.00,0:00:02.00,Default,All of it`);
+    },
+    ...more,
+  });
+  return { subs, asked, there, notices, track, answers, drawn: () => drawn, settle: () => new Promise<void>((r) => setTimeout(r, 20)) };
+}
+const says = (s: Subtitles) => s.cues.map((c) => c.lines.map((l) => l.map((x) => x.text).join('')).join('/').slice(0, 20));
+const STYLES = '[V4+ Styles]\nFormat: Name, Alignment\nStyle: Default,2\n';
+
+test('subtitles inside a video come from its file, before the server is asked', async (t) => {
+  const { subs, asked, track, settle, drawn } = player(t);
+  subs.at(0);
+  subs.show(track());
+  await settle();
+  assert.deepEqual(says(subs), ['Good evening.', 'Who’s there?/晚上好', 'It’s late & cold.', 'xxxxxxxxxxxxxxxxxxxx']);
+  assert.ok(asked.every((x) => x === 'part'));
+  // Off, and on again: nothing's fetched twice.
+  const before = asked.length;
+  const times = drawn();
+  subs.show();
+  assert.deepEqual(says(subs), []);
+  subs.show(track());
+  assert.equal(subs.cues.length, 4);
+  assert.deepEqual([asked.length, drawn() - times], [before, 2]);
+});
+
+test('the server is asked for the rest once the video plays, and at once for a file beside it', async (t) => {
+  const inside = player(t, { bytes: new Uint8Array(film(SAID, { near: false })) });
+  inside.subs.show(inside.track());
+  await inside.settle();
+  assert.ok(!inside.asked.includes('vtt'));
+  inside.subs.started();
+  await inside.settle();
+  assert.deepEqual([inside.asked.at(-1), says(inside.subs)], ['vtt', ['From the server']]);
+
+  const whole = player(t, { parts: false });
+  whole.subs.started();
+  whole.subs.show(whole.track());
+  await whole.settle();
+  assert.deepEqual([whole.asked, says(whole.subs)], [['part', 'vtt'], ['From the server']]);
+
+  const beside = player(t);
+  beside.subs.show(beside.track(5, { file: undefined }));
+  await beside.settle();
+  assert.deepEqual([beside.asked, says(beside.subs)], [['vtt'], ['From the server']]);
+});
+
+test('an index that leaves some of them out: what it has stays until the server has them all', async (t) => {
+  const { subs, track, settle, answers, asked } = player(t, { bytes: new Uint8Array(film(SAID, { tags: 9 })), slow: true });
+  subs.show(track());
+  subs.started();
+  await settle();
+  assert.ok(asked.includes('vtt'));
+  assert.equal(subs.cues.length, 4);
+  subs.show(track());
+  assert.equal(subs.cues.length, 4);
+  answers[0]!();
+  await settle();
+  assert.deepEqual(says(subs), ['From the server']);
+});
+
+test('a download’s own subtitles, then the ones in its file', async (t) => {
+  const { subs, asked, track, settle, there } = player(t);
+  subs.show(track(2, { saved: { url: 'saved:', format: 'srt' } }));
+  await settle();
+  assert.deepEqual([asked, says(subs)], [['saved:'], ['Saved']]);
+  subs.close();
+  assert.deepEqual(says(subs), []);
+  there.server = false;
+  subs.show(track());
+  await settle();
+  assert.equal(subs.cues.length, 4);
+});
+
+test('styled ones are drawn as they are, or as words', async (t) => {
+  const lines = [{ at: 1000, lasts: 1500, text: '0,0,Default,,0,0,0,,{\\i1}Good{\\i0} evening' }, { at: 400_000, lasts: 1500, text: '1,0,Default,,0,0,0,,Bye' }];
+  const { subs, track, settle } = player(t, { bytes: new Uint8Array(film(lines, { codec: 'S_TEXT/ASS', about: el(0x63a2, STYLES) })), codec: 'ass' });
+  subs.show(track());
+  await settle();
+  const { ass } = subs;
+  assert.deepEqual([ass!.lines.map((l) => l.said), ass!.fonts, says(subs)], [[lines[0]!.text], ['font:'], []]);
+  // More come as the video goes on: the same track, so what draws it goes on too.
+  subs.at(300);
+  await settle();
+  assert.equal(subs.ass, ass);
+  assert.equal(ass!.lines.length, 2);
+  // In the player's own style, and back.
+  subs.show(track(2, { styled: false }));
+  assert.deepEqual([subs.ass, says(subs)], [null, ['Good evening', 'Bye']]);
+  subs.show(track());
+  assert.equal(subs.ass, ass);
+  // There's no font for them: their words from now on.
+  assert.equal(subs.plain(ass!), true);
+  subs.show(track());
+  assert.deepEqual([subs.ass, says(subs)], [null, ['Good evening', 'Bye']]);
+});
+
+test('none to be had: it says so, and tries again when asked to', async (t) => {
+  const { subs, track, settle, there, notices, asked } = player(t, { parts: false, codec: 'ass' });
+  there.server = false;
+  subs.started();
+  subs.show(track());
+  await settle();
+  assert.deepEqual([asked, notices], [['part', 'ass', 'vtt'], ['Couldn’t load those subtitles']]);
+  there.server = true;
+  subs.show(track());
+  await settle();
+  assert.equal(subs.ass?.lines.length, 0);
+  assert.match(subs.ass!.content, /All of it/);
+});
+
+test('it says that they’re loading when that takes long, and nothing about ones nobody wants anymore', async (t) => {
+  const { subs, track, settle, notices, answers } = player(t, { parts: false, slow: true });
+  await settle();
+  t.mock.timers.enable({ apis: ['setTimeout'] });
+  const turn = () => new Promise<void>((r) => setImmediate(r));
+  subs.show(track());
+  for (let i = 0; i < 5; i++) await turn();
+  t.mock.timers.tick(5000);
+  assert.deepEqual(notices, [], 'the video isn’t there either');
+  subs.started();
+  for (let i = 0; i < 5; i++) await turn();
+  t.mock.timers.tick(1500);
+  assert.deepEqual(notices, ['Loading subtitles…']);
+  subs.close();
+  answers[0]!();
+  for (let i = 0; i < 5; i++) await turn();
+  assert.deepEqual([says(subs), notices.length], [[], 1]);
 });

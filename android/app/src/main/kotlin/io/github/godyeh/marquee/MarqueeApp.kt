@@ -1,5 +1,6 @@
 package io.github.godyeh.marquee
 
+import android.app.ActivityManager
 import android.app.Application
 import android.content.Context
 import android.os.Build
@@ -7,8 +8,10 @@ import android.os.SystemClock
 import coil3.ImageLoader
 import coil3.PlatformContext
 import coil3.SingletonImageLoader
+import coil3.memory.MemoryCache
 import coil3.network.okhttp.OkHttpNetworkFetcherFactory
 import coil3.request.crossfade
+import io.github.godyeh.marquee.core.BreakOff
 import io.github.godyeh.marquee.core.ClientInfo
 import io.github.godyeh.marquee.core.Jellyfin
 import io.github.godyeh.marquee.core.JellyfinAuth
@@ -22,6 +25,7 @@ import io.github.godyeh.marquee.data.offlineApiClient
 import io.github.godyeh.marquee.data.Prefs
 import io.github.godyeh.marquee.data.SessionStore
 import io.github.godyeh.marquee.download.Downloads
+import io.github.godyeh.marquee.player.Ready
 import io.github.godyeh.marquee.ui.theme.MqMotion
 import io.github.godyeh.marquee.update.Updater
 import kotlinx.coroutines.CoroutineScope
@@ -29,6 +33,8 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.launch
 import java.io.File
+import okhttp3.ConnectionPool
+import okhttp3.Dispatcher
 import okhttp3.OkHttpClient
 import java.util.concurrent.TimeUnit
 
@@ -44,6 +50,8 @@ class MarqueeApp : Application(), SingletonImageLoader.Factory {
     override fun newImageLoader(context: PlatformContext): ImageLoader =
         ImageLoader.Builder(context)
             .components { add(OkHttpNetworkFetcherFactory(callFactory = { graph.ok })) }
+            // A fifth of what an app usually gets. The large heap is for the video that's kept ready (player/Reserve.kt).
+            .memoryCache { MemoryCache.Builder().maxSizeBytes(getSystemService(ActivityManager::class.java).memoryClass * (1L shl 20) / 5).build() }
             .crossfade(MqMotion.slow)
             .build()
 }
@@ -53,10 +61,22 @@ class AppGraph(context: Context) {
     val prefs = Prefs(context)
     val sessions = SessionStore(context)
 
+    /** For pictures, downloads and everything else that can wait its turn. */
     val ok: OkHttpClient = OkHttpClient.Builder()
         .connectTimeout(15, TimeUnit.SECONDS)
         .readTimeout(30, TimeUnit.SECONDS)
+        .dispatcher(line(8))
+        .connectionPool(ConnectionPool(16, 5, TimeUnit.MINUTES))
         .build()
+
+    /** The same, for videos and their subtitles. They're seldom read from their start to their end. */
+    val okForVideo: OkHttpClient = ok.newBuilder().dispatcher(line(8)).addInterceptor(BreakOff).build()
+
+    /**
+     * So many requests at a time go to one server, and the others wait in line. By itself OkHttp has one line of five for
+     * everything: a page's questions, and a video that was just pressed, would wait for the pictures before them.
+     */
+    private fun line(atOnce: Int) = Dispatcher().apply { maxRequestsPerHost = atOnce }
 
     val client = ClientInfo(
         deviceName = Build.MODEL ?: "Android",
@@ -66,7 +86,7 @@ class AppGraph(context: Context) {
 
     /** Whether the server answers; the API keeps its last answers for when it doesn't. */
     val connection = Connection(context)
-    private val api = offlineApiClient(ok, File(context.cacheDir, "api"), connection)
+    private val api = offlineApiClient(ok.newBuilder().dispatcher(line(12)).build(), File(context.cacheDir, "api"), connection)
 
     /** How much a video may ask of that connection. */
     val quality = QualityKeeper(SystemClock::elapsedRealtime) { prefs.quality(connection.metered) }
@@ -85,10 +105,13 @@ class AppGraph(context: Context) {
     /** For work that must finish even when the screen that started it closes (e.g. the stop report). */
     val appScope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
 
-    fun jellyfin(session: Session, titles: Titles = Titles(), onUnauthorized: () -> Unit = {}) = Jellyfin(session, http, titles, onUnauthorized)
+    fun jellyfin(session: Session, titles: Titles = Titles(SystemClock::elapsedRealtimeNanos), onUnauthorized: () -> Unit = {}) = Jellyfin(session, http, titles, onUnauthorized)
 
     /** Titles saved on the phone to watch without a connection. */
     val downloads = Downloads(context.applicationContext, ok, prefs, appScope, sessions.userId)
+
+    /** What the server says about videos that are likely to be played next. */
+    val ready = Ready(this)
 
     /** Updates from GitHub releases, for copies installed from the APK. */
     val updater = Updater(context.applicationContext, ok, appScope)
