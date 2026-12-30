@@ -148,11 +148,14 @@ object MqSize {
 
     /** A TV may cut off its picture's edges, so nothing to read is nearer to them than this. */
     val tvSide = 48.dp
-    val tvTop = 12.dp
+    val tvTop = 27.dp
 
-    /** `poster-w`: clamp(100, 27vw, 150) on a phone, else clamp(140, 11.5vw, 200). */
-    fun posterW(screenWidth: Dp, compact: Boolean = screenWidth < compactMax): Dp =
-        if (compact) (screenWidth * 0.27f).coerceIn(100.dp, 150.dp) else (screenWidth * 0.115f).coerceIn(140.dp, 200.dp)
+    /** A TV's header: it already has the edge over it. */
+    val tvHeader = 52.dp
+
+    /** `poster-w`: clamp(100, 27vw, 150) on a phone, 12.5vw on a TV, else clamp(140, 11.5vw, 200). */
+    fun posterW(screenWidth: Dp, compact: Boolean = screenWidth < compactMax, tv: Boolean = false): Dp =
+        if (compact) (screenWidth * 0.27f).coerceIn(100.dp, 150.dp) else if (tv) screenWidth * 0.125f else (screenWidth * 0.115f).coerceIn(140.dp, 200.dp)
 
     /** `land-w`: clamp(220, 72vw, 300) on a phone, else clamp(240, 19vw, 340). */
     fun landW(screenWidth: Dp, compact: Boolean = screenWidth < compactMax): Dp =
@@ -245,8 +248,12 @@ object MqMotion {
 
     const val pressScale = 0.97f
 
-    /** A card under a pointer, or with the focus. */
+    /** A card under a pointer, or with the focus; across a room it takes more to see which one that is. */
     const val cardScale = 1.04f
+    const val tvCardScale = 1.08f
+
+    /** Any other control with the focus, on a TV. */
+    const val tvScale = 1.05f
     const val shimmer = 1600
 
     /** Player controls hide after this long without input while playing (§8). */

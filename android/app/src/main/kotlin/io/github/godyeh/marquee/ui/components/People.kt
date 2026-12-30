@@ -43,10 +43,12 @@ private fun PeopleRow(content: androidx.compose.foundation.lazy.LazyListScope.()
     Column(Modifier.padding(bottom = rowGap())) {
         RowHead("Cast & Crew", Modifier.padding(horizontal = layout.pad))
         Spacer(Modifier.height(MqSpace.sp3))
-        LazyRow(
-            contentPadding = PaddingValues(horizontal = layout.pad), userScrollEnabled = scrolls,
-            horizontalArrangement = Arrangement.spacedBy(if (layout.compact) MqSpace.sp4 else MqSpace.sp6), content = content,
-        )
+        RowInView {
+            LazyRow(
+                contentPadding = PaddingValues(horizontal = layout.pad), userScrollEnabled = scrolls,
+                horizontalArrangement = Arrangement.spacedBy(if (layout.compact) MqSpace.sp4 else MqSpace.sp6), content = content,
+            )
+        }
     }
 }
 
@@ -70,7 +72,7 @@ private fun PersonTile(who: CastMember, photo: Int) {
         name = p.id,
         shape = MqShape.box,
         clips = false,
-        grows = MqMotion.cardScale,
+        grows = cardScale(),
         modifier = Modifier.width(photo.dp),
     ) {
         Column(Modifier.fillMaxWidth().clearAndSetSemantics {}, horizontalAlignment = Alignment.CenterHorizontally) {

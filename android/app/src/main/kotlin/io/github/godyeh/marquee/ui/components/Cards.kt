@@ -3,6 +3,8 @@ package io.github.godyeh.marquee.ui.components
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.foundation.background
 import androidx.compose.foundation.combinedClickable
+import androidx.compose.foundation.gestures.BringIntoViewSpec
+import androidx.compose.foundation.gestures.LocalBringIntoViewSpec
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.interaction.collectIsFocusedAsState
 import androidx.compose.foundation.interaction.collectIsHoveredAsState
@@ -157,7 +159,7 @@ fun ItemCard(
     val reduced = LocalReducedMotion.current
     val hovered by source.collectIsHoveredAsState()
     val scale = animateFloatAsState(
-        if (reduced) 1f else if (pressed) MqMotion.pressScale else if (hovered || focused) MqMotion.cardScale else 1f,
+        if (reduced) 1f else if (pressed) MqMotion.pressScale else if (hovered || focused) cardScale() else 1f,
         if (pressed) MqMotion.arriving(MqMotion.press) else MqMotion.spring(),
         label = "press",
     )
@@ -207,9 +209,30 @@ fun ItemCard(
     }
 }
 
+/** How large a card is under a pointer, or with the focus. */
+@Composable
+fun cardScale(): Float = if (LocalMqLayout.current.tv) MqMotion.tvCardScale else MqMotion.cardScale
+
 /** The space under a row of cards. */
 @Composable
-fun rowGap() = if (LocalMqLayout.current.compact) MqSpace.sp8 else MqSpace.sp10
+fun rowGap() = LocalMqLayout.current.run { if (compact || tv) MqSpace.sp8 else MqSpace.sp10 }
+
+/**
+ * How a row moves for the card a remote comes to: on a TV that one is always at the page's margin, under what's said
+ * about it, with what comes next beside it. Elsewhere it only moves as far as it has to.
+ */
+@Composable
+fun RowInView(content: @Composable () -> Unit) {
+    val layout = LocalMqLayout.current
+    if (!layout.tv) return content()
+    val pad = with(LocalDensity.current) { layout.pad.toPx() }
+    val spec = remember(pad) {
+        object : BringIntoViewSpec {
+            override fun calculateScrollDistance(offset: Float, size: Float, containerSize: Float): Float = offset - pad
+        }
+    }
+    CompositionLocalProvider(LocalBringIntoViewSpec provides spec, content = content)
+}
 
 /** The gap between cards that are side by side. */
 @Composable
@@ -289,7 +312,7 @@ fun CardRow(
             for (next in listOf(at + 1, at - 1)) if (focus?.passes("$place/${cards.getOrNull(next)?.id}") == true) break
             onRemove?.invoke(cards[at])
         }
-        CompositionLocalProvider(LocalPlace provides place) {
+        RowInView { CompositionLocalProvider(LocalPlace provides place) {
             LazyRow(
                 state = state,
                 contentPadding = PaddingValues(horizontal = layout.pad),
@@ -305,6 +328,6 @@ fun CardRow(
                     )
                 }
             }
-        }
+        } }
     }
 }

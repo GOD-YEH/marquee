@@ -63,8 +63,8 @@ internal fun layoutFor(width: Dp, height: Dp, side: Dp = 0.dp, tv: Boolean = fal
     val compact = width < MqSize.compactMax && !low
     val pad = maxOf(MqSpace.pad(width, compact), if (tv) MqSize.tvSide else 0.dp, if (side > 0.dp) side + MqSpace.sp3 else 0.dp)
     return MqLayout(
-        width, compact, pad, MqSize.posterW(width, compact), MqSize.landW(width, compact),
-        headerH = if (compact) MqSize.phoneHeader else MqSize.header, side, tv,
+        width, compact, pad, MqSize.posterW(width, compact, tv), MqSize.landW(width, compact),
+        headerH = if (compact) MqSize.phoneHeader else if (tv) MqSize.tvHeader else MqSize.header, side, tv,
     )
 }
 

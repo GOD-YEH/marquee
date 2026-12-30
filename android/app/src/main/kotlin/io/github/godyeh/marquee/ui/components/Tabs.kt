@@ -27,6 +27,8 @@ import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.drawWithContent
+import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.graphics.BlendMode
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
@@ -58,10 +60,10 @@ class Choice(val key: Any, val name: String, @param:DrawableRes val icon: Int? =
  * Choices side by side in a glass capsule (§4): the places in a tablet's header, the seasons of a show. The
  * chosen one sits on a lighter pill that glides there. When they don't all fit the row scrolls, fading out
  * where there's more, with the chosen one kept in sight. [onPage] when they're part of the page and scroll
- * with it: then only its colour is behind them.
+ * with it: then only its colour is behind them. [lit] asks for the focus for the chosen one.
  */
 @Composable
-fun MqTabs(options: List<Choice>, chosen: Any?, onChoose: (Choice) -> Unit, modifier: Modifier = Modifier, onPage: Boolean = false) {
+fun MqTabs(options: List<Choice>, chosen: Any?, onChoose: (Choice) -> Unit, modifier: Modifier = Modifier, onPage: Boolean = false, lit: FocusRequester? = null) {
     val choices = remember { Choices() }
     val scroll = rememberScrollState()
     val reduced = LocalReducedMotion.current
@@ -79,7 +81,7 @@ fun MqTabs(options: List<Choice>, chosen: Any?, onChoose: (Choice) -> Unit, modi
             Modifier.padding(MqSize.inset).fadesAtEnds(scroll).horizontalScroll(scroll).glides(choices, chosen).selectableGroup(),
             horizontalArrangement = Arrangement.spacedBy(2.dp),
         ) {
-            options.forEach { o -> TabItem(o, o.key == chosen, { onChoose(o) }, Modifier.choice(choices, o.key)) }
+            options.forEach { o -> TabItem(o, o.key == chosen, { onChoose(o) }, Modifier.choice(choices, o.key).then(if (lit != null && o.key == chosen) Modifier.focusRequester(lit) else Modifier)) }
         }
     }
 }

@@ -97,6 +97,7 @@ import androidx.compose.ui.window.PopupPositionProvider
 import io.github.godyeh.marquee.ui.collectIsHeldAsState
 import io.github.godyeh.marquee.ui.glassy
 import io.github.godyeh.marquee.ui.keepsFocus
+import io.github.godyeh.marquee.ui.theme.LocalMqLayout
 import io.github.godyeh.marquee.ui.theme.LocalReducedMotion
 import io.github.godyeh.marquee.ui.theme.MqColor
 import io.github.godyeh.marquee.ui.theme.MqMotion
@@ -114,13 +115,17 @@ import io.github.godyeh.marquee.ui.titleKeys
  */
 
 /**
- * 2 dp `focus` ring, 2 dp outside the control, only while it has keyboard / D-pad focus (§7).
+ * 2 dp `focus` ring, 2 dp outside the control, only while it has keyboard / D-pad focus (§7); 3 dp on a TV.
  * [inside] it for something that sits in a capsule, which would cut it off.
  */
-fun Modifier.focusRing(focused: Boolean, shape: Shape, color: Color = MqColor.focus, inside: Boolean = false): Modifier = drawWithContent {
+@Composable
+fun Modifier.focusRing(focused: Boolean, shape: Shape, color: Color = MqColor.focus, inside: Boolean = false): Modifier =
+    focusRing(focused, shape, color, inside, if (LocalMqLayout.current.tv) 3.dp else 2.dp)
+
+private fun Modifier.focusRing(focused: Boolean, shape: Shape, color: Color, inside: Boolean, width: Dp): Modifier = drawWithContent {
     drawContent()
     if (focused) {
-        val stroke = 2.dp.toPx()
+        val stroke = width.toPx()
         val out = if (inside) -stroke / 2 else 2.dp.toPx() + stroke / 2
         val ringSize = Size(size.width + out * 2, size.height + out * 2)
         // The ring shares the control's corner centres (§3): each corner changes by as much as the ring is
@@ -139,6 +144,10 @@ fun Modifier.focusRing(focused: Boolean, shape: Shape, color: Color = MqColor.fo
         translate(-out, -out) { drawOutline(outline, color, style = Stroke(stroke)) }
     }
 }
+
+/** How large a control is at rest: on a TV the one with the focus is a little larger. */
+@Composable
+fun grown(focused: Boolean): Float = if (focused && LocalMqLayout.current.tv) MqMotion.tvScale else 1f
 
 /** What's pressed gives way at once, and comes back with a little spring (§2.6), to [rest]. Still with reduced motion. */
 @Composable
@@ -198,7 +207,7 @@ fun MqButton(
     val focused by source.collectIsFocusedAsState()
     val hovered by source.collectIsHoveredAsState()
     val lit = pressed || hovered
-    val scale = pressScale(pressed)
+    val scale = pressScale(pressed, rest = grown(focused))
     val fill by animateColorAsState(
         when (kind) {
             ButtonKind.Primary -> if (danger) MqColor.danger else if (lit) MqColor.primaryPressed else MqColor.primary
@@ -296,7 +305,7 @@ fun MqIconButton(
     val focused by source.collectIsFocusedAsState()
     val hovered by source.collectIsHoveredAsState()
     val lit = pressed || hovered && active == null
-    val scale = pressScale(pressed, if (round || glass) MqMotion.pressScale else 0.9f)
+    val scale = pressScale(pressed, if (round || glass) MqMotion.pressScale else 0.9f, rest = grown(focused))
     val tint by animateColorAsState(
         when {
             on == true -> onColor
@@ -398,7 +407,7 @@ fun MqChip(text: String, on: Boolean?, onClick: () -> Unit, modifier: Modifier =
     val pressed by source.collectIsHeldAsState()
     val focused by source.collectIsFocusedAsState()
     val hovered by source.collectIsHoveredAsState()
-    val scale = pressScale(pressed)
+    val scale = pressScale(pressed, rest = grown(focused))
     val fill by animateColorAsState(if (on == true) MqColor.accentSoft else if (pressed || hovered) MqColor.fill3 else MqColor.fill2, MqMotion.fading(), label = "fill")
     val fg by animateColorAsState(if (on == true) MqColor.accent else MqColor.text, MqMotion.fading(), label = "text")
     Row(

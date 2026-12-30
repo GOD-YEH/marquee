@@ -10,6 +10,9 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.Stable
 import androidx.compose.runtime.compositionLocalOf
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.setValue
 import androidx.compose.runtime.withFrameNanos
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.focus.FocusEventModifierNode
@@ -55,7 +58,7 @@ class PageFocus {
     internal var goingDown = false
 
     /** What the page scrolls with. */
-    internal var scroll: ScrollableState? = null
+    internal var scroll by mutableStateOf<ScrollableState?>(null)
 
     internal fun came(k: Keeper) {
         there += k

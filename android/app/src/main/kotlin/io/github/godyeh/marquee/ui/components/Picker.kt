@@ -83,7 +83,7 @@ fun MqPicker(
     val source = remember { MutableInteractionSource() }
     val focused by source.collectIsFocusedAsState()
     val pressed by source.collectIsHeldAsState()
-    val scale = pressScale(pressed)
+    val scale = pressScale(pressed, rest = grown(focused))
     val hovered by source.collectIsHoveredAsState()
     val fill by animateColorAsState(if (pressed || hovered || open) MqColor.fill3 else MqColor.fill2, MqMotion.fading(), label = "fill")
     val now = options.getOrElse(selected) { "" }

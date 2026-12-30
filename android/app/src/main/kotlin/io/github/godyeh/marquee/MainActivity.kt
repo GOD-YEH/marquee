@@ -14,6 +14,8 @@ import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
 import androidx.activity.viewModels
 import androidx.compose.runtime.CompositionLocalProvider
+import androidx.core.view.WindowCompat
+import androidx.core.view.WindowInsetsCompat
 import io.github.godyeh.marquee.ui.AppRoot
 import io.github.godyeh.marquee.ui.AppViewModel
 import io.github.godyeh.marquee.ui.LocalApp
@@ -24,6 +26,7 @@ import io.github.godyeh.marquee.ui.isArrow
 import io.github.godyeh.marquee.ui.pageKey
 import io.github.godyeh.marquee.ui.pass
 import io.github.godyeh.marquee.ui.theme.MarqueeTheme
+import io.github.godyeh.marquee.ui.theme.isTv
 import io.github.godyeh.marquee.ui.theme.orPretendTv
 
 class MainActivity : ComponentActivity() {
@@ -38,6 +41,8 @@ class MainActivity : ComponentActivity() {
             navigationBarStyle = SystemBarStyle.dark(android.graphics.Color.TRANSPARENT),
         )
         super.onCreate(savedInstanceState)
+        // A TV has none, and a phone that's taken for one shouldn't either.
+        if (isTv) WindowCompat.getInsetsController(window, window.decorView).hide(WindowInsetsCompat.Type.systemBars())
         if (savedInstanceState == null) handle(intent)
         setContent {
             MarqueeTheme {
