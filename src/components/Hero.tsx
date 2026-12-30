@@ -32,30 +32,55 @@ const loaded = (urls: (string | undefined)[]) =>
 
 /**
  * The picks at the top of Home, each for a while (styles.css, --hero-stay). The lit dot fills up as the
- * time runs, and waits while the pointer or the keyboard is on the pick, or when it's out of sight.
+ * time runs, and waits while the pointer or the keyboard is on the pick, or when it's out of sight. When `items` are
+ * others, the one that's showing makes way unless it's one of them too. `onShow` hears which one that is.
  */
-export default function Hero({ items }: { items: Item[] }) {
+export default function Hero({ items: latest, onShow }: { items: Item[]; onShow: (it: Item) => void }) {
   const { jf, play, ready } = useApp();
   const open = useOpen();
   const ref = useRef<HTMLElement>(null);
+  const [items, setItems] = useState(latest);
   const [at, setAt] = useState(0);
   /** The pick on its way out while the next one fades in over it. */
   const [old, setOld] = useState<Item>();
   const [away, setAway] = useState(false);
   const turn = useRef(0);
+  /** The next one is being loaded. */
+  const turning = useRef(false);
+  /** The keyboard was on the last one, which only a reload takes away. */
+  const steered = useRef(false);
   const swipe = useRef<{ x: number; y: number }>();
   const n = items.length;
   const now = items[at % n];
 
-  const to = async (i: number) => {
-    const next = (i + n) % n;
+  const to = async (i: number, among = items) => {
+    const next = (i + among.length) % among.length;
     const mine = ++turn.current;
-    if (next === at % n) return;
-    await loaded([jf.backdrop(items[next])?.src, jf.logo(items[next])]);
+    turning.current = among[next].Id !== now.Id;
+    if (!turning.current) return;
+    await loaded([jf.backdrop(among[next])?.src, jf.logo(among[next])]);
     if (mine !== turn.current) return;
+    turning.current = false;
+    steered.current = !!ref.current?.querySelector('.hero-body :focus-visible');
     setOld(now);
+    setItems(among);
     setAt(next);
   };
+
+  useEffect(() => {
+    onShow(now);
+    if (steered.current) ref.current?.querySelector<HTMLElement>('.hero-body.on .btn')?.focus({ preventScroll: true });
+    steered.current = false;
+  }, [now, onShow]);
+  // Others have come.
+  useEffect(() => {
+    if (latest === items) return;
+    const still = latest.findIndex((x) => x.Id === now.Id);
+    if (still < 0) return void to(0, latest);
+    setItems(latest);
+    setAt(still);
+    if (turning.current) void to(still + 1, latest);
+  }, [latest]);
 
   useEffect(() => {
     if (!old) return;
@@ -130,9 +155,9 @@ export default function Hero({ items }: { items: Item[] }) {
           {items.map((x, i) => {
             const on = x === now;
             return (
-              <button key={x.Id} className={on ? 'on' : ''} onClick={() => void to(i)} aria-label={`Show ${x.Name}`} aria-current={on ? 'true' : undefined}>
+              <button key={i} className={on ? 'on' : ''} onClick={() => void to(i)} aria-label={`Show ${x.Name}`} aria-current={on ? 'true' : undefined}>
                 {/* The time it has is the animation of its dot filling up; people who asked for less motion turn it themselves. */}
-                <span>{on && !reducedMotion() && <i key={at} onAnimationEnd={() => void to(at + 1)} />}</span>
+                <span>{on && !reducedMotion() && <i key={x.Id} onAnimationEnd={() => void to(at + 1)} />}</span>
               </button>
             );
           })}

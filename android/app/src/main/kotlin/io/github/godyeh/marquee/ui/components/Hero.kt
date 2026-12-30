@@ -33,7 +33,6 @@ import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
-import androidx.compose.runtime.MutableIntState
 import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.Stable
 import androidx.compose.runtime.derivedStateOf
@@ -44,8 +43,8 @@ import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
-import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
+import androidx.compose.runtime.withFrameNanos
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.BiasAlignment
 import androidx.compose.ui.Modifier
@@ -85,6 +84,7 @@ import io.github.godyeh.marquee.ui.ArtSpot
 import io.github.godyeh.marquee.ui.LocalJf
 import io.github.godyeh.marquee.ui.LocalNav
 import io.github.godyeh.marquee.ui.LocalPage
+import io.github.godyeh.marquee.ui.LocalPageFocus
 import io.github.godyeh.marquee.ui.LocalScreen
 import io.github.godyeh.marquee.ui.Says
 import io.github.godyeh.marquee.ui.Telling
@@ -189,10 +189,14 @@ internal fun Modifier.bannerPlace(within: BoxScope, height: Dp): Modifier {
 /** How many times as wide as it's high. */
 private const val WIDEST = 2.9f
 
-/** Which pick is showing, and the turning from one to the next. */
+/** Which picks are up, which of them is [showing], and the turning from one to the next. */
 @Stable
-private class Picks(private val scope: CoroutineScope, private val place: MutableIntState) {
-    var items: List<Item> = emptyList()
+private class Picks(private val scope: CoroutineScope, up: List<Item>, showing: String?) {
+    var items by mutableStateOf(up)
+        private set
+    var at by mutableIntStateOf(up.indexOfFirst { it.id == showing }.coerceAtLeast(0))
+        private set
+    val now: Item get() = items[at]
     var load: suspend (Item) -> Unit = {}
 
     /** The one on its way out while the next fades in over it. */
@@ -207,19 +211,36 @@ private class Picks(private val scope: CoroutineScope, private val place: Mutabl
         private set
     private var turning: Job? = null
 
-    val at: Int get() = Math.floorMod(place.intValue, items.size)
+    /** The focus is on a button of the one that's showing. */
+    var pressing = false
 
-    fun to(i: Int) {
+    /** It was, and a reload has taken that one away. */
+    var passes by mutableStateOf(false)
+
+    fun to(i: Int, among: List<Item> = items) {
         turning?.cancel()
-        val next = Math.floorMod(i, items.size)
-        if (next == at) return
+        val next = Math.floorMod(i, among.size)
+        if (among[next].id == now.id) return
         turning = scope.launch {
-            withTimeoutOrNull(LOAD_MS) { load(items[next]) }
+            withTimeoutOrNull(LOAD_MS) { load(among[next]) }
             time = 0f
             turned = true
-            old = items[at]
-            place.intValue = next
+            old = now
+            passes = pressing && among !== items
+            items = among
+            at = next
         }
+    }
+
+    /** Others have come. The one that's showing makes way, unless it's one of them too. */
+    fun change(others: List<Item>) {
+        if (others === items) return
+        val still = others.indexOfFirst { it.id == now.id }
+        if (still < 0) return to(0, others)
+        val due = turning?.isActive == true
+        items = others
+        at = still
+        if (due) to(still + 1)
     }
 
     fun settled() {
@@ -251,10 +272,11 @@ private fun heroFoot() = if (LocalMqLayout.current.compact) 0.05f else 0.09f
 /**
  * The picks at the top of Home (components/Hero.tsx), each for 9 seconds. The lit dot fills up as the
  * time runs, and waits while a finger or a remote's focus is on the pick, or when it's out of sight. A swipe or a dot turns
- * to another; with reduced motion only those do. [scrolled] is how far the page has gone, in pixels.
+ * to another; with reduced motion only those do. [showing] is the one that's up, by its id, and [onShow] hears when it's
+ * another. [scrolled] is how far the page has gone, in pixels.
  */
 @Composable
-fun Hero(items: List<Item>, height: Dp, scrolled: () -> Float, modifier: Modifier = Modifier) {
+fun Hero(items: List<Item>, showing: String?, onShow: (String) -> Unit, height: Dp, scrolled: () -> Float, modifier: Modifier = Modifier) {
     val nav = LocalNav.current
     val compact = LocalMqLayout.current.compact
     val pad = LocalMqLayout.current.pad
@@ -262,12 +284,12 @@ fun Hero(items: List<Item>, height: Dp, scrolled: () -> Float, modifier: Modifie
     val reduced = LocalReducedMotion.current
     val density = LocalDensity.current
     val scope = rememberCoroutineScope()
-    val place = rememberSaveable { mutableIntStateOf(0) }
-    val picks = remember { Picks(scope, place) }
-    picks.items = items
+    val picks = remember { Picks(scope, items, showing) }
     picks.load = rememberPickLoader()
-    val n = items.size
-    val now = items[picks.at]
+    LaunchedEffect(items) { picks.change(items) }
+    val n = picks.items.size
+    val now = picks.now
+    LaunchedEffect(now.id) { onShow(now.id) }
     var touched by remember { mutableStateOf(false) }
     // Its buttons would go from under whoever is on them, also while a video plays over the page.
     var steered by remember { mutableStateOf(false) }
@@ -285,11 +307,19 @@ fun Hero(items: List<Item>, height: Dp, scrolled: () -> Float, modifier: Modifie
         picks.to(picks.at + 1)
     }
     // Have the next one ready.
-    LaunchedEffect(now.id, n) {
+    LaunchedEffect(now.id, picks.items) {
         if (n > 1) {
             delay(2_000)
-            picks.load(items[(picks.at + 1) % n])
+            picks.load(picks.items[(picks.at + 1) % n])
         }
+    }
+    // The keyboard was on a button that goes: it's on the next one's then.
+    val focus = LocalPageFocus.current
+    LaunchedEffect(picks.passes) {
+        if (!picks.passes) return@LaunchedEffect
+        withFrameNanos { }
+        focus?.toMain()
+        picks.passes = false
     }
     LaunchedEffect(picks.old) {
         if (picks.old != null) {
@@ -345,7 +375,7 @@ fun Hero(items: List<Item>, height: Dp, scrolled: () -> Float, modifier: Modifie
         shown.forEach { x ->
             key(x.id) {
                 HeroWords(
-                    x, on = x.id == now.id, first = !picks.turned, spot = { spots[x.id] },
+                    x, on = x.id == now.id, first = !picks.turned, spot = { spots[x.id] }, onFocus = { picks.pressing = it },
                     modifier = Modifier
                         .align(Alignment.BottomStart)
                         .padding(start = pad, end = pad, bottom = if (compact) height * 0.09f + (if (n > 1) MqSpace.sp10 else 0.dp) else height * 0.14f)
@@ -397,7 +427,7 @@ private fun HeroPicture(it: Item, first: Boolean, away: Boolean, onSpot: (ArtSpo
 }
 
 @Composable
-private fun HeroWords(it: Item, on: Boolean, first: Boolean, spot: () -> ArtSpot?, modifier: Modifier) {
+private fun HeroWords(it: Item, on: Boolean, first: Boolean, spot: () -> ArtSpot?, onFocus: (Boolean) -> Unit, modifier: Modifier) {
     val nav = LocalNav.current
     val jf = LocalJf.current
     val layout = LocalMqLayout.current
@@ -417,7 +447,10 @@ private fun HeroWords(it: Item, on: Boolean, first: Boolean, spot: () -> ArtSpot
         TitleLogo(it.name, remember(jf, it) { jf.logo(it) }, Modifier.line(0).tells(telling, Says.NAME))
         Facts(bannerFacts(it), Modifier.line(1).tells(telling, Says.FACTS), telling = telling)
         it.overview?.let { o -> PickOverview(o, Modifier.padding(top = MqSpace.sp3).line(2).tells(telling, Says.ABOUT), lines) }
-        Row(Modifier.padding(top = if (layout.compact) MqSpace.sp5 else MqSpace.sp6).line(3), horizontalArrangement = Arrangement.spacedBy(MqSpace.sp3)) {
+        Row(
+            Modifier.padding(top = if (layout.compact) MqSpace.sp5 else MqSpace.sp6).line(3).onFocusChanged { if (on) onFocus(it.hasFocus) },
+            horizontalArrangement = Arrangement.spacedBy(MqSpace.sp3),
+        ) {
             MqButton("Play", { nav.play(it) }, (if (on) Modifier.mainFocus() else Modifier).tells(telling, Says.PLAY).onWay { nav.ready(it) }, kind = ButtonKind.Primary, icon = R.drawable.ic_play)
             MqButton("More Info", { nav.open(it, spot()) }, Modifier.onBanner(nav.carries))
         }

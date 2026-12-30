@@ -9,10 +9,11 @@ Releases are on [GitHub Releases](https://github.com/GOD-YEH/marquee/releases): 
 ### Added
 
 - **Take something out of Continue Watching.** In a title's menu there (right-click, a long press or ⋯): Remove from Continue Watching. It stays away on every device until you play it again, and nothing else about it changes.
-- **Where Marquee is going:** [docs/DIRECTION.md](docs/DIRECTION.md) says what it's for, the four steps to 1.0, and what stays out.
+- **Where Marquee is going:** [docs/DIRECTION.md](docs/DIRECTION.md) says what it's for, the steps to 1.0, and what stays out.
 
 ### Changed
 
+- **The top of Home is a surprise, out of everything you have.** Chance used to choose it from what you hadn’t watched, and only when Marquee started. Now it’s any movie or show, watched or not, with others each time you come back to Home or reload it, and what was up lately waits until the rest has had its turn.
 - **A shorter Settings page.** What to skip and the keyboard shortcuts are one row each, and open pages of their own. A row says so when you changed something behind it.
 - **A smaller panel in the player.** Its three tabs have two to four settings each: how subtitles look is behind Appearance, and the picture's fine tuning behind one more row, so the panel covers much less of the film. The speed goes up and down like the delay.
 

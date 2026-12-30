@@ -300,6 +300,7 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
         leave()
         graph.clearOfflineCache()
         graph.prefs.clearSearches()
+        graph.prefs.clearPicked(client.session.userId)
         relogin = null
     }
 

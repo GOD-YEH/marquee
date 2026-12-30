@@ -1,5 +1,5 @@
 import { useCallback, useMemo, useRef, useState } from 'react';
-import { useApp, useArrive, useAsync, useNow, useRefreshWhenShown, useTitle } from '../ctx';
+import { useApp, useArrive, useAsync, useNow, useRefreshWhenShown, useShown, useTitle } from '../ctx';
 import type { Item } from '../api/jellyfin';
 import Hero, { SkeletonHero } from '../components/Hero';
 import LibraryTiles, { SkeletonTiles } from '../components/LibraryTiles';
@@ -11,6 +11,7 @@ import { DownloadIcon, LibrariesIcon } from '../components/Icons';
 import { useDownloads } from '../downloads';
 import { keep, recall, useKept } from '../kept';
 import { useRoom } from '../motion';
+import { around, choose, RANDOM, remember } from '../picks';
 import { useAway } from '../reach';
 import { notify } from '../toast';
 import { continueWatching, removal, toAsk } from '../watching';
@@ -41,7 +42,7 @@ export default function Home() {
 
   return (
     <div className="home">
-      {picks.data?.length ? <Hero items={picks.data} /> : picks.loading && !failed && !nothing ? <SkeletonHero /> : <div className="hero-none" />}
+      {picks.data?.length ? <Hero items={picks.data} onShow={picks.onShow} /> : picks.loading && !failed && !nothing ? <SkeletonHero /> : <div className="hero-none" />}
       <div className="rows" ref={rows}>
         {lost &&
           (saved > 0 ? (
@@ -128,45 +129,52 @@ function Latest({ view, quiet }: { view: Item; quiet: boolean }) {
 }
 
 /**
- * The picks at the top: random titles not watched yet, with artwork. Home opens with those of last time,
- * less any watched or removed since, so there's no wait; the new ones are for next time.
+ * The picks at the top (src/picks.ts). Home opens with some of what came last time, so there's no wait, and what comes
+ * now is for the next time it's come back to. Then the one that's showing stays until its time is up; after a reload it
+ * makes way at once.
  */
 function usePicks() {
   const { jf } = useApp();
-  const [before] = useState(() => {
-    const items = recall(jf.s, 'picks');
-    return items?.length ? items : undefined;
-  });
-  // A reload goes by those that are there: other pictures would come out of nowhere.
-  const shown = useRef(before);
+  const { asked } = useNow();
+  const refreshKey = useRefreshWhenShown();
+  const shown = useShown();
+  /** How often it was come back to, from another page. */
+  const visits = useRef({ n: 0, shown });
+  if (shown && !visits.current.shown) visits.current.n++;
+  visits.current.shown = shown;
+  // A reload of another page is none of this one.
+  const heard = useRef(asked);
+  if (!shown) heard.current = asked;
+
+  const up = useRef<Item[]>([]);
+  const showing = useRef<Item>();
+  /** Puts others up. */
+  const change = (all: boolean) => {
+    const before = recall<string>(jf.s, 'picked') ?? [];
+    up.current = around(up.current, all ? undefined : showing.current, choose(recall(jf.s, 'picks') ?? [], before));
+    keep(jf.s, 'picked', remember(before, up.current));
+    return up.current;
+  };
+  const [before] = useState(() => (change(true).length ? up.current : undefined));
+  const opened = useRef(false);
   const picks = useAsync(
     async () => {
-      const next = jf
-        .items({
-          recursive: true,
-          includeItemTypes: 'Movie,Series',
-          sortBy: 'Random',
-          limit: 6,
-          imageTypes: 'Backdrop',
-          isPlayed: false,
-          hasOverview: true,
-        })
-        .then((r) => {
-          keep(jf.s, 'picks', r.Items);
-          return r.Items;
-        });
-      const now = shown.current;
-      if (!now) return next;
-      next.catch(() => undefined);
-      const still = (await jf.items({ ids: now.map((x) => x.Id).join(',') })).Items;
-      const left = now.filter((x) => still.some((y) => y.Id === x.Id && !y.UserData?.Played));
-      return left.length ? left : next;
+      const [first, all] = [!opened.current, heard.current !== asked];
+      opened.current = true;
+      heard.current = asked;
+      const random = jf.items(RANDOM).then((r) => keep(jf.s, 'picks', r.Items));
+      if (!up.current.length) return random.then(() => change(true));
+      random.catch(() => undefined);
+      if (!first) return change(all);
+      // Some may be gone from the server since last time.
+      const still = (await jf.items({ ids: up.current.map((x) => x.Id).join(',') })).Items;
+      up.current = up.current.filter((x) => still.some((y) => y.Id === x.Id));
+      return up.current.length ? up.current : random.then(() => change(true));
     },
-    [jf],
+    [jf, refreshKey, visits.current.n],
     before,
   );
-  if (picks.data?.length) shown.current = picks.data;
-  return picks;
+  return { ...picks, onShow: useCallback((it: Item) => void (showing.current = it), []) };
 }
 
 /** Home without the server (desktop app): downloaded titles still play, and Downloads is a click away. */

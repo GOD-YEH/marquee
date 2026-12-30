@@ -1,0 +1,81 @@
+[
+  {
+    "what": "the first time, the first six that came",
+    "random": ["a", "b", "c", "d", "e", "f", "g", "h"],
+    "up": ["a", "b", "c", "d", "e", "f"],
+    "remembered": ["a", "b", "c", "d", "e", "f"]
+  },
+  {
+    "what": "what was up lately waits",
+    "random": ["a", "g", "b", "h", "c", "i", "j", "k", "l"],
+    "before": ["a", "b", "c", "d", "e", "f"],
+    "up": ["g", "h", "i", "j", "k", "l"],
+    "remembered": ["a", "b", "c", "d", "e", "f", "g", "h", "i", "j", "k", "l"]
+  },
+  {
+    "what": "when all of them were up, those from the longest ago",
+    "random": ["h", "a", "g", "b", "f", "c", "e", "d"],
+    "before": ["a", "b", "c", "d", "e", "f", "g", "h"],
+    "up": ["a", "b", "c", "d", "e", "f"],
+    "remembered": ["g", "h", "a", "b", "c", "d", "e", "f"]
+  },
+  {
+    "what": "coming back, the one that’s showing stays where it is",
+    "random": ["g", "h", "i", "j", "k", "l"],
+    "before": ["a", "b", "c", "d", "e", "f"],
+    "picks": ["a", "b", "c", "d", "e", "f"],
+    "showing": "c",
+    "up": ["g", "h", "c", "i", "j", "k"],
+    "remembered": ["a", "b", "d", "e", "f", "g", "h", "c", "i", "j", "k"]
+  },
+  {
+    "what": "it’s there only once, also when it came again",
+    "random": ["c", "g", "h", "i"],
+    "before": ["a", "b", "c"],
+    "picks": ["a", "b", "c"],
+    "showing": "c",
+    "up": ["g", "h", "c", "i"],
+    "remembered": ["a", "b", "g", "h", "c", "i"]
+  },
+  {
+    "what": "the last of six stays the last of fewer",
+    "random": ["g", "f"],
+    "before": ["a", "b", "c", "d", "e", "f"],
+    "picks": ["a", "b", "c", "d", "e", "f"],
+    "showing": "f",
+    "up": ["g", "f"],
+    "remembered": ["a", "b", "c", "d", "e", "g", "f"]
+  },
+  {
+    "what": "it stays although others were asked for just before",
+    "random": ["m", "n", "o", "p", "q", "r"],
+    "before": ["a", "b", "c", "g", "h", "i"],
+    "picks": ["g", "h", "i"],
+    "showing": "b",
+    "up": ["b", "m", "n", "o", "p", "q"],
+    "remembered": ["a", "c", "g", "h", "i", "b", "m", "n", "o", "p", "q"]
+  },
+  {
+    "what": "asked for others, all of them are",
+    "random": ["a", "g", "h", "i", "j", "k", "l"],
+    "before": ["a", "b", "c", "d", "e", "f"],
+    "picks": ["a", "b", "c", "d", "e", "f"],
+    "up": ["g", "h", "i", "j", "k", "l"],
+    "remembered": ["a", "b", "c", "d", "e", "f", "g", "h", "i", "j", "k", "l"]
+  },
+  {
+    "what": "with only a few there are, the same again",
+    "random": ["b", "a"],
+    "before": ["a", "b"],
+    "picks": ["a", "b"],
+    "showing": "a",
+    "up": ["a", "b"],
+    "remembered": ["a", "b"]
+  },
+  {
+    "what": "with none, none",
+    "random": [],
+    "up": [],
+    "remembered": []
+  }
+]

@@ -14,16 +14,23 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalDensity
+import androidx.lifecycle.compose.LifecycleStartEffect
 import io.github.godyeh.marquee.R
 import io.github.godyeh.marquee.core.Item
+import io.github.godyeh.marquee.core.RANDOM
+import io.github.godyeh.marquee.core.choosePicks
 import io.github.godyeh.marquee.core.continueWatching
 import io.github.godyeh.marquee.core.fromLastTime
+import io.github.godyeh.marquee.core.picksAround
+import io.github.godyeh.marquee.core.rememberPicks
 import io.github.godyeh.marquee.core.removal
 import io.github.godyeh.marquee.core.toAsk
 import io.github.godyeh.marquee.ui.Arrives
@@ -79,7 +86,9 @@ fun HomeScreen() {
     val libs = app.views?.filter { it.collectionType in SUPPORTED_LIBRARIES }
 
     val watching = rememberWatching()
-    val picks = rememberPicks()
+    /** The pick that's up, by its id. */
+    var showing by rememberSaveable { mutableStateOf<String?>(null) }
+    val picks = rememberPicks { showing }
     // Asked for here rather than by each row, so they're ready before they scroll into view.
     val latest = libs.orEmpty().filter { it.collectionType != "boxsets" }.map { v ->
         key(v.id) { v to rememberLoad("home.latest", v.id, kept = true) { jf.latest(v.id) } }
@@ -107,7 +116,7 @@ fun HomeScreen() {
             } else {
                 // The rows start a little way up into it, so it's drawn taller than the room it takes.
                 Arrives(featured.isNotEmpty(), Modifier.height(height - heroOverlap()).wrapContentHeight(Alignment.Top, unbounded = true), waiting = { SkeletonHero(height) }) {
-                    Hero(featured, height, scrolled = { if (list.firstVisibleItemIndex == 0) list.firstVisibleItemScrollOffset.toFloat() else heightPx })
+                    Hero(featured, showing, onShow = { showing = it }, height, scrolled = { if (list.firstVisibleItemIndex == 0) list.firstVisibleItemScrollOffset.toFloat() else heightPx })
                 }
             }
         }
@@ -187,28 +196,48 @@ private fun rememberWatching(): Load<Watching> {
     return load
 }
 
-private val PICKS = mapOf(
-    "recursive" to true, "includeItemTypes" to "Movie,Series", "sortBy" to "Random", "limit" to 6,
-    "imageTypes" to "Backdrop", "isPlayed" to false, "hasOverview" to true,
-)
-
 /**
- * The picks at the top: random titles not watched yet, with artwork. Home opens with those of last time,
- * less any watched or removed since, so there's no wait; the server's new ones are for next time. A reload
- * goes by those that are there too: other pictures would come out of nowhere.
+ * The picks at the top (core, Picks.kt). Home opens with some of what came last time, so there's no wait, and what comes
+ * now is for the next time it's come back to. Then the one that's [showing] stays until its time is up; after a reload
+ * it makes way at once.
  */
 @Composable
-private fun rememberPicks(): Load<List<Item>> {
+private fun rememberPicks(showing: () -> String?): Load<List<Item>> {
+    val app = LocalApp.current
     val jf = LocalJf.current
+    val me = jf.session.userId
+    // How often it was come to: from another page, from the player or from another app.
+    var visits by rememberSaveable { mutableIntStateOf(0) }
+    LifecycleStartEffect(Unit) {
+        visits++
+        onStopOrDispose { }
+    }
+    // A reload of another page is none of this one.
+    var heard by remember { mutableIntStateOf(app.asked) }
     var load: Load<List<Item>>? = null
-    load = rememberLoad("home.picks", refresh = 0, before = { jf.items(PICKS).items }) {
-        val last = load?.data ?: runCatching { fromLastTime { jf.items(PICKS).items } }.getOrDefault(emptyList())
-        coroutineScope {
-            val next = async { runCatching { jf.items(PICKS).items } }
-            if (last.isEmpty()) return@coroutineScope next.await().getOrThrow()
-            val now = jf.items(mapOf("ids" to last.joinToString(",") { it.id })).items.associateBy { it.id }
-            last.mapNotNull { now[it.id] }.filter { !it.played }.ifEmpty { next.await().getOrThrow() }
+
+    /** Puts others up. */
+    suspend fun change(all: Boolean): List<Item> {
+        val random = fromLastTime { jf.items(RANDOM).items }
+        val before = app.graph.prefs.picked(me)
+        val up = load?.data.orEmpty()
+        return picksAround(up, up.find { it.id == showing() }.takeUnless { all }, choosePicks(random, before))
+            .also { app.graph.prefs.setPicked(me, rememberPicks(before, it)) }
+    }
+    load = rememberLoad("home.picks", refresh = app.refreshKey + visits.coerceAtLeast(1), before = { change(all = true) }) {
+        val here = checkNotNull(load)
+        val all = heard != app.asked
+        heard = app.asked
+        val up = here.data.orEmpty()
+        if (up.isNotEmpty() && !here.lastTime) {
+            here.set(change(all))
+        } else if (up.isNotEmpty()) {
+            // Some may be gone from the server since last time.
+            val still = jf.items(mapOf("ids" to up.joinToString(",") { it.id })).items.associateBy { it.id }
+            here.set(up.mapNotNull { still[it.id] })
         }
+        jf.items(RANDOM)
+        here.data?.ifEmpty { null } ?: change(all = true)
     }
     return load
 }

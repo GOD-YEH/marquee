@@ -825,7 +825,9 @@ function sortItems(list, sortBy = 'SortName', order = 'Ascending') {
   const key = sortBy.split(',')[0];
   const val = (x) =>
     key === 'DateCreated' ? x.DateCreated : key === 'DateLastContentAdded' ? x.DateLastMediaAdded || '' : key === 'PremiereDate' ? x.PremiereDate || '' : key === 'CommunityRating' ? x.CommunityRating || 0 : key === 'Random' ? Math.random() : (x.SortName || x.Name).toLowerCase();
-  const out = [...list].sort((a, b) => (val(a) < val(b) ? -1 : val(a) > val(b) ? 1 : 0));
+  // Asked for each once: a random one would be another every time it's compared.
+  const by = new Map(list.map((x) => [x, val(x)]));
+  const out = [...list].sort((a, b) => (by.get(a) < by.get(b) ? -1 : by.get(a) > by.get(b) ? 1 : 0));
   return order === 'Descending' ? out.reverse() : out;
 }
 const page = (list, q) => {
