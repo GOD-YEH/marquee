@@ -1,6 +1,7 @@
 package io.github.godyeh.marquee.ui.theme
 
 import android.content.Context
+import android.content.pm.PackageManager
 import android.content.res.Configuration
 import android.database.ContentObserver
 import android.os.Handler
@@ -43,6 +44,7 @@ import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.TextUnit
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.em
+import io.github.godyeh.marquee.BuildConfig
 
 /** True when the system asks for less motion (animations off): no transforms, auto-advance or shimmer (§2.6). */
 val LocalReducedMotion = staticCompositionLocalOf { false }
@@ -87,6 +89,16 @@ fun thisDevice(c: Configuration): String = when {
 }
 
 val Configuration.isTv: Boolean get() = uiMode and Configuration.UI_MODE_TYPE_MASK == Configuration.UI_MODE_TYPE_TELEVISION
+
+/** A TV or the box at one, also for what isn't on a page. */
+val Context.isTv: Boolean get() = resources.configuration.isTv || packageManager.hasSystemFeature(PackageManager.FEATURE_LEANBACK) || pretendsTv
+
+/** A development build takes any screen for a TV's when it's told to (HANDOVER, Testing tricks). */
+private val Context.pretendsTv: Boolean get() = BuildConfig.DEBUG && Settings.Global.getInt(contentResolver, "marquee_tv", 0) == 1
+
+/** What an activity stands on, for its attachBaseContext. */
+fun Context.orPretendTv(): Context =
+    if (!pretendsTv) this else createConfigurationContext(Configuration().apply { uiMode = Configuration.UI_MODE_TYPE_TELEVISION or Configuration.UI_MODE_NIGHT_YES })
 
 /** Every Material colour role is set from Marquee tokens; none is left at its default (§11, Android). */
 private val MarqueeColors: ColorScheme = darkColorScheme(

@@ -1,6 +1,7 @@
 package io.github.godyeh.marquee
 
 import android.annotation.SuppressLint
+import android.content.Context
 import android.content.Intent
 import android.os.Bundle
 import android.view.KeyEvent
@@ -23,9 +24,12 @@ import io.github.godyeh.marquee.ui.isArrow
 import io.github.godyeh.marquee.ui.pageKey
 import io.github.godyeh.marquee.ui.pass
 import io.github.godyeh.marquee.ui.theme.MarqueeTheme
+import io.github.godyeh.marquee.ui.theme.orPretendTv
 
 class MainActivity : ComponentActivity() {
     private val app: AppViewModel by viewModels()
+
+    override fun attachBaseContext(newBase: Context) = super.attachBaseContext(newBase.orPretendTv())
 
     override fun onCreate(savedInstanceState: Bundle?) {
         // Dark only (§2.1): light status-bar icons on the dark background.

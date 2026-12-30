@@ -54,6 +54,8 @@ import io.github.godyeh.marquee.ui.asOk
 import io.github.godyeh.marquee.ui.pass
 import io.github.godyeh.marquee.ui.theme.MarqueeTheme
 import io.github.godyeh.marquee.ui.theme.MqMotion
+import io.github.godyeh.marquee.ui.theme.isTv
+import io.github.godyeh.marquee.ui.theme.orPretendTv
 import kotlin.math.roundToInt
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.collectLatest
@@ -72,6 +74,8 @@ class PlayerActivity : ComponentActivity() {
 
     /** The phone has turned, or isn't going to: the controls can come. */
     private val settled = mutableStateOf(false)
+
+    override fun attachBaseContext(newBase: Context) = super.attachBaseContext(newBase.orPretendTv())
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
@@ -183,7 +187,7 @@ class PlayerActivity : ComponentActivity() {
     /** A television, glasses, another screen the phone is connected to, or a window beside others: none of them turn. */
     private fun canTurn(): Boolean =
         packageManager.hasSystemFeature(PackageManager.FEATURE_SCREEN_PORTRAIT) && !isInMultiWindowMode &&
-            resources.configuration.uiMode and Configuration.UI_MODE_TYPE_MASK != Configuration.UI_MODE_TYPE_TELEVISION &&
+            !isTv &&
             ContextCompat.getDisplayOrDefault(this).displayId == Display.DEFAULT_DISPLAY
 
     override fun onEnterAnimationComplete() {
