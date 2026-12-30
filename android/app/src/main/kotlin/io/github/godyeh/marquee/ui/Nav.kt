@@ -92,6 +92,9 @@ class Navigator(private val context: Context, val controller: NavHostController,
     /** The places a wide window's header offers. They light up there while you're in one, or in something opened from it. */
     internal var places: Set<String> = emptySet()
 
+    /** The same with what's beside them, from left to right. */
+    internal var along: List<String> = emptyList()
+
     fun currentTarget(): String = targetOf(controller.currentBackStackEntry)
 
     /** The tab the screen on top belongs to; the tab bar lights it. */
@@ -123,6 +126,22 @@ class Navigator(private val context: Context, val controller: NavHostController,
 
     fun back() {
         controller.popBackStack()
+    }
+
+    /** Something in the header or the tab bar has the focus. */
+    internal var inBars = false
+
+    /** Goes to one of the places there are to switch between: on a phone ([tabs]) they're the tab bar's. */
+    fun place(target: String, tabs: Boolean) {
+        val t = Tab.of(target)
+        if (tabs && t != null) tab(t) else go(target)
+    }
+
+    /** Goes to the place [by] further along in the header, or on a phone in the tab bar; round at the ends. */
+    fun beside(by: Int, tabs: Boolean) {
+        val all = if (tabs) Tab.entries.map { it.route } else along
+        val at = all.indexOf(if (tabs) currentTab().route else sectionOf(controller.currentBackStackEntry))
+        if (all.isNotEmpty()) place(all[Math.floorMod(at + by, all.size)], tabs)
     }
 
     /**

@@ -37,6 +37,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.drawBehind
+import androidx.compose.ui.focus.focusProperties
 import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
@@ -63,10 +64,12 @@ import io.github.godyeh.marquee.core.progressPct
 import io.github.godyeh.marquee.ui.LocalApp
 import io.github.godyeh.marquee.ui.LocalJf
 import io.github.godyeh.marquee.ui.LocalNav
+import io.github.godyeh.marquee.ui.LocalPageFocus
 import io.github.godyeh.marquee.ui.LocalPlace
 import io.github.godyeh.marquee.ui.artSpot
 import io.github.godyeh.marquee.ui.away
 import io.github.godyeh.marquee.ui.collectIsHeldAsState
+import io.github.godyeh.marquee.ui.keepsFocus
 import io.github.godyeh.marquee.ui.makesRoom
 import io.github.godyeh.marquee.ui.rememberArtSpot
 import io.github.godyeh.marquee.ui.rememberPop
@@ -79,6 +82,7 @@ import io.github.godyeh.marquee.ui.theme.MqSize
 import io.github.godyeh.marquee.ui.theme.MqSpace
 import io.github.godyeh.marquee.ui.theme.MqType
 import io.github.godyeh.marquee.ui.theme.textScale
+import io.github.godyeh.marquee.ui.titleKeys
 
 /** Called when a title is opened from the cards inside: Search remembers what was looked for. */
 val LocalOnOpen = staticCompositionLocalOf<() -> Unit> { {} }
@@ -161,6 +165,8 @@ fun ItemCard(
     val plays = playOnClick && item.isPlayable
     Column(
         (if (plays) modifier.onWay { nav.ready(now) } else modifier)
+            .keepsFocus(item.id)
+            .titleKeys({ nav.showActions(now) }, { if (now.isPlayable) nav.play(now) else nav.open(now, spot) })
             .combinedClickable(
                 interactionSource = source,
                 indication = null,
@@ -212,7 +218,9 @@ fun RowHead(title: String, modifier: Modifier = Modifier, onOpen: (() -> Unit)? 
         if (onOpen == null) {
             name(Modifier.weight(1f, fill = false))
         } else {
-            LinkedName(onOpen, Modifier.weight(1f, fill = false)) { name(it) }
+            // On the way down the arrows go straight to what's under it, so a row is one press. On the way up it's in between.
+            val page = LocalPageFocus.current
+            LinkedName(onOpen, Modifier.weight(1f, fill = false).focusProperties { canFocus = page?.goingDown != true }, id = title) { name(it) }
         }
         action?.invoke()
     }
@@ -220,8 +228,8 @@ fun RowHead(title: String, modifier: Modifier = Modifier, onOpen: (() -> Unit)? 
 
 /** A [name] that leads somewhere, with a chevron after it: a row's heading, and the show over an episode's name. */
 @Composable
-fun LinkedName(onOpen: () -> Unit, modifier: Modifier = Modifier, chevron: Dp = 20.dp, name: @Composable (Modifier) -> Unit) {
-    Pressable(onClick = onOpen, label = null, shape = MqShape.xs, clips = false, modifier = modifier) {
+fun LinkedName(onOpen: () -> Unit, modifier: Modifier = Modifier, chevron: Dp = 20.dp, id: String? = null, name: @Composable (Modifier) -> Unit) {
+    Pressable(onClick = onOpen, label = null, name = id, shape = MqShape.xs, clips = false, modifier = modifier) {
         Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(2.dp)) {
             name(Modifier.weight(1f, fill = false))
             Icon(painterResource(R.drawable.ic_chevron_right), contentDescription = null, tint = MqColor.dim, modifier = Modifier.padding(top = 1.dp).size(chevron * textScale()))

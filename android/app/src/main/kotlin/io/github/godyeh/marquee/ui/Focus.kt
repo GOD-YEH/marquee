@@ -1,0 +1,204 @@
+package io.github.godyeh.marquee.ui
+
+import android.os.SystemClock
+import androidx.compose.foundation.gestures.ScrollableState
+import androidx.compose.foundation.gestures.animateScrollBy
+import androidx.compose.foundation.gestures.scrollBy
+import androidx.compose.foundation.layout.Box
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.Stable
+import androidx.compose.runtime.compositionLocalOf
+import androidx.compose.runtime.withFrameNanos
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.focus.FocusEventModifierNode
+import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.focus.FocusRequesterModifierNode
+import androidx.compose.ui.focus.FocusState
+import androidx.compose.ui.focus.requestFocus
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Rect
+import androidx.compose.ui.input.InputMode
+import androidx.compose.ui.layout.LayoutCoordinates
+import androidx.compose.ui.layout.boundsInRoot
+import androidx.compose.ui.layout.findRootCoordinates
+import androidx.compose.ui.node.CompositionLocalConsumerModifierNode
+import androidx.compose.ui.node.ModifierNodeElement
+import androidx.compose.ui.node.currentValueOf
+import androidx.compose.ui.node.requireLayoutCoordinates
+import androidx.compose.ui.platform.InspectorInfo
+import androidx.compose.ui.platform.LocalInputModeManager
+
+/**
+ * Where a page has the focus, for whoever uses a remote, a controller or a keyboard (§7). A page that opens has it on
+ * the main thing there is to do, and one that's come back to on what was opened from it. It's in the page's
+ * [ScreenStore], so it's there for as long as the page can be gone back to.
+ */
+@Stable
+class PageFocus {
+    /** What had it last: its name, and where that is on the page. */
+    private var last: String? = null
+
+    /** What has it now, if that's something that can be found again. */
+    private var now: Keeper? = null
+    private val there = LinkedHashSet<Keeper>()
+
+    /** Something on the page has it. */
+    internal var here = false
+
+    /** Nothing here has had it yet. */
+    internal val fresh: Boolean get() = last == null
+
+    /** The arrow that's being pressed is the one down. */
+    internal var goingDown = false
+
+    /** What the page scrolls with. */
+    internal var scroll: ScrollableState? = null
+
+    internal fun came(k: Keeper) {
+        there += k
+    }
+
+    internal fun went(k: Keeper) {
+        there -= k
+        if (now === k) now = null
+    }
+
+    internal fun has(k: Keeper, focused: Boolean) {
+        if (focused) {
+            now = k
+            if (!k.main) last = k.key
+        } else if (now === k) {
+            now = null
+        }
+    }
+
+    /** Gives it to what had it last, or to the page's main thing. A page that's still loading has neither yet: then the first thing there is, after a while. */
+    internal suspend fun comes(page: FocusRequester) {
+        val began = SystemClock.uptimeMillis()
+        val back = last
+        while (!here) {
+            withFrameNanos { }
+            val waited = SystemClock.uptimeMillis() - began
+            if (back != null && there.any { !it.main && it.key == back && it.take() }) return
+            if (back == null || waited > BACK_MS) {
+                if (there.any { it.main && it.take() }) return
+                if (waited > MAIN_MS && page.requestFocus()) return
+            }
+            if (waited > GIVE_UP_MS) return
+        }
+    }
+
+    /** What has it can be seen, or at least nothing says otherwise. */
+    private fun inSight(): Boolean = now?.let { k -> k.seen(roomy(k)) } != false
+
+    /** The part of the window that's the page's own, between what floats over it. */
+    private fun roomy(k: Keeper): Rect = k.window().let { Rect(it.left, it.top + it.height * 0.1f, it.right, it.bottom - it.height * 0.1f) }
+
+    /**
+     * Whoever has scrolled the page by hand and then presses an arrow goes on from what they see: it goes to what's
+     * nearest to the middle of that. False when what has it is in sight anyway.
+     */
+    internal fun catchUp(): Boolean {
+        if (here && inSight()) return false
+        val from = now?.bounds()?.center?.x
+        val nearest = there.filter { it !== now && it.seen(roomy(it)) }.minByOrNull { k ->
+            val room = roomy(k)
+            val at = k.bounds()!!.center
+            (at - Offset(from ?: room.left, room.center.y)).getDistanceSquared()
+        }
+        return nearest?.take() == true
+    }
+
+    /** Goes [pages] of them on, and what has the focus goes along. */
+    internal suspend fun turn(pages: Float, still: Boolean) {
+        val list = scroll ?: return
+        val high = there.firstOrNull()?.window()?.height ?: return
+        if (still) list.scrollBy(high * pages) else list.animateScrollBy(high * pages)
+        withFrameNanos { }
+        catchUp()
+    }
+
+    private companion object {
+        /** How long what was opened may take to be there again. */
+        const val BACK_MS = 900L
+
+        /** How long the main thing may take. */
+        const val MAIN_MS = 1_200L
+        const val GIVE_UP_MS = 12_000L
+    }
+}
+
+/** The page something is on. Null in the header, in a sheet and in the player, which see to the focus themselves. */
+val LocalPageFocus = compositionLocalOf<PageFocus?> { null }
+
+/** The focus comes to the [page] that's opened or come back to, once its [group] has something to give it to. Not while fingers are used. */
+@Composable
+internal fun FocusComes(page: PageFocus, group: FocusRequester, inBars: () -> Boolean) {
+    val keys = LocalInputModeManager.current.inputMode == InputMode.Keyboard
+    val leaving = LocalScreen.current?.leaving == true
+    LaunchedEffect(keys, leaving) {
+        // Chosen in the header or the tab bar, it stays there: the next place may be the one that's meant.
+        if (keys && !leaving && !(page.fresh && inBars())) page.comes(group)
+    }
+}
+
+/** What can have the focus on a page and be found again: [name] is what it's called there. */
+fun Modifier.keepsFocus(name: String?): Modifier = if (name == null) this else this then KeeperElement(name, main = false)
+
+/** The main thing there is to do on a page: where the focus is when it opens. */
+fun Modifier.mainFocus(): Modifier = this then KeeperElement("", main = true)
+
+private data class KeeperElement(val name: String, val main: Boolean) : ModifierNodeElement<Keeper>() {
+    override fun create() = Keeper(name, main)
+    override fun update(node: Keeper) = node.rename(name)
+    override fun InspectorInfo.inspectableProperties() {
+        this.name = "keepsFocus"
+    }
+}
+
+internal class Keeper(private var name: String, val main: Boolean) : Modifier.Node(), FocusEventModifierNode, FocusRequesterModifierNode, CompositionLocalConsumerModifierNode {
+    private var page: PageFocus? = null
+    var key = ""
+        private set
+    private var focused = false
+
+    override fun onAttach() {
+        page = currentValueOf(LocalPageFocus)
+        key = "${currentValueOf(LocalPlace)}/$name"
+        page?.came(this)
+    }
+
+    override fun onDetach() {
+        page?.went(this)
+        page = null
+        focused = false
+    }
+
+    fun rename(to: String) {
+        if (to == name) return
+        name = to
+        if (isAttached) key = "${currentValueOf(LocalPlace)}/$name"
+    }
+
+    override fun onFocusEvent(focusState: FocusState) {
+        if (focusState.isFocused == focused) return
+        focused = focusState.isFocused
+        page?.has(this, focused)
+    }
+
+    fun take(): Boolean = isAttached && requestFocus()
+
+    private fun coords(): LayoutCoordinates? = if (isAttached) requireLayoutCoordinates().takeIf { it.isAttached } else null
+
+    fun bounds(): Rect? = coords()?.let { it.findRootCoordinates().localBoundingBoxOf(it, clipBounds = false) }
+
+    fun window(): Rect = coords()?.findRootCoordinates()?.size?.let { Rect(0f, 0f, it.width.toFloat(), it.height.toFloat()) } ?: Rect.Zero
+
+    /** Half of it, or more, is in [room]. */
+    fun seen(room: Rect): Boolean {
+        val all = bounds() ?: return false
+        val part = coords()!!.boundsInRoot().intersect(room)
+        return part.width > 0f && part.height > 0f && part.width * part.height >= 0.5f * minOf(all.width * all.height, room.width * room.height)
+    }
+}

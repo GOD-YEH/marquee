@@ -35,6 +35,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import io.github.godyeh.marquee.ui.collectIsHeldAsState
+import io.github.godyeh.marquee.ui.keepsFocus
 import io.github.godyeh.marquee.ui.theme.MqColor
 import io.github.godyeh.marquee.ui.theme.MqShape
 import io.github.godyeh.marquee.ui.theme.MqSpace
@@ -106,7 +107,7 @@ fun GroupRow(
     Row(
         modifier
             .fillMaxWidth()
-            .then(if (onClick != null) Modifier.rowPress(source).clickable(interactionSource = source, indication = null, role = Role.Button, onClick = onClick) else Modifier)
+            .then(if (onClick != null) Modifier.keepsFocus(label).rowPress(source).clickable(interactionSource = source, indication = null, role = Role.Button, onClick = onClick) else Modifier)
             .heightIn(min = height)
             .padding(start = MqSpace.sp5, end = MqSpace.sp4, top = if (height < 56.dp) MqSpace.sp2 else 10.dp, bottom = if (height < 56.dp) MqSpace.sp2 else 10.dp),
         verticalAlignment = Alignment.CenterVertically,
@@ -126,6 +127,7 @@ fun MqSwitchRow(label: String, checked: Boolean, onChange: (Boolean) -> Unit, mo
     Row(
         modifier
             .fillMaxWidth()
+            .keepsFocus(label)
             .rowPress(source)
             .toggleable(value = checked, interactionSource = source, indication = null, role = Role.Switch, onValueChange = onChange)
             .heightIn(min = 56.dp)

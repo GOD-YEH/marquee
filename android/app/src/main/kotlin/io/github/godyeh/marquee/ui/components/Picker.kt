@@ -51,6 +51,7 @@ import androidx.compose.ui.unit.DpOffset
 import androidx.compose.ui.unit.dp
 import io.github.godyeh.marquee.R
 import io.github.godyeh.marquee.ui.collectIsHeldAsState
+import io.github.godyeh.marquee.ui.keepsFocus
 import io.github.godyeh.marquee.ui.theme.LocalMqLayout
 import io.github.godyeh.marquee.ui.theme.MqColor
 import io.github.godyeh.marquee.ui.theme.MqMotion
@@ -87,6 +88,7 @@ fun MqPicker(
     Box(modifier.widthIn(max = maxWidth)) {
         Row(
             Modifier
+                .keepsFocus(label)
                 .graphicsLayer { scaleX = scale; scaleY = scale }
                 .focusRing(focused, MqShape.full)
                 .height(MqSize.ctlHSm)
@@ -120,6 +122,7 @@ fun PickerRow(label: String, options: List<String>, selected: Int, onSelect: (In
         Row(
             Modifier
                 .fillMaxWidth()
+                .keepsFocus(label)
                 .rowPress(source)
                 .clickable(interactionSource = source, indication = null, role = Role.DropdownList) { open = true }
                 .semantics(mergeDescendants = true) { contentDescription = "$label: $now" }

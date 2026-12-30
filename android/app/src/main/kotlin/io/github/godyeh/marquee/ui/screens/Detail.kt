@@ -125,6 +125,7 @@ import io.github.godyeh.marquee.ui.components.titleFacts
 import io.github.godyeh.marquee.ui.components.topShade
 import io.github.godyeh.marquee.ui.flies
 import io.github.godyeh.marquee.ui.follows
+import io.github.godyeh.marquee.ui.mainFocus
 import io.github.godyeh.marquee.ui.pageColor
 import io.github.godyeh.marquee.ui.pagePicture
 import io.github.godyeh.marquee.ui.rememberActing
@@ -419,7 +420,7 @@ private fun DetailHead(given: Item, more: Boolean, saved: Boolean, places: Detai
             val what = if (it.type == "Series") (next ?: it).let { n -> n to PlayRequest(n.id) } else it to request
             val says = listOfNotNull(if (resume) "Resume" else "Play", if (it.type == "Series" && next != null) episodeLabel(next) else null).joinToString(" ")
             MqButton(
-                says, { nav.play(what.first, what.second) }, m.tellsPlay(flight, 4).onWay { nav.ready(what.first, what.second) }, kind = ButtonKind.Primary, icon = R.drawable.ic_play,
+                says, { nav.play(what.first, what.second) }, m.mainFocus().tellsPlay(flight, 4).onWay { nav.ready(what.first, what.second) }, kind = ButtonKind.Primary, icon = R.drawable.ic_play,
                 progress = if (resume) (progressPct(plays) / 100).toFloat() else null, sub = if (resume) remaining(plays) else null, height = if (compact) MqSize.touch else MqSize.ctlH,
                 before = if (pick && says != "Play") Before("Play", left = { 1 - 2 * flight.turned }, there = { 2 * flight.turned - 1 }) else null,
             )

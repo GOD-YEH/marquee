@@ -40,6 +40,7 @@ import io.github.godyeh.marquee.ui.choice
 import io.github.godyeh.marquee.ui.collectIsHeldAsState
 import io.github.godyeh.marquee.ui.glassy
 import io.github.godyeh.marquee.ui.glides
+import io.github.godyeh.marquee.ui.keepsFocus
 import io.github.godyeh.marquee.ui.solidGlass
 import io.github.godyeh.marquee.ui.theme.LocalReducedMotion
 import io.github.godyeh.marquee.ui.theme.MqColor
@@ -90,6 +91,7 @@ private fun TabItem(o: Choice, on: Boolean, onClick: () -> Unit, modifier: Modif
     val tint by animateColorAsState(if (on || pressed) MqColor.text else MqColor.text2, MqMotion.fading(), label = "tab")
     Row(
         modifier
+            .keepsFocus(o.name)
             .focusRing(focused, MqShape.full, inside = true)
             .height(MqSize.ctlHSm)
             .selectable(selected = on, interactionSource = source, indication = null, role = Role.Tab, onClick = onClick)

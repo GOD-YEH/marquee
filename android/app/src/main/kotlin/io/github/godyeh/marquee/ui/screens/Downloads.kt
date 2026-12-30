@@ -217,7 +217,7 @@ private fun DownloadRow(e: DownloadEntry, picks: Selection, first: Boolean, modi
         label = listOfNotNull(title, sub, line).joinToString(", "),
         shape = MqShape.box, scale = 1f, lit = MqColor.panel2,
         onLongClick = { if (picks.on) picks.through(e.itemId) else onMore() }, longClickLabel = if (picks.on) "Select up to here" else "Actions",
-        checked = chosen,
+        checked = chosen, name = e.itemId, onPlay = { nav.play(it) }.takeIf { !picks.on && e.done },
         modifier = modifier.fillMaxWidth().pictureRow().choosable(picks, first),
     ) {
         Row(

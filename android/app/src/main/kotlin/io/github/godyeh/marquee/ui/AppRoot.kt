@@ -3,6 +3,7 @@ package io.github.godyeh.marquee.ui
 import android.Manifest
 import android.content.pm.PackageManager
 import android.os.Build
+import android.view.KeyEvent
 import androidx.activity.compose.BackHandler
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
@@ -46,12 +47,17 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.rememberUpdatedState
+import androidx.compose.runtime.snapshotFlow
+import androidx.compose.runtime.withFrameNanos
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.focus.FocusDirection
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
+import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.input.key.Key
 import androidx.compose.ui.input.key.KeyEventType
 import androidx.compose.ui.input.key.key
@@ -111,7 +117,10 @@ import io.github.godyeh.marquee.ui.theme.MqType
 import io.github.godyeh.marquee.ui.theme.thisDevice
 import io.github.godyeh.marquee.update.UpdateNote
 import kotlin.math.roundToInt
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.collectLatest
+import kotlinx.coroutines.launch
 
 @Composable
 fun AppRoot() {
@@ -188,13 +197,14 @@ private fun Signed() {
             if (header != null) HeaderFade(header)
             if (compact) TabBarFade(Modifier.align(Alignment.BottomCenter))
         }
-        Box(Modifier.fillMaxSize()) {
+        Box(Modifier.fillMaxSize().onFocusChanged { nav.inBars = it.hasFocus }) {
             Reloading(pull, app.reloading, Modifier.align(Alignment.TopCenter))
             Header(Modifier.align(Alignment.TopCenter).leadsTo(toPage, Key.DirectionDown, FocusDirection.Down))
             // Phones: the places you switch between, at the bottom (§7).
             if (compact) TabBar(selection, Modifier.align(Alignment.BottomCenter).leadsTo(toPage, Key.DirectionUp, FocusDirection.Up))
             else SelectBar(selection, Modifier.align(Alignment.BottomCenter))
         }
+        PageKeys(nav, top)
         // Back ends that first, and doesn't leave the page as well.
         BackHandler(choosing) { selection?.back() }
         DisposableEffect(choosing) {
@@ -233,13 +243,71 @@ private fun NavBackStackEntry.arg(name: String): String = arguments?.getString(n
 private fun NavGraphBuilder.screen(route: String, arguments: List<NamedNavArgument> = emptyList(), content: @Composable (NavBackStackEntry) -> Unit) =
     composable(route, arguments) { entry ->
         val screen = remember(entry, transition) { Screen(entry, transition) }
-        CompositionLocalProvider(LocalScreen provides screen, LocalPlace provides entry.id, LocalBringIntoViewSpec provides rememberInView()) {
-            Box(Modifier.fillMaxSize().goesWhole(screen)) {
+        val focus = viewModel<ScreenStore>().focus
+        val nav = LocalNav.current
+        val group = remember { FocusRequester() }
+        CompositionLocalProvider(LocalScreen provides screen, LocalPlace provides entry.id, LocalPageFocus provides focus, LocalBringIntoViewSpec provides rememberInView()) {
+            FocusComes(focus, group) { nav.inBars }
+            Box(Modifier.fillMaxSize().goesWhole(screen).onFocusChanged { focus.here = it.hasFocus }.focusRequester(group).focusGroup()) {
                 content(entry)
                 if (transition.targetState == EnterExitState.PostExit) Box(Modifier.matchParentSize().pointerInput(Unit) { swallowTouches() })
             }
         }
     }
+
+/** What the buttons do that aren't about one thing on a page (Keys.kt): to the places beside this one, and up and down the page. */
+@Composable
+private fun PageKeys(nav: Navigator, top: NavBackStackEntry?) {
+    val app = LocalApp.current
+    val scope = rememberCoroutineScope()
+    val still by rememberUpdatedState(LocalReducedMotion.current)
+    val compact by rememberUpdatedState(LocalMqLayout.current.compact)
+    val focus = top?.let { viewModel<ScreenStore>(viewModelStoreOwner = it).focus }
+    val on by rememberUpdatedState(focus)
+    DisposableEffect(nav) {
+        app.pages = object : Pages {
+            private var turning: Job? = null
+
+            override fun arrow(code: Int): Boolean {
+                on?.goingDown = code == KeyEvent.KEYCODE_DPAD_DOWN
+                return !nav.inBars && on?.catchUp() == true
+            }
+
+            override fun pressed(key: PageKey) {
+                when (key) {
+                    PageKey.Search -> nav.place(Routes.SEARCH, compact)
+                    PageKey.Settings -> nav.go(Routes.SETTINGS)
+                    PageKey.Before -> nav.beside(-1, compact)
+                    PageKey.After -> nav.beside(1, compact)
+                    PageKey.Reload -> if (Routes.reloads(top?.destination?.route)) app.reloadPage(says = top?.destination?.route == Routes.HOME)
+                    PageKey.PageUp, PageKey.PageDown -> {
+                        turning?.cancel()
+                        turning = scope.launch { on?.turn(if (key == PageKey.PageUp) -PAGE else PAGE, still) }
+                    }
+                    PageKey.Press, PageKey.Back, PageKey.Menu, PageKey.Play -> Unit
+                }
+            }
+        }
+        onDispose { app.pages = null }
+    }
+    // A controller's second stick, for as long as it's held.
+    val px = with(LocalDensity.current) { STICK.toPx() }
+    LaunchedEffect(app, px) {
+        snapshotFlow { app.sticks.y != 0f }.collectLatest { held ->
+            var at = withFrameNanos { it }
+            while (held) withFrameNanos { now ->
+                on?.scroll?.dispatchRawDelta(app.sticks.y * px * (now - at) / 1e9f)
+                at = now
+            }
+        }
+    }
+}
+
+/** How much of the window's height a page up or down goes. */
+private const val PAGE = 0.7f
+
+/** How far the second stick scrolls in a second. */
+private val STICK = 1_600.dp
 
 private suspend fun androidx.compose.ui.input.pointer.PointerInputScope.swallowTouches() {
     awaitPointerEventScope {

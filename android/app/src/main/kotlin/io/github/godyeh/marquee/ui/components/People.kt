@@ -66,6 +66,7 @@ private fun PersonTile(who: CastMember, photo: Int) {
     Pressable(
         onClick = { nav.go(Routes.person(p.id, p.name), spot) },
         label = listOf(p.name, who.part).filter { it.isNotEmpty() }.joinToString(", "),
+        name = p.id,
         shape = MqShape.box,
         clips = false,
         modifier = Modifier.width(photo.dp),

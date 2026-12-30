@@ -1,7 +1,10 @@
 package io.github.godyeh.marquee
 
+import android.annotation.SuppressLint
 import android.content.Intent
 import android.os.Bundle
+import android.view.KeyEvent
+import android.view.MotionEvent
 import android.view.View
 import android.view.ViewTreeObserver
 import androidx.activity.ComponentActivity
@@ -13,6 +16,10 @@ import androidx.compose.runtime.CompositionLocalProvider
 import io.github.godyeh.marquee.ui.AppRoot
 import io.github.godyeh.marquee.ui.AppViewModel
 import io.github.godyeh.marquee.ui.LocalApp
+import io.github.godyeh.marquee.ui.PageKey
+import io.github.godyeh.marquee.ui.asOk
+import io.github.godyeh.marquee.ui.isArrow
+import io.github.godyeh.marquee.ui.pageKey
 import io.github.godyeh.marquee.ui.theme.MarqueeTheme
 
 class MainActivity : ComponentActivity() {
@@ -51,6 +58,25 @@ class MainActivity : ComponentActivity() {
     /** The downloads notification opens the Downloads screen. */
     private fun handle(intent: Intent) {
         if (intent.getStringExtra(OPEN) == OPEN_DOWNLOADS) app.openDownloads = true
+    }
+
+    /** A controller's, a remote's or a keyboard's (ui/Keys.kt). What has the focus gets it first. */
+    @SuppressLint("RestrictedApi")
+    override fun dispatchKeyEvent(event: KeyEvent): Boolean {
+        val down = event.action == KeyEvent.ACTION_DOWN
+        if (down && event.isArrow && app.pages?.arrow(event.keyCode) == true) return true
+        if (super.dispatchKeyEvent(event.asOk())) return true
+        val key = pageKey(event.keyCode, event.isCtrlPressed) ?: return false
+        val again = event.repeatCount > 0
+        if (down && !again && key == PageKey.Back) onBackPressedDispatcher.onBackPressed()
+        else if (down && (!again || key == PageKey.PageUp || key == PageKey.PageDown)) app.pages?.pressed(key)
+        // Otherwise Android would make another key of it.
+        return key != PageKey.Play || event.keyCode == KeyEvent.KEYCODE_BUTTON_START
+    }
+
+    override fun dispatchGenericMotionEvent(event: MotionEvent): Boolean {
+        app.sticks.moved(event)
+        return super.dispatchGenericMotionEvent(event)
     }
 
     override fun onStart() {

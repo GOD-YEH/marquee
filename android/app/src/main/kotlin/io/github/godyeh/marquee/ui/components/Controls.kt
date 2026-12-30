@@ -89,6 +89,7 @@ import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import io.github.godyeh.marquee.ui.collectIsHeldAsState
 import io.github.godyeh.marquee.ui.glassy
+import io.github.godyeh.marquee.ui.keepsFocus
 import io.github.godyeh.marquee.ui.theme.LocalReducedMotion
 import io.github.godyeh.marquee.ui.theme.MqColor
 import io.github.godyeh.marquee.ui.theme.MqMotion
@@ -97,6 +98,7 @@ import io.github.godyeh.marquee.ui.theme.MqSize
 import io.github.godyeh.marquee.ui.theme.MqSpace
 import io.github.godyeh.marquee.ui.theme.MqType
 import io.github.godyeh.marquee.ui.theme.textScale
+import io.github.godyeh.marquee.ui.titleKeys
 
 /*
  * The controls (docs/STANDARDS.md §4). They look 44 or 36 dp high; Compose gives every one of them a touch
@@ -204,6 +206,7 @@ fun MqButton(
     val name = if (small || kind == ButtonKind.Link) MaterialTheme.typography.labelMedium else MaterialTheme.typography.labelLarge
     Box(
         modifier
+            .keepsFocus(text)
             .graphicsLayer { scaleX = scale; scaleY = scale; alpha = dim }
             .focusRing(focused, MqShape.full)
             .clip(MqShape.full)
@@ -306,7 +309,7 @@ fun MqIconButton(
     LaunchedEffect(stroke) { stroke.animateTo(1f, MqMotion.moving(MqMotion.base)) }
     val size = if (round || glass) MqSize.ctlH else MqSize.ctlHSm
     // The tooltip puts a box of its own round the button, so where the button goes has to be said outside it.
-    Box(modifier, contentAlignment = Alignment.Center) {
+    Box(modifier.keepsFocus(label), contentAlignment = Alignment.Center) {
         TooltipBox(
             positionProvider = TooltipDefaults.rememberPlainTooltipPositionProvider(),
             tooltip = { NameTip(label) },
@@ -368,6 +371,7 @@ fun MqChip(text: String, on: Boolean?, onClick: () -> Unit, modifier: Modifier =
     val fg by animateColorAsState(if (on == true) MqColor.accent else MqColor.text, MqMotion.fading(), label = "text")
     Row(
         modifier
+            .keepsFocus(text)
             .graphicsLayer { scaleX = scale; scaleY = scale }
             .focusRing(focused, MqShape.full)
             .height(MqSize.ctlHSm)
@@ -512,6 +516,9 @@ fun Pressable(
     /** One of several to choose from: whether it's chosen. It keeps a soft panel behind it then. */
     checked: Boolean? = null,
     enabled: Boolean = true,
+    /** What it's found again by when its page is come back to. */
+    name: String? = label,
+    onPlay: (() -> Unit)? = null,
     content: @Composable () -> Unit,
 ) {
     val source = remember { MutableInteractionSource() }
@@ -522,6 +529,8 @@ fun Pressable(
     val stays by animateFloatAsState(if (checked == true) 1f else 0f, MqMotion.fading(), label = "chosen")
     Box(
         modifier
+            .keepsFocus(name)
+            .then(if (onLongClick != null || onPlay != null) Modifier.titleKeys(onLongClick, onPlay) else Modifier)
             .graphicsLayer { scaleX = s; scaleY = s }
             .focusRing(focused, shape)
             .then(if (clips) Modifier.clip(shape) else Modifier)

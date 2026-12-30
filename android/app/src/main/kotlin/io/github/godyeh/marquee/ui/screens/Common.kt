@@ -20,6 +20,7 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.State
 import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
@@ -37,6 +38,7 @@ import androidx.lifecycle.viewmodel.compose.viewModel
 import io.github.godyeh.marquee.ui.AppViewModel
 import io.github.godyeh.marquee.ui.LocalApp
 import io.github.godyeh.marquee.ui.LocalNav
+import io.github.godyeh.marquee.ui.LocalPageFocus
 import io.github.godyeh.marquee.ui.LocalScreen
 import io.github.godyeh.marquee.ui.LocalTabBarSpace
 import io.github.godyeh.marquee.ui.Routes
@@ -189,10 +191,12 @@ private suspend fun ScrollableState.toTop(target: String, app: AppViewModel, go:
     if (canScrollBackward) go() else if (Routes.reloads(target)) app.reloadPage(says = target == Routes.HOME)
 }
 
-/** [toTop] when the place [target] is chosen. */
+/** [toTop] when the place [target] is chosen. It's also what a controller's stick and Page Down scroll. */
 @Composable
 fun ScrollTopOn(target: String, state: LazyListState) {
     val nav = LocalNav.current
+    val focus = LocalPageFocus.current
+    SideEffect { focus?.scroll = state }
     val app = LocalApp.current
     val reduced = LocalReducedMotion.current
     LaunchedEffect(state, reduced) {
@@ -203,6 +207,8 @@ fun ScrollTopOn(target: String, state: LazyListState) {
 @Composable
 fun ScrollTopOn(target: String, state: LazyGridState) {
     val nav = LocalNav.current
+    val focus = LocalPageFocus.current
+    SideEffect { focus?.scroll = state }
     val app = LocalApp.current
     val reduced = LocalReducedMotion.current
     LaunchedEffect(state, reduced) {

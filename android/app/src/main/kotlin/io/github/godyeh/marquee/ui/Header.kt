@@ -74,7 +74,10 @@ fun Header(modifier: Modifier = Modifier) {
     // Upright too: a phone turned sideways gets the wide header, and that lights the place you're in.
     val libraries = LocalApp.current.views.orEmpty().filter { it.collectionType in SUPPORTED_LIBRARIES }
     val places = remember(libraries) { listOf(Choice(Routes.HOME, "Home")) + libraries.map { Choice(Routes.library(it.id, it.name, it.collectionType), it.name) } }
-    SideEffect { nav.places = places.mapTo(hashSetOf(Routes.FAVORITES, Routes.SEARCH, Routes.DOWNLOADS, Routes.SETTINGS)) { it.key as String } }
+    SideEffect {
+        nav.along = places.map { it.key as String } + TOOLS.map { it.first }
+        nav.places = nav.along.toSet()
+    }
     Box(modifier.windowInsetsPadding(WindowInsets.statusBars).fillMaxWidth().height(layout.headerH)) {
         if (layout.compact) PhoneHeader(top) else TabletHeader(top, places)
     }
