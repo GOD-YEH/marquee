@@ -2,7 +2,7 @@
 
 Where Marquee stands right now, for whoever picks it up next: you, or a Claude Code session on the other computer. Work moves between a Mac and a Windows PC, and this file is how each side knows what the other did. Read it first; update it before you stop (see [Keeping this file current](#keeping-this-file-current)).
 
-**Last updated:** 2026-12-31, on the Mac. The user agreed to [docs/DIRECTION.md](docs/DIRECTION.md) ("okay work on it"), and its step 1, Simpler, is on `feature/simpler`: a shorter Settings page, a smaller panel in the player and a way out of Continue Watching. It's written for all four apps and tried in the browser and on the emulator; the checks against a real server come next, then everything once more in all four apps, and a release. The last release is 0.9.0: the Android app fits any screen and takes controllers, remotes and mice.
+**Last updated:** 2026-12-31, on the Mac. Step 1 of [docs/DIRECTION.md](docs/DIRECTION.md), Simpler, is out as 0.10.0: a shorter Settings page, a smaller panel in the player, a way out of Continue Watching, other picks on Home at every visit, and a check with real Jellyfin servers for every change. Next is step 2, Marquee on the TV, which the user asked for.
 
 ## Where things stand
 
@@ -13,40 +13,22 @@ Where Marquee stands right now, for whoever picks it up next: you, or a Claude C
 | **Web** | v0.9.0: `Marquee-Web-0.9.0.zip` | In Chromium against the fake server, at desktop size and as a phone upright and sideways: about 170 scripted checks of the pages and the player, thirteen kinds of file with picture and sound, lost connections. **Firefox and Safari have only been thought through, not run** |
 | **Android** | v0.9.0 (versionCode 17): APK and AAB, signed with Marquee's key | On the emulator (Android 17, phone and tablet sizes), debug and release builds against the fake server: every screen, gesture and key, formats the phone can't play, downloads through every kind of interruption, picture in picture, updating itself from 0.6.2 and on again; screens from 480×640 to 3840×1080, unfolded, in a window and on a second one, with a pretend controller, remote and mouse (`uinput`). **Not on a real phone, tablet, TV or glasses, nor with a real controller, and not on Android 13 or older** (no such system image on the Mac), where downloads run in a service of their own (`DownloadService.kt`) |
 
-None of it has been run against a real Jellyfin server from here: running a downloaded one was refused on the Mac, and Docker isn't installed. The fake server follows the rules in Jellyfin's own source.
+**With real Jellyfin servers** everything the four apps ask for is checked on GitHub (`tests/server`, see [Testing tricks](#testing-tricks)): with the newest version and 10.9 for every pull request and every Monday, on a `check-server/…` branch with 10.10 and 10.11 too. The pages of the Mac, Windows and Android apps are tried against the fake server, which follows the rules in Jellyfin's own source. Nobody has said yet how it is with a large library that grew over the years.
 
 ## Open work
 
-**Step 1 of the direction, Simpler** ([What's next](#whats-next)), is under way. The last thing released was the Android app on any screen and with any control (0.9.0), before it links out of the app (0.8.2) and speed (0.8.1). The user, on 2026-12-24, after 0.8.0: "first update the readme files, it is too messy now, i want clean and nice page and some images. then improve optimisation( video buffer/subtitle loading time) and all". The README is done. Everything was measured first, with a server 60 ms away that needs 3 s or more to read subtitles out of a film, from pressing Play to the first picture and the first words:
+**Marquee on the TV,** step 2 of the direction ([What's next](#whats-next)), comes now. The user, on 2026-12-31: "After this release, start working on android tv os one also". Nothing of it is written yet.
 
-| | 0.8.0 | Now | Now, when the pointer rested on Play |
+**How fast it is,** to compare with after a change. Measured on 2026-12-25 with a server 60 ms away that needs 3 s or more to read subtitles out of a film, from pressing Play to the first picture and the first words; the second pair is when the pointer had rested on Play. Below it a film like real ones (1080p, 20 Mbps, a key frame every ten seconds) over a line of 50 Mbps. Windows hasn't been measured.
+
+| | Web | Mac | Android (emulator) |
 |---|---|---|---|
-| Web | 0.30 s, words after 6.3 s | 0.17 s, 0.21 s | 0.12 s, 0.13 s |
-| Mac | 0.28 s, words after 6.3 s | 0.19 s, 0.28 s | 0.05 s, 0.05 s |
-| Android (emulator) | 0.66 s, words after 1.4 s | 0.25 s, 1.1 s (the first line is half a second into the film) | |
+| Play | 0.17 s, 0.21 s; 0.12 s, 0.13 s | 0.19 s, 0.28 s; 0.05 s, 0.05 s | 0.25 s, 1.1 s (the first line is half a second into the film) |
+| Resumed in the middle | | 0.9 s; 0.15 to 0.8 s | 0.3 to 0.45 s |
+| A jump to what isn't loaded | 0.11 s | 0.13 to 0.34 s | |
+| A film with 23 MB of fonts | 4.5 s: a page can't get between its player and the file | 0.8 s | 0.8 s |
 
-How: subtitles inside a file are read out of it by the app itself (web, Mac), what the server knows of a video is asked for before Play is pressed (all four), and its file's start and index are read by then too (Mac, Android); those two keep minutes of a video ready instead of seconds, and nothing waits for a subtitle file or, with a download, for the server. Windows hasn't been measured with it yet.
-
-A realistic film (1080p, 20 Mbps, a key frame every ten seconds) over a line of 50 Mbps, 30 ms away:
-
-| | 0.8.0 | Now |
-|---|---|---|
-| Mac: resumed in the middle | 4.9 s | 0.9 s; 0.15 to 0.8 s when the pointer rested on Play |
-| Mac: a jump to what isn't loaded | 3 s (0.7 to 4.6) | 0.13 to 0.34 s |
-| Web: the same jump | not measured | 0.11 s |
-| Android (emulator): resumed in the middle | 3.7 s | 0.3 to 0.45 s |
-| Mac and Android: a film with 23 MB of fonts attached | 4.6 s, 3.9 s | 0.8 s |
-
-How: they begin at the key frame before that place (STANDARDS §8), and leap over the fonts, which come beside the video. In a browser a film with fonts still takes 4.5 s: a page can't get between its player and the file. Windows begins and jumps at key frames too, and has checks for it (`quality` in `tests/windows/check.mjs`).
-
-Before that came 0.8, which was these two, and then a stop:
-
-- **Quality**, in the player and in Settings: Auto, the original, or a smaller one that the server makes. Done for all four apps (STANDARDS §8).
-- **Select** in a season and on the Downloads page, on the Mac, Windows and Android (the web has no downloads). Done (STANDARDS §4, Choosing several).
-
-What 0.7.3 brought: on the Mac, Home, a title and every other page without a video go into full screen the way a video does, without the empty strip that ran along their edge. Measured on the user's Mac, which was locked, so nobody has seen it there yet, and filmed on GitHub's. All four apps move about 1.4 times as fast, by lengths that a test keeps alike (`tests/motion.test.ts`), and what scrolls has a slim bar of our own that takes no room (`src/scrollbars.ts`). And Marquee on the Mac quits even while macOS is asking about the keychain, where it used to stay on without a window. On Windows the player has no title bar any more: the picture fills the window, and what a title bar is for is among the controls. mpv also starts on PCs without Vulkan there, where no video opened before. And the preview above the timeline has a picture for every video, not only for those the server has made trickplay images of (STANDARDS §8 has the rules).
-
-Since 0.7.2 the four apps share one look and one set of parts, and [STANDARDS](docs/STANDARDS.md) was rewritten for it: read its §1 to §4 before touching the UI.
+All four apps share one look and one set of parts: read [STANDARDS](docs/STANDARDS.md) §1 to §4 before touching the UI.
 
 Known and left as they are:
 
@@ -190,6 +172,11 @@ Things that cost time to find out.
 - A request line longer than 8 KB is refused, so ids are asked for a hundred at a time.
 - `DefaultAudioStreamIndex` is the server's choice for the person, not the file's first track. Without `SubtitleStreamIndex` the server picks subtitles itself; −1 means none.
 - `/Shows/{id}/Episodes` lists Specials first. Next Up leaves out a show whose next episode was started. Folders carry how much was watched only when `RecursiveItemCount` is asked for. Starting a title marks it unwatched. Premiere dates are midnight in the server's own time, written as UTC.
+- **Signing in again as the same person with the same device id ends the sign-in before it.** With Quick Connect the device is the one that asked for the code, not the one that's told it's approved.
+- Languages come as `ger`, `fre`, `chi` up to 10.10 and as `deu`, `fra`, `zho` from 10.11 on: compare them with `langKey`. A film the server knows nothing about has its folder's name, "The Quiet Orchard (2021)". Subtitles beside a file come first in the list, and are the default for somebody who hasn't chosen a language. Lengths aren't whole seconds.
+- Up to 10.10 `/Shows/NextUp` has the first episodes of shows nobody began, as long as no show is being watched. `disableFirstEpisode=true` stops that, and newer ones ignore it.
+- `/Items/Latest` gives a show when several of its episodes are new, and the episode when it's one. 10.11 leaves out those that are older than the newest of every other show, so a whole new show may come as its last episode.
+- What was played for a second or two isn't something to resume.
 - A download answers a range past the end of the file with 416 and the file's size, and honours `If-Range` with its date.
 
 ## Check on Windows
@@ -233,6 +220,8 @@ npm run dev         # second terminal: the desktop app with hot reload
 - **Started with** `MOCK_SHOWCASE=1` it has the library in the README's pictures: more titles, run times as long as real ones, several begun. `scripts/readme-pictures.mjs` says which screenshots it needs and puts them together. With `MOCK_BIG=1500` it has a library that size, `MOCK_REAL_SIZES=1` titles that fit on an emulator (they claim 9.8 GB otherwise, handy for the not-enough-space message), `MOCK_REDIRECT_PORT=8098` a port that redirects to it, `MOCK_LEGACY_AUTH=1` an older server's sign-in rules, `MOCK_NO_DOWNLOADS=1` an account that may not download, another `MOCK_TOKEN` an expired sign-in, `MOCK_PORT` another port. Checks that run side by side need a server each: they share what's been watched.
 - Its log, `.mock-media/requests.log`, says what the apps told it: `Stopped item=… pos=…`, `download item=… bytes=N-`, `refused old sign-in method`. With `log=all` it has every request, when it came and how long it took, which shows what waits for what.
 - **A server that goes away:** put a small TCP relay in front of it (Node's `net`), and close it and its connections to cut the server off, or leave them open without passing anything on to make it hang.
+
+**A real server:** `.github/workflows/server.yml` starts Jellyfin's own container on GitHub's machine (`tests/server/start.mjs`: it makes the films, sets the server up and adds a person for each check). Then come the client of the desktop and the web, the Windows player's engine with a real mpv, downloads (`npm run test:server`), the web version in Chrome (`tests/server/web.mjs`) and Android's client (`RealServerTest.kt` in core). About 8 minutes for each version; it leaves its report, the server's log and pictures of the pages for 7 days. With Docker on a computer the same commands work there.
 
 **Unit tests:** `npm test` bundles each `tests/*.test.ts` with esbuild and runs Node's test runner; `npm test -- names fetch` runs some. `tests/support/electron.ts` stands in for Electron, `tests/support/server.ts` is a small server that can break off halfway. Android's are in `android/core/src/test`.
 
@@ -299,7 +288,7 @@ npm run dev         # second terminal: the desktop app with hot reload
 [docs/DIRECTION.md](docs/DIRECTION.md) says what Marquee is for, the five steps to 1.0, what stays out, and how we work. It replaces the roadmap from the audit against Infuse, which the user stopped after 0.8 (2026-12-24, "no need trailers and stuff"). The user agreed to it on 2026-12-31. What's known about each step:
 
 1. **Simpler.** `src/overlay/SettingsPanel.tsx`, `src/screens/Settings.tsx`, Android's `PlayerSheet.kt` and `Settings.kt`. A row that opens others says when something behind it has been changed, so nobody loses what they set. Continue Watching: the server has no call to take something out (12.4's API), so Marquee keeps the list, in the account's `/DisplayPreferences/marquee?client=Marquee` under `CustomPrefs.removedFromContinueWatching`. What an entry says and when a title is back is in `src/watching.ts`; its examples, `tests/examples/watching.json`, are read by both sides' tests.
-   The real server for the checks starts here too: the `jellyfin/jellyfin` container on GitHub's machines, set up through `/Startup/…` and `/Library/VirtualFolders`, the newest version and the oldest we support. Jellyfin had five releases between 8 September and 26 October 2026 (12.0 to 12.4), and its leader and two of its core team left in July, so changes there shouldn't take us by surprise.
+   Every change is checked with a real server since then. Jellyfin had five releases between 8 September and 26 October 2026 (12.0 to 12.4), and its leader and two of its core team left in July, so changes there shouldn't take us by surprise.
    The picks at the top of Home (`src/picks.ts`, core `Picks.kt`): the user wants chance to choose them, out of everything, watched or not, and more often (2026-12-31). That took the place of "The top of Home is for you" in the direction, so don't bring suggestions back.
 2. **On your TV.** The user, on 2026-12-31: "After this release, start working on android tv os one also". Since 0.9.0 the same APK is in a TV's own list of apps, and a remote reaches everything (STANDARDS §7, "Whatever steers it, on Android").
 3. **Knows you.** A server answers "Who is JellyfinServer?" on UDP port 7359 unless that's switched off (12.4's `AutoDiscoveryHost.cs`). Electron and Android can ask; a browser can't, so the web version still needs an address. For the choices, `/DisplayPreferences/{id}` keeps any `CustomPrefs` for a person and a client's name (12.4's `DisplayPreferencesController.cs`). Streaming quality, volume, full screen, the download folder and the keys stay with the device.
@@ -337,8 +326,7 @@ Keep this file about the present. Trim the log to the last 10 entries; git histo
 
 Newest first: date, computer, what was done, what's next.
 
-- **2026-12-31, Mac.** The user, while the real-server check was being written: "I want the recommendation to be more random on the home page, not must be those unmatched, I want it to across everything". Home's picks come from every movie and show now, watched or not; there are others at every visit and reload, and nothing comes back before the rest has had its turn (`tests/examples/picks.json` for both sides). Tried in the browser (visits, playing, reloading, the keyboard) and on the emulator (the same, with fingers and a remote). Then: "After this release, start working on android tv os one also": it's step 2 of the direction now. Next: the check with a real server, everything once more in all four apps, the release, then the TV.
-- **2026-12-31, Mac.** The user: "okay work on it", the direction and its first step. On `feature/simpler`: Settings has 11 rows on the Mac instead of 40, the player's panel two to four a tab, and titles can be taken out of Continue Watching. Tried in the browser and on the emulator (phone, tablet, a remote and a controller on a TV-sized screen); what the two sides have to agree on is one list of examples that both sides' tests read (`tests/examples`). Next: a workflow that runs our client against a real Jellyfin server, then trying all of it and releasing it.
+- **2026-12-31, Mac.** The user: "okay work on it", the direction and its first step; then "I want the recommendation to be more random on the home page, not must be those unmatched, I want it to across everything". On `feature/simpler`: Settings has 11 rows on the Mac instead of 40, the player's panel two to four a tab, titles can be taken out of Continue Watching, and Home's picks come by chance from every movie and show, watched or not. Every change is checked with real Jellyfin servers now, which found one fault right away: with 10.10 and older, Continue Watching had shows nobody began. What the two sides have to agree on is one list of examples that both sides' tests read (`tests/examples`). Tried in the browser, a copy of the Mac app, on the emulator (phone, tablet, a remote and a controller on a TV-sized screen) and on GitHub's Windows and Mac machines. Released as 0.10.0. Next: the TV.
 - **2026-12-30, Mac.** The user: "i want u to think about what can still be improve, i dun need to add too much feature to become a bulky app … and make some directions of how we are going to develop this app for the future". On `direction`, only pages: [docs/DIRECTION.md](docs/DIRECTION.md), after going through every setting and the player's panel, trying what the Mac decodes, and reading Jellyfin's [most wanted features](https://features.jellyfin.org/?view=most-wanted) (of the first three, offline on Android is done, taking something out of Continue Watching and a watchlist aren't) and Google's rule for apps from outside its store (docs/GOOGLE_PLAY.md). The user said yes the next day. Next: step 1.
 - **2026-12-30, Mac.** The user: "i want my apk to be able to suits all kinds of screens, tablets and stuff, since i might use it for an ar glasses also, i may need it to accept controls other than just pure keyboard also". On `feature/any-screen`: the layout comes from the window (small, low, unfolded, very wide, a second screen, a TV's margins), and a controller, a remote, a keyboard, a mouse or an air pointer reaches everything (`ui/Focus.kt`, `Keys.kt`, `Pointer.kt`; STANDARDS §5 and §7, docs/SHORTCUTS.md), with Settings › Controls to look the buttons up. The large pictures in very wide windows are fixed on the desktop and the web too. Tried on the emulator only. A TV's own mode (its margins, the banner in its launcher) has only been thought through and unit tested: there's no TV image here. Released as 0.9.0. Next: whatever the user finds on their glasses; the roadmap still waits.
 - **2026-12-30, Mac.** The user: "i want individual season mark as read button". On `feature/links` too, so it comes with 0.8.2: the Watched button beside the seasons, for the one that's chosen, in all four apps; a watched season's tick no longer widens its tab; and a show's Play is asked for again when some of it is marked (it kept the old episode). Checked in the browser, a copy of the Mac app and the emulator (phone and tablet). Next: the user also asked for the Android app to fit every screen (tablets, AR glasses) and to take controllers, remotes and a mouse; that's begun on `feature/any-screen`.

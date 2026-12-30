@@ -1,5 +1,6 @@
 // What the checks of the real app stand on, on Windows (tests/windows) and on a Mac (tests/mac): the fake server and a
-// line to it that can be cut, the built app with a profile of its own, and its pages over the debugging port.
+// line to it that can be cut, the built app with a profile of its own, and its pages over the debugging port. Those of
+// the web version with a real server (tests/server/web.mjs) use its pages and its words too.
 import { spawn } from 'node:child_process';
 import fs from 'node:fs';
 import net from 'node:net';
@@ -11,12 +12,12 @@ import { fileURLToPath } from 'node:url';
 const require = createRequire(import.meta.url);
 export const ROOT = fileURLToPath(new URL('../../', import.meta.url));
 /** Pictures of the screen and logs. */
-export const OUT = path.join(ROOT, process.platform === 'win32' ? 'check-windows' : 'check-mac');
+export const OUT = path.join(ROOT, { win32: 'check-windows', darwin: 'check-mac' }[process.platform] ?? 'check-server');
 /** The app's settings, sign-in and downloads for this run. */
 export const PROFILE = fs.mkdtempSync(path.join(os.tmpdir(), 'marquee-check-'));
 const SERVER_PORT = 8097;
 const LINE_PORT = 8127;
-const DEBUG_PORT = 9224;
+export const DEBUG_PORT = 9224;
 /** Where the app finds the server: through the line below. */
 export const SERVER = `127.0.0.1:${LINE_PORT}`;
 
@@ -61,6 +62,8 @@ const logTo = (name) => fs.openSync(path.join(OUT, name), 'a');
 export async function stopAll() {
   for (const p of running) p.kill();
 }
+// Nothing stays behind when the check itself is stopped.
+for (const signal of ['SIGINT', 'SIGTERM', 'SIGALRM']) process.on(signal, () => stopAll().then(() => process.exit(1)));
 
 // ---------------------------------------------------------------- the fake server, and the line to it
 
@@ -140,15 +143,16 @@ export const appPid = () => app.pid;
 
 /** What went wrong in the app's pages. */
 export const errors = [];
-/** One of the app's pages, over the debugging port. */
-export async function page(match, ms = 15_000) {
-  const found = await until(async () => (await (await fetch(`http://127.0.0.1:${DEBUG_PORT}/json`)).json()).find((t) => t.type === 'page' && t.url.startsWith('marquee-app:') && match(t.url)), ms);
+/** One of the app's pages, or of a browser that's `at` another address, over the debugging port. */
+export async function page(match, ms = 15_000, at = 'marquee-app:') {
+  const found = await until(async () => (await (await fetch(`http://127.0.0.1:${DEBUG_PORT}/json`)).json()).find((t) => t.type === 'page' && t.url.startsWith(at) && match(t.url)), ms);
   if (!found) throw new Error('That page isn’t there.');
   const ws = new WebSocket(found.webSocketDebuggerUrl);
   await new Promise((yes, no) => (ws.addEventListener('open', yes), ws.addEventListener('error', no)));
   let id = 0;
   const waiting = new Map();
-  const p = { open: true };
+  const heard = new Map();
+  const p = { open: true, on: (method, f) => heard.set(method, f) };
   ws.addEventListener('close', () => {
     p.open = false;
     for (const w of waiting.values()) w({ error: { message: 'The page has closed.' } });
@@ -157,6 +161,7 @@ export async function page(match, ms = 15_000) {
     const m = JSON.parse(data);
     if (m.id) (waiting.get(m.id)?.(m), waiting.delete(m.id));
     else if (m.method === 'Runtime.exceptionThrown') errors.push(m.params.exceptionDetails.exception?.description ?? m.params.exceptionDetails.text);
+    else heard.get(m.method)?.(m.params);
   });
   p.send = (method, params = {}) =>
     new Promise((yes, no) => {

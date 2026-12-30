@@ -88,7 +88,7 @@ web/            the web version's page
 android/        the Android app: core/ (rules, plain Kotlin) and app/ (Compose, Media3)
 resources/mpv/  Marquee's own settings and shaders for mpv
 scripts/        building, icons, the fake Jellyfin, the README's pictures
-tests/          unit tests, and checks of the real app on Windows and the Mac
+tests/          unit tests, and checks of the real app on Windows and the Mac and with real Jellyfin servers
 notices/        what's inside Marquee, and under which licenses
 docs/           design rules, privacy and these pages
 ```
