@@ -1105,8 +1105,9 @@ const checks = {
     await screen('choosing-asks');
     await key('Enter');
     ok('Enter removes them', await until(async () => !(await list()), 5000), await list());
-    const left = fs.readdirSync(path.join(PROFILE, 'saved'), { recursive: true });
-    ok('and their files', !left.length, left);
+    // They leave the list at once, and the files go one after the other.
+    const left = () => fs.readdirSync(path.join(PROFILE, 'saved'), { recursive: true });
+    ok('and their files', await until(() => !left().length, 10_000), left());
     await sleep(700);
     await screen('choosing-removed');
     await go('Home');
