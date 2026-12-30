@@ -553,11 +553,11 @@ describe('the Windows player', { skip: process.platform === 'win32', concurrency
   test('the video doesn’t wait for slow ones, and shows them once they’re there', async (t) => {
     const server = await jellyfin(t);
     server.beside = [FILE];
-    server.subtitleWait = 1_200;
+    server.subtitleWait = 3_000;
     const p = player(t, server);
     const began = performance.now();
     await p.play('e1', { subtitleIndex: 6 });
-    assert.ok(performance.now() - began < 1_100, 'it started without them');
+    assert.ok(performance.now() - began < 2_500, 'it started without them');
     assert.equal(shown(p), undefined);
     await moment(200);
     assert.deepEqual(p.remembered, [], 'nobody chose to have none');

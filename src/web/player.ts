@@ -841,7 +841,8 @@ export class WebPlayer {
       if (Hls.isSupported()) {
         const h = new Hls({
           startPosition: at,
-          maxBufferLength: 30,
+          // As on Android: a minute of what the server makes, which covers a short break in the connection.
+          maxBufferLength: 60,
           // The first piece can take a slow server a while to convert.
           fragLoadPolicy: {
             default: {
