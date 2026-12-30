@@ -6,6 +6,10 @@ Releases are on [GitHub Releases](https://github.com/GOD-YEH/marquee/releases): 
 
 ## [Unreleased]
 
+## [0.8.1] - 2026-12-30
+
+Videos and their subtitles start sooner, and going on in the middle of a film takes a moment.
+
 ### Changed
 
 - **A video starts sooner, in all four apps.** Marquee gets it ready as soon as the pointer rests on Play, or a finger touches it: what the server knows of it, its subtitles and, on the Mac, its first seconds. The next episode is ready the same way before the one that plays is over. A title you’ve downloaded doesn’t wait for the server at all any more.
@@ -437,7 +441,8 @@ The first public release: a Jellyfin player for Windows 10 and 11 that plays vid
 - Skip Intro (Enter), Up Next (N) and the next episode playing on its own.
 - Subtitle styling: any installed font (including Chinese, Japanese and Korean), colour, outline, position and delay.
 
-[Unreleased]: https://github.com/GOD-YEH/marquee/compare/v0.8.0...HEAD
+[Unreleased]: https://github.com/GOD-YEH/marquee/compare/v0.8.1...HEAD
+[0.8.1]: https://github.com/GOD-YEH/marquee/compare/v0.8.0...v0.8.1
 [0.8.0]: https://github.com/GOD-YEH/marquee/compare/v0.7.3...v0.8.0
 [0.7.3]: https://github.com/GOD-YEH/marquee/compare/v0.7.2...v0.7.3
 [0.7.2]: https://github.com/GOD-YEH/marquee/compare/v0.7.1...v0.7.2
