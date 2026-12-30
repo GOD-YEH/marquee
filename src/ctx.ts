@@ -3,8 +3,11 @@ import type { Item, Jellyfin } from './api/jellyfin';
 
 export type Route =
   | { name: 'home' }
-  /** `inside`: a folder or collection opened from its card, so it belongs to the place it was opened in. */
-  | { name: 'library'; id: string; title: string; collectionType?: string; inside?: true }
+  /**
+   * `inside`: a folder or collection opened from its card, so it belongs to the place it was opened in.
+   * `recent`: opened from what's new in it, so it's in that order this time.
+   */
+  | { name: 'library'; id: string; title: string; collectionType?: string; inside?: true; recent?: true }
   | { name: 'detail'; id: string; seasonId?: string }
   | { name: 'person'; id: string; title: string }
   | { name: 'search' }

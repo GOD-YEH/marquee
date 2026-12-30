@@ -165,8 +165,8 @@ private fun Signed() {
                 predictivePopExitTransition = { edge -> motion.exitHeld(this, edge) },
             ) {
                 screen(Routes.HOME) { HomeScreen() }
-                screen(Routes.LIBRARY, listOf(text("id"), text("title", ""), text("type", ""))) {
-                    LibraryScreen(it.arg("id"), it.arg("title"), it.arg("type").ifEmpty { null })
+                screen(Routes.LIBRARY, listOf(text("id"), text("title", ""), text("type", ""), text("sort", ""))) {
+                    LibraryScreen(it.arg("id"), it.arg("title"), it.arg("type").ifEmpty { null }, recent = it.arg("sort") == "recent")
                 }
                 screen(Routes.DETAIL, listOf(text("id"), text("season", ""))) { DetailScreen(it.arg("id"), it.arg("season").ifEmpty { null }) }
                 screen(Routes.PERSON, listOf(text("id"), text("title", ""))) { PersonScreen(it.arg("id"), it.arg("title")) }

@@ -96,7 +96,7 @@ function Latest({ view, quiet }: { view: Item; quiet: boolean }) {
   const title = `Recently Added in ${view.Name}`;
   if (latest.error) return quiet ? null : <ErrorBox title={`Couldn’t load what’s new in ${view.Name}`} detail={latest.error} onRetry={latest.reload} />;
   if (!latest.data) return <SkeletonRow title={title} />;
-  return <Row title={title} items={latest.data} onOpen={() => go({ name: 'library', id: view.Id, title: view.Name, collectionType: view.CollectionType })} />;
+  return <Row title={title} items={latest.data} onOpen={() => go({ name: 'library', id: view.Id, title: view.Name, collectionType: view.CollectionType, recent: true })} />;
 }
 
 /**

@@ -162,7 +162,7 @@ private fun Latest(v: Item, load: Load<List<Item>>, quiet: Boolean, modifier: Mo
         return
     }
     Arrives(items != null, modifier, waiting = { SkeletonRow(title) }) {
-        CardRow(title, items.orEmpty(), onOpen = { nav.go(Routes.library(v.id, v.name, v.collectionType)) })
+        CardRow(title, items.orEmpty(), onOpen = { nav.go(Routes.library(v.id, v.name, v.collectionType, recent = true)) })
     }
 }
 

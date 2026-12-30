@@ -509,7 +509,9 @@ SHOWS.forEach(([Name, ProductionYear, OfficialRating, CommunityRating, Overview,
     ParentId: 'v-shows',
     ProductionYear,
     PremiereDate: iso(Date.UTC(ProductionYear, 2, 1)),
-    DateCreated: iso(now - si * day),
+    // The other way round than their newest episodes came: what's new goes by those.
+    DateCreated: iso(now - (100 - si) * day),
+    DateLastMediaAdded: iso(now - si * day),
     OfficialRating,
     CommunityRating,
     Overview,
@@ -820,7 +822,7 @@ const readBody = (req) =>
 function sortItems(list, sortBy = 'SortName', order = 'Ascending') {
   const key = sortBy.split(',')[0];
   const val = (x) =>
-    key === 'DateCreated' ? x.DateCreated : key === 'PremiereDate' ? x.PremiereDate || '' : key === 'CommunityRating' ? x.CommunityRating || 0 : key === 'Random' ? Math.random() : (x.SortName || x.Name).toLowerCase();
+    key === 'DateCreated' ? x.DateCreated : key === 'DateLastContentAdded' ? x.DateLastMediaAdded || '' : key === 'PremiereDate' ? x.PremiereDate || '' : key === 'CommunityRating' ? x.CommunityRating || 0 : key === 'Random' ? Math.random() : (x.SortName || x.Name).toLowerCase();
   const out = [...list].sort((a, b) => (val(a) < val(b) ? -1 : val(a) > val(b) ? 1 : 0));
   return order === 'Descending' ? out.reverse() : out;
 }
@@ -1020,7 +1022,7 @@ const server = http.createServer(async (req, res) => {
   }
   if (p === '/Items/Latest') {
     const parent = q.get('parentId');
-    let list = sortItems([...items.values()].filter((x) => ['Series', 'Movie'].includes(x.Type) && x.ParentId === parent), 'DateCreated', 'Descending');
+    let list = sortItems([...items.values()].filter((x) => ['Series', 'Movie'].includes(x.Type) && x.ParentId === parent), parent === 'v-shows' ? 'DateLastContentAdded' : 'DateCreated', 'Descending');
     const type = parent === 'v-shows' ? 'Series' : 'Movie';
     // Like Jellyfin, which groups new episodes: the newest show comes back as the season they
     // arrived in, the next as its one new episode, so cards for both can be checked.

@@ -19,13 +19,16 @@ const SETTLE_MS = 80;
 /** Shorter lists don't need an alphabet to get around in. */
 const LETTERS_FROM = 80;
 
-const SORTS: { label: string; sortBy: string; order: 'Ascending' | 'Descending' }[] = [
+const SORTS: { label: string; sortBy: string; shows?: string; order: 'Ascending' | 'Descending' }[] = [
   { label: 'Title', sortBy: 'SortName', order: 'Ascending' },
-  { label: 'Recently Added', sortBy: 'DateCreated,SortName', order: 'Descending' },
+  // A show with a new episode is new again, as on Home.
+  { label: 'Recently Added', sortBy: 'DateCreated,SortName', shows: 'DateLastContentAdded,SortName', order: 'Descending' },
   { label: 'Release Date', sortBy: 'PremiereDate,ProductionYear,SortName', order: 'Descending' },
   { label: 'Rating', sortBy: 'CommunityRating,SortName', order: 'Descending' },
   { label: 'Random', sortBy: 'Random', order: 'Ascending' },
 ];
+
+const RECENT = SORTS.findIndex((s) => s.label === 'Recently Added');
 
 function typesFor(collectionType?: string) {
   switch (collectionType) {
@@ -134,13 +137,20 @@ function useList(params: Record<string, string | number | boolean | undefined>, 
   };
 }
 
-export default function Library({ id, title, collectionType }: { id: string; title: string; collectionType?: string }) {
+export default function Library({ id, title, collectionType, recent }: { id: string; title: string; collectionType?: string; recent?: true }) {
   const { jf } = useApp();
-  // Sort and the Unwatched filter are remembered per library.
+  // Sort and the Unwatched filter are remembered per library, once they're chosen here.
   const [saved] = useState(() => loadPrefs(id));
-  const [sort, setSort] = useState(saved.sort);
+  const [sort, setSort] = useState(recent ? RECENT : saved.sort);
   const [unwatched, setUnwatched] = useState(saved.unwatched);
-  useEffect(() => savePrefs(id, { sort, unwatched }), [id, sort, unwatched]);
+  const chooseSort = (n: number) => {
+    setSort(n);
+    savePrefs(id, { ...loadPrefs(id), sort: n });
+  };
+  const chooseUnwatched = (on: boolean) => {
+    setUnwatched(on);
+    savePrefs(id, { ...loadPrefs(id), unwatched: on });
+  };
   const [genre, setGenre] = useState('');
   const [shuffles, setShuffles] = useState(0);
   const [letter, setLetter] = useState('');
@@ -153,7 +163,8 @@ export default function Library({ id, title, collectionType }: { id: string; tit
     [jf, id],
   );
 
-  const { sortBy, order } = SORTS[sort];
+  const { order, shows } = SORTS[sort];
+  const sortBy = (collectionType === 'tvshows' && shows) || SORTS[sort].sortBy;
   const random = sortBy === 'Random';
   const params = {
     parentId: id,
@@ -217,8 +228,8 @@ export default function Library({ id, title, collectionType }: { id: string; tit
           {!isFolder && !!genres.data?.length && (
             <Picker label="Genre" value={genre} onChange={setGenre} choices={[{ value: '', label: 'All Genres' }, ...genres.data.map((g) => ({ value: g, label: g }))]} />
           )}
-          <Picker icon={<SortIcon size={16} />} label="Sort By" value={sort} onChange={setSort} choices={SORTS.map((s, i) => ({ value: i, label: s.label }))} />
-          <button className={`chip ${unwatched ? 'on' : ''}`} aria-pressed={unwatched} onClick={() => setUnwatched((u) => !u)}>
+          <Picker icon={<SortIcon size={16} />} label="Sort By" value={sort} onChange={chooseSort} choices={SORTS.map((s, i) => ({ value: i, label: s.label }))} />
+          <button className={`chip ${unwatched ? 'on' : ''}`} aria-pressed={unwatched} onClick={() => chooseUnwatched(!unwatched)}>
             Unwatched
           </button>
         </div>
@@ -239,7 +250,7 @@ export default function Library({ id, title, collectionType }: { id: string; tit
               <button
                 className="btn glass"
                 onClick={() => {
-                  setUnwatched(false);
+                  chooseUnwatched(false);
                   setGenre('');
                 }}
               >

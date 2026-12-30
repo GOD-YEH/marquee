@@ -8,11 +8,16 @@ Releases are on [GitHub Releases](https://github.com/GOD-YEH/marquee/releases): 
 
 ## [0.8.2] - 2026-12-30
 
-Links to TMDB, IMDb and your server’s own website.
+Links to TMDB, IMDb and your server’s own website, and Recently Added opens with the newest first.
 
 ### Added
 
 - **A way out to TMDB, IMDb and your server’s website,** in all four apps. A round button with an arrow, beside the heart on a title’s or a person’s page, opens a short menu: their pages on TMDB, IMDb and wherever else your server knows them, and their page on Jellyfin’s own website. They open in your browser. Settings › Account has a way to the website itself.
+
+### Fixed
+
+- **“Recently Added in …” on Home opens that library with the newest first,** in all four apps. It opened in whatever order you’d last had it in. That order stays the library’s own: you get it back when you open it any other way.
+- **Recently Added puts a show with a new episode at the top,** as Home does. In a library of shows it went by when the show itself was added, so a new season of an old one was far down the list.
 
 ## [0.8.1] - 2026-12-30
 
