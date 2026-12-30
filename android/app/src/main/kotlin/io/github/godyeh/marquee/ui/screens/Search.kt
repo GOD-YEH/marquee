@@ -104,6 +104,7 @@ private class SearchModel(private val jf: Jellyfin, private val scope: Coroutine
         private set
     private var asked: String? = null
     private var seen: Int? = null
+    private var seenAsked = 0
     private var job: Job? = null
 
     fun look(q: String) {
@@ -114,11 +115,13 @@ private class SearchModel(private val jf: Jellyfin, private val scope: Coroutine
         asked?.let { search(it, 0) }
     }
 
-    /** The server is back: a search that failed, or was still on its way, is tried again. */
-    fun refreshed(key: Int) {
+    /** The server is back: a search that failed, or was still on its way, is tried again. A reload ([times]) does it for any. */
+    fun refreshed(key: Int, times: Int) {
         val before = seen
+        val reload = seenAsked != times
         seen = key
-        if (before != null && before != key && found?.q != asked) again()
+        seenAsked = times
+        if (before != null && before != key && (reload || found?.q != asked)) again()
     }
 
     private fun search(q: String, rest: Long) {
@@ -162,7 +165,7 @@ fun SearchScreen() {
     val store: ScreenStore = viewModel()
     val model = remember(store) { store.loads.getOrPut("search") { SearchModel(jf, store.viewModelScope) } as SearchModel }
     LaunchedEffect(model, q) { model.look(q) }
-    LaunchedEffect(model, app.refreshKey) { model.refreshed(app.refreshKey) }
+    LaunchedEffect(model, app.refreshKey) { model.refreshed(app.refreshKey, app.asked) }
     LaunchedEffect(term) { app.searched = term }
     var recent by remember { mutableStateOf(prefs.searches(jf.session.userId)) }
 

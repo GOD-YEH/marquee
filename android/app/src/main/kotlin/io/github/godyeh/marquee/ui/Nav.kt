@@ -42,6 +42,9 @@ object Routes {
     fun library(id: String, title: String, type: String?, recent: Boolean = false) = "library/$id?title=${Uri.encode(title)}&type=${type.orEmpty()}" + if (recent) RECENT else ""
     private const val RECENT = "&sort=recent"
 
+    /** Whether what's on [route] comes from the server and can be asked for again. */
+    fun reloads(route: String?) = route != SETTINGS && route != DOWNLOADS
+
     /** The place [target] is: a library is the same one in any order. */
     fun place(target: String) = target.removeSuffix(RECENT)
     fun detail(id: String, season: String? = null) = "detail/$id?season=${season.orEmpty()}"

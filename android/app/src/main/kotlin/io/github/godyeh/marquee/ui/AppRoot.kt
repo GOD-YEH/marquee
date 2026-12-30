@@ -34,8 +34,11 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.union
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.layout.windowInsetsPadding
+import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
 import androidx.compose.material3.Text
+import androidx.compose.material3.pulltorefresh.pullToRefresh
+import androidx.compose.material3.pulltorefresh.rememberPullToRefreshState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.DisposableEffect
@@ -132,6 +135,7 @@ fun AppRoot() {
     }
 }
 
+@OptIn(ExperimentalMaterial3Api::class)
 @Composable
 private fun Signed() {
     val app = LocalApp.current
@@ -150,9 +154,14 @@ private fun Signed() {
     // The whole window takes on the page's colour, and goes over to the next page's with it.
     val page = animateColorAsState(header?.tone ?: MqColor.bg, MqMotion.settling(), label = "page")
     val toPage = remember { FocusRequester() }
+    val pull = rememberPullToRefreshState()
     CompositionLocalProvider(LocalNav provides nav, LocalPage provides page, LocalTabBarSpace provides if (compact) TabBarSpace else 0.dp) {
         // What the glass over it shows: the page, and how it fades out under the header and the tab bar.
-        BehindGlass(Modifier.fillMaxSize().drawBehind { drawRect(page.value) }) {
+        val route = top?.destination?.route
+        BehindGlass(
+            Modifier.fillMaxSize().drawBehind { drawRect(page.value) }
+                .pullToRefresh(app.reloading, pull, enabled = Routes.reloads(route) && !choosing) { app.reloadPage(says = route == Routes.HOME) },
+        ) {
             NavHost(
                 controller,
                 startDestination = Routes.HOME,
@@ -180,6 +189,7 @@ private fun Signed() {
             if (compact) TabBarFade(Modifier.align(Alignment.BottomCenter))
         }
         Box(Modifier.fillMaxSize()) {
+            Reloading(pull, app.reloading, Modifier.align(Alignment.TopCenter))
             Header(Modifier.align(Alignment.TopCenter).leadsTo(toPage, Key.DirectionDown, FocusDirection.Down))
             // Phones: the places you switch between, at the bottom (§7).
             if (compact) TabBar(selection, Modifier.align(Alignment.BottomCenter).leadsTo(toPage, Key.DirectionUp, FocusDirection.Up))

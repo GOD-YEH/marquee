@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from 'react';
 import { progressPct, type Item } from '../api/jellyfin';
-import { useApp, useAsync, useRefreshWhenShown, useTitle } from '../ctx';
+import { useApp, useAsync, useNow, useRefreshWhenShown, useTitle } from '../ctx';
 import ErrorBox from '../components/ErrorBox';
 import Row from '../components/Row';
 import { SkeletonRow } from '../components/Skeleton';
@@ -76,15 +76,18 @@ export default function Search() {
     };
   }, [q, jf, attempt]);
 
-  // The server is back: a search that failed is tried again by itself.
+  // The server is back: a search that failed is tried again by itself. A reload does it for any.
   const refresh = useRefreshWhenShown();
+  const { asked } = useNow();
+  const heard = useRef(asked);
   const waiting = !!failed || searching;
   const seen = useRef(refresh);
   useEffect(() => {
     if (seen.current === refresh) return;
     seen.current = refresh;
-    if (waiting) setAttempt((n) => n + 1);
-  }, [refresh, waiting]);
+    if (waiting || heard.current !== asked) setAttempt((n) => n + 1);
+    heard.current = asked;
+  }, [refresh, waiting, asked]);
 
   return (
     <div className="page search">

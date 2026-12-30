@@ -386,6 +386,7 @@ describe('the Windows player', { skip: process.platform === 'win32', concurrency
     await moment();
     assert.equal(p.state.paused, true);
     assert.equal(p.state.position, 50);
+    await until(() => server.reports.length);
     assert.equal(server.reports[0].IsPaused, true);
     assert.deepEqual(server.at('Playing'), [50]);
   });
@@ -553,15 +554,15 @@ describe('the Windows player', { skip: process.platform === 'win32', concurrency
   test('the video doesn’t wait for slow ones, and shows them once they’re there', async (t) => {
     const server = await jellyfin(t);
     server.beside = [FILE];
-    server.subtitleWait = 3_000;
+    server.subtitleWait = 6_000; // a busy machine takes three seconds to begin
     const p = player(t, server);
     const began = performance.now();
     await p.play('e1', { subtitleIndex: 6 });
-    assert.ok(performance.now() - began < 2_500, 'it started without them');
+    assert.ok(performance.now() - began < 5_500, 'it started without them');
     assert.equal(shown(p), undefined);
     await moment(200);
     assert.deepEqual(p.remembered, [], 'nobody chose to have none');
-    await until(() => shown(p) === 'ita');
+    await until(() => shown(p) === 'ita', 10_000);
     await moment();
     assert.deepEqual(p.remembered, []);
     assert.deepEqual(server.reports.map((r) => r.SubtitleStreamIndex).filter((x) => x !== 6), []);

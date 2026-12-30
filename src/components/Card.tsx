@@ -90,7 +90,7 @@ export function ArtMarks({ item, onPlay, onSelect }: { item: Item; onPlay?: () =
           onClick={(e) => {
             e.stopPropagation();
             const r = e.currentTarget.getBoundingClientRect();
-            openMenu(item, r.left, r.bottom + 6, onSelect);
+            openMenu(item, r.left, r.bottom + 6, onSelect, r);
           }}
           title="More"
           aria-label={`More for ${itemLabel(item)}`}

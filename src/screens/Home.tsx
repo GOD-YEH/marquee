@@ -109,7 +109,9 @@ function usePicks() {
     const items = recall(jf.s, 'picks');
     return items?.length ? items : undefined;
   });
-  return useAsync(
+  // A reload goes by those that are there: other pictures would come out of nowhere.
+  const shown = useRef(before);
+  const picks = useAsync(
     async () => {
       const next = jf
         .items({
@@ -125,15 +127,18 @@ function usePicks() {
           keep(jf.s, 'picks', r.Items);
           return r.Items;
         });
-      if (!before) return next;
+      const now = shown.current;
+      if (!now) return next;
       next.catch(() => undefined);
-      const still = (await jf.items({ ids: before.map((x) => x.Id).join(',') })).Items;
-      const left = before.filter((x) => still.some((y) => y.Id === x.Id && !y.UserData?.Played));
+      const still = (await jf.items({ ids: now.map((x) => x.Id).join(',') })).Items;
+      const left = now.filter((x) => still.some((y) => y.Id === x.Id && !y.UserData?.Played));
       return left.length ? left : next;
     },
     [jf],
     before,
   );
+  if (picks.data?.length) shown.current = picks.data;
+  return picks;
 }
 
 /** Home without the server (desktop app): downloaded titles still play, and Downloads is a click away. */

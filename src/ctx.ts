@@ -41,8 +41,11 @@ export interface AppCtx {
   /** It's likely to be played next: what that needs from the server is asked for now (src/play.ts, onWay). */
   ready: (item: Item, opts?: PlayOptions) => void;
   signOut: () => void;
-  /** Open the actions menu for an item at a point in the window. `select`: starts choosing several where it is, with it. */
-  openMenu: (item: Item, x: number, y: number, select?: () => void) => void;
+  /**
+   * Open the actions menu for an item at a point in the window. `select`: starts choosing several where it is, with it.
+   * `under`: the button that opens it, which the menu doesn't cover.
+   */
+  openMenu: (item: Item, x: number, y: number, select?: () => void, under?: DOMRect) => void;
   /** Watched state or favorites changed here: lists made from them load again. */
   changed: () => void;
 }
@@ -61,6 +64,8 @@ export interface NowCtx {
   views: Views;
   /** Goes up whenever playback ends or watched state changes, so lists made from it can load again. */
   refreshKey: number;
+  /** Goes up, with refreshKey, when someone asks for the page again: then all of it loads again. */
+  asked: number;
 }
 
 export const Ctx = createContext<AppCtx>(null as unknown as AppCtx);
@@ -127,7 +132,8 @@ export interface Loaded<T> {
 /**
  * Run an async loader; re-runs when deps change, or when reload() is called (a Try Again button).
  * `initial` is shown until the first answer. A failed refresh keeps what's on screen. What didn't
- * come is asked for again with the next refresh, which is when the server is back.
+ * come is asked for again with the next refresh, which is when the server is back; all of it is when
+ * someone reloads the page.
  */
 export function useAsync<T>(fn: () => Promise<T>, deps: unknown[], initial?: T): Loaded<T> {
   const [state, setState] = useState<Omit<Loaded<T>, 'reload'>>({ data: initial, loading: true });
@@ -135,6 +141,10 @@ export function useAsync<T>(fn: () => Promise<T>, deps: unknown[], initial?: T):
   const missing = useRef(true);
   const refresh = useRefreshWhenShown();
   const seen = useRef(refresh);
+  // Only what's on the page they asked on. The ones under it catch up as after any other refresh.
+  const { asked } = useNow();
+  const heard = useRef(asked);
+  if (!useShown()) heard.current = asked;
   useEffect(() => {
     let alive = true;
     missing.current = true;
@@ -160,7 +170,9 @@ export function useAsync<T>(fn: () => Promise<T>, deps: unknown[], initial?: T):
   }, [...deps, attempt]);
   // After the effect above, which has seen this refresh already where `deps` include it.
   useEffect(() => {
-    if (missing.current && seen.current !== refresh) setAttempt((n) => n + 1);
-  }, [refresh]);
+    const again = heard.current !== asked;
+    heard.current = asked;
+    if ((missing.current || again) && seen.current !== refresh) setAttempt((n) => n + 1);
+  }, [refresh, asked]);
   return { ...state, reload: () => setAttempt((n) => n + 1) };
 }

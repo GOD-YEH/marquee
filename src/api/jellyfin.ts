@@ -304,7 +304,11 @@ export class Jellyfin {
     private onUnauthorized?: () => void,
   ) {}
 
+  /** How many answers are still on their way. */
+  waiting = 0;
+
   private call<T>(path: string, init?: RequestInit) {
+    this.waiting++;
     return request<T>(this.s.server, path, this.s.token, init).then(
       (r) => {
         reached(true);
@@ -315,7 +319,7 @@ export class Jellyfin {
         reached(!isUnreachable(e));
         throw e;
       },
-    );
+    ).finally(() => this.waiting--);
   }
 
   get<T>(path: string, params: Record<string, string | number | boolean | undefined> = {}) {

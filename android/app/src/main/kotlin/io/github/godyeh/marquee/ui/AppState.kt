@@ -87,6 +87,14 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
     var refreshKey by mutableIntStateOf(0)
         private set
 
+    /** Goes up, with [refreshKey], when someone asks for the page again: then all of it loads again. */
+    var asked by mutableIntStateOf(0)
+        private set
+
+    /** That's on its way. */
+    var reloading by mutableStateOf(false)
+        private set
+
     var toast by mutableStateOf<Toast?>(null)
         private set
 
@@ -244,6 +252,30 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
         refreshKey++
     }
 
+    /**
+     * The page pulled down, or the place you're in chosen once more at its top. It's done when all that was
+     * asked for has come: one answer often leads to the next question, so it has to stay quiet for a moment.
+     * [says]: the page says itself when the server is away.
+     */
+    fun reloadPage(says: Boolean = false) {
+        val client = jf ?: return
+        if (reloading) return
+        reloading = true
+        asked++
+        reload()
+        viewModelScope.launch {
+            val start = SystemClock.elapsedRealtime()
+            fun since() = SystemClock.elapsedRealtime() - start
+            var quiet = 0
+            while (quiet < 2 && since() < RELOAD_MOST_MS) {
+                delay(80)
+                quiet = if (client.waiting > 0 || since() < RELOAD_MS) 0 else quiet + 1
+            }
+            reloading = false
+            if (graph.connection.offline && !says && jf === client) notify("Couldn’t reach your server", error = true)
+        }
+    }
+
     /** Try Again, where the libraries couldn't be loaded. */
     fun reloadViews() {
         jf?.let(::loadViews)
@@ -345,6 +377,12 @@ private const val ASK_LONGEST_MS = 30_000L
 /** One that drops out again within this long of coming back is given longer each time, up to as long again. */
 private const val SHAKY_MS = 5 * 60_000L
 
+/** A reload shows for at least this long, so it doesn't only flicker. */
+private const val RELOAD_MS = 500L
+
+/** By then it's no longer a reload but a server that's slow or away. */
+private const val RELOAD_MOST_MS = 10_000L
+
 /** A picture that didn't come is a reason to ask, though not more often than this. */
 private const val DOUBT_MS = 10_000L
 
@@ -381,6 +419,7 @@ class Load<T> internal constructor(private val scope: CoroutineScope) {
     internal var before: (suspend () -> T)? = null
     internal var seenRefresh = Int.MIN_VALUE
     internal var seenAll = 0
+    internal var seenAsked = 0
 
     /** It hasn't come (yet). */
     internal var missing = true
@@ -435,7 +474,7 @@ class ScreenStore : ViewModel() {
 /**
  * Loads something for as long as its screen is on the back stack, and again (quietly) whenever
  * [refresh] goes up. What didn't come is asked for again with the app's next refresh in any case,
- * which is when the server is back. With [kept], what the server said last time shows until it
+ * which is when the server is back, and everything when someone reloads the page. With [kept], what the server said last time shows until it
  * answers; [before] makes that out of its last answers in a way of its own.
  */
 @Suppress("UNCHECKED_CAST")
@@ -453,8 +492,10 @@ fun <T> rememberLoad(
     load.loader = loader
     load.before = before ?: loader.takeIf { kept }
     val all = LocalApp.current.refreshKey
+    val asked = LocalApp.current.asked
     LaunchedEffect(load, refresh, all) {
-        if (load.seenRefresh != refresh || (load.missing && load.seenAll != all)) {
+        if (load.seenRefresh != refresh || load.seenAsked != asked || (load.missing && load.seenAll != all)) {
+            load.seenAsked = asked
             load.seenRefresh = refresh
             load.seenAll = all
             load.run()

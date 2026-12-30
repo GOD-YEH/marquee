@@ -3,6 +3,7 @@ package io.github.godyeh.marquee.core
 import java.io.IOException
 import java.io.InterruptedIOException
 import java.util.concurrent.TimeUnit
+import java.util.concurrent.atomic.AtomicInteger
 import kotlin.coroutines.CoroutineContext
 import kotlin.coroutines.resume
 import kotlin.coroutines.resumeWithException
@@ -317,13 +318,22 @@ class Jellyfin(
     private suspend fun <T> call(path: String, params: Map<String, Any?> = emptyMap(), method: String = "GET", body: String? = null, reader: DeserializationStrategy<T>?): T? =
         answer(path, params, method, body, reader).value
 
-    private suspend fun <T> answer(path: String, params: Map<String, Any?>, method: String, body: String?, reader: DeserializationStrategy<T>?): Answer<T> =
+    private val onTheWay = AtomicInteger()
+
+    /** How many answers are still on their way. */
+    val waiting: Int get() = onTheWay.get()
+
+    private suspend fun <T> answer(path: String, params: Map<String, Any?>, method: String, body: String?, reader: DeserializationStrategy<T>?): Answer<T> {
+        onTheWay.incrementAndGet()
         try {
-            http.answer(server, path, session.token, params, method, body, reader)
+            return http.answer(server, path, session.token, params, method, body, reader)
         } catch (e: ApiException) {
             if (e.status == 401) onUnauthorized()
             throw e
+        } finally {
+            onTheWay.decrementAndGet()
         }
+    }
 
     private suspend fun <T> get(path: String, params: Map<String, Any?>, reader: DeserializationStrategy<T>): T =
         call(path, params, reader = reader) ?: throw ApiException(0, UNREADABLE)

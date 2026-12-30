@@ -28,7 +28,7 @@ import { useExit, useHeld } from './motion';
 import { isTab, routeKey, useNavigation } from './navigation';
 import { IS_MAC_APP, IS_WEB } from './platform';
 import { usePlay } from './play';
-import { onReach } from './reach';
+import { isAway, onReach } from './reach';
 import { scrollBar } from './scrollbars';
 import { loadSettings } from './settings';
 import { forget, refreshTitles } from './titles';
@@ -251,12 +251,12 @@ function useViews(jf: Jellyfin, onBack: () => void): Views {
 
 function SignedIn({ session, onSignOut, onExpired }: { session: Session; onSignOut: () => void; onExpired: () => void }) {
   const jf = useMemo(() => new Jellyfin(session, onExpired), [session, onExpired]);
-  const { stack, go, back, place, fill } = useNavigation();
+  const { stack, go, back, place: goTo, fill } = useNavigation();
   const [refreshKey, setRefreshKey] = useState(0);
   const changed = useCallback(() => setRefreshKey((k) => k + 1), []);
   const views = useViews(jf, changed);
   const [menu, setMenu] = useState<MenuAt | null>(null);
-  const openMenu = useCallback((item: Item, x: number, y: number, select?: () => void) => setMenu({ item, x, y, select }), []);
+  const openMenu = useCallback((item: Item, x: number, y: number, select?: () => void, under?: DOMRect) => setMenu({ item, x, y, select, under }), []);
   const closeMenu = useCallback(() => setMenu(null), []);
   const menuShown = useExit(menu, '--t-fast');
 
@@ -302,10 +302,36 @@ function SignedIn({ session, onSignOut, onExpired }: { session: Session; onSignO
   // a connection sent to the server once it answers (at sign-in, after playing, when the network is back).
   useEffect(() => followDownloads(changed), [jf, changed]);
 
+  // The page asked for again: with the keys for it, or by choosing the place you're in once at its top.
+  const [asked, setAsked] = useState(0);
+  const [reloading, setReloading] = useState(false);
+  const busy = useRef(false);
+  const top = useRef(stack);
+  top.current = stack;
+  const reload = useCallback(async () => {
+    if (busy.current) return;
+    busy.current = true;
+    setReloading(true);
+    setAsked((n) => n + 1);
+    changed();
+    reloadViews();
+    await answered(jf);
+    busy.current = false;
+    setReloading(false);
+    // Home says so itself.
+    if (isAway() && top.current[top.current.length - 1].name !== 'home') notify('Couldn’t reach your server', 'error');
+  }, [jf, changed, reloadViews]);
+  const place = useCallback(
+    (r: Route) => {
+      if (goTo(r) === 'here' && r.name !== 'settings' && r.name !== 'downloads') void reload();
+    },
+    [goTo, reload],
+  );
+
   const find = useCallback(() => {
-    place({ name: 'search' });
+    goTo({ name: 'search' });
     focusSearch();
-  }, [place]);
+  }, [goTo]);
 
   // The Mac's menu bar: Settings…, Find, Back and the places.
   useEffect(
@@ -314,9 +340,10 @@ function SignedIn({ session, onSignOut, onExpired }: { session: Session; onSignO
         if (document.documentElement.classList.contains('player-open')) return;
         if (cmd === 'back') back();
         else if (cmd === 'search') find();
+        else if (cmd === 'reload') void reload();
         else place({ name: cmd });
       }),
-    [place, back, find],
+    [place, back, find, reload],
   );
 
   useEffect(() => {
@@ -330,6 +357,8 @@ function SignedIn({ session, onSignOut, onExpired }: { session: Session; onSignO
       // Ctrl+F (Cmd+F on Mac) opens Search from anywhere, and Ctrl+, Settings, as in most desktop apps.
       if (mod && e.key.toLowerCase() === 'f') find();
       else if (mod && e.key === ',') place({ name: 'settings' });
+      // A browser has its own. Held down it's still one reload.
+      else if (!IS_WEB && ((mod && !e.shiftKey && e.key.toLowerCase() === 'r') || e.key === 'F5')) e.repeat || void reload();
       // Esc in a field with text clears the field first; only an empty field (or no field) goes back.
       // Still held down: it has done its part, by closing the player or clearing the field for example.
       else if (e.key === 'Escape' && !(field && (el as HTMLInputElement).value)) e.repeat || back();
@@ -359,7 +388,7 @@ function SignedIn({ session, onSignOut, onExpired }: { session: Session; onSignO
   }, [jf, onSignOut]);
 
   const app = useMemo<AppCtx>(() => ({ jf, go, back, place, play, ready, signOut, openMenu, changed }), [jf, go, back, place, play, ready, signOut, openMenu, changed]);
-  const now = useMemo(() => ({ views, refreshKey }), [views, refreshKey]);
+  const now = useMemo(() => ({ views, refreshKey, asked }), [views, refreshKey, asked]);
 
   return (
     <Ctx.Provider value={app}>
@@ -369,9 +398,38 @@ function SignedIn({ session, onSignOut, onExpired }: { session: Session; onSignO
         {stack.map((r, i) => (i < stack.length - KEEP_ALIVE ? null : <Screen key={`${i}:${routeKey(r)}`} route={r} top={i === stack.length - 1} />))}
         <TabBar stack={stack} />
         <UpdateBanner quiet={stack[stack.length - 1].name === 'settings'} />
+        <Reloading on={reloading} />
         {menuShown.shown && <ItemMenu key={menuKey(menuShown.shown)} at={menuShown.shown} leaving={menuShown.leaving} onClose={closeMenu} />}
       </Now.Provider>
     </Ctx.Provider>
+  );
+}
+
+/** Shown for at least this long, so it doesn't only flicker. */
+const RELOAD_MS = 500;
+/** By then it's no longer a reload but a server that's slow or away, and the page says that itself. */
+const RELOAD_MOST_MS = 10_000;
+
+/** Waits until all that was asked for has come. One answer often leads to the next question, so it has to stay quiet for a moment. */
+async function answered(jf: Jellyfin) {
+  const start = performance.now();
+  for (let quiet = 0; quiet < 2 && performance.now() - start < RELOAD_MOST_MS; ) {
+    await new Promise((r) => window.setTimeout(r, 80));
+    quiet = jf.waiting || performance.now() - start < RELOAD_MS ? 0 : quiet + 1;
+  }
+}
+
+/** The page is being asked for again: a small ring under the header, gone once it's all here. */
+function Reloading({ on }: { on: boolean }) {
+  const { shown, leaving } = useExit(on || null, '--t-fast');
+  return (
+    <div role="status" aria-label={on ? 'Reloading' : ''}>
+      {shown && (
+        <div className={`reloading glassy ${leaving ? 'leaving' : ''}`}>
+          <div className="spinner small" />
+        </div>
+      )}
+    </div>
   );
 }
 
