@@ -98,4 +98,20 @@ Copies installed from the APK update themselves from GitHub releases. That needs
 
 ## The APK on GitHub, and developer verification
 
-Google is starting to require that apps installed on certified Android phones come from a [verified developer](https://support.google.com/android-developer-console/answer/16561738), whether they come from Play or from somewhere else. The rule started on 30 September 2026 in Brazil, Indonesia, Singapore and Thailand, and is meant to cover the rest of the world from 2027. A Play developer account goes through verification as part of signing up. Once Marquee is registered there with its key, the APK on GitHub, signed with the same key, counts as registered too. Check Play Console's developer verification page after the app is set up.
+Google is bringing in a rule for certified Android phones and tablets: they install an app, and updates to it, only when its [developer is verified](https://developer.android.com/developer-verification) and the app is registered with its signing key.
+
+- Since 30 September 2026 it holds for seven app stores in Brazil, Indonesia, Singapore and Thailand.
+- From January 2027 [it spreads](https://developer.android.com/blog/posts/android-developer-verification-2027), over several months, to every country and every way of installing. That includes the APK from GitHub and the copies that update themselves from there.
+- After that, an app that isn't registered [installs and updates](https://developer.android.com/developer-verification/guides/faq) only on phones whose owner has turned on Google's "advanced flow", which has a waiting time of a day.
+
+So Marquee has to be registered before then. Its owner does it, because it takes their Google account and their legal name. There are three ways:
+
+| Account | Cost | What it covers |
+|---|---|---|
+| [Play Console](https://developer.android.com/developer-verification/guides/google-play-console) | US$25 once, with an ID | Google Play and the APK on GitHub, for everybody. The one to take if Marquee may go on Play |
+| [Android Developer Console, full](https://developer.android.com/developer-verification/guides/full-distribution) | US$25 once, with an ID | The APK on GitHub, for everybody |
+| [Android Developer Console, limited](https://developer.android.com/developer-verification/guides/limited-distribution) | Free, without an ID | Up to 50 devices, each let in by hand. Enough for one person and their family |
+
+Then [register](https://developer.android.com/developer-verification/guides/android-developer-console) the package, `io.github.godyeh.marquee`, with the fingerprint of Marquee's key. Google asks for a small APK signed with that key as proof, so the key and its password have to be at hand.
+
+Looked up on 30 December 2026.
