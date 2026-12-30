@@ -885,7 +885,9 @@ const checks = {
     ok('a jump goes there', await until(async () => near(await m.get('time-pos'), 61, 1.5), 10_000), await m.get('time-pos'));
     ok('its subtitles show', await until(async () => (await m.get('sub-text'))?.length > 0, 15_000), await m.get('sub-text').catch((e) => e.message));
     await key('Escape');
-    await sleep(500);
+    ok('Esc goes back from Quality to its tab', await controls.until(`!!document.querySelector('.sheet .seg.big') && !document.querySelector('.sheet-title')`, 2000));
+    await key('Escape');
+    ok('and then closes the sheet', await controls.until(`!document.querySelector('.sheet')`, 2000));
     await key('i');
     const says = await controls.until(`document.querySelector('.ov-stats')?.innerText.replace(/\\s+/g, ' ')`, 3000);
     ok('the statistics say what it is', /Converted by the server to 480p, at most 1.5 Mbps/.test(says), says);

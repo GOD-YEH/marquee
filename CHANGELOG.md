@@ -15,7 +15,11 @@ Releases are on [GitHub Releases](https://github.com/GOD-YEH/marquee/releases): 
 
 - **The top of Home is a surprise, out of everything you have.** Chance used to choose it from what you hadn’t watched, and only when Marquee started. Now it’s any movie or show, watched or not, with others each time you come back to Home or reload it, and what was up lately waits until the rest has had its turn.
 - **A shorter Settings page.** What to skip and the keyboard shortcuts are one row each, and open pages of their own. A row says so when you changed something behind it.
-- **A smaller panel in the player.** Its three tabs have two to four settings each: how subtitles look is behind Appearance, and the picture's fine tuning behind one more row, so the panel covers much less of the film. The speed goes up and down like the delay.
+- **A smaller panel in the player.** Its three tabs have two to four settings each: how subtitles look is behind Appearance, and the picture's fine tuning behind one more row, so the panel covers much less of the film. The speed goes up and down like the delay, and Esc goes back a page at a time.
+
+### Fixed
+
+- **Continue Watching has only what you began.** With Jellyfin 10.10 and older, an account that hadn't started any show found the first episodes of shows there.
 
 ## [0.9.0] - 2026-12-30
 

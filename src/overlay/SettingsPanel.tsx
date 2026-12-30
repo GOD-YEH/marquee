@@ -1,13 +1,14 @@
 // The player's sheet: subtitles, audio and video. It stands on the bar, as wide as that, and is as tall as what's in
 // it; its tabs are at its foot, so they stay under the pointer. It's made of the app's own parts (docs/STANDARDS.md §4):
 // the tabs, a menu's choices, the switch, and one slider for everything that slides.
-import { useEffect, useLayoutEffect, useMemo, useRef, useState, type CSSProperties, type ReactNode, type RefObject } from 'react';
+import { useEffect, useLayoutEffect, useMemo, useRef, useState, type CSSProperties, type MutableRefObject, type ReactNode, type RefObject } from 'react';
 import { PLAYER_DEFAULTS, type OverlayState, type PictureModeState, type PlayerProp, type QualityState, type TrackInfo, type UpscalingState } from '../../electron/types';
 import { trackLabel } from '../../electron/names';
 import { limitName, qualityName, rateName, type Quality } from '../../electron/quality';
 import { CheckIcon, ChevronLeft, ChevronRight, CloseIcon, MinusIcon, PlusIcon } from '../components/Icons';
 import { cmd, Slider } from './bits';
 import { installedSubFonts, subFont, type SubFont } from './fonts';
+import { useBackCloses } from '../back';
 import { Glide, motionToken, reducedMotion } from '../motion';
 
 export type Tab = 'subtitles' | 'audio' | 'video';
@@ -50,6 +51,7 @@ export default function SettingsPanel({
   compact,
   onClose,
   onTall,
+  stepBack,
   leaving,
 }: {
   s: OverlayState;
@@ -60,6 +62,8 @@ export default function SettingsPanel({
   onClose: () => void;
   /** How tall it is, or is about to be: the subtitles go above it. */
   onTall: (px: number) => void;
+  /** Goes back a page, for Esc. False when there's none to go back from. */
+  stepBack: MutableRefObject<() => boolean>;
   /** Closing: it fades away before it's gone. */
   leaving?: boolean;
 }) {
@@ -75,21 +79,39 @@ export default function SettingsPanel({
   const ref = useRef<HTMLDivElement>(null);
   useGrow(ref, place, onTall);
 
+  // With keys the focus goes along: to the chosen one of the page that opens, and back to the row that led there.
+  const focus = useRef('');
+  const goTo = (to: Page | null, on = '.opt.on') => {
+    focus.current = ref.current?.querySelector(':focus-visible') ? on : '';
+    setPage(to);
+  };
+  const back = () => goTo(PAGES[page!].under ?? null, `[data-to="${page}"]`);
+  stepBack.current = () => !!page && (back(), true);
+  useBackCloses(page, back);
+  useLayoutEffect(() => {
+    if (!focus.current) return;
+    const body = ref.current!.querySelector<HTMLElement>('.sheet-body')!;
+    const it = body.querySelector<HTMLElement>(focus.current) ?? body.querySelector<HTMLElement>('button, [tabindex]');
+    it?.focus({ preventScroll: true });
+    inSight(body, it);
+    focus.current = '';
+  }, [place]);
+
   return (
     <div ref={ref} className={`g sheet ${leaving ? 'leaving' : ''}`} data-glass="panel" onClick={(e) => e.stopPropagation()}>
       <div key={place} className={`sheet-body ${was.current.from}`}>
         {page === 'font' && <FontPicker current={String(s.props['sub-font'])} onPick={(f) => set('sub-font', f.family)} />}
         {page === 'quality' && <QualityPicker q={s.quality!} />}
-        {page === 'appearance' && <Appearance s={s} open={setPage} />}
+        {page === 'appearance' && <Appearance s={s} open={goTo} />}
         {page === 'tuning' && <Tuning s={s} />}
-        {!page && tab === 'subtitles' && <Subtitles s={s} open={setPage} />}
+        {!page && tab === 'subtitles' && <Subtitles s={s} open={goTo} />}
         {!page && tab === 'audio' && <Audio s={s} compact={compact} />}
-        {!page && tab === 'video' && <Video s={s} open={setPage} />}
+        {!page && tab === 'video' && <Video s={s} open={goTo} />}
       </div>
       <div className="sheet-foot">
         {page ? (
           <>
-            <button className="sheet-btn" onClick={() => setPage(PAGES[page].under ?? null)} title="Back">
+            <button className="sheet-btn" onClick={back} title="Back">
               <ChevronLeft size={20} />
             </button>
             <div className="sheet-title">{PAGES[page].title}</div>
@@ -105,12 +127,11 @@ export default function SettingsPanel({
   );
 }
 
-/** What's longer than its place opens with the chosen one in sight. */
-function showChosen(body: HTMLElement) {
-  const on = body.querySelector<HTMLElement>('.opt.on');
-  for (let box = on?.parentElement; box && body.contains(box); box = box.parentElement) {
+/** Scrolls what's longer than its place, so that this is in sight. */
+function inSight(body: HTMLElement, it: HTMLElement | null) {
+  for (let box = it?.parentElement; box && body.contains(box); box = box.parentElement) {
     if (box.scrollHeight <= box.clientHeight) continue;
-    const [a, b] = [on!.getBoundingClientRect(), box.getBoundingClientRect()];
+    const [a, b] = [it!.getBoundingClientRect(), box.getBoundingClientRect()];
     // Its ends are soft (overlay.css).
     if (a.bottom > b.bottom - 12) box.scrollTop += (a.top + a.bottom - b.top - b.bottom) / 2;
   }
@@ -135,7 +156,7 @@ function useGrow(ref: RefObject<HTMLDivElement | null>, place: number, onTall: (
     const [tall, inside] = [sheet.offsetHeight, body.offsetHeight];
     drawn.current = place;
     told.current(tall);
-    showChosen(body);
+    inSight(body, body.querySelector('.opt.on'));
     // Where mpv draws the glass it can't follow an edge frame for frame.
     if (reducedMotion() || sheet.closest('.glass-on')) return;
     // Beside the picture it comes in from its side (overlay.css).
@@ -177,7 +198,7 @@ function Subtitles({ s, open }: { s: OverlayState; open: (p: Page) => void }) {
       </div>
       <div className="col">
         <Delay s={s} prop="sub-delay" step={0.1} text={(v) => (v === 0 ? '0 s' : `${v > 0 ? '+' : ''}${v.toFixed(1)} s`)} />
-        <FurtherRow label="Appearance" value={custom(changed(s, ...APPEARANCE))} onClick={() => open('appearance')} />
+        <FurtherRow to="appearance" label="Appearance" value={custom(changed(s, ...APPEARANCE))} open={open} />
       </div>
     </>
   );
@@ -192,7 +213,7 @@ function Appearance({ s, open }: { s: OverlayState; open: (p: Page) => void }) {
     <>
       <div className="col">
         <Section title="Text" onReset={resets(s, 'sub-font', 'sub-scale', 'sub-pos', 'sub-bold', 'sub-italic')}>
-          <FurtherRow label="Font" value={font?.label ?? (String(p['sub-font']) || 'Default')} css={font?.css} onClick={() => open('font')} />
+          <FurtherRow to="font" label="Font" value={font?.label ?? (String(p['sub-font']) || 'Default')} css={font?.css} open={open} />
           <SliderRow label="Size" min={0.5} max={2} step={0.05} value={p['sub-scale']} text={(v) => `${Math.round(v * 100)}%`} onChange={(v) => set('sub-scale', v)} onReset={() => reset('sub-scale')} />
           <SliderRow label="Position" min={50} max={100} step={1} value={p['sub-pos']} text={(v) => (v >= 100 ? 'Bottom' : `${Math.round(100 - v)}% up`)} onChange={(v) => set('sub-pos', v)} onReset={() => reset('sub-pos')} />
           <div className="pair">
@@ -361,7 +382,7 @@ function Video({ s, open }: { s: OverlayState; open: (p: Page) => void }) {
   return (
     <>
       <div className="col">
-        {q && <FurtherRow label="Quality" value={[qualityName(q.chosen), q.chosen === 'auto' && q.now && limitName(q.now)].filter(Boolean).join(' · ')} onClick={() => open('quality')} />}
+        {q && <FurtherRow to="quality" label="Quality" value={[qualityName(q.chosen), q.chosen === 'auto' && q.now && limitName(q.now)].filter(Boolean).join(' · ')} open={open} />}
         {s.pictureMode && (
           <Row label="Picture" hint={pictureModeHint(s.pictureMode)} fill>
             <Seg
@@ -382,7 +403,7 @@ function Video({ s, open }: { s: OverlayState; open: (p: Page) => void }) {
         <Row label="Statistics">
           <Switch label="Statistics" on={!!s.stats} onChange={() => cmd({ type: 'stats' })} />
         </Row>
-        <FurtherRow label="Fine Tuning" value={custom(changed(s, ...TUNING) || s.upscaling?.on === false)} onClick={() => open('tuning')} />
+        <FurtherRow to="tuning" label="Fine Tuning" value={custom(changed(s, ...TUNING) || s.upscaling?.on === false)} open={open} />
       </div>
     </>
   );
@@ -477,9 +498,9 @@ function Row({ label, hint, wide, fill, onReset, children }: { label: string; hi
 }
 
 /** A setting with a page of its own, further in. */
-function FurtherRow({ label, value, css, onClick }: { label: string; value: string; css?: CSSProperties; onClick: () => void }) {
+function FurtherRow({ to, label, value, css, open }: { to: Page; label: string; value: string; css?: CSSProperties; open: (to: Page) => void }) {
   return (
-    <button className="row row-btn" onClick={onClick}>
+    <button className="row row-btn" data-to={to} onClick={() => open(to)}>
       <span className="row-label">{label}</span>
       <span className="row-value" style={css}>
         {value}
