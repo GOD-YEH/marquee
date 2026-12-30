@@ -1008,6 +1008,8 @@ const checks = {
     await ask('s-2-s1-e4', { preview: { title: 'A Slow One' } });
     controls = await page((url) => url.includes('#overlay'));
     ok('the player is there before the server has answered', await when((s) => s.loading && s.title === 'A Slow One', 1500));
+    // Only a script is so quick that mpv's window isn't in front yet. It takes keys a moment later.
+    await until(() => front().cls === 'mpv' || front().hwnd === controlsWindow()?.hwnd, 3000, 20);
     await sleep(300);
     await key('Space');
     await key('ArrowRight');
