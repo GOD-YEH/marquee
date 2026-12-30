@@ -537,6 +537,9 @@ fun MqSwitch(checked: Boolean, pressed: Boolean, modifier: Modifier = Modifier) 
     }
 }
 
+/** Where the focus is drawn: around a thing, or inside of its edge, for one that reaches the edge of what holds it. */
+enum class Ring { Around, Inside }
+
 /**
  * Anything tappable that isn't one of the controls above (tiles, rows): press scale, focus ring, a
  * name for screen readers, and long-press for the actions menu where one exists (§4, §7).
@@ -562,9 +565,11 @@ fun Pressable(
     /** What it's found again by when its page is come back to. */
     name: String? = label,
     onPlay: (() -> Unit)? = null,
+    /** Where the ring is that says it has the focus. Null when something in it has one of its own, by the same [source]. */
+    ring: Ring? = Ring.Around,
+    source: MutableInteractionSource = remember { MutableInteractionSource() },
     content: @Composable () -> Unit,
 ) {
-    val source = remember { MutableInteractionSource() }
     val pressed by source.collectIsHeldAsState()
     val focused by source.collectIsFocusedAsState()
     val hovered by source.collectIsHoveredAsState()
@@ -576,7 +581,7 @@ fun Pressable(
             .keepsFocus(name)
             .then(if (onLongClick != null || onPlay != null) Modifier.titleKeys(onLongClick, onPlay) else Modifier)
             .graphicsLayer { scaleX = s; scaleY = s }
-            .focusRing(focused, shape)
+            .then(if (ring != null) Modifier.focusRing(focused, shape, inside = ring == Ring.Inside) else Modifier)
             .then(if (clips) Modifier.clip(shape) else Modifier)
             .drawWithContent {
                 if (stays > 0f) drawRect(MqColor.panel, alpha = stays)

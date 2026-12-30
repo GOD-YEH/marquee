@@ -8,6 +8,7 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.wrapContentHeight
 import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.LazyListScope
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.runtime.Composable
@@ -23,6 +24,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalDensity
 import androidx.lifecycle.compose.LifecycleStartEffect
+import androidx.lifecycle.viewmodel.compose.viewModel
 import io.github.godyeh.marquee.R
 import io.github.godyeh.marquee.core.Item
 import io.github.godyeh.marquee.core.RANDOM
@@ -41,6 +43,7 @@ import io.github.godyeh.marquee.ui.LocalNav
 import io.github.godyeh.marquee.ui.Routes
 import io.github.godyeh.marquee.ui.SUPPORTED_LIBRARIES
 import io.github.godyeh.marquee.ui.ScreenHeader
+import io.github.godyeh.marquee.ui.ScreenStore
 import io.github.godyeh.marquee.ui.components.CardRow
 import io.github.godyeh.marquee.ui.components.EmptyState
 import io.github.godyeh.marquee.ui.components.ErrorBox
@@ -50,8 +53,10 @@ import io.github.godyeh.marquee.ui.components.RowHead
 import io.github.godyeh.marquee.ui.components.SkeletonHero
 import io.github.godyeh.marquee.ui.components.SkeletonRow
 import io.github.godyeh.marquee.ui.components.SkeletonTiles
+import io.github.godyeh.marquee.ui.components.StageHome
 import io.github.godyeh.marquee.ui.components.heroHeight
 import io.github.godyeh.marquee.ui.components.heroOverlap
+import io.github.godyeh.marquee.ui.components.leavesOver
 import io.github.godyeh.marquee.ui.components.rowGap
 import io.github.godyeh.marquee.ui.makesRoom
 import io.github.godyeh.marquee.ui.rememberLoad
@@ -104,25 +109,20 @@ fun HomeScreen() {
     val list = rememberLazyListState()
     ScrollTopOn(Routes.HOME, list)
     val solid by rememberSolidHeader(list)
-    ScreenHeader(solid, overArt = featured.isNotEmpty())
+    // A TV's rows are on a stage of their own (Stage.kt). A server with nothing on it has none.
+    val stage = viewModel<ScreenStore>().stage.takeIf { layout.tv && !nothing }
+    ScreenHeader(solid || stage?.down == true, overArt = featured.isNotEmpty())
 
     val height = heroHeight()
     val heightPx = with(LocalDensity.current) { height.toPx() }
-    LazyColumn(state = list, contentPadding = listPadding(underHeader = true), modifier = Modifier.fillMaxSize()) {
-        // Content types let a row scrolling in reuse the composition of one that scrolled out.
-        item("hero", contentType = "hero") {
-            if (featured.isEmpty() && (!picks.loading || failed != null || nothing)) {
-                Spacer(Modifier.height(headerTop() + MqSpace.sp8))
-            } else {
-                // The rows start a little way up into it, so it's drawn taller than the room it takes.
-                Arrives(featured.isNotEmpty(), Modifier.height(height - heroOverlap()).wrapContentHeight(Alignment.Top, unbounded = true), waiting = { SkeletonHero(height) }) {
-                    Hero(featured, showing, onShow = { showing = it }, height, scrolled = { if (list.firstVisibleItemIndex == 0) list.firstVisibleItemScrollOffset.toFloat() else heightPx })
-                }
-            }
-        }
+    val scrolled = { if (list.firstVisibleItemIndex == 0) list.firstVisibleItemScrollOffset.toFloat() else heightPx }
+    // Nothing to pick from, and nothing that may still come.
+    val bare = featured.isEmpty() && (!picks.loading || failed != null || nothing)
+    // Content types let a row scrolling in reuse the composition of one that scrolled out.
+    val rows: LazyListScope.() -> Unit = {
         if (failed != null) {
             item("failed", contentType = "note") {
-                Box(Modifier.makesRoom(this).padding(horizontal = layout.pad).padding(bottom = rowGap())) {
+                Box(Modifier.makesRoom(this).leavesOver(list, "failed").padding(horizontal = layout.pad).padding(bottom = rowGap())) {
                     if (saved > 0) OfflineNote(saved, app::reload)
                     else if (watching.data != null) ErrorBox("Couldn’t reach your server", if (away) AWAY else "What you see is from last time. $failed", app::reload)
                     else ErrorBox("Couldn’t load your library", failed, app::reload)
@@ -130,15 +130,18 @@ fun HomeScreen() {
             }
         }
         item("continue", contentType = "landscape-row") {
-            Arrives(watching.data != null || !watching.loading, Modifier.makesRoom(this, fades = false), waiting = { SkeletonRow("Continue Watching", landscape = true) }) {
+            Arrives(watching.data != null || !watching.loading, Modifier.makesRoom(this, fades = false).leavesOver(list, "continue"), waiting = { SkeletonRow("Continue Watching", landscape = true) }) {
                 val lists = watching.data ?: return@Arrives
                 val cards = remember(lists, app.takenOut.toList()) { continueWatching(lists.halfway, lists.next, lists.removed + app.takenOut) }
                 CardRow("Continue Watching", cards, landscape = true, playOnClick = true, onRemove = { app.takeOut(removal(it, lists.halfway, lists.next)) })
             }
         }
-        items(latest, key = { (v) -> "latest-" + v.id }, contentType = { "poster-row" }) { (v, load) -> Latest(v, load, quiet = failed != null, Modifier.makesRoom(this, fades = false)) }
+        items(latest, key = { (v) -> "latest-" + v.id }, contentType = { "poster-row" }) { (v, load) ->
+            Latest(v, load, quiet = failed != null, Modifier.makesRoom(this, fades = false).leavesOver(list, "latest-" + v.id))
+        }
         if (libs == null && app.viewsError == null) item("waiting", contentType = "poster-row") { SkeletonRow() }
-        if (!nothing && (libs != null || app.viewsError == null)) {
+        // On a TV they're in the header, one press away from anywhere.
+        if (!layout.tv && !nothing && (libs != null || app.viewsError == null)) {
             item("tiles", contentType = "tiles") {
                 Column(Modifier.makesRoom(this, fades = false).padding(bottom = rowGap())) {
                     RowHead("Libraries", Modifier.padding(horizontal = layout.pad))
@@ -155,6 +158,25 @@ fun HomeScreen() {
                 )
             }
         }
+    }
+    if (stage != null) {
+        StageHome(stage, list, height, start = if (bare) null else height - heroOverlap(), hero = { quiet ->
+            if (!bare) Arrives(featured.isNotEmpty(), waiting = { SkeletonHero(height) }) { Hero(featured, showing, onShow = { showing = it }, height, scrolled, quiet = quiet) }
+        }, rows)
+        return
+    }
+    LazyColumn(state = list, contentPadding = listPadding(underHeader = true), modifier = Modifier.fillMaxSize()) {
+        item("hero", contentType = "hero") {
+            if (bare) {
+                Spacer(Modifier.height(headerTop() + MqSpace.sp8))
+            } else {
+                // The rows start a little way up into it, so it's drawn taller than the room it takes.
+                Arrives(featured.isNotEmpty(), Modifier.height(height - heroOverlap()).wrapContentHeight(Alignment.Top, unbounded = true), waiting = { SkeletonHero(height) }) {
+                    Hero(featured, showing, onShow = { showing = it }, height, scrolled)
+                }
+            }
+        }
+        rows()
     }
 }
 

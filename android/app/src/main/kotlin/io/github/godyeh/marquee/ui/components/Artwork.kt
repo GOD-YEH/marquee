@@ -1,10 +1,12 @@
 package io.github.godyeh.marquee.ui.components
 
 import android.graphics.Bitmap
+import android.os.Build
 import android.util.LruCache
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.padding
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
@@ -17,7 +19,9 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.blur
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.clipToBounds
 import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.draw.drawWithCache
 import androidx.compose.ui.geometry.Offset
@@ -29,6 +33,7 @@ import androidx.compose.ui.graphics.Shape
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.graphics.drawOutline
 import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.semantics.clearAndSetSemantics
@@ -36,6 +41,7 @@ import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.unit.dp
 import coil3.PlatformContext
@@ -168,6 +174,14 @@ internal fun rememberSeen(art: Art?): ImageBitmap? {
 fun SeenPicture(art: Art?, modifier: Modifier = Modifier, alignment: Alignment = Alignment.Center) {
     val picture = rememberSeen(art) ?: return
     Image(picture, contentDescription = null, modifier = modifier, alignment = alignment, contentScale = ContentScale.Crop)
+}
+
+/** A picture out of focus. Before Android 12, which can't blur, only its few colours. */
+@Composable
+fun SoftArtwork(art: Art, blur: Dp) {
+    val m = Modifier.fillMaxSize().clipToBounds().graphicsLayer { alpha = 0.6f }
+    if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) Artwork(art, m.graphicsLayer { scaleX = 1.2f; scaleY = 1.2f }.blur(blur), shape = null, wide = true)
+    else Artwork(art.copy(url = ""), m, shape = null, wide = true)
 }
 
 /** Behind a name that stands in for a picture. */

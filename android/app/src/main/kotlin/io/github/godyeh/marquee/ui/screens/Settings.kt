@@ -56,8 +56,17 @@ import io.github.godyeh.marquee.update.updateText
 private const val RELEASES = "https://github.com/GOD-YEH/marquee/releases"
 private const val LICENSES = "https://github.com/GOD-YEH/marquee/blob/main/notices/THIRD_PARTY_NOTICES.md"
 
+/** A TV leaves out what isn't about one: a browser, mobile data, and what goes on once Marquee is left. Its downloads are in the header, once there are some. */
 @Composable
-fun SettingsScreen() = SettingsPage(Routes.SETTINGS, "Settings") { Account(); Playback(); StreamingQuality(); Downloads(); Controls(); About() }
+fun SettingsScreen() = SettingsPage(Routes.SETTINGS, "Settings") {
+    val tv = LocalMqLayout.current.tv
+    Account(tv)
+    Playback(tv)
+    StreamingQuality(tv)
+    if (!tv) Downloads()
+    Controls()
+    About(tv)
+}
 
 /** What the player does with intros, recaps and the like. */
 @Composable
@@ -93,7 +102,7 @@ private fun SettingsPage(route: String, title: String, groups: @Composable () ->
 
 /** Who's signed in, and to which server. */
 @Composable
-private fun Account() {
+private fun Account(tv: Boolean) {
     val app = LocalApp.current
     val jf = LocalJf.current
     val s = jf.session
@@ -102,12 +111,12 @@ private fun Account() {
         GroupRow(s.userName, facts = listOf(s.serverName, s.server), before = { Avatar(s.server, me, size = MqSize.ctlH) }) {
             MqButton("Sign Out", { app.signOut() }, small = true)
         }
-        LinkRow("Open Jellyfin in Your Browser", s.server)
+        if (!tv) LinkRow("Open Jellyfin in Your Browser", s.server)
     }
 }
 
 @Composable
-private fun Playback() {
+private fun Playback(tv: Boolean) {
     val nav = LocalNav.current
     val prefs = LocalApp.current.graph.prefs
     var next by remember { mutableStateOf(prefs.autoplayNext) }
@@ -115,16 +124,16 @@ private fun Playback() {
     MqGroup("Playback", note = "Videos play in Marquee’s built-in player. When it can’t play a file as it is, your server converts it, which can take a moment to start.") {
         MqSwitchRow("Play the Next Episode", next, { next = it; prefs.autoplayNext = it }, sub = "When one ends, after a short countdown")
         PageRow("Skipping", "Intros, credits and more", skipSummary(prefs.skip)) { nav.go(Routes.SKIPPING) }
-        MqSwitchRow("Keep the Sound Playing", background, { background = it; prefs.backgroundAudio = it }, sub = "When you leave Marquee during a video")
+        if (!tv) MqSwitchRow("Keep the Sound Playing", background, { background = it; prefs.backgroundAudio = it }, sub = "When you leave Marquee during a video")
     }
 }
 
 /** What videos start with (core/Quality.kt); in the player it's chosen for that time. */
 @Composable
-private fun StreamingQuality() {
+private fun StreamingQuality(tv: Boolean) {
     val prefs = LocalApp.current.graph.prefs
     MqGroup("Streaming Quality", note = "Auto plays the original, or something smaller when your connection can’t keep up. Your server converts it as you watch.") {
-        for ((label, metered) in listOf("On Wi-Fi" to false, "On Mobile Data" to true)) {
+        for ((label, metered) in if (tv) listOf("Quality" to false) else listOf("On Wi-Fi" to false, "On Mobile Data" to true)) {
             var chosen by remember { mutableStateOf(prefs.quality(metered)) }
             PickerRow(label, Quality.all.map { it.name }, Quality.all.indexOf(chosen), { i -> Quality.all[i].let { chosen = it; prefs.setQuality(metered, it) } }, height = 56.dp)
         }
@@ -150,7 +159,7 @@ private fun Downloads() {
 
 /** Which version this is, whether there's a newer one, and where to read more. */
 @Composable
-private fun About() {
+private fun About(tv: Boolean) {
     val updater = LocalApp.current.graph.updater
     val update = updater.state
     MqGroup("About") {
@@ -165,8 +174,12 @@ private fun About() {
                 )
             }
         }
-        LinkRow("Release Notes", RELEASES)
-        LinkRow("Open-Source Licenses", LICENSES)
+        if (tv) {
+            GroupRow("Release Notes and Open-Source Licenses", sub = "github.com/GOD-YEH/marquee")
+        } else {
+            LinkRow("Release Notes", RELEASES)
+            LinkRow("Open-Source Licenses", LICENSES)
+        }
     }
 }
 

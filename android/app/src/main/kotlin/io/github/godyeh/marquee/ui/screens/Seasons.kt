@@ -87,6 +87,7 @@ import io.github.godyeh.marquee.ui.components.MqTabs
 import io.github.godyeh.marquee.ui.components.Pressable
 import io.github.godyeh.marquee.ui.components.SkeletonBox
 import io.github.godyeh.marquee.ui.components.WatchedButton
+import io.github.godyeh.marquee.ui.passedGoingDown
 import io.github.godyeh.marquee.ui.rememberArtSpot
 import io.github.godyeh.marquee.ui.rememberLoad
 import io.github.godyeh.marquee.ui.rememberSelection
@@ -204,7 +205,7 @@ internal fun LazyListScope.seasons(s: SeasonsState, quiet: Boolean, rest: Modifi
         return
     }
     val episodes = s.episodes
-    item("seasons") { Box(rest) { SeasonHead(list, s.chosen, s.choose, side = if (episodes != null && s.able.isNotEmpty()) ({ SeasonSide(episodes, s) }) else null) } }
+    item("seasons") { Box(rest) { SeasonHead(list, s.chosen, s.choose, side = if (episodes != null && s.able.isNotEmpty() && !LocalMqLayout.current.tv) ({ SeasonSide(episodes, s) }) else null) } }
     if (episodes == null) {
         item("episodes") {
             val e = s.load.error
@@ -235,7 +236,8 @@ private fun SeasonHead(seasons: List<Item>, chosen: String, choose: (String) -> 
     val top = @Composable { m: Modifier ->
         Row(m, verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(MqSpace.sp3)) {
             names(Modifier.weight(1f, fill = false))
-            seasons.firstOrNull { it.id == chosen }?.let { WatchedButton(app.titles.current(it)) }
+            // With one season there's nothing to choose on the way to its episodes.
+            seasons.firstOrNull { it.id == chosen }?.let { WatchedButton(app.titles.current(it), if (seasons.size == 1) Modifier.passedGoingDown() else Modifier) }
         }
     }
     val all = Modifier.fillMaxWidth().padding(horizontal = layout.pad).padding(bottom = MqSpace.sp4)
@@ -361,10 +363,11 @@ private fun EpisodeRow(episode: Item, s: SeasonsState) {
     }
     val dim by animateFloatAsState(if (picks.on && !can) 0.4f else 1f, MqMotion.fading(), label = "can't be chosen")
     Pressable(
-        onClick = { if (picks.on) picks.press(ep.id) else nav.go(Routes.detail(ep.id), spot) },
+        // On a TV it plays: its line says what its page would, and that's in its menu.
+        onClick = { if (picks.on) picks.press(ep.id) else if (layout.tv && ep.isPlayable) nav.play(ep) else nav.go(Routes.detail(ep.id), spot) },
         label = listOfNotNull("${episodeLabel(ep)}, ${ep.name}", line.ifEmpty { null }, if (ep.played) "Watched" else null).joinToString(", "),
         shape = MqShape.box, scale = 1f, lit = MqColor.panel2,
-        onLongClick = { if (picks.on) picks.through(ep.id) else nav.showActions(ep, select = if (can) ({ picks.begin(ep.id) }) else null) },
+        onLongClick = { if (picks.on) picks.through(ep.id) else nav.showActions(ep, select = if (can && !layout.tv) ({ picks.begin(ep.id) }) else null) },
         longClickLabel = if (picks.on) "Select up to here" else "Actions",
         checked = chosen, enabled = !picks.on || can, name = ep.id, onPlay = { nav.play(ep) }.takeIf { !picks.on },
         modifier = Modifier.fillMaxWidth().pictureRow().choosable(picks, first = ep.id == s.able.firstOrNull()?.id).graphicsLayer { alpha = dim },

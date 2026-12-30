@@ -19,6 +19,7 @@ import androidx.compose.ui.focus.FocusEventModifierNode
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.FocusRequesterModifierNode
 import androidx.compose.ui.focus.FocusState
+import androidx.compose.ui.focus.focusProperties
 import androidx.compose.ui.focus.requestFocus
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Rect
@@ -158,6 +159,13 @@ internal fun FocusComes(page: PageFocus, group: FocusRequester, chosenInBars: ()
         // Chosen in the header or the tab bar, it stays there: the next place may be the one that's meant.
         if (keys && !leaving && front) page.comes(group) { page.fresh && chosenInBars() }
     }
+}
+
+/** The arrows go past this on the way down the page, straight to what's under it. On the way up it's in between. */
+@Composable
+fun Modifier.passedGoingDown(): Modifier {
+    val page = LocalPageFocus.current
+    return focusProperties { canFocus = page?.goingDown != true }
 }
 
 /** What can have the focus on a page and be found again: [name] is what it's called there. */

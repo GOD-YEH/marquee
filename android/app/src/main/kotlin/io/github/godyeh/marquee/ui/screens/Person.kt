@@ -167,7 +167,7 @@ private fun PersonHead(id: String, name: String, p: Item?, loading: Boolean, fli
                 Row(Modifier.follows(flight, 2).padding(top = if (layout.compact) MqSpace.sp3 else MqSpace.sp4).height(MqSize.ctlH), horizontalArrangement = Arrangement.spacedBy(if (layout.compact) MqSpace.sp2 else MqSpace.sp3)) {
                     if (p != null) {
                         FavoriteButton(app.titles.current(p))
-                        LinksButton(p)
+                        if (!layout.tv) LinksButton(p)
                     }
                 }
                 if (!layout.compact) more(Modifier.follows(flight, 3).widthIn(max = 680.dp))

@@ -28,6 +28,7 @@ import io.github.godyeh.marquee.core.countLabel
 import io.github.godyeh.marquee.core.fromLastTime
 import io.github.godyeh.marquee.core.fromServer
 import io.github.godyeh.marquee.player.PlaybackBus
+import io.github.godyeh.marquee.ui.components.Stage
 import java.util.concurrent.ConcurrentHashMap
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
@@ -494,6 +495,7 @@ class ScreenStore : ViewModel() {
     val header = HeaderInfo()
     val selection = Selection()
     val focus = PageFocus()
+    val stage = Stage()
 }
 
 /**

@@ -139,7 +139,7 @@ internal fun MenuRow(
     modifier: Modifier = Modifier,
     onClick: () -> Unit,
 ) {
-    Pressable(onClick = onClick, label = null, shape = shape, scale = 1f, lit = MqColor.fill2, modifier = modifier.fillMaxWidth()) {
+    Pressable(onClick = onClick, label = null, shape = shape, scale = 1f, lit = MqColor.fill2, ring = Ring.Inside, modifier = modifier.fillMaxWidth()) {
         Row(
             Modifier.fillMaxWidth().heightIn(min = 48.dp).padding(start = MqSpace.sp4, end = MqSpace.sp5, top = MqSpace.sp1, bottom = MqSpace.sp1),
             verticalAlignment = Alignment.CenterVertically,
