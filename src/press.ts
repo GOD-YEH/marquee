@@ -11,6 +11,8 @@ export function useMenuPress(open: (x: number, y: number) => void, held = open) 
   const hold = useRef<{ timer: number; x: number; y: number }>();
   /** The menu opened under this finger: lifting it isn't a click as well. */
   const opened = useRef(false);
+  /** The button in it that was pressed. Slipping off that one before letting go is no click on what it's in. */
+  const pressed = useRef<Element | null>(null);
   const cancel = () => {
     window.clearTimeout(hold.current?.timer);
     hold.current = undefined;
@@ -24,6 +26,8 @@ export function useMenuPress(open: (x: number, y: number) => void, held = open) 
     },
     onPointerDown: (e: React.PointerEvent) => {
       opened.current = false;
+      const button = (e.target as Element).closest('button');
+      pressed.current = button === e.currentTarget ? null : button;
       if (e.pointerType !== 'touch' || !e.isPrimary) return;
       const { clientX: x, clientY: y } = e;
       cancel();
@@ -44,7 +48,11 @@ export function useMenuPress(open: (x: number, y: number) => void, held = open) 
     onPointerUp: cancel,
     onPointerCancel: cancel,
     onClickCapture: (e: React.MouseEvent) => {
-      if (!opened.current) return;
+      const button = pressed.current;
+      pressed.current = null;
+      // Without a click count it was made by a key or a script, wherever the pointer was before.
+      const slipped = !!button && e.detail > 0 && !button.contains(e.target as Node);
+      if (!opened.current && !slipped) return;
       opened.current = false;
       e.preventDefault();
       e.stopPropagation();

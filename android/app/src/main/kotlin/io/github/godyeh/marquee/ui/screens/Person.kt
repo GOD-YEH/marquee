@@ -48,6 +48,7 @@ import io.github.godyeh.marquee.ui.components.EmptyState
 import io.github.godyeh.marquee.ui.components.ErrorBox
 import io.github.godyeh.marquee.ui.components.FavoriteButton
 import io.github.godyeh.marquee.ui.components.ItemCard
+import io.github.godyeh.marquee.ui.components.LinksButton
 import io.github.godyeh.marquee.ui.components.SeenPicture
 import io.github.godyeh.marquee.ui.components.SkeletonBox
 import io.github.godyeh.marquee.ui.components.SkeletonGrid
@@ -163,7 +164,12 @@ private fun PersonHead(id: String, name: String, p: Item?, loading: Boolean, fli
                 val style = MaterialTheme.typography.displayMedium
                 Text(name, style = if (layout.compact) style.copy(fontSize = MqType.phoneTitle) else style, color = MqColor.text, modifier = Modifier.follows(flight, 0).semantics { heading() })
                 Text(p?.let(::life).orEmpty(), style = MaterialTheme.typography.bodyMedium, color = MqColor.muted, minLines = 1, modifier = Modifier.follows(flight, 1).padding(top = MqSpace.sp1))
-                Box(Modifier.follows(flight, 2).padding(top = if (layout.compact) MqSpace.sp3 else MqSpace.sp4).height(MqSize.ctlH)) { if (p != null) FavoriteButton(app.titles.current(p)) }
+                Row(Modifier.follows(flight, 2).padding(top = if (layout.compact) MqSpace.sp3 else MqSpace.sp4).height(MqSize.ctlH), horizontalArrangement = Arrangement.spacedBy(if (layout.compact) MqSpace.sp2 else MqSpace.sp3)) {
+                    if (p != null) {
+                        FavoriteButton(app.titles.current(p))
+                        LinksButton(p)
+                    }
+                }
                 if (!layout.compact) more(Modifier.follows(flight, 3).widthIn(max = 680.dp))
             }
         }

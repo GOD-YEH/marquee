@@ -32,6 +32,8 @@ export function onReach(listener: (news: News) => void): () => void {
   return () => void listeners.delete(listener);
 }
 
+export const isAway = () => away;
+
 /** Whether the server has been away for long enough to say so. */
 export function useAway() {
   const left = () => (away ? since + HICCUP_MS - performance.now() : Infinity);

@@ -936,6 +936,9 @@ const checks = {
     ok('a slow line: the film plays as it is at first', !(await plays(m3)).made, await plays(m3));
     const less = await when((s) => s.quality?.now && s.notice, 60_000);
     ok('then it comes down by itself, and says so', less?.notice.text === 'Switching to 720p for your connection', [less?.notice, less?.quality.now, `${Date.now() - t} ms`]);
+    // From here on it's about staying there. A busy machine makes that line slower than it says, and then it would
+    // come down once more. It only goes up again at a jump, so more room doesn't change what's checked.
+    await mock('file=m-4:big.mp4&line=16000');
     const now = await until(async () => ((p) => p.made && p.at > 0 && p)(await plays(m3)), 30_000);
     ok('the smaller one plays', now?.height === 720 && (await goes()), now);
     const from = (await state()).position;
@@ -1102,8 +1105,9 @@ const checks = {
     await screen('choosing-asks');
     await key('Enter');
     ok('Enter removes them', await until(async () => !(await list()), 5000), await list());
-    const left = fs.readdirSync(path.join(PROFILE, 'saved'), { recursive: true });
-    ok('and their files', !left.length, left);
+    // They leave the list at once, and the files go one after the other.
+    const left = () => fs.readdirSync(path.join(PROFILE, 'saved'), { recursive: true });
+    ok('and their files', await until(() => !left().length, 10_000), left());
     await sleep(700);
     await screen('choosing-removed');
     await go('Home');

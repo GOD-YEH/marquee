@@ -509,7 +509,9 @@ SHOWS.forEach(([Name, ProductionYear, OfficialRating, CommunityRating, Overview,
     ParentId: 'v-shows',
     ProductionYear,
     PremiereDate: iso(Date.UTC(ProductionYear, 2, 1)),
-    DateCreated: iso(now - si * day),
+    // The other way round than their newest episodes came: what's new goes by those.
+    DateCreated: iso(now - (100 - si) * day),
+    DateLastMediaAdded: iso(now - si * day),
     OfficialRating,
     CommunityRating,
     Overview,
@@ -689,7 +691,7 @@ if (SHOWCASE)
 const episodesOf = (seriesId) => [...items.values()].filter((x) => x.Type === 'Episode' && x.SeriesId === seriesId);
 
 // What Jellyfin leaves out of a list unless it's asked for (the item's own address has everything).
-const ASKED_FOR = ['CanDownload', 'Chapters', 'ChildCount', 'DateCreated', 'Genres', 'MediaSources', 'Overview', 'ParentId', 'People', 'PrimaryImageAspectRatio', 'SortName', 'Studios', 'Taglines', 'Trickplay'];
+const ASKED_FOR = ['CanDownload', 'Chapters', 'ChildCount', 'DateCreated', 'ExternalUrls', 'Genres', 'MediaSources', 'Overview', 'ParentId', 'People', 'PrimaryImageAspectRatio', 'SortName', 'Studios', 'Taglines', 'Trickplay'];
 /** An item as a list gives it: with the fields that were asked for. */
 const listed = (q) => {
   const fields = (q.get('fields') || '').split(',');
@@ -700,8 +702,20 @@ const listed = (q) => {
   };
 };
 
+/** Its pages elsewhere, under the names servers have given them. Glass Harbor's are on none. */
+function externalUrls(it) {
+  const kind = { Movie: 'movie', Series: 'tv', Person: 'person' }[it.Type];
+  if (!kind || it.Name === 'Glass Harbor') return [];
+  const n = [...it.Id].reduce((sum, c) => sum + c.charCodeAt(0), 0);
+  return [
+    { Name: 'IMDb', Url: `https://www.imdb.com/${kind === 'person' ? 'name/nm' : 'title/tt'}${String(n).padStart(7, '0')}` },
+    { Name: 'TheMovieDb', Url: `https://www.themoviedb.org/${kind}/${n}` },
+    ...(kind === 'tv' ? [{ Name: 'TheTVDB', Url: `https://thetvdb.com/?tab=series&id=${n}` }] : []),
+  ];
+}
+
 function withUserData(it) {
-  const out = { ...it, ImageBlurHashes: blurHashes(it) };
+  const out = { ...it, ImageBlurHashes: blurHashes(it), ServerId: 'mock', ExternalUrls: externalUrls(it) };
   delete out._palette;
   if (['Movie', 'Episode'].includes(it.Type)) {
     const u = ud(it.Id);
@@ -808,7 +822,7 @@ const readBody = (req) =>
 function sortItems(list, sortBy = 'SortName', order = 'Ascending') {
   const key = sortBy.split(',')[0];
   const val = (x) =>
-    key === 'DateCreated' ? x.DateCreated : key === 'PremiereDate' ? x.PremiereDate || '' : key === 'CommunityRating' ? x.CommunityRating || 0 : key === 'Random' ? Math.random() : (x.SortName || x.Name).toLowerCase();
+    key === 'DateCreated' ? x.DateCreated : key === 'DateLastContentAdded' ? x.DateLastMediaAdded || '' : key === 'PremiereDate' ? x.PremiereDate || '' : key === 'CommunityRating' ? x.CommunityRating || 0 : key === 'Random' ? Math.random() : (x.SortName || x.Name).toLowerCase();
   const out = [...list].sort((a, b) => (val(a) < val(b) ? -1 : val(a) > val(b) ? 1 : 0));
   return order === 'Descending' ? out.reverse() : out;
 }
@@ -1008,7 +1022,7 @@ const server = http.createServer(async (req, res) => {
   }
   if (p === '/Items/Latest') {
     const parent = q.get('parentId');
-    let list = sortItems([...items.values()].filter((x) => ['Series', 'Movie'].includes(x.Type) && x.ParentId === parent), 'DateCreated', 'Descending');
+    let list = sortItems([...items.values()].filter((x) => ['Series', 'Movie'].includes(x.Type) && x.ParentId === parent), parent === 'v-shows' ? 'DateLastContentAdded' : 'DateCreated', 'Descending');
     const type = parent === 'v-shows' ? 'Series' : 'Movie';
     // Like Jellyfin, which groups new episodes: the newest show comes back as the season they
     // arrived in, the next as its one new episode, so cards for both can be checked.

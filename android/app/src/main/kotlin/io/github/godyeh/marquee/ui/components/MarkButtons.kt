@@ -13,7 +13,11 @@ import io.github.godyeh.marquee.ui.theme.MqColor
 fun WatchedButton(item: Item, modifier: Modifier = Modifier, wide: Boolean = false) {
     val app = LocalApp.current
     val on = item.played
-    MqIconButton(R.drawable.ic_check, if (on) "Mark as Unwatched" else "Mark as Watched", { app.setPlayed(item, !on) }, modifier, round = true, wide = wide, on = on, iconSize = 18.dp, written = true)
+    val of = if (item.type == "Season") "Season " else ""
+    MqIconButton(
+        R.drawable.ic_check, "Mark ${of}as ${if (on) "Unwatched" else "Watched"}", { app.setPlayed(item, !on) },
+        modifier, round = true, wide = wide, on = on, iconSize = 18.dp, written = true, about = item.id,
+    )
 }
 
 /** Favorite, as everywhere: a heart, on titles and on people. */

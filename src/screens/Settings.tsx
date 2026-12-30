@@ -29,6 +29,7 @@ const APP_KEYS: { label: string; sub?: string; keys: string[] }[] = [
   { label: 'Search', keys: [`${MOD} F`] },
   { label: 'Settings', keys: [`${MOD} ,`] },
   { label: 'Go back', keys: ['Esc', 'Backspace'] },
+  { label: 'Reload the page', keys: MOD === '⌘' ? ['⌘ R'] : ['Ctrl + R', 'F5'] },
   { label: 'Move between titles', keys: ['←', '↑', '↓', '→'] },
   { label: 'Open the selected title', keys: ['Enter'] },
   { label: 'Actions for the selected title', sub: 'Or right-click it', keys: ['Shift + F10'] },
@@ -54,6 +55,7 @@ function Account() {
           Sign Out
         </button>
       </SetRow>
+      <LinkRow label="Open Jellyfin in Your Browser" href={server} />
     </Group>
   );
 }

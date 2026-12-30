@@ -96,7 +96,7 @@ function Latest({ view, quiet }: { view: Item; quiet: boolean }) {
   const title = `Recently Added in ${view.Name}`;
   if (latest.error) return quiet ? null : <ErrorBox title={`Couldn’t load what’s new in ${view.Name}`} detail={latest.error} onRetry={latest.reload} />;
   if (!latest.data) return <SkeletonRow title={title} />;
-  return <Row title={title} items={latest.data} onOpen={() => go({ name: 'library', id: view.Id, title: view.Name, collectionType: view.CollectionType })} />;
+  return <Row title={title} items={latest.data} onOpen={() => go({ name: 'library', id: view.Id, title: view.Name, collectionType: view.CollectionType, recent: true })} />;
 }
 
 /**
@@ -109,7 +109,9 @@ function usePicks() {
     const items = recall(jf.s, 'picks');
     return items?.length ? items : undefined;
   });
-  return useAsync(
+  // A reload goes by those that are there: other pictures would come out of nowhere.
+  const shown = useRef(before);
+  const picks = useAsync(
     async () => {
       const next = jf
         .items({
@@ -125,15 +127,18 @@ function usePicks() {
           keep(jf.s, 'picks', r.Items);
           return r.Items;
         });
-      if (!before) return next;
+      const now = shown.current;
+      if (!now) return next;
       next.catch(() => undefined);
-      const still = (await jf.items({ ids: before.map((x) => x.Id).join(',') })).Items;
-      const left = before.filter((x) => still.some((y) => y.Id === x.Id && !y.UserData?.Played));
+      const still = (await jf.items({ ids: now.map((x) => x.Id).join(',') })).Items;
+      const left = now.filter((x) => still.some((y) => y.Id === x.Id && !y.UserData?.Played));
       return left.length ? left : next;
     },
     [jf],
     before,
   );
+  if (picks.data?.length) shown.current = picks.data;
+  return picks;
 }
 
 /** Home without the server (desktop app): downloaded titles still play, and Downloads is a click away. */

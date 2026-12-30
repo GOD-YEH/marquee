@@ -17,6 +17,7 @@ import { streamTrack, trackLine } from '../../electron/names';
 import { carryOn } from '../../electron/playerInfo';
 import { firstTracks, type TrackMemory } from '../../electron/tracks';
 import Img from '../components/Img';
+import LinksButton from '../components/LinksButton';
 import Logo from '../components/Logo';
 import { ArtMarks, imageWidth } from '../components/Card';
 import Clamp from '../components/Clamp';
@@ -133,7 +134,7 @@ function Header({ item, waits: more }: { item: Saved; waits: boolean }) {
 
   // For a show, Play plays the episode it's up to, and says which.
   const refreshKey = useRefreshWhenShown();
-  const next = useAsync(() => (it.Type === 'Series' ? jf.nextEpisode(it.Id) : Promise.resolve(undefined)), [jf, it.Id, refreshKey, it.UserData?.Played]).data;
+  const next = useAsync(() => (it.Type === 'Series' ? jf.nextEpisode(it.Id) : Promise.resolve(undefined)), [jf, it.Id, refreshKey, it.UserData?.Played, it.UserData?.UnplayedItemCount]).data;
   /** What the Play button plays, and whether that's from where it was left. */
   const plays = it.Type === 'Series' ? next : it;
   const resume = !!plays && inProgress(plays);
@@ -196,6 +197,7 @@ function Header({ item, waits: more }: { item: Saved; waits: boolean }) {
         <WatchedButton item={it} />
         <FavoriteButton item={it} />
         {video && <DownloadButton item={it} sourceId={source?.Id} />}
+        {!it.offline && <LinksButton item={it} />}
       </div>
       {video && <DownloadStatus itemId={it.Id} />}
 
@@ -424,15 +426,18 @@ function Season({ series, list, sel, onPick }: { series: Item; list: Item[]; sel
   return (
     <section className="seasons">
       <div className="seasons-head">
-        {list.length > 1 ? (
-          <Tabs label="Seasons" on={sel} count={list.length}>
-            {list.map((s) => (
-              <SeasonTab key={s.Id} season={s} on={s.Id === sel} onPick={() => onPick(s.Id)} />
-            ))}
-          </Tabs>
-        ) : (
-          <h2>{list[0].Name}</h2>
-        )}
+        <div className="season-names">
+          {list.length > 1 ? (
+            <Tabs label="Seasons" on={sel} count={list.length}>
+              {list.map((s) => (
+                <SeasonTab key={s.Id} season={s} on={s.Id === sel} onPick={() => onPick(s.Id)} />
+              ))}
+            </Tabs>
+          ) : (
+            <h2>{list[0].Name}</h2>
+          )}
+          <WatchedButton item={list.find((s) => s.Id === sel)!} />
+        </div>
         {items && able.length > 0 && (
           <Either second={!!chosen} className={`head-side waits ${mine ? '' : 'stale'}`}>
             <div className="btns">
@@ -501,7 +506,7 @@ function SeasonTab({ season, on, onPick }: { season: Item; on: boolean; onPick: 
   return (
     <button className={on ? 'on' : ''} aria-pressed={on} onClick={onPick}>
       {season.Name}
-      {UserData?.Played && <CheckIcon size={13} />}
+      {UserData?.Played && <CheckIcon size={12} />}
     </button>
   );
 }

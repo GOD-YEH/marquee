@@ -2,6 +2,7 @@ package io.github.godyeh.marquee
 
 import io.github.godyeh.marquee.ui.Routes
 import io.github.godyeh.marquee.ui.SUPPORTED_LIBRARIES
+import io.github.godyeh.marquee.ui.screens.RECENT
 import io.github.godyeh.marquee.ui.screens.SORTS
 import io.github.godyeh.marquee.ui.screens.typesFor
 import io.github.godyeh.marquee.ui.theme.MqMotion
@@ -17,6 +18,14 @@ class AppRulesTest {
             listOf("Title", "Recently Added", "Release Date", "Rating", "Random"),
             SORTS.map { it.label },
         )
+    }
+
+    @Test
+    fun whatsNewGoesByTheNewestEpisodeForShows() {
+        assertEquals("Recently Added", SORTS[RECENT].label)
+        assertEquals("DateLastContentAdded,SortName", SORTS[RECENT].by("tvshows"))
+        assertEquals("DateCreated,SortName", SORTS[RECENT].by("movies"))
+        assertEquals("DateCreated,SortName", SORTS[RECENT].by(null))
     }
 
     @Test

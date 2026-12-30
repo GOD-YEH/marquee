@@ -129,6 +129,8 @@ export default function Menu({
         ref={ref}
         style={{ ...pos, minWidth: under && Math.max(180, under.width) }}
         onKeyDown={onKeyDown}
+        // The second click of a double click on what opened it isn't meant for what came up there.
+        onClickCapture={(e) => e.detail > 1 && e.stopPropagation()}
         onContextMenu={(e) => e.preventDefault()}
       >
         <div className="menu-title" aria-hidden="true">

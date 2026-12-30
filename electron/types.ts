@@ -228,7 +228,7 @@ export const REMEMBERED_PROPS: PlayerProp[] = [
 ];
 
 /** What the Mac's menu bar can ask the page to do (electron/main.ts, src/App.tsx). */
-export type AppCommand = 'settings' | 'search' | 'home' | 'favorites' | 'downloads' | 'back';
+export type AppCommand = 'settings' | 'search' | 'home' | 'favorites' | 'downloads' | 'back' | 'reload';
 
 export type PlayerEvent =
   | { type: 'started'; itemId: string; title: string }

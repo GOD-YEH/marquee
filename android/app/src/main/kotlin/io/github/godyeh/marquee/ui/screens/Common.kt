@@ -1,6 +1,7 @@
 package io.github.godyeh.marquee.ui.screens
 
 import androidx.compose.foundation.gestures.BringIntoViewSpec
+import androidx.compose.foundation.gestures.ScrollableState
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -33,9 +34,12 @@ import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.viewmodel.compose.viewModel
+import io.github.godyeh.marquee.ui.AppViewModel
+import io.github.godyeh.marquee.ui.LocalApp
 import io.github.godyeh.marquee.ui.LocalNav
 import io.github.godyeh.marquee.ui.LocalScreen
 import io.github.godyeh.marquee.ui.LocalTabBarSpace
+import io.github.godyeh.marquee.ui.Routes
 import io.github.godyeh.marquee.ui.ScreenHeader
 import io.github.godyeh.marquee.ui.ScreenStore
 import io.github.godyeh.marquee.ui.Tab
@@ -180,22 +184,29 @@ fun PageTitle(title: String, sub: String? = null, padded: Boolean = true, action
     }
 }
 
-/** Opening the page you're on scrolls it to the top (§7). */
+/** Opening the page you're on scrolls it to the top (§7), and loads it again once there. */
+private suspend fun ScrollableState.toTop(target: String, app: AppViewModel, go: suspend () -> Unit) {
+    if (canScrollBackward) go() else if (Routes.reloads(target)) app.reloadPage(says = target == Routes.HOME)
+}
+
+/** [toTop] when the place [target] is chosen. */
 @Composable
 fun ScrollTopOn(target: String, state: LazyListState) {
     val nav = LocalNav.current
+    val app = LocalApp.current
     val reduced = LocalReducedMotion.current
     LaunchedEffect(state, reduced) {
-        nav.scrollTop.collect { if (it == target) if (reduced) state.scrollToItem(0) else state.animateScrollToItem(0) }
+        nav.scrollTop.collect { if (it == target) state.toTop(target, app) { if (reduced) state.scrollToItem(0) else state.animateScrollToItem(0) } }
     }
 }
 
 @Composable
 fun ScrollTopOn(target: String, state: LazyGridState) {
     val nav = LocalNav.current
+    val app = LocalApp.current
     val reduced = LocalReducedMotion.current
     LaunchedEffect(state, reduced) {
-        nav.scrollTop.collect { if (it == target) if (reduced) state.scrollToItem(0) else state.animateScrollToItem(0) }
+        nav.scrollTop.collect { if (it == target) state.toTop(target, app) { if (reduced) state.scrollToItem(0) else state.animateScrollToItem(0) } }
     }
 }
 

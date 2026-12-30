@@ -111,13 +111,17 @@ export function useNavigation() {
     [open, toTop],
   );
 
+  /** Says so when that's where you are already, at the top of it. */
   const place = useCallback(
-    (r: Route) => {
+    (r: Route): 'here' | void => {
       const s = now.current;
       const phone = isPhone() && TABS.has(r.name);
       const at = phone ? tabAt(s) : placeAt(s);
       // The place you're in: back to its own page, or to the top of that.
-      if (same(s[at], r)) return at === s.length - 1 ? toTop() : backTo(at);
+      if (same(s[at], r)) {
+        if (at < s.length - 1) return backTo(at);
+        return window.scrollY > 0 ? toTop() : 'here';
+      }
       if (r.name === 'home') open([r], 'tab');
       // On a phone a place opens over Home, so Back returns Home. Elsewhere Back goes to where you were.
       else open(phone ? [{ name: 'home' }, r] : [...s, r], 'tab');

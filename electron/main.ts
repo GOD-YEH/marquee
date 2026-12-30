@@ -362,7 +362,8 @@ function enablePlaybackMenu(on: boolean) {
  * reload mid-playback leaves mpv and its overlay orphaned. macOS gets the menus a Mac app is
  * expected to have (Settings under the app's name, Command-W to close the window, copy and paste in
  * fields, the places to go, playback, help); Windows and Linux hide the menu bar under the custom
- * title bar, so the released app has none. Development builds keep reload and devtools.
+ * title bar, so the released app has none. Reload on the Mac asks for what's on the page again
+ * (src/App.tsx) and leaves the page itself running. Development builds keep the real reload and devtools.
  */
 function setAppMenu() {
   const dev = !app.isPackaged;
@@ -371,7 +372,7 @@ function setAppMenu() {
     return;
   }
   const devItems: Electron.MenuItemConstructorOptions[] = dev
-    ? [{ role: 'reload' }, { role: 'forceReload' }, { role: 'toggleDevTools' }, { type: 'separator' }]
+    ? [{ role: 'forceReload' }, { role: 'toggleDevTools' }, { type: 'separator' }]
     : [];
   // File, View and Window act on the window in front. With a video playing that's the controls'
   // window (electron/macControls.ts), which stands for the main one, so these say which window they mean.
@@ -400,6 +401,8 @@ function setAppMenu() {
         label: 'View',
         submenu: [
           ...devItems,
+          { label: 'Reload', accelerator: 'Command+R', click: () => pageCommand('reload') },
+          { type: 'separator' },
           {
             label: 'Toggle Full Screen',
             accelerator: 'Control+Command+F',

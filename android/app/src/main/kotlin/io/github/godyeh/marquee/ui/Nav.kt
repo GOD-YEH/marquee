@@ -29,7 +29,7 @@ val SUPPORTED_LIBRARIES = setOf("movies", "tvshows", "boxsets", "homevideos", "m
 
 object Routes {
     const val HOME = "home"
-    const val LIBRARY = "library/{id}?title={title}&type={type}"
+    const val LIBRARY = "library/{id}?title={title}&type={type}&sort={sort}"
     const val DETAIL = "detail/{id}?season={season}"
     const val PERSON = "person/{id}?title={title}"
     const val SEARCH = "search"
@@ -38,7 +38,15 @@ object Routes {
     const val DOWNLOADS = "downloads"
     const val LIBRARIES = "libraries"
 
-    fun library(id: String, title: String, type: String?) = "library/$id?title=${Uri.encode(title)}&type=${type.orEmpty()}"
+    /** [recent]: opened from what's new in it, so it's in that order this time. */
+    fun library(id: String, title: String, type: String?, recent: Boolean = false) = "library/$id?title=${Uri.encode(title)}&type=${type.orEmpty()}" + if (recent) RECENT else ""
+    private const val RECENT = "&sort=recent"
+
+    /** Whether what's on [route] comes from the server and can be asked for again. */
+    fun reloads(route: String?) = route != SETTINGS && route != DOWNLOADS
+
+    /** The place [target] is: a library is the same one in any order. */
+    fun place(target: String) = target.removeSuffix(RECENT)
     fun detail(id: String, season: String? = null) = "detail/$id?season=${season.orEmpty()}"
     fun person(id: String, title: String) = "person/$id?title=${Uri.encode(title)}"
 }
@@ -91,7 +99,7 @@ class Navigator(private val context: Context, val controller: NavHostController,
 
     /** Opens [target] over the screen you're on. [from] is the picture that was tapped, to take along. */
     fun go(target: String, from: ArtSpot? = null) {
-        if (currentTarget() == target) {
+        if (currentTarget() == target || Routes.place(currentTarget()) == target) {
             scrollTop.tryEmit(target)
             return
         }
@@ -103,7 +111,7 @@ class Navigator(private val context: Context, val controller: NavHostController,
         // same goes for the tablet header's places.
         val here = controller.currentBackStackEntry
         val tab = Tab.of(target) ?: currentTab()
-        val section = if (target in places) target else sectionOf(here)
+        val section = Routes.place(target).takeIf { it in places } ?: sectionOf(here)
         val start = from?.takeIf { it.inView() }?.rect()
         controller.navigate(target)
         val page = controller.currentBackStackEntry ?: return

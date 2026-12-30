@@ -105,6 +105,9 @@ export interface Item {
   ProductionLocations?: string[];
   /** false when the server doesn't allow this account to download it. */
   CanDownload?: boolean;
+  ServerId?: string;
+  /** Its pages elsewhere, such as TMDB's (src/links.ts). */
+  ExternalUrls?: { Name?: string; Url?: string }[];
 }
 
 export interface ItemsResult {
@@ -128,6 +131,7 @@ export const ITEM_FIELDS = [
   'ParentId',
   'CanDownload',
   'ProductionLocations',
+  'ExternalUrls',
   // For the player, which then needn't ask for the title again (electron/types.ts, PlayRequest).
   'Chapters',
   'Trickplay',
@@ -300,7 +304,11 @@ export class Jellyfin {
     private onUnauthorized?: () => void,
   ) {}
 
+  /** How many answers are still on their way. */
+  waiting = 0;
+
   private call<T>(path: string, init?: RequestInit) {
+    this.waiting++;
     return request<T>(this.s.server, path, this.s.token, init).then(
       (r) => {
         reached(true);
@@ -311,7 +319,7 @@ export class Jellyfin {
         reached(!isUnreachable(e));
         throw e;
       },
-    );
+    ).finally(() => this.waiting--);
   }
 
   get<T>(path: string, params: Record<string, string | number | boolean | undefined> = {}) {

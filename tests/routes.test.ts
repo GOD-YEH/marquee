@@ -12,6 +12,7 @@ test('every screen has an address of its own', () => {
   const screens: Route[] = [
     { name: 'home' },
     { name: 'library', id: 'l 1/2', title: '' },
+    { name: 'library', id: 'l 1/2', title: '', recent: true },
     { name: 'detail', id: 'm-1', seasonId: undefined },
     { name: 'detail', id: 'show', seasonId: 's&2' },
     { name: 'person', id: 'café', title: '' },

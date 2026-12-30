@@ -86,6 +86,7 @@ import io.github.godyeh.marquee.ui.components.MqButton
 import io.github.godyeh.marquee.ui.components.MqTabs
 import io.github.godyeh.marquee.ui.components.Pressable
 import io.github.godyeh.marquee.ui.components.SkeletonBox
+import io.github.godyeh.marquee.ui.components.WatchedButton
 import io.github.godyeh.marquee.ui.rememberArtSpot
 import io.github.godyeh.marquee.ui.rememberLoad
 import io.github.godyeh.marquee.ui.rememberSelection
@@ -219,7 +220,7 @@ internal fun LazyListScope.seasons(s: SeasonsState, quiet: Boolean, rest: Modifi
     item("after seasons") { Spacer(Modifier.height(if (LocalMqLayout.current.compact) MqSpace.sp10 else MqSpace.sp12)) }
 }
 
-/** What the episodes are under: the seasons to choose from, or the only one's name. [side] is beside it, on a phone under it. */
+/** What the episodes are under: the seasons to choose from, or the only one's name, and the chosen one's tick. [side] is beside them, on a phone under them. */
 @Composable
 private fun SeasonHead(seasons: List<Item>, chosen: String, choose: (String) -> Unit, side: (@Composable () -> Unit)?) {
     val app = LocalApp.current
@@ -231,12 +232,18 @@ private fun SeasonHead(seasons: List<Item>, chosen: String, choose: (String) -> 
             Text(seasons[0].name, style = MaterialTheme.typography.headlineMedium, color = MqColor.text, modifier = m.semantics { heading() })
         }
     }
+    val top = @Composable { m: Modifier ->
+        Row(m, verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(MqSpace.sp3)) {
+            names(Modifier.weight(1f, fill = false))
+            seasons.firstOrNull { it.id == chosen }?.let { WatchedButton(app.titles.current(it)) }
+        }
+    }
     val all = Modifier.fillMaxWidth().padding(horizontal = layout.pad).padding(bottom = MqSpace.sp4)
     if (layout.compact) {
-        Column(all, verticalArrangement = Arrangement.spacedBy(MqSpace.sp3)) { names(Modifier); side?.invoke() }
+        Column(all, verticalArrangement = Arrangement.spacedBy(MqSpace.sp3)) { top(Modifier); side?.invoke() }
     } else {
         Row(all, verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(MqSpace.sp4)) {
-            Box(Modifier.weight(1f)) { names(Modifier) }
+            top(Modifier.weight(1f))
             side?.invoke()
         }
     }

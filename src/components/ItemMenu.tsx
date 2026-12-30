@@ -12,7 +12,7 @@ import { isPlayable, useOpen } from './Card';
 import { CheckIcon, DownloadIcon, HeartIcon, InfoIcon, PlayIcon, RestartIcon, SelectIcon, ShowIcon, TrashIcon } from './Icons';
 import Menu from './Menu';
 
-export type MenuAt = { item: Item; x: number; y: number; select?: () => void };
+export type MenuAt = { item: Item; x: number; y: number; select?: () => void; under?: DOMRect };
 
 /** Right-click (or the Menu key, or a long press) on a title: the common actions without opening it. */
 export default function ItemMenu({ at, leaving, onClose }: { at: MenuAt; leaving: boolean; onClose: () => void }) {
@@ -35,7 +35,7 @@ export default function ItemMenu({ at, leaving, onClose }: { at: MenuAt; leaving
   };
 
   return (
-    <Menu x={at.x} y={at.y} label={itemLabel(it)} leaving={leaving} onClose={onClose}>
+    <Menu x={at.x} y={at.y} under={at.under} label={itemLabel(it)} leaving={leaving} onClose={onClose}>
       {playable && (
         <button role="menuitem" onClick={run(() => play(it))} {...onWay(() => ready(it))}>
           <PlayIcon size={16} /> {resume ? 'Resume' : 'Play'}

@@ -2,7 +2,7 @@
 // reloaded and the browser's back and forward buttons move through the app.
 //
 //   /                     Home
-//   /library/:id          A library (its sort and filters stay in the app)
+//   /library/:id          A library (its sort and filters stay in the app; ?sort=recent for what's new)
 //   /item/:id             A title page (?season=ID for a show's season)
 //   /person/:id           A person
 //   /search?q=…           Search
@@ -22,7 +22,7 @@ export function routeToPath(r: Route): string {
     case 'home':
       return '/';
     case 'library':
-      return `/library/${enc(r.id)}`;
+      return `/library/${enc(r.id)}${r.recent ? '?sort=recent' : ''}`;
     case 'detail':
       return `/item/${enc(r.id)}${r.seasonId ? `?season=${enc(r.seasonId)}` : ''}`;
     case 'person':
@@ -55,7 +55,7 @@ export function pathToRoute(loc: { pathname: string; search: string }): Route {
   const parts = loc.pathname.split('/').filter(Boolean).map(decode);
   const q = new URLSearchParams(loc.search);
   const [a, b] = parts;
-  if (a === 'library' && b) return { name: 'library', id: b, title: '' };
+  if (a === 'library' && b) return { name: 'library', id: b, title: '', ...(q.get('sort') === 'recent' && { recent: true as const }) };
   if (a === 'item' && b) return { name: 'detail', id: b, seasonId: q.get('season') || undefined };
   if (a === 'person' && b) return { name: 'person', id: b, title: '' };
   if (a === 'search') return { name: 'search' };

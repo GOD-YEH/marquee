@@ -161,6 +161,8 @@ interface MenuFor {
   id: string;
   x: number;
   y: number;
+  /** The button that opened it. */
+  under?: DOMRect;
 }
 
 /** Which part of the list it's in: those still coming are above the ones that are here. */
@@ -245,7 +247,8 @@ const DownloadRow = memo(function DownloadRow({
         aria-label={`More for ${title}`}
         onClick={(ev) => {
           ev.stopPropagation();
-          menu(ev.currentTarget);
+          const r = ev.currentTarget.getBoundingClientRect();
+          openMenu({ id: e.itemId, x: r.right - 220, y: r.bottom + 6, under: r });
         }}
       >
         <MoreIcon />
@@ -255,7 +258,7 @@ const DownloadRow = memo(function DownloadRow({
 });
 
 /** Actions for one download, in the actions menu (§4). */
-function DownloadMenu({ id, x, y, leaving, onClose, onSelect }: MenuFor & { leaving: boolean; onClose: () => void; onSelect: (id: string) => void }) {
+function DownloadMenu({ id, x, y, under, leaving, onClose, onSelect }: MenuFor & { leaving: boolean; onClose: () => void; onSelect: (id: string) => void }) {
   const { play, go } = useApp();
   // What can be done changes as it comes down, but not while the menu leaves.
   const now = useDownload(id);
@@ -275,7 +278,7 @@ function DownloadMenu({ id, x, y, leaving, onClose, onSelect }: MenuFor & { leav
     fn();
   };
   return (
-    <Menu x={x} y={y} label={[e.item?.SeriesName, episodeLabel(it), it.Name].filter(Boolean).join(' · ')} leaving={leaving} onClose={onClose}>
+    <Menu x={x} y={y} under={under} label={[e.item?.SeriesName, episodeLabel(it), it.Name].filter(Boolean).join(' · ')} leaving={leaving} onClose={onClose}>
       {e.state === 'done' && (
         <button role="menuitem" onClick={run(() => play(it))}>
           <PlayIcon size={16} /> {resume ? 'Resume' : 'Play'}

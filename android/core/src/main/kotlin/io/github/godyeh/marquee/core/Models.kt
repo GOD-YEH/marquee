@@ -162,6 +162,9 @@ data class Item(
     @SerialName("Trickplay") val trickplay: Map<String, Map<String, TrickplayInfo>> = emptyMap(),
     /** Whether the server lets this account download the file (Jellyfin's download permission). */
     @SerialName("CanDownload") val canDownload: Boolean? = null,
+    @SerialName("ServerId") val serverId: String? = null,
+    /** Its pages elsewhere, such as TMDB's (Links.kt). */
+    @SerialName("ExternalUrls") val externalUrls: List<ExternalUrl> = emptyList(),
 ) {
     val played: Boolean get() = userData?.played == true
     val isFavorite: Boolean get() = userData?.isFavorite == true

@@ -162,7 +162,7 @@ private fun Latest(v: Item, load: Load<List<Item>>, quiet: Boolean, modifier: Mo
         return
     }
     Arrives(items != null, modifier, waiting = { SkeletonRow(title) }) {
-        CardRow(title, items.orEmpty(), onOpen = { nav.go(Routes.library(v.id, v.name, v.collectionType)) })
+        CardRow(title, items.orEmpty(), onOpen = { nav.go(Routes.library(v.id, v.name, v.collectionType, recent = true)) })
     }
 }
 
@@ -173,13 +173,15 @@ private val PICKS = mapOf(
 
 /**
  * The picks at the top: random titles not watched yet, with artwork. Home opens with those of last time,
- * less any watched or removed since, so there's no wait; the server's new ones are for next time.
+ * less any watched or removed since, so there's no wait; the server's new ones are for next time. A reload
+ * goes by those that are there too: other pictures would come out of nowhere.
  */
 @Composable
 private fun rememberPicks(): Load<List<Item>> {
     val jf = LocalJf.current
-    return rememberLoad("home.picks", refresh = 0, before = { jf.items(PICKS).items }) {
-        val last = runCatching { fromLastTime { jf.items(PICKS).items } }.getOrDefault(emptyList())
+    var load: Load<List<Item>>? = null
+    load = rememberLoad("home.picks", refresh = 0, before = { jf.items(PICKS).items }) {
+        val last = load?.data ?: runCatching { fromLastTime { jf.items(PICKS).items } }.getOrDefault(emptyList())
         coroutineScope {
             val next = async { runCatching { jf.items(PICKS).items } }
             if (last.isEmpty()) return@coroutineScope next.await().getOrThrow()
@@ -187,4 +189,5 @@ private fun rememberPicks(): Load<List<Item>> {
             last.mapNotNull { now[it.id] }.filter { !it.played }.ifEmpty { next.await().getOrThrow() }
         }
     }
+    return load
 }

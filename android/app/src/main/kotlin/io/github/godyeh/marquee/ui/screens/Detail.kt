@@ -100,6 +100,7 @@ import io.github.godyeh.marquee.ui.components.ErrorBox
 import io.github.godyeh.marquee.ui.components.Facts
 import io.github.godyeh.marquee.ui.components.FailedPage
 import io.github.godyeh.marquee.ui.components.FavoriteButton
+import io.github.godyeh.marquee.ui.components.LinksButton
 import io.github.godyeh.marquee.ui.components.LinkedName
 import io.github.godyeh.marquee.ui.components.Marks
 import io.github.godyeh.marquee.ui.components.MqButton
@@ -361,7 +362,9 @@ private fun DetailHead(given: Item, more: Boolean, saved: Boolean, places: Detai
         it.id, mediaSourceId = source?.id, audioIndex = tracks.audio, subtitleIndex = tracks.sub, rememberAudio = tracks.audioPicked, rememberSubtitle = tracks.subPicked,
     )
     // For a show, Play plays the episode it's up to, and says which.
-    val next = if (it.type == "Series") rememberLoad("detail.next", it.id, kept = true) { jf.nextEpisode(it.id) }.data?.let { n -> app.titles.current(n) } else null
+    // Asked again when some of it has been marked as watched, or not.
+    val marked = listOf(app.refreshKey, it.played, it.userData?.unplayedItemCount).hashCode()
+    val next = if (it.type == "Series") rememberLoad("detail.next", it.id, refresh = marked, kept = true) { jf.nextEpisode(it.id) }.data?.let { n -> app.titles.current(n) } else null
     // Room for what's still on its way, so nothing moves when it comes.
     val waits = video && more
 
@@ -428,6 +431,7 @@ private fun DetailHead(given: Item, more: Boolean, saved: Boolean, places: Detai
             WatchedButton(it, m, wide = compact)
             FavoriteButton(it, m, wide = compact)
             if (video) DownloadButton(it, source?.id, m, wide = compact)
+            if (!saved) LinksButton(it, m, wide = compact)
         }
         if (compact) {
             // Play across the page, and the rest in equal parts under it.

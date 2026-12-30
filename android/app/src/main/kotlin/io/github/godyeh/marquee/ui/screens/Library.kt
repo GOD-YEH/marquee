@@ -45,7 +45,6 @@ import io.github.godyeh.marquee.core.countLabel
 import io.github.godyeh.marquee.core.english
 import io.github.godyeh.marquee.core.fromLastTime
 import io.github.godyeh.marquee.core.letterOf
-import io.github.godyeh.marquee.data.Prefs
 import io.github.godyeh.marquee.ui.LocalApp
 import io.github.godyeh.marquee.ui.LocalJf
 import io.github.godyeh.marquee.ui.Routes
@@ -77,15 +76,20 @@ import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.collectLatest
 import kotlinx.coroutines.launch
 
-internal data class Sort(val label: String, val sortBy: String, val order: String)
+internal data class Sort(val label: String, val sortBy: String, val order: String, val shows: String = sortBy) {
+    fun by(collectionType: String?) = if (collectionType == "tvshows") shows else sortBy
+}
 
 internal val SORTS = listOf(
     Sort("Title", "SortName", "Ascending"),
-    Sort("Recently Added", "DateCreated,SortName", "Descending"),
+    // A show with a new episode is new again, as on Home.
+    Sort("Recently Added", "DateCreated,SortName", "Descending", shows = "DateLastContentAdded,SortName"),
     Sort("Release Date", "PremiereDate,ProductionYear,SortName", "Descending"),
     Sort("Rating", "CommunityRating,SortName", "Descending"),
     Sort("Random", "Random", "Ascending"),
 )
+
+internal val RECENT = SORTS.indexOfFirst { it.label == "Recently Added" }
 
 /** Titles come this many at a time, the ones in view first. */
 internal const val PAGE = 60
@@ -209,7 +213,7 @@ internal class LibraryModel(private val jf: Jellyfin, private val id: String, pr
     }
 
     private fun params(f: Filters): Map<String, Any?> = mapOf(
-        "parentId" to id, "sortBy" to SORTS[f.sort].sortBy, "sortOrder" to SORTS[f.sort].order,
+        "parentId" to id, "sortBy" to SORTS[f.sort].by(type), "sortOrder" to SORTS[f.sort].order,
         "isPlayed" to if (f.unwatched) false else null, "genres" to f.genre.ifEmpty { null },
         "fields" to FIELDS, "enableTotalRecordCount" to true,
     ) + typesFor(type)
@@ -230,18 +234,19 @@ internal class LibraryModel(private val jf: Jellyfin, private val id: String, pr
 }
 
 @Composable
-fun LibraryScreen(id: String, title: String, collectionType: String?) {
+fun LibraryScreen(id: String, title: String, collectionType: String?, recent: Boolean = false) {
     val app = LocalApp.current
     val jf = LocalJf.current
     val layout = LocalMqLayout.current
     val prefs = app.graph.prefs
-    // Sort and the Unwatched filter are remembered per library.
+    // Sort and the Unwatched filter are remembered per library, once they're chosen here.
     val saved = remember(id) { prefs.library(id) }
-    var sort by rememberSaveable(id) { mutableIntStateOf(saved.sort.coerceIn(SORTS.indices)) }
+    var sort by rememberSaveable(id) { mutableIntStateOf(if (recent) RECENT else saved.sort.coerceIn(SORTS.indices)) }
     var unwatched by rememberSaveable(id) { mutableStateOf(saved.unwatched) }
     var genre by rememberSaveable(id) { mutableStateOf("") }
     var shuffles by rememberSaveable(id) { mutableIntStateOf(0) }
-    LaunchedEffect(sort, unwatched) { prefs.setLibrary(id, Prefs.LibraryPrefs(sort, unwatched)) }
+    val chooseSort = { n: Int -> sort = n; prefs.setLibrary(id, prefs.library(id).copy(sort = n)) }
+    val chooseUnwatched = { on: Boolean -> unwatched = on; prefs.setLibrary(id, prefs.library(id).copy(unwatched = on)) }
 
     val isFolder = collectionType !in setOf("movies", "tvshows", "boxsets")
     val genres = rememberLoad("lib.genres", id, refresh = 0, kept = true) { if (isFolder) emptyList() else jf.genres(id) }
@@ -315,7 +320,7 @@ fun LibraryScreen(id: String, title: String, collectionType: String?) {
                         else -> countLabel(total, "item")
                     }
                     val filters = @Composable {
-                        LibraryFilters(if (genres.loading) genres.data else genres.data.orEmpty(), genre, { genre = it }, sort, { sort = it }, unwatched, { unwatched = !unwatched }, { shuffles++ })
+                        LibraryFilters(if (genres.loading) genres.data else genres.data.orEmpty(), genre, { genre = it }, sort, chooseSort, unwatched, { chooseUnwatched(!unwatched) }, { shuffles++ })
                     }
                     PageTitle(title, sub ?: "", padded = false, action = filters)
                 }
@@ -337,7 +342,7 @@ fun LibraryScreen(id: String, title: String, collectionType: String?) {
                             if (unwatched || genre.isNotEmpty()) {
                                 EmptyState(
                                     "Nothing matches these filters", text = "Clear them to see everything in this library.", icon = R.drawable.ic_libraries,
-                                    action = "Clear Filters", onAction = { unwatched = false; genre = "" },
+                                    action = "Clear Filters", onAction = { chooseUnwatched(false); genre = "" },
                                 )
                             } else {
                                 EmptyState("This library is empty", text = "Titles added to it on the server show up here.", icon = R.drawable.ic_libraries)
