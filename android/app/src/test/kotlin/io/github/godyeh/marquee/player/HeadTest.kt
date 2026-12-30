@@ -67,7 +67,8 @@ class HeadTest {
         assertArrayEquals(all.copyOf(16_384), file.read(0, 16_384))
         assertEquals(all.size.toLong(), file.length)
         file.read(index, index + 16_384)
-        file.read(index + 16_384, index + 32_768)
+        // What's left after this is little enough to come as well, however slowly it does.
+        file.read(index + 16_384, index + 49_152)
     }
 
     /** All there is from [position] on without asking the server. */
