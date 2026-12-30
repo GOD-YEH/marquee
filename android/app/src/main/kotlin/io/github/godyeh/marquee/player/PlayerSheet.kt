@@ -54,6 +54,7 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
+import androidx.compose.runtime.snapshotFlow
 import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.runtime.withFrameNanos
 import androidx.compose.ui.Alignment
@@ -74,6 +75,7 @@ import androidx.compose.ui.graphics.CompositingStrategy
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
+import androidx.compose.ui.input.InputMode
 import androidx.compose.ui.input.key.KeyEventType
 import androidx.compose.ui.input.key.onKeyEvent
 import androidx.compose.ui.input.key.type
@@ -84,6 +86,7 @@ import androidx.compose.ui.layout.onPlaced
 import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalHapticFeedback
+import androidx.compose.ui.platform.LocalInputModeManager
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.semantics.ProgressBarRangeInfo
 import androidx.compose.ui.semantics.Role
@@ -134,17 +137,22 @@ import io.github.godyeh.marquee.ui.theme.MqType
 import io.github.godyeh.marquee.ui.theme.textScale
 import kotlin.math.abs
 import kotlin.math.roundToInt
+import kotlinx.coroutines.flow.first
 
-enum class SheetTab(val label: String) {
+/** The sheet's pages: its tabs, and those further in, each opened from a row of the tab it's [under]. */
+enum class SheetTab(val label: String, val under: SheetTab? = null) {
     Subtitles("Subtitles"),
     Audio("Audio"),
     Video("Video"),
+    Appearance("Appearance", Subtitles),
+    Quality("Quality", Video),
+    ;
 
-    /** Not one of the tabs but a page further in, opened from Video. */
-    Quality("Quality"),
+    /** The tab it is or belongs to. */
+    val tab: SheetTab get() = under ?: this
 }
 
-private val TABS = listOf(SheetTab.Subtitles, SheetTab.Audio, SheetTab.Video)
+private val TABS = SheetTab.entries.filter { it.under == null }
 
 /**
  * Subtitles, sound and picture (§8), the same sheet as the desktop's and the web's (src/overlay/SettingsPanel.tsx).
@@ -168,7 +176,6 @@ internal fun BoxScope.PlayerSheet(model: PlayerModel, frame: Frame, picture: Dp,
         val risen = remember { Animatable(if (beside || still) 1f else 0f) }
         LaunchedEffect(risen) { risen.animateTo(1f, MqMotion.arriving(delay = MqMotion.gap)) }
         val density = LocalDensity.current
-        val further = tab == SheetTab.Quality
         // The page before this one. With keys the focus goes along into the sheet, to a page further in and back from it;
         // a tab that's pressed keeps it.
         val turned = remember { arrayOf<SheetTab?>(null, null) }
@@ -200,12 +207,14 @@ internal fun BoxScope.PlayerSheet(model: PlayerModel, frame: Frame, picture: Dp,
                 contentAlignment = Alignment.BottomCenter,
                 label = "page",
             ) { page ->
-                val enters = remember { turned[0] == null || SheetTab.Quality in turned }
-                Page(frame.sheetWide, enters, Modifier.onSizeChanged { pages[page] = it.height }) {
+                val before = remember { turned[0] }
+                val start = remember { Start(before?.takeIf { it.under == page }) }
+                Page(frame.sheetWide, start, enters = before == null || before.under != null || page.under != null, Modifier.onSizeChanged { pages[page] = it.height }) {
                     when (page) {
                         SheetTab.Subtitles -> SubtitlesPage(model)
                         SheetTab.Audio -> AudioPage(model)
                         SheetTab.Video -> VideoPage(model)
+                        SheetTab.Appearance -> AppearancePage(model)
                         SheetTab.Quality -> QualityPage(model)
                     }
                 }
@@ -213,21 +222,20 @@ internal fun BoxScope.PlayerSheet(model: PlayerModel, frame: Frame, picture: Dp,
             // 6 inside a corner of 28 leaves 22, a control's own.
             Row(Modifier.fillMaxWidth().padding(start = 6.dp, end = 6.dp, bottom = 6.dp), Arrangement.spacedBy(6.dp)) {
                 AnimatedContent(
-                    further,
+                    tab.takeIf { it.under != null },
                     Modifier.weight(1f),
                     transitionSpec = { fadeIn(MqMotion.arriving(MqMotion.base, MqMotion.gap)) togetherWith fadeOut(MqMotion.fading(MqMotion.press)) },
                     label = "foot",
                 ) { page ->
-                    if (page) Row(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalAlignment = Alignment.CenterVertically) {
-                        PlayerButton(R.drawable.ic_back, "Back", { model.openSheet(SheetTab.Video) }, Modifier.size(MqSize.ctlH), iconSize = 20.dp, rest = MqColor.fill)
+                    if (page != null) Row(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalAlignment = Alignment.CenterVertically) {
+                        PlayerButton(R.drawable.ic_back, "Back", { model.openSheet(page.under) }, Modifier.size(MqSize.ctlH), iconSize = 20.dp, rest = MqColor.fill)
                         Text(
-                            SheetTab.Quality.label, color = Over.text, fontSize = MqType.md, fontWeight = FontWeight.SemiBold, textAlign = TextAlign.Center, maxLines = 1,
+                            page.label, color = Over.text, fontSize = MqType.md, fontWeight = FontWeight.SemiBold, textAlign = TextAlign.Center, maxLines = 1,
                             modifier = Modifier.weight(1f).semantics { heading() },
                         )
                     } else {
                         // On its way out it still stands where it was.
-                        val at = tab.takeIf { it in TABS } ?: SheetTab.Video
-                        Segmented("Settings for", TABS.map { it to it.label }, at, { model.openSheet(it) }, Modifier.fillMaxWidth(), stretch = true, size = MqType.sm)
+                        Segmented("Settings for", TABS.map { it to it.label }, tab.tab, { model.openSheet(it) }, Modifier.fillMaxWidth(), stretch = true, size = MqType.sm)
                     }
                 }
                 PlayerButton(R.drawable.ic_close, "Close", { model.openSheet(null) }, Modifier.size(MqSize.ctlH), iconSize = 20.dp, rest = MqColor.fill)
@@ -262,16 +270,18 @@ private fun Modifier.softEnds(ends: Dp): Modifier =
 
 /** What to choose from, and how it should be: two columns side by side where the sheet is [wide], else one under the other. */
 @Composable
-private fun Page(wide: Boolean, enters: Boolean, modifier: Modifier, content: @Composable () -> Unit) {
+private fun Page(wide: Boolean, start: Start, enters: Boolean, modifier: Modifier, content: @Composable () -> Unit) {
     val scroll = rememberScrollState()
-    val start = remember { Start() }
     val soft = with(LocalDensity.current) { 12.dp.toPx() }
+    val input = LocalInputModeManager.current
     LaunchedEffect(start) {
         withFrameNanos { }
         val at = start.place()
         if (at != null && at.bottom > scroll.viewportSize - soft) scroll.scrollTo((at.center.y - scroll.viewportSize / 2f).roundToInt())
-        // Someone who touches the screen has no focus to move.
-        if (enters) runCatching { start.focus.requestFocus() }
+        // Someone who touches the screen has no focus to move, until they press an arrow.
+        val touching = input.inputMode != InputMode.Keyboard
+        if (touching) snapshotFlow { input.inputMode }.first { it == InputMode.Keyboard }
+        if (enters || touching) runCatching { start.focus.requestFocus() }
     }
     CompositionLocalProvider(LocalWide provides wide, LocalStart provides start) {
         Box(modifier.fillMaxWidth().softEnds(12.dp).verticalScroll(scroll).onPlaced { start.page = it }.padding(horizontal = SIDE - OUT, vertical = 12.dp)) { content() }
@@ -280,8 +290,11 @@ private fun Page(wide: Boolean, enters: Boolean, modifier: Modifier, content: @C
 
 private val LocalWide = staticCompositionLocalOf { false }
 
-/** Where one starts on a page: at the [row] that's chosen, or the first. It's in sight from the start, and has the focus of a keyboard or a remote. */
-private class Start {
+/**
+ * Where one starts on a page: at the [row] that's chosen, or the first, or [back] from a page further in at the one
+ * that led there. It's in sight from the start, and has the focus of a keyboard or a remote.
+ */
+private class Start(val back: SheetTab? = null) {
     val focus = FocusRequester()
     var page: LayoutCoordinates? = null
     var row: LayoutCoordinates? = null
@@ -317,27 +330,32 @@ private fun Columns(first: @Composable ColumnScope.() -> Unit, second: @Composab
 }
 
 @Composable
-private fun SubtitlesPage(model: PlayerModel) {
+private fun SubtitlesPage(model: PlayerModel) = Columns({
+    TrackList(model.subtitleList, model.subtitleIndex, off = true) { model.setSubtitle(it) }
+}) {
+    val at = model.subtitleDelay
+    SettingRow("Delay", onReset = { model.delaySubtitles(0) }.takeIf { at != 0 }) { Stepper("delay", delayLabel(at), { model.delaySubtitles(at - 1) }, { model.delaySubtitles(at + 1) }) }
+    FurtherRow(model, SheetTab.Appearance, if (model.subtitleStyle != SubtitleStyle()) "Custom" else "")
+}
+
+/** How subtitles look. */
+@Composable
+private fun AppearancePage(model: PlayerModel) {
     val s = model.subtitleStyle
     val set = model::styleSubtitles
     val plain = SubtitleStyle()
     Columns({
-        TrackList(model.subtitleList, model.subtitleIndex, off = true) { model.setSubtitle(it) }
-        lookOf(model.subtitleList.firstOrNull { it.index == model.subtitleIndex })?.let { Hint(it) }
-        val moved = s.position != plain.position || model.subtitleDelay != 0
-        Section("Position and Timing", { set(s.copy(position = plain.position)); model.delaySubtitles(0) }.takeIf { moved }) {
+        val text = s.copy(size = plain.size, position = plain.position, bold = plain.bold, italic = plain.italic)
+        Section("Text", { set(text) }.takeIf { text != s }) {
+            SliderRow("Size", s.size.toFloat(), 50f..200f, 5f, { "${it.roundToInt()}%" }, { set(s.copy(size = it.roundToInt())) }, plain.size.toFloat(), starts = true)
             SliderRow("Position", s.position.toFloat(), 50f..100f, 1f, { if (it >= 100f) "Bottom" else "${100 - it.roundToInt()}% up" }, { set(s.copy(position = it.roundToInt())) }, plain.position.toFloat())
-            SettingRow("Delay") { Stepper("delay", delayLabel(model.subtitleDelay)) { model.delaySubtitles(model.subtitleDelay + it) } }
-        }
-    }) {
-        val text = s.copy(size = plain.size, bold = plain.bold, italic = plain.italic)
-        Section("Text", { set(text) }.takeIf { text != s }, first = true) {
-            SliderRow("Size", s.size.toFloat(), 50f..200f, 5f, { "${it.roundToInt()}%" }, { set(s.copy(size = it.roundToInt())) }, plain.size.toFloat())
-            Row(horizontalArrangement = Arrangement.spacedBy(MqSpace.sp8)) {
+            Row(horizontalArrangement = Arrangement.spacedBy(MqSpace.sp2)) {
                 SwitchRow("Bold", s.bold, Modifier.weight(1f)) { set(s.copy(bold = it)) }
                 SwitchRow("Italic", s.italic, Modifier.weight(1f)) { set(s.copy(italic = it)) }
             }
         }
+        lookOf(model.subtitleList.firstOrNull { it.index == model.subtitleIndex })?.let { Hint(it) }
+    }) {
         val style = s.copy(color = plain.color, background = plain.background, outline = plain.outline, shadow = plain.shadow)
         Section("Style", { set(style) }.takeIf { style != s }) {
             SettingRow("Color") { Swatches(s.color) { set(s.copy(color = it)) } }
@@ -350,14 +368,14 @@ private fun SubtitlesPage(model: PlayerModel) {
 
 private fun offOr(v: Float) = if (v == 0f) "Off" else english("%.1f", v)
 
-/** What the settings under it can do for a track that has its own look. */
+/** What this can do for a track that has a look of its own. */
 private fun lookOf(s: MediaStream?): String? {
     if (s == null) return null
     val codec = s.codec.orEmpty().lowercase()
     return when {
-        s.deliveryMethod == "Encode" -> "Drawn into the picture by the server, as it is."
-        codec == "ass" || codec == "ssa" -> "Styled by its maker. Only Size and Delay apply."
-        s.isTextSubtitleStream == false -> "Made of pictures. Only Delay applies."
+        s.deliveryMethod == "Encode" -> "Your server draws this track into the picture, as it is."
+        codec == "ass" || codec == "ssa" -> "This track is styled by its maker. Only Size applies."
+        s.isTextSubtitleStream == false -> "This track is made of pictures. It stays as it is."
         else -> null
     }
 }
@@ -366,24 +384,24 @@ private fun lookOf(s: MediaStream?): String? {
 private fun AudioPage(model: PlayerModel) = Columns({
     if (model.audioList.isEmpty()) Hint("This video has no sound") else TrackList(model.audioList, model.audioIndex, off = false) { model.setAudio(it) }
 }) {
-    Section("Speed", { model.changeSpeed(1f) }.takeIf { model.speed != 1f }, first = true) {
-        Segmented("Speed", SPEEDS, model.speed, { model.changeSpeed(it) }, Modifier.fillMaxWidth(), stretch = true)
-    }
+    val at = model.speed
+    fun to(speed: Float?) = speed?.let { { model.changeSpeed(it) } }
+    SettingRow("Speed", onReset = to(1f).takeIf { at != 1f }) { Stepper("speed", "${english("%.2f", at).trimEnd('0').trimEnd('.')}×", to(SPEEDS.lastOrNull { it < at }), to(SPEEDS.firstOrNull { it > at })) }
 }
 
-private val SPEEDS = listOf(0.5f to "0.5×", 0.75f to "0.75×", 1f to "1×", 1.25f to "1.25×", 1.5f to "1.5×", 2f to "2×")
+private val SPEEDS = listOf(0.5f, 0.75f, 1f, 1.25f, 1.5f, 2f)
 
 @Composable
 private fun VideoPage(model: PlayerModel) = Columns({
     val quality = model.quality
-    if (quality != null) FurtherRow(SheetTab.Quality.label, quality.line, Modifier.starts()) { model.openSheet(SheetTab.Quality) }
-    Section("Picture", { model.choosePictureMode(PictureMode.Standard) }.takeIf { model.pictureMode != PictureMode.Standard }, first = quality == null) {
-        Segmented("Picture mode", PictureMode.entries.map { it to it.label }, model.pictureMode, { model.choosePictureMode(it) }, Modifier.fillMaxWidth(), stretch = true)
+    if (quality != null) FurtherRow(model, SheetTab.Quality, quality.line, starts = true)
+    SettingRow("Picture", fill = true) {
+        Segmented("Picture mode", PictureMode.entries.map { it to it.label }, model.pictureMode, { model.choosePictureMode(it) }, stretch = true, starts = quality == null)
     }
     // A finger can't rest on it to ask, as a pointer can.
     if (model.pictureModeBlocked) Hint("HDR video is shown as it is.")
 }) {
-    Section("Playback", first = true) { SwitchRow("Statistics", model.stats != null) { model.toggleStats() } }
+    SwitchRow("Statistics", model.stats != null) { model.toggleStats() }
 }
 
 /** The file as it is, or something smaller that the server makes of it (core/Quality.kt). */
@@ -406,34 +424,39 @@ private fun QualityPage(model: PlayerModel) {
 
 // ---- Building blocks
 
-/** A group of settings under a quiet heading. [first]: there's nothing over it. [onReset] when there's something to reset. */
+/** Puts [what] back as it was. Only there when there's something to reset. */
 @Composable
-private fun Section(title: String, onReset: (() -> Unit)? = null, first: Boolean = false, content: @Composable ColumnScope.() -> Unit) {
-    Row(Modifier.fillMaxWidth().padding(start = OUT, top = if (first) 0.dp else MqSpace.sp3).heightIn(min = 32.dp), Arrangement.SpaceBetween, Alignment.CenterVertically) {
+private fun Reset(what: String, onClick: (() -> Unit)?) {
+    val reset = rememberLast(onClick)
+    val there by animateFloatAsState(if (onClick != null) 1f else 0f, MqMotion.fading(), label = "reset")
+    if (reset == null || there == 0f) return
+    val source = remember { MutableInteractionSource() }
+    val pressed by source.collectIsHeldAsState()
+    val focused by source.collectIsFocusedAsState()
+    val hovered by source.collectIsHoveredAsState()
+    val fill by animateColorAsState(if (pressed) MqColor.fill2 else if (hovered) MqColor.fill else MqColor.fill2.copy(alpha = 0f), MqMotion.fading(), label = "fill")
+    Box(
+        Modifier
+            .graphicsLayer { alpha = there }
+            .focusRing(focused, MqShape.full)
+            .clip(MqShape.full)
+            .background(fill)
+            .clickable(source, indication = null, enabled = onClick != null, onClickLabel = "Reset $what", role = Role.Button, onClick = reset)
+            .heightIn(min = 28.dp)
+            .padding(horizontal = OUT),
+        contentAlignment = Alignment.Center,
+    ) { Text("Reset", color = Over.text, fontSize = MqType.xs, fontWeight = FontWeight.SemiBold) }
+}
+
+/** A group of settings under a quiet heading, on a page further in. [onReset] when there's something to reset. */
+@Composable
+private fun Section(title: String, onReset: (() -> Unit)? = null, content: @Composable ColumnScope.() -> Unit) {
+    // The word Reset lines up with what's under it.
+    Row(Modifier.fillMaxWidth().padding(start = OUT).heightIn(min = 32.dp), Arrangement.SpaceBetween, Alignment.CenterVertically) {
         Text(title, color = Over.muted, fontSize = MqType.xs, fontWeight = FontWeight.SemiBold, modifier = Modifier.semantics { heading() })
-        val reset = rememberLast(onReset)
-        val there by animateFloatAsState(if (onReset != null) 1f else 0f, MqMotion.fading(), label = "reset")
-        if (reset != null && there > 0f) {
-            val source = remember { MutableInteractionSource() }
-            val pressed by source.collectIsHeldAsState()
-            val focused by source.collectIsFocusedAsState()
-            val hovered by source.collectIsHoveredAsState()
-            val fill by animateColorAsState(if (pressed) MqColor.fill2 else if (hovered) MqColor.fill else MqColor.fill2.copy(alpha = 0f), MqMotion.fading(), label = "fill")
-            // Its word lines up with what's under it.
-            Box(
-                Modifier
-                    .graphicsLayer { alpha = there }
-                    .focusRing(focused, MqShape.full)
-                    .clip(MqShape.full)
-                    .background(fill)
-                    .clickable(source, indication = null, enabled = onReset != null, onClickLabel = "Reset $title", role = Role.Button, onClick = reset)
-                    .heightIn(min = 28.dp)
-                    .padding(horizontal = OUT),
-                contentAlignment = Alignment.Center,
-            ) { Text("Reset", color = Over.text, fontSize = MqType.xs, fontWeight = FontWeight.SemiBold) }
-        }
+        Reset(title, onReset)
     }
-    Column(Modifier.fillMaxWidth().padding(horizontal = OUT), content = content)
+    Column(Modifier.fillMaxWidth(), content = content)
 }
 
 @Composable
@@ -443,12 +466,13 @@ private fun Hint(text: String) {
 
 private val ROW: Dp = 48.dp
 
-/** A setting: its name, and at the other end what sets it. */
+/** A setting: its name, and at the other end what sets it. With [fill] that has all the room there is. */
 @Composable
-private fun SettingRow(label: String, modifier: Modifier = Modifier, content: @Composable () -> Unit) {
-    Row(modifier.fillMaxWidth().heightIn(min = ROW), Arrangement.spacedBy(12.dp), Alignment.CenterVertically) {
-        Text(label, color = Over.text, fontSize = MqType.sm, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f))
-        content()
+private fun SettingRow(label: String, modifier: Modifier = Modifier, onReset: (() -> Unit)? = null, fill: Boolean = false, content: @Composable () -> Unit) {
+    Row(modifier.fillMaxWidth().heightIn(min = ROW).padding(horizontal = OUT), Arrangement.spacedBy(12.dp), Alignment.CenterVertically) {
+        Text(label, color = Over.text, fontSize = MqType.sm, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = if (fill) Modifier else Modifier.weight(1f))
+        Reset(label, onReset)
+        if (fill) Box(Modifier.weight(1f)) { content() } else content()
     }
 }
 
@@ -463,37 +487,38 @@ private fun SwitchRow(label: String, on: Boolean, modifier: Modifier = Modifier,
     }
 }
 
-/** A setting with a page of its own, further in: what's chosen there, and the way to it. */
+/** A setting with a page of its own, further [to]: what's chosen there, or that something there isn't as it was, and the way to it. */
 @Composable
-private fun FurtherRow(label: String, value: String, modifier: Modifier = Modifier, onClick: () -> Unit) {
+private fun FurtherRow(model: PlayerModel, to: SheetTab, value: String, starts: Boolean = false) {
     val source = remember { MutableInteractionSource() }
     val pressed by source.collectIsHeldAsState()
     val focused by source.collectIsFocusedAsState()
     val hovered by source.collectIsHoveredAsState()
     val fill by animateColorAsState(if (pressed) MqColor.fill2 else if (hovered) MqColor.fill else MqColor.fill2.copy(alpha = 0f), MqMotion.fading(if (pressed) MqMotion.press else MqMotion.fast), label = "fill")
     Row(
-        modifier
+        Modifier
             .fillMaxWidth()
             .height(ROW)
+            .starts(starts || LocalStart.current.back == to)
             .focusRing(focused, MqShape.full, inside = true)
             .clip(MqShape.full)
             .background(fill)
-            .clickable(source, indication = null, role = Role.Button, onClick = onClick)
+            .clickable(source, indication = null, role = Role.Button) { model.openSheet(to) }
             .padding(horizontal = OUT),
         Arrangement.spacedBy(6.dp), Alignment.CenterVertically,
     ) {
-        Text(label, color = Over.text, fontSize = MqType.sm, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f))
+        Text(to.label, color = Over.text, fontSize = MqType.sm, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f))
         Text(value, color = Over.text2, fontSize = MqType.sm, maxLines = 1)
         Icon(painterResource(R.drawable.ic_chevron_right), contentDescription = null, tint = Over.text2, modifier = Modifier.size(16.dp))
     }
 }
 
 @Composable
-private fun SliderRow(label: String, value: Float, range: ClosedFloatingPointRange<Float>, step: Float, text: (Float) -> String, onChange: (Float) -> Unit, plain: Float) {
+private fun SliderRow(label: String, value: Float, range: ClosedFloatingPointRange<Float>, step: Float, text: (Float) -> String, onChange: (Float) -> Unit, plain: Float, starts: Boolean = false) {
     val larger = textScale()
-    Row(Modifier.fillMaxWidth().height(ROW), Arrangement.spacedBy(12.dp), Alignment.CenterVertically) {
+    Row(Modifier.fillMaxWidth().height(ROW).padding(horizontal = OUT), Arrangement.spacedBy(12.dp), Alignment.CenterVertically) {
         Text(label, color = Over.text, fontSize = MqType.sm, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.width(80.dp * larger))
-        PlayerSlider(label, value, range, step, text(value), onChange, { onChange(plain) }, Modifier.weight(1f))
+        PlayerSlider(label, value, range, step, text(value), onChange, { onChange(plain) }, Modifier.weight(1f).starts(starts))
         Text(
             text(value), color = Over.text2, fontSize = MqType.xs, style = Digits, textAlign = TextAlign.End, maxLines = 1, softWrap = false,
             modifier = Modifier.width(50.dp * larger).clearAndSetSemantics {},
@@ -587,7 +612,7 @@ private fun PlayerSlider(label: String, value: Float, range: ClosedFloatingPoint
 
 /** Several side by side, as the pages' tabs: one lit pill that glides to the choice. */
 @Composable
-private fun <T : Any> Segmented(label: String, options: List<Pair<T, String>>, chosen: T, onChoose: (T) -> Unit, modifier: Modifier = Modifier, stretch: Boolean = false, size: TextUnit = MqType.xs) {
+private fun <T : Any> Segmented(label: String, options: List<Pair<T, String>>, chosen: T, onChoose: (T) -> Unit, modifier: Modifier = Modifier, stretch: Boolean = false, size: TextUnit = MqType.xs, starts: Boolean = false) {
     val choices = remember { Choices() }
     Row(
         modifier
@@ -607,6 +632,7 @@ private fun <T : Any> Segmented(label: String, options: List<Pair<T, String>>, c
                 (if (stretch) Modifier.weight(1f) else Modifier)
                     .fillMaxHeight()
                     .choice(choices, key)
+                    .starts(starts && key == chosen)
                     .selectable(key == chosen, source, indication = null, role = Role.RadioButton) { onChoose(key) }
                     .padding(vertical = MqSize.inset)
                     .focusRing(focused, MqShape.full, inside = true)
@@ -647,12 +673,13 @@ private fun Swatches(chosen: SubtitleColor, onChoose: (SubtitleColor) -> Unit) {
     }
 }
 
+/** Less and more, with how much there is between them. One that's missing is at its end. */
 @Composable
-private fun Stepper(what: String, value: String, onStep: (Int) -> Unit) {
+private fun Stepper(what: String, value: String, less: (() -> Unit)?, more: (() -> Unit)?) {
     Row(verticalAlignment = Alignment.CenterVertically) {
-        PlayerButton(R.drawable.ic_subtract, "Less $what", { onStep(-1) }, Modifier.size(MqSize.ctlH), iconSize = 16.dp, rest = MqColor.fill2)
+        PlayerButton(R.drawable.ic_subtract, "Less $what", less ?: {}, Modifier.size(MqSize.ctlH), iconSize = 16.dp, enabled = less != null, rest = MqColor.fill2)
         Text(value, color = Over.text, fontSize = MqType.xs, fontWeight = FontWeight.SemiBold, style = Digits, textAlign = TextAlign.Center, maxLines = 1, modifier = Modifier.widthIn(min = 76.dp))
-        PlayerButton(R.drawable.ic_add, "More $what", { onStep(1) }, Modifier.size(MqSize.ctlH), iconSize = 16.dp, rest = MqColor.fill2)
+        PlayerButton(R.drawable.ic_add, "More $what", more ?: {}, Modifier.size(MqSize.ctlH), iconSize = 16.dp, enabled = more != null, rest = MqColor.fill2)
     }
 }
 
@@ -690,7 +717,7 @@ private fun TrackRow(main: String, extra: String, on: Boolean, width: Dp = Dp.Un
         Modifier
             .fillMaxWidth()
             .height(MqSize.ctlH)
-            .starts(on)
+            .starts(on && LocalStart.current.back == null)
             .focusRing(focused, MqShape.full, inside = true)
             .clip(MqShape.full)
             .background(fill)

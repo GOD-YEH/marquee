@@ -5,6 +5,7 @@ import type { Session } from '../../electron/types';
 import { fetchJson, isUnreachable, readableError } from '../../electron/http';
 import { reached } from '../reach';
 import { learn } from '../titles';
+import { withRemoval } from '../watching';
 
 export type { Session };
 
@@ -297,6 +298,10 @@ function qs(params: Record<string, string | number | boolean | undefined>) {
   return s ? `?${s}` : '';
 }
 
+type Preferences = { CustomPrefs?: Record<string, string | null> } | null;
+const REMOVED = 'removedFromContinueWatching';
+const removedIn = (p: Preferences) => (p?.CustomPrefs?.[REMOVED] ?? '').split(',').filter(Boolean);
+
 export class Jellyfin {
   /** `onUnauthorized` runs when the server rejects the token (sign-in expired or revoked). */
   constructor(
@@ -366,6 +371,30 @@ export class Jellyfin {
     });
   }
 
+  /** What an app wants to remember for an account, which the server keeps for it. */
+  private get prefs() {
+    return `/DisplayPreferences/marquee${qs({ userId: this.s.userId, client: 'Marquee' })}`;
+  }
+
+  /** What was taken out of Continue Watching (src/watching.ts). */
+  async removed() {
+    return removedIn(await this.get<Preferences>(this.prefs));
+  }
+
+  private lastTakenOut: Promise<unknown> = Promise.resolve();
+
+  /** One more, and what it is with that. They go one after the other, each from what's there by then: another device adds to it too. */
+  takeOut(one: string) {
+    const done = this.lastTakenOut.then(async () => {
+      const p = await this.get<Preferences>(this.prefs);
+      const all = withRemoval(removedIn(p), one);
+      await this.post(this.prefs, { ...p, CustomPrefs: { ...p?.CustomPrefs, [REMOVED]: all.join() } });
+      return all;
+    });
+    this.lastTakenOut = done.catch(() => undefined);
+    return done;
+  }
+
   /** The next episode of each show being watched, without those already started (they're in resume()). */
   nextUp(limit = 16) {
     return this.list<ItemsResult>('/Shows/NextUp', {
@@ -373,7 +402,8 @@ export class Jellyfin {
       limit,
       fields: LIST_FIELDS,
       enableResumable: false,
-      disableFirstEpisode: false,
+      // While no show is being watched, older servers fill the list with the first episodes of others otherwise.
+      disableFirstEpisode: true,
     });
   }
 

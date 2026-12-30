@@ -11,7 +11,7 @@ const PREFIX = 'marquee.last.';
 const store = () => (IS_WEB ? sessionStorage : localStorage);
 const keyOf = (s: Session, what: string) => `${PREFIX}${s.server}|${s.userId}|${what}`;
 
-export function recall(s: Session, what: string): Item[] | undefined {
+export function recall<T = Item>(s: Session, what: string): T[] | undefined {
   try {
     const items = JSON.parse(store().getItem(keyOf(s, what)) ?? 'null');
     if (!Array.isArray(items)) return undefined;
@@ -22,7 +22,7 @@ export function recall(s: Session, what: string): Item[] | undefined {
   }
 }
 
-export function keep(s: Session, what: string, items: Item[]) {
+export function keep(s: Session, what: string, items: unknown[]) {
   try {
     store().setItem(keyOf(s, what), JSON.stringify(items));
   } catch {
@@ -39,10 +39,10 @@ export function clearKept() {
   }
 }
 
-/** useAsync for a list of titles, starting from what it was last time. */
-export function useKept(what: string, load: () => Promise<Item[]>, deps: unknown[]): Loaded<Item[]> {
+/** useAsync for a list (of titles, unless it says otherwise), starting from what it was last time. */
+export function useKept<T = Item>(what: string, load: () => Promise<T[]>, deps: unknown[]): Loaded<T[]> {
   const { jf } = useApp();
-  const [before] = useState(() => recall(jf.s, what));
+  const [before] = useState(() => recall<T>(jf.s, what));
   const r = useAsync(load, deps, before);
   useEffect(() => {
     if (r.data && r.data !== before) keep(jf.s, what, r.data);

@@ -688,6 +688,8 @@ if (SHOWCASE)
     Object.assign(ud(id), { PlaybackPositionTicks: Math.round((items.get(id).RunTimeTicks / TICKS) * part) * TICKS, LastPlayedDate: iso(now - (1 + i * 5) * 3600e3) }),
   );
 
+const preferences = new Map(); // /DisplayPreferences: which and whose -> all of it
+
 const episodesOf = (seriesId) => [...items.values()].filter((x) => x.Type === 'Episode' && x.SeriesId === seriesId);
 
 // What Jellyfin leaves out of a list unless it's asked for (the item's own address has everything).
@@ -823,7 +825,9 @@ function sortItems(list, sortBy = 'SortName', order = 'Ascending') {
   const key = sortBy.split(',')[0];
   const val = (x) =>
     key === 'DateCreated' ? x.DateCreated : key === 'DateLastContentAdded' ? x.DateLastMediaAdded || '' : key === 'PremiereDate' ? x.PremiereDate || '' : key === 'CommunityRating' ? x.CommunityRating || 0 : key === 'Random' ? Math.random() : (x.SortName || x.Name).toLowerCase();
-  const out = [...list].sort((a, b) => (val(a) < val(b) ? -1 : val(a) > val(b) ? 1 : 0));
+  // Asked for each once: a random one would be another every time it's compared.
+  const by = new Map(list.map((x) => [x, val(x)]));
+  const out = [...list].sort((a, b) => (by.get(a) < by.get(b) ? -1 : by.get(a) > by.get(b) ? 1 : 0));
   return order === 'Descending' ? out.reverse() : out;
 }
 const page = (list, q) => {
@@ -1016,7 +1020,10 @@ const server = http.createServer(async (req, res) => {
   }
   if (p === '/Shows/NextUp') {
     const seriesId = q.get('seriesId');
-    const series = seriesId ? [seriesId] : [...items.values()].filter((x) => x.Type === 'Series' && episodesOf(x.Id).some((e) => ud(e.Id).Played)).map((x) => x.Id);
+    const all = [...items.values()].filter((x) => x.Type === 'Series');
+    const watching = all.filter((x) => episodesOf(x.Id).some((e) => ud(e.Id).Played));
+    // Like Jellyfin 10.9: when no show is being watched, the first episodes of all of them, unless they're refused.
+    const series = seriesId ? [seriesId] : (watching.length || q.get('disableFirstEpisode') === 'true' ? watching : all).map((x) => x.Id);
     const resumable = q.get('enableResumable') !== 'false';
     return send(res, 200, page(series.map((id) => nextUpFor(id, resumable)).filter(Boolean), q));
   }
@@ -1131,6 +1138,16 @@ const server = http.createServer(async (req, res) => {
       for (const id of targets) Object.assign(ud(id), { Played: on, PlaybackPositionTicks: 0 });
     } else u.IsFavorite = on;
     return send(res, 200, u);
+  }
+  // What an app keeps with an account. Like Jellyfin, it wants all of it back, and answers with more than was put in.
+  if (parts[0] === 'DisplayPreferences' && parts[1]) {
+    const key = [parts[1], q.get('client')].join();
+    const kept = preferences.get(key) ?? { Id: parts[1], Client: q.get('client'), SortBy: 'SortName', SortOrder: 'Ascending', RememberIndexing: false, PrimaryImageHeight: 250, PrimaryImageWidth: 250, CustomPrefs: {} };
+    if (req.method !== 'POST') return send(res, 200, { ...kept, CustomPrefs: { chromecastVersion: 'stable', skipForwardLength: '30000', ...kept.CustomPrefs } });
+    const { SortBy, CustomPrefs } = await readBody(req);
+    if (!SortBy || !CustomPrefs) return send(res, 400, { error: 'all of it is wanted back' });
+    preferences.set(key, { ...kept, SortBy, CustomPrefs });
+    return send(res, 204);
   }
   if (parts[0] === 'MediaSegments') {
     // Harbor Lights has one of each kind; Starfall Academy the usual two. Movies have none.

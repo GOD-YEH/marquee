@@ -1,0 +1,8 @@
+[
+  { "prefs": {}, "says": "Show Skip Button" },
+  { "prefs": { "Intro": "button" }, "says": "Show Skip Button" },
+  { "prefs": { "Intro": "auto" }, "says": "Custom" },
+  { "prefs": { "Intro": "auto", "Recap": "auto", "Preview": "auto", "Commercial": "auto", "Outro": "auto" }, "says": "Skip Automatically" },
+  { "prefs": { "Intro": "off", "Recap": "off", "Preview": "off", "Commercial": "off", "Outro": "off" }, "says": "Don’t Skip" },
+  { "prefs": { "Intro": "off", "Recap": "off", "Preview": "off", "Commercial": "off" }, "says": "Custom" }
+]

@@ -1,6 +1,6 @@
 // Skipping parts of a video (docs/STANDARDS.md §8 "Skipping"): Jellyfin's media segments
 // (intros, recaps, previews, commercials and credits, from the server's segment providers) and
-// what to do in each, as chosen in Settings > Skipping. Shared by mpv's side (electron/playback.ts)
+// what to do in each, as chosen in Settings › Skipping. Shared by mpv's side (electron/playback.ts)
 // and the in-page player (src/web/player.ts); Android has the same rules in core/Playback.kt.
 
 export type SegmentType = 'Intro' | 'Recap' | 'Preview' | 'Commercial' | 'Outro';
@@ -24,6 +24,14 @@ export const skipLabel = (t: SegmentType) => `Skip ${NOUN[t]}`;
 export const skippedLabel = (t: SegmentType) => `Skipped ${NOUN[t]}`;
 
 export const skipMode = (prefs: SkipPrefs | undefined, t: SegmentType): SkipMode => prefs?.[t] ?? 'button';
+
+export const SKIP_LABELS: Record<SkipMode, string> = { button: 'Show Skip Button', auto: 'Skip Automatically', off: 'Don’t Skip' };
+
+/** What's chosen, in a word: what goes for all of them, or that they differ. */
+export function skipSummary(prefs: SkipPrefs | undefined): string {
+  const modes = new Set(SEGMENT_TYPES.map((t) => skipMode(prefs, t)));
+  return modes.size > 1 ? 'Custom' : SKIP_LABELS[[...modes][0]];
+}
 
 /** A part of the video, in seconds. */
 export interface Segment {

@@ -2,17 +2,17 @@ import { useState } from 'react';
 import { removedLine } from '../../electron/downloadRules';
 import { carryOn } from '../../electron/playerInfo';
 import { itemLabel, type Item } from '../api/jellyfin';
-import { useApp } from '../ctx';
+import { useApp, type MenuFrom } from '../ctx';
 import { HAS_DOWNLOADS, HERE, useDownload } from '../downloads';
 import { useMarks } from '../marks';
 import { onWay } from '../play';
 import { useCurrent } from '../titles';
 import { notify } from '../toast';
 import { isPlayable, useOpen } from './Card';
-import { CheckIcon, DownloadIcon, HeartIcon, InfoIcon, PlayIcon, RestartIcon, SelectIcon, ShowIcon, TrashIcon } from './Icons';
+import { CheckIcon, CloseIcon, DownloadIcon, HeartIcon, InfoIcon, PlayIcon, RestartIcon, SelectIcon, ShowIcon, TrashIcon } from './Icons';
 import Menu from './Menu';
 
-export type MenuAt = { item: Item; x: number; y: number; select?: () => void; under?: DOMRect };
+export type MenuAt = MenuFrom & { item: Item; x: number; y: number };
 
 /** Right-click (or the Menu key, or a long press) on a title: the common actions without opening it. */
 export default function ItemMenu({ at, leaving, onClose }: { at: MenuAt; leaving: boolean; onClose: () => void }) {
@@ -63,6 +63,11 @@ export default function ItemMenu({ at, leaving, onClose }: { at: MenuAt; leaving
       {it.Type !== 'Folder' && (
         <button role="menuitem" onClick={run(marks.toggleFavorite)}>
           <HeartIcon size={16} filled={favorite} /> {favorite ? 'Remove from Favorites' : 'Add to Favorites'}
+        </button>
+      )}
+      {at.remove && (
+        <button role="menuitem" onClick={run(at.remove)}>
+          <CloseIcon size={16} /> Remove from Continue Watching
         </button>
       )}
       {(saved || canDownload) && <div className="menu-sep" role="separator" />}

@@ -1,7 +1,8 @@
 // The same rules as Android's (core, SegmentsTest.kt).
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { segmentAt, segmentKey, segmentsFrom, skipLabel, skippedLabel, type Segment, type SkipPrefs } from '../electron/segments';
+import { segmentAt, segmentKey, segmentsFrom, skipLabel, skippedLabel, skipSummary, type Segment, type SkipPrefs } from '../electron/segments';
+import summaries from './examples/skipping.json';
 
 const recap: Segment = { type: 'Recap', start: 0, end: 30 };
 const intro: Segment = { type: 'Intro', start: 30, end: 90 };
@@ -18,6 +19,11 @@ test('keeps the kinds it knows, in order', () => {
   assert.deepEqual(segmentsFrom(undefined), []);
   assert.equal(skipLabel('Outro'), 'Skip Credits');
   assert.equal(skippedLabel('Intro'), 'Skipped Intro');
+});
+
+test('what’s chosen, in a word', () => {
+  assert.equal(skipSummary(undefined), 'Show Skip Button');
+  for (const x of summaries) assert.equal(skipSummary(x.prefs as SkipPrefs), x.says, JSON.stringify(x.prefs));
 });
 
 test('shows the button until the last second', () => {

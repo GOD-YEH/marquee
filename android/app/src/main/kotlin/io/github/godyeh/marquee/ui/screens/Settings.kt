@@ -30,6 +30,7 @@ import io.github.godyeh.marquee.core.SkipMode
 import io.github.godyeh.marquee.core.countLabel
 import io.github.godyeh.marquee.core.formatBytes
 import io.github.godyeh.marquee.core.name
+import io.github.godyeh.marquee.core.skipSummary
 import io.github.godyeh.marquee.ui.LocalApp
 import io.github.godyeh.marquee.ui.LocalJf
 import io.github.godyeh.marquee.ui.LocalNav
@@ -40,6 +41,7 @@ import io.github.godyeh.marquee.ui.components.GroupRow
 import io.github.godyeh.marquee.ui.components.MqButton
 import io.github.godyeh.marquee.ui.components.MqGroup
 import io.github.godyeh.marquee.ui.components.MqSwitchRow
+import io.github.godyeh.marquee.ui.components.PageRow
 import io.github.godyeh.marquee.ui.components.PickerRow
 import io.github.godyeh.marquee.ui.components.rememberVisit
 import io.github.godyeh.marquee.ui.rememberLoad
@@ -54,18 +56,36 @@ import io.github.godyeh.marquee.update.updateText
 private const val RELEASES = "https://github.com/GOD-YEH/marquee/releases"
 private const val LICENSES = "https://github.com/GOD-YEH/marquee/blob/main/notices/THIRD_PARTY_NOTICES.md"
 
+@Composable
+fun SettingsScreen() = SettingsPage(Routes.SETTINGS, "Settings") { Account(); Playback(); StreamingQuality(); Downloads(); Controls(); About() }
+
+/** What the player does with intros, recaps and the like. */
+@Composable
+fun SkippingScreen() = SettingsPage(Routes.SKIPPING, "Skipping") {
+    val prefs = LocalApp.current.graph.prefs
+    var skip by remember { mutableStateOf(prefs.skip) }
+    MqGroup(null, note = "Where your server has marked them. With another episode after this one, skipping the credits plays it.") {
+        SegmentType.entries.forEach { t ->
+            PickerRow(
+                t.plural, SkipMode.entries.map { it.label }, SkipMode.entries.indexOf(skip[t] ?: SkipMode.Button),
+                { i -> prefs.setSkip(t, SkipMode.entries[i]); skip = prefs.skip }, height = 56.dp,
+            )
+        }
+    }
+}
+
 /** Groups of rows, one under the other in one column. */
 @Composable
-fun SettingsScreen() {
+private fun SettingsPage(route: String, title: String, groups: @Composable () -> Unit) {
     val pad = LocalMqLayout.current.pad
     val list = rememberLazyListState()
-    ScrollTopOn(Routes.SETTINGS, list)
-    ListHeader(list, "Settings")
+    ScrollTopOn(route, list)
+    ListHeader(list, title)
     LazyColumn(state = list, contentPadding = listPadding(), horizontalAlignment = Alignment.CenterHorizontally, modifier = Modifier.fillMaxSize()) {
         item("settings") {
             Column(Modifier.padding(horizontal = pad).widthIn(max = 720.dp).fillMaxWidth()) {
-                PageTitle("Settings", padded = false)
-                Column(verticalArrangement = Arrangement.spacedBy(MqSpace.sp8)) { Account(); Playback(); StreamingQuality(); Skipping(); Downloads(); Controls(); About() }
+                PageTitle(title, padded = false)
+                Column(verticalArrangement = Arrangement.spacedBy(MqSpace.sp8)) { groups() }
             }
         }
     }
@@ -88,11 +108,13 @@ private fun Account() {
 
 @Composable
 private fun Playback() {
+    val nav = LocalNav.current
     val prefs = LocalApp.current.graph.prefs
     var next by remember { mutableStateOf(prefs.autoplayNext) }
     var background by remember { mutableStateOf(prefs.backgroundAudio) }
     MqGroup("Playback", note = "Videos play in Marquee’s built-in player. When it can’t play a file as it is, your server converts it, which can take a moment to start.") {
         MqSwitchRow("Play the Next Episode", next, { next = it; prefs.autoplayNext = it }, sub = "When one ends, after a short countdown")
+        PageRow("Skipping", "Intros, credits and more", skipSummary(prefs.skip)) { nav.go(Routes.SKIPPING) }
         MqSwitchRow("Keep the Sound Playing", background, { background = it; prefs.backgroundAudio = it }, sub = "When you leave Marquee during a video")
     }
 }
@@ -105,20 +127,6 @@ private fun StreamingQuality() {
         for ((label, metered) in listOf("On Wi-Fi" to false, "On Mobile Data" to true)) {
             var chosen by remember { mutableStateOf(prefs.quality(metered)) }
             PickerRow(label, Quality.all.map { it.name }, Quality.all.indexOf(chosen), { i -> Quality.all[i].let { chosen = it; prefs.setQuality(metered, it) } }, height = 56.dp)
-        }
-    }
-}
-
-@Composable
-private fun Skipping() {
-    val prefs = LocalApp.current.graph.prefs
-    var skip by remember { mutableStateOf(prefs.skip) }
-    MqGroup("Skipping", note = "Where your server has marked them. With another episode after this one, skipping the credits plays it.") {
-        SegmentType.entries.forEach { t ->
-            PickerRow(
-                t.plural, SkipMode.entries.map { it.label }, SkipMode.entries.indexOf(skip[t] ?: SkipMode.Button),
-                { i -> prefs.setSkip(t, SkipMode.entries[i]); skip = prefs.skip }, height = 56.dp,
-            )
         }
     }
 }

@@ -101,6 +101,7 @@ export default function PlayerOverlay() {
   stateRef.current = s;
   const panelRef = useRef(panel);
   panelRef.current = panel;
+  const sheetBack = useRef(() => false);
 
   useEffect(() => {
     window.marquee.overlay.getState().then(setS);
@@ -178,7 +179,7 @@ export default function PlayerOverlay() {
     if (tab && tab !== 'subtitles') setLastTab(tab);
   };
 
-  // The player keys, with the user's changes from Settings > Player Keys (electron/keys.ts).
+  // The player keys, with the user's changes from Settings > Keyboard Shortcuts (electron/keys.ts).
   const [keys, setKeys] = useState(() => playerKeys());
   const keysRef = useRef(keys);
   keysRef.current = keys;
@@ -246,7 +247,7 @@ export default function PlayerOverlay() {
       if (held && !(action && HELD.has(action))) return !!action || FIXED_KEYS.includes(combo);
       if (combo === 'MediaPlayPause') return (cmd({ type: 'toggle-pause', mediaKey: true }), true);
       if (combo === 'Escape') {
-        if (panelRef.current) setPanel(null);
+        if (panelRef.current) sheetBack.current() || setPanel(null);
         else if (stateRef.current?.fullscreen) fullScreen();
         else cmd({ type: 'stop' });
         return true;
@@ -542,7 +543,7 @@ export default function PlayerOverlay() {
             )}
           </div>
         )}
-        {sheet.shown && <SettingsPanel s={s} tab={sheet.shown} setTab={openPanel} onClose={() => setPanel(null)} onTall={onTall} leaving={sheet.leaving} />}
+        {sheet.shown && <SettingsPanel s={s} tab={sheet.shown} setTab={openPanel} compact={compact} onClose={() => setPanel(null)} onTall={onTall} stepBack={sheetBack} leaving={sheet.leaving} />}
         <div className="ov-dock">
           <div className="g bar" data-glass>
             <div className="bar-row">

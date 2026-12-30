@@ -1,5 +1,6 @@
 package io.github.godyeh.marquee.core
 
+import kotlinx.serialization.Serializable
 import org.junit.Assert.assertEquals
 import org.junit.Test
 
@@ -51,5 +52,15 @@ class SegmentsTest {
         assertEquals(SegmentAction.None, at(1270.0, segs = emptyList(), next = false))
         // A clip of two minutes has no room for it.
         assertEquals(SegmentAction.None, at(100.0, segs = emptyList(), length = 120.0))
+    }
+
+    @Serializable
+    private data class Summary(val prefs: Map<SegmentType, String>, val says: String)
+
+    /** The examples are the desktop's too (tests/segments.test.ts). */
+    @Test fun saysInAWordWhatIsChosen() {
+        for (x in examples<List<Summary>>("skipping")) {
+            assertEquals(x.says, skipSummary(x.prefs.mapValues { (_, mode) -> SkipMode.entries.first { it.name.equals(mode, ignoreCase = true) } }))
+        }
     }
 }

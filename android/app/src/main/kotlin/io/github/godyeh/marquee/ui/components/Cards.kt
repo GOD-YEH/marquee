@@ -23,7 +23,7 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyRow
-import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
@@ -134,6 +134,7 @@ fun ProgressLine(fraction: Float, modifier: Modifier = Modifier, track: Color = 
  * Card (§4): poster 2:3 or landscape 16:9, title and one meta line. Tap opens (or plays, for
  * Continue Watching), long-press opens the actions sheet. Its picture goes along to the title's page.
  * [here] marks the one whose page this is, among the others of its season; [lines] are words of its own there.
+ * [onRemove] takes it out of the row it's in, where that can be done.
  */
 @Composable
 fun ItemCard(
@@ -143,6 +144,7 @@ fun ItemCard(
     playOnClick: Boolean = false,
     here: Boolean = false,
     lines: ((Item) -> Pair<String, String>)? = null,
+    onRemove: (() -> Unit)? = null,
 ) {
     val app = LocalApp.current
     val nav = LocalNav.current
@@ -165,17 +167,18 @@ fun ItemCard(
     val away by spot.away()
     val marks by animateFloatAsState(if (away) 0f else 1f, MqMotion.fading(), label = "marks")
     val plays = playOnClick && item.isPlayable
+    val actions = { nav.showActions(now, remove = onRemove) }
     Column(
         (if (plays) modifier.onWay { nav.ready(now) } else modifier)
             .keepsFocus(item.id)
-            .titleKeys({ nav.showActions(now) }, { if (now.isPlayable) nav.play(now) else nav.open(now, spot) })
+            .titleKeys(actions, { if (now.isPlayable) nav.play(now) else nav.open(now, spot) })
             .combinedClickable(
                 interactionSource = source,
                 indication = null,
                 role = Role.Button,
                 onClickLabel = if (plays) "Play" else "Open",
                 onLongClickLabel = "Actions",
-                onLongClick = { nav.showActions(now) },
+                onLongClick = actions,
                 onClick = {
                     opened()
                     if (plays) nav.play(now) else nav.open(now, spot)
@@ -183,7 +186,7 @@ fun ItemCard(
             )
             .semantics(mergeDescendants = true) {
                 contentDescription = listOf(title, meta, if (now.played) "Watched" else "").filter { it.isNotEmpty() }.joinToString(", ")
-                customActions = listOf(CustomAccessibilityAction("Actions") { nav.showActions(now); true })
+                customActions = listOf(CustomAccessibilityAction("Actions") { actions(); true })
             },
     ) {
         Box(
@@ -243,7 +246,10 @@ fun LinkedName(onOpen: () -> Unit, modifier: Modifier = Modifier, chevron: Dp = 
 @Composable
 fun landRowHeight(): Dp = (28.dp + MqSize.cardMeta) * textScale() + MqSpace.sp3 + LocalMqLayout.current.landW * 9 / 16
 
-/** Row (§4): heading plus a horizontal scroller. Nothing when there are no titles. [here] is the id of the one whose page this is. */
+/**
+ * Row (§4): heading plus a horizontal scroller. Nothing when there are no titles. [here] is the id of the one whose
+ * page this is; [onRemove] takes one out of the row, where that can be done.
+ */
 @Composable
 fun CardRow(
     title: String,
@@ -254,6 +260,7 @@ fun CardRow(
     onOpen: (() -> Unit)? = null,
     here: String? = null,
     lines: ((Item) -> Pair<String, String>)? = null,
+    onRemove: ((Item) -> Unit)? = null,
 ) {
     if (items.isEmpty()) return
     // A server can name a title twice in one list; each card needs a key of its own.
@@ -275,18 +282,26 @@ fun CardRow(
     Column(modifier.padding(bottom = rowGap())) {
         RowHead(title, Modifier.padding(horizontal = layout.pad), onOpen)
         Spacer(Modifier.height(MqSpace.sp3))
-        CompositionLocalProvider(LocalPlace provides "${LocalPlace.current}/$title") {
+        val place = "${LocalPlace.current}/$title"
+        val focus = LocalPageFocus.current
+        fun remove(at: Int) {
+            // With keys, the focus goes on to the card beside it first.
+            for (next in listOf(at + 1, at - 1)) if (focus?.passes("$place/${cards.getOrNull(next)?.id}") == true) break
+            onRemove?.invoke(cards[at])
+        }
+        CompositionLocalProvider(LocalPlace provides place) {
             LazyRow(
                 state = state,
                 contentPadding = PaddingValues(horizontal = layout.pad),
                 horizontalArrangement = Arrangement.spacedBy(cardGap()),
             ) {
-                items(cards, key = { it.id }, contentType = { "card" }) {
+                itemsIndexed(cards, key = { _, it -> it.id }, contentType = { _, _ -> "card" }) { at, it ->
                     ItemCard(
                         it,
                         // One that's added, or gone because it has been watched, makes the others move over.
                         Modifier.makesRoom(this).width(if (landscape) layout.landW else layout.posterW),
                         landscape, playOnClick, here = it.id == here, lines,
+                        onRemove = if (onRemove != null) ({ remove(at) }) else null,
                     )
                 }
             }

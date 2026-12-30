@@ -120,3 +120,31 @@ test('a request says whether the server is there, and when the sign-in has ended
   await assert.rejects(jf.get('/Items'));
   assert.deepEqual(news, ['away'], 'told once');
 });
+
+test('what was taken out of Continue Watching is kept with the account', async (t) => {
+  // As Jellyfin has them: more than what was put in, and all of it is wanted back.
+  let prefs: any = { Id: 'x', SortBy: 'SortName', CustomPrefs: { skipForwardLength: '30000' } };
+  const s = await serve(t, (r, res) => {
+    if (r.method !== 'POST') return json(res, prefs);
+    prefs = JSON.parse(r.body);
+    res.writeHead(204).end();
+  });
+  const jf = new Jellyfin({ server: s.url, userId: 'me', token: 'k', userName: '' });
+  assert.deepEqual(await jf.removed(), []);
+  await Promise.all([jf.takeOut('film|2026-12-30T20:00:00|'), jf.takeOut('show||e5')]);
+  assert.deepEqual(await jf.removed(), ['film|2026-12-30T20:00:00|', 'show||e5']);
+  assert.deepEqual([prefs.SortBy, prefs.CustomPrefs.skipForwardLength], ['SortName', '30000']);
+  // Another device took one out meanwhile.
+  prefs.CustomPrefs.removedFromContinueWatching += ',other||o2';
+  const all = ['show||e5', 'other||o2', 'film|2026-12-31T20:00:00|'];
+  assert.deepEqual(await jf.takeOut(all[2]), all);
+  assert.deepEqual(await jf.removed(), all);
+  assert.ok(s.asked.every((r) => r.path === '/DisplayPreferences/marquee?userId=me&client=Marquee'));
+  // One that doesn't get through doesn't hold up the next.
+  const answer = s.answer;
+  s.answer = (_r, res) => json(res, {}, 500);
+  await assert.rejects(jf.takeOut('a||'));
+  s.answer = answer;
+  await jf.takeOut('b||');
+  assert.equal((await jf.removed()).at(-1), 'b||');
+});

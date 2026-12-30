@@ -141,6 +141,13 @@ class Prefs(context: Context) {
         remove(SEARCHED_BY)
     }
 
+    /** What was up at the top of this person's Home lately, the latest last (core, Picks.kt). */
+    fun picked(userId: String): List<String> = prefs.getString("picked.$userId", null)?.split(',').orEmpty()
+
+    fun setPicked(userId: String, ids: List<String>) = prefs.edit { putString("picked.$userId", ids.joinToString(",")) }
+
+    fun clearPicked(userId: String) = prefs.edit { remove("picked.$userId") }
+
     fun tracks(seriesId: String): TrackMemory? =
         prefs.getString("tracks.$seriesId", null)?.let { runCatching { MarqueeJson.decodeFromString(TrackMemory.serializer(), it) }.getOrNull() }
 

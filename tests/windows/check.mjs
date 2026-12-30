@@ -885,7 +885,9 @@ const checks = {
     ok('a jump goes there', await until(async () => near(await m.get('time-pos'), 61, 1.5), 10_000), await m.get('time-pos'));
     ok('its subtitles show', await until(async () => (await m.get('sub-text'))?.length > 0, 15_000), await m.get('sub-text').catch((e) => e.message));
     await key('Escape');
-    await sleep(500);
+    ok('Esc goes back from Quality to its tab', await controls.until(`!!document.querySelector('.sheet .seg.big') && !document.querySelector('.sheet-title')`, 2000));
+    await key('Escape');
+    ok('and then closes the sheet', await controls.until(`!document.querySelector('.sheet')`, 2000));
     await key('i');
     const says = await controls.until(`document.querySelector('.ov-stats')?.innerText.replace(/\\s+/g, ' ')`, 3000);
     ok('the statistics say what it is', /Converted by the server to 480p, at most 1.5 Mbps/.test(says), says);
@@ -1006,6 +1008,8 @@ const checks = {
     await ask('s-2-s1-e4', { preview: { title: 'A Slow One' } });
     controls = await page((url) => url.includes('#overlay'));
     ok('the player is there before the server has answered', await when((s) => s.loading && s.title === 'A Slow One', 1500));
+    // Only a script is so quick that mpv's window isn't in front yet. It takes keys a moment later.
+    await until(() => front().cls === 'mpv' || front().hwnd === controlsWindow()?.hwnd, 3000, 20);
     await sleep(300);
     await key('Space');
     await key('ArrowRight');

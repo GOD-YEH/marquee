@@ -7,6 +7,7 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.MutableState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.mutableStateListOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
@@ -187,6 +188,7 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
     private fun start(session: Session) {
         lateinit var client: Jellyfin
         titles = TitleStates()
+        takenOut.clear()
         client = graph.jellyfin(session, titles.store) { expire(client) }
         jf = client
         graph.downloads.signedIn(client)
@@ -298,6 +300,7 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
         leave()
         graph.clearOfflineCache()
         graph.prefs.clearSearches()
+        graph.prefs.clearPicked(client.session.userId)
         relogin = null
     }
 
@@ -340,6 +343,23 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
     fun setPlayed(item: Item, on: Boolean) = change("watched status") { titles.store.setPlayed(it, item, on) }
 
     fun setFavorite(item: Item, on: Boolean) = change("Favorites") { titles.store.setFavorite(it, item, on) }
+
+    /** What was taken out of Continue Watching just now: the server may not know yet. */
+    val takenOut = mutableStateListOf<String>()
+
+    /** Takes a title out of Continue Watching; [one] is what's kept about it (core, Watching.kt). It goes at once, and is back if the server says no. */
+    fun takeOut(one: String) {
+        takenOut += one
+        notify("Removed until you play it again")
+        change("Continue Watching") {
+            try {
+                it.takeOut(one)
+            } catch (e: Exception) {
+                takenOut -= one
+                throw e
+            }
+        }
+    }
 
     private fun change(what: String, block: suspend (Jellyfin) -> Unit) {
         val client = jf ?: return

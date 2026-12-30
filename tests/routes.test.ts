@@ -20,6 +20,8 @@ test('every screen has an address of its own', () => {
     { name: 'favorites' },
     { name: 'libraries' },
     { name: 'settings' },
+    { name: 'settings', page: 'skipping' },
+    { name: 'settings', page: 'keys' },
   ];
   for (const r of screens) assert.deepEqual(back(routeToPath(r)), r);
   assert.equal(new Set(screens.map(routeToPath)).size, screens.length);
@@ -28,5 +30,6 @@ test('every screen has an address of its own', () => {
 test('a mistyped address still opens something', () => {
   assert.deepEqual(back('/nowhere/1'), { name: 'home' });
   assert.deepEqual(back('/item'), { name: 'home' });
+  assert.deepEqual(back('/settings/nowhere'), { name: 'settings' });
   assert.deepEqual(pathToRoute({ pathname: '/library/50%', search: '' }), { name: 'library', id: '50%', title: '' });
 });

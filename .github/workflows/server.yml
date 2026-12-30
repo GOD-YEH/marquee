@@ -1,0 +1,94 @@
+name: Real server
+
+# The apps with a real Jellyfin server, the newest and the oldest that Marquee works with: everything the clients ask for,
+# the Windows player with a real mpv, downloads, and the web version in Chrome (tests/server). Every week too, because a new
+# Jellyfin comes out without anything changing here.
+on:
+  pull_request:
+    paths:
+      - 'src/**'
+      - 'electron/**'
+      - 'android/core/**'
+      - 'tests/server/**'
+      - 'tests/support/**'
+      - 'scripts/test.mjs'
+      - 'package*.json'
+      - '.github/workflows/server.yml'
+  push:
+    branches: ['check-server/**']
+  schedule:
+    - cron: '17 5 * * 1'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  server:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    strategy:
+      fail-fast: false
+      matrix:
+        # A branch that's pushed for it tries those between as well.
+        jellyfin: ${{ fromJSON(github.event_name == 'push' && '["latest", "10.11", "10.10", "10.9"]' || '["latest", "10.9"]') }}
+    name: Jellyfin ${{ matrix.jellyfin }}
+    env:
+      MARQUEE_SERVER: ${{ github.workspace }}/check-server/server.json
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: 21
+
+      - uses: gradle/actions/setup-gradle@v4
+
+      - run: npm ci --ignore-scripts
+      # Usually 15 seconds, but now and then a mirror doesn't answer.
+      - name: mpv
+        run: |
+          for i in 1 2 3; do
+            sudo timeout 90 apt-get update -qq && sudo timeout 90 apt-get install -y -qq --no-install-recommends mpv && break
+          done
+          mpv --version
+
+      # The films are made here too, so nothing but Jellyfin itself is fetched.
+      - name: Start the server
+        id: server
+        run: node tests/server/start.mjs ${{ matrix.jellyfin }}
+
+      # Each of these also when the one before it found something.
+      - name: The desktop's client and player
+        if: ${{ !cancelled() && steps.server.outcome == 'success' }}
+        run: npm run test:server
+
+      - name: The web version in Chrome
+        if: ${{ !cancelled() && steps.server.outcome == 'success' }}
+        run: npm run web:build && node tests/server/web.mjs
+
+      - name: Android's client
+        if: ${{ !cancelled() && steps.server.outcome == 'success' }}
+        working-directory: android
+        run: ./gradlew --no-daemon :core:test --tests '*RealServerTest*'
+
+      - name: What the server said
+        if: ${{ !cancelled() }}
+        run: docker logs marquee-server > check-server/server.log 2>&1 || true
+
+      # Without the films, and without who may sign in.
+      - uses: actions/upload-artifact@v4
+        if: ${{ !cancelled() }}
+        with:
+          name: check-server ${{ matrix.jellyfin }}
+          path: |
+            check-server/
+            !check-server/media/
+            !check-server/server.json
+          retention-days: 7

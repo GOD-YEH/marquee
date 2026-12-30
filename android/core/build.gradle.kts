@@ -23,3 +23,14 @@ dependencies {
     testImplementation(libs.kotlinx.coroutines.test)
     testImplementation(libs.okhttp.mockwebserver)
 }
+
+tasks.test {
+    // The examples of rules that are written twice, which the desktop's tests read too.
+    inputs.dir("../../tests/examples")
+    // With a real server (RealServerTest) they always run: its answers aren't the same twice.
+    val server = System.getenv("MARQUEE_SERVER")
+    inputs.property("server", server.orEmpty())
+    outputs.upToDateWhen { server == null }
+    outputs.cacheIf { server == null }
+    testLogging { exceptionFormat = org.gradle.api.tasks.testing.logging.TestExceptionFormat.FULL }
+}

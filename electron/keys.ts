@@ -1,5 +1,5 @@
 // The player's keyboard shortcuts: what each action is called, its default keys, and the user's
-// own choices on top (Settings > Player Keys). Shared by the controls in every app
+// own choices on top (Settings > Keyboard Shortcuts). Shared by the controls in every app
 // (src/overlay/PlayerOverlay.tsx) and, on Windows, by the key file mpv gets (mpvInputConf), so a
 // key works the same whether the controls or mpv's window has focus.
 //
@@ -61,6 +61,8 @@ export function playerKeys(custom?: KeyMap): Record<PlayerAction, string[]> {
   for (const a of PLAYER_ACTIONS) out[a.id] = custom?.[a.id] ? [...custom[a.id]!] : [...a.keys];
   return out;
 }
+
+export const playerKeysChanged = (custom?: KeyMap) => PLAYER_ACTIONS.some((a) => custom?.[a.id]);
 
 /** The action a combo runs, if any. */
 export function actionFor(combo: string, keys: Record<PlayerAction, string[]>): PlayerAction | undefined {
@@ -157,7 +159,7 @@ export function mpvKey(combo: string): string | null {
  * same combo the controls would see (see Playback, "marquee-key"), so both read one key map.
  */
 export function mpvInputConf(custom?: KeyMap): string {
-  const lines = ['# Written by Marquee from Settings > Player Keys. Changes here are overwritten.'];
+  const lines = ['# Written by Marquee from Settings > Keyboard Shortcuts. Changes here are overwritten.'];
   const keys = playerKeys(custom);
   const combos = new Set([...Object.values(keys).flat(), ...FIXED_KEYS]);
   for (const combo of combos) {

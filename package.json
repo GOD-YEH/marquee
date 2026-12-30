@@ -1,7 +1,7 @@
 {
   "name": "marquee",
   "productName": "Marquee",
-  "version": "0.9.0",
+  "version": "0.10.0",
   "description": "A polished Jellyfin player for Windows, powered by mpv",
   "main": "dist-electron/main.js",
   "private": true,
@@ -10,6 +10,7 @@
     "build": "tsc --noEmit && vite build && node scripts/build-electron.mjs",
     "typecheck": "tsc --noEmit",
     "test": "node scripts/test.mjs",
+    "test:server": "node scripts/test.mjs --server",
     "licenses": "node scripts/licenses.mjs",
     "fetch-mpv": "node scripts/fetch-mpv.mjs",
     "start": "electron .",

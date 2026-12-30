@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { actionFor, comboLabel, comboOf, mpvInputConf, mpvKey, PLAYER_ACTIONS, playerKeys } from '../electron/keys';
+import { actionFor, comboLabel, comboOf, mpvInputConf, mpvKey, PLAYER_ACTIONS, playerKeys, playerKeysChanged } from '../electron/keys';
 
 const press = (key: string, o: { code?: string; shift?: boolean; ctrl?: boolean; alt?: boolean; meta?: boolean } = {}) =>
   comboOf({ key, code: o.code, shiftKey: !!o.shift, ctrlKey: !!o.ctrl, altKey: !!o.alt, metaKey: !!o.meta });
@@ -24,6 +24,7 @@ test('every action has keys of its own', () => {
   assert.equal(actionFor('Backspace', keys), undefined, 'none were wanted');
   assert.equal(actionFor('Space', keys), 'play-pause');
   assert.equal(actionFor('m', keys), undefined);
+  assert.deepEqual([undefined, {}, { mute: undefined }, { mute: ['q'] }, { close: [] }].map(playerKeysChanged), [false, false, false, true, true]);
 });
 
 test('how a key is shown', () => {

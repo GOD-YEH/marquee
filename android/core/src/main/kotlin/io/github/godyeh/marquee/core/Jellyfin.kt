@@ -14,6 +14,8 @@ import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.suspendCancellableCoroutine
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
 import kotlinx.coroutines.withTimeoutOrNull
 import kotlinx.serialization.DeserializationStrategy
@@ -21,6 +23,8 @@ import kotlinx.serialization.builtins.ListSerializer
 import kotlinx.serialization.builtins.serializer
 import kotlinx.serialization.encodeToString
 import kotlinx.serialization.json.JsonObject
+import kotlinx.serialization.json.JsonPrimitive
+import kotlinx.serialization.json.contentOrNull
 import okhttp3.CacheControl
 import okhttp3.Call
 import okhttp3.Callback
@@ -295,6 +299,13 @@ private const val ITEM_FIELDS =
     "Overview,PrimaryImageAspectRatio,Genres,Taglines,Studios,ChildCount,MediaSources,MediaStreams,People,ParentId,CanDownload,ProductionLocations,ExternalUrls,Chapters,Trickplay"
 private const val LIST_FIELDS = "Overview,PrimaryImageAspectRatio,ChildCount,Genres,Taglines"
 
+/** What an app wants to remember for an account, which the server keeps for it; and in there, what was taken out of Continue Watching. */
+private const val PREFERENCES = "DisplayPreferences/marquee"
+private const val REMOVED = "removedFromContinueWatching"
+
+private fun removedIn(preferences: JsonObject): List<String> =
+    ((preferences["CustomPrefs"] as? JsonObject)?.get(REMOVED) as? JsonPrimitive)?.contentOrNull.orEmpty().split(',').filter { it.isNotEmpty() }
+
 /** A picture's address, and the soft version of it (BlurHash) to show until it's there. */
 data class Art(val url: String, val hash: String? = null)
 
@@ -379,10 +390,26 @@ class Jellyfin(
         mapOf("userId" to uid, "limit" to limit, "fields" to LIST_FIELDS, "mediaTypes" to "Video", "enableImageTypes" to "Primary,Backdrop,Thumb,Logo"),
     )
 
+    private val ours get() = mapOf("userId" to uid, "client" to "Marquee")
+    private suspend fun preferences() = get(PREFERENCES, ours, JsonObject.serializer())
+
+    /** What was taken out of Continue Watching (Watching.kt). */
+    suspend fun removed(): List<String> = removedIn(preferences())
+
+    private val takingOut = Mutex()
+
+    /** One more. They go one after the other, each from what's there by then: another device adds to it too. */
+    suspend fun takeOut(one: String): Unit = takingOut.withLock {
+        val now = fromServer { preferences() }
+        val custom = (now["CustomPrefs"] as? JsonObject).orEmpty() + (REMOVED to JsonPrimitive(withRemoval(removedIn(now), one).joinToString(",")))
+        call<Unit>(PREFERENCES, ours, "POST", JsonObject(now + ("CustomPrefs" to JsonObject(custom))).toString(), reader = null)
+    }
+
     /** The next episode of each show being watched, without those already started (they're in [resume]). */
     suspend fun nextUp(limit: Int = 16) = items(
         "Shows/NextUp",
-        mapOf("userId" to uid, "limit" to limit, "fields" to LIST_FIELDS, "enableResumable" to false, "disableFirstEpisode" to false),
+        // While no show is being watched, older servers fill the list with the first episodes of others, if they're let.
+        mapOf("userId" to uid, "limit" to limit, "fields" to LIST_FIELDS, "enableResumable" to false, "disableFirstEpisode" to true),
     )
 
     /**

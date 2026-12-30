@@ -1,6 +1,6 @@
 # Keyboard shortcuts
 
-These work in the player of every app, on Android with a keyboard connected (there Settings › Controls lists them). On a computer you can change all of them but <kbd>Esc</kbd> in Settings › Player Keys: click one and press the key you'd rather use.
+These work in the player of every app, on Android with a keyboard connected (there Settings › Controls lists them). On a computer you can change all of them but <kbd>Esc</kbd> in Settings › Keyboard Shortcuts: click one and press the key you'd rather use.
 
 | Key | What it does |
 |:---:|---|

@@ -5,10 +5,11 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { after, describe, test, type TestContext } from 'node:test';
-import { LOOK, Playback, TOO_SLOW } from '../electron/playback';
+import { LOOK, TOO_SLOW } from '../electron/playback';
 import { RECONNECTING, RETRY_MS, Superseded, TICKS } from '../electron/playerInfo';
 import { comingDown, LIMITS, NOT_CONVERTED, type Quality } from '../electron/quality';
-import type { LocalMedia, OverlayState, PictureMode, PlayerEvent, PlayRequest } from '../electron/types';
+import type { LocalMedia } from '../electron/types';
+import { playerWith } from './support/player';
 import { json, serve, until } from './support/server';
 
 const MPV = path.resolve('tests/support/mpv.mjs');
@@ -140,72 +141,16 @@ async function jellyfin(t: TestContext) {
 }
 
 /**
- * The player, `speed` times as fast as life, with everything it told the app. Its mpv takes `quitMs` to end, and shows
- * `late` % of the frames too late, of a video that may have no sound (`silent`). `quality`: what Settings says.
+ * The player, `speed` times as fast as life. Its mpv takes `quitMs` to end, and shows `late` % of the frames too late,
+ * of a video that may have no sound (`silent`). `quality`: what Settings says.
  */
-function player(t: TestContext, server: { url: string }, speed = 1, { quitMs = 0, late = 0, silent = false, quality = undefined as Quality | undefined, local = undefined as LocalMedia | undefined } = {}) {
-  const session = { server: server.url, token: 'secret', userId: 'u' } as PlayRequest['session'];
-  const it = {
-    state: {} as OverlayState,
-    statuses: [] as string[],
-    /** The short notes over the video. */
-    notes: [] as string[],
-    events: [] as PlayerEvent[],
-    /** Every mpv there has been, by its process. */
-    pids: [] as number[],
-    onScreen: false,
-    /** How long the program for the controls' page takes to start. */
-    preparing: 0,
-    volume: { level: 100, muted: false },
-    mode: 'standard' as PictureMode,
-    remembered: [] as object[],
-    count: (type: PlayerEvent['type']) => it.events.filter((e) => e.type === type).length,
-    play: (itemId: string, more: Partial<PlayRequest> = {}) => it.playback.play({ session, itemId, ...more }),
-    prepare: (itemId: string) => it.playback.prepare({ session, itemId }),
-    playback: undefined as unknown as Playback,
-  };
-  let noted: number | undefined;
-  it.playback = new Playback({
-    version: '0',
-    mpvExe: () => MPV,
+const player = (t: TestContext, server: { url: string }, speed = 1, { quitMs = 0, late = 0, silent = false, quality = undefined as Quality | undefined, local = undefined as LocalMedia | undefined } = {}) =>
+  playerWith(t, { server: server.url, token: 'secret', userId: 'u', userName: 'U' }, MPV, {
     configDir: () => dir,
-    inputConf: () => undefined,
     deviceId: () => `${speed}x${quitMs}x${late}x${silent ? 1 : 0}`,
-    fullscreen: () => false,
-    prefs: () => ({}),
-    savePref: () => undefined,
-    volume: () => it.volume,
-    saveVolume: (v) => (it.volume = v),
-    trackMemory: () => undefined,
-    rememberTracks: (_series, patch) => it.remembered.push(patch),
-    pictureMode: () => it.mode,
-    savePictureMode: (mode) => (it.mode = mode),
     quality: () => quality,
     local: async (id) => (local?.entry.itemId === id ? local : null),
-    autoplayNext: () => true,
-    windows: {
-      prepare: async () => void (await moment(it.preparing)),
-      attach: async (pid) => {
-        it.pids.push(pid);
-        it.onScreen = true;
-      },
-      send: (channel, state) => {
-        if (channel !== 'overlay:state') return;
-        it.state = structuredClone(state as OverlayState);
-        const status = it.state.status ?? '';
-        if (it.statuses.at(-1) !== status) it.statuses.push(status);
-        const { notice } = it.state;
-        if (notice && notice.id !== noted) it.notes.push(notice.text);
-        noted = notice?.id;
-      },
-      act: () => undefined,
-      close: () => (it.onScreen = false),
-    },
-    emit: (e) => it.events.push(e),
   });
-  t.after(() => it.playback.kill());
-  return it;
-}
 
 const running = (pid: number) => {
   try {

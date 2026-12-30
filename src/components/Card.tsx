@@ -1,6 +1,6 @@
 import { memo, useRef } from 'react';
 import { cardLines, itemLabel, progressPct, type Item } from '../api/jellyfin';
-import { useApp } from '../ctx';
+import { useApp, type MenuFrom } from '../ctx';
 import { onWay } from '../play';
 import { isMenuKey, useMenuPress } from '../press';
 import { useCurrent } from '../titles';
@@ -45,7 +45,7 @@ export function useOpen() {
  * What sits on a title's artwork: the watched tick or how many are left, and how far along it is. Under
  * the pointer, Play and the title's actions.
  */
-export function ArtMarks({ item, onPlay, onSelect }: { item: Item; onPlay?: () => void; onSelect?: () => void }) {
+export function ArtMarks({ item, onPlay, from }: { item: Item; onPlay?: () => void; from?: MenuFrom }) {
   const { openMenu, ready } = useApp();
   const pct = progressPct(item);
   const played = item.UserData?.Played;
@@ -89,8 +89,8 @@ export function ArtMarks({ item, onPlay, onSelect }: { item: Item; onPlay?: () =
           className="card-more"
           onClick={(e) => {
             e.stopPropagation();
-            const r = e.currentTarget.getBoundingClientRect();
-            openMenu(item, r.left, r.bottom + 6, onSelect, r);
+            const under = e.currentTarget.getBoundingClientRect();
+            openMenu(item, under.left, under.bottom + 6, { ...from, under });
           }}
           title="More"
           aria-label={`More for ${itemLabel(item)}`}
@@ -112,6 +112,7 @@ export default memo(function Card({
   playOnClick = false,
   now = false,
   lines,
+  onRemove,
 }: {
   item: Item;
   variant?: CardVariant;
@@ -119,19 +120,32 @@ export default memo(function Card({
   /** The page it's on is this title's. */
   now?: boolean;
   lines?: (it: Item) => CardLines;
+  /** Its menu has a way to take it out of the row. */
+  onRemove?: (it: Item) => void;
 }) {
   const { jf, play, ready, openMenu } = useApp();
+  const ref = useRef<HTMLDivElement>(null);
   const open = useOpen();
   const it = useCurrent(item);
   const wide = variant === 'landscape';
   const { title, sub } = lines?.(it) ?? cardLines(it, wide);
   const label = itemLabel(it);
   const activate = (el: HTMLElement) => (playOnClick ? play(it) : open(it, el.querySelector('.card-art')));
-  const press = useMenuPress((x, y) => openMenu(it, x, y));
+  const from: MenuFrom | undefined = onRemove && {
+    remove: () => {
+      // The keyboard goes on with the one that takes its place.
+      const el = ref.current;
+      const next = el?.nextElementSibling ?? el?.previousElementSibling ?? el?.closest('main');
+      (next as HTMLElement | undefined)?.focus({ preventScroll: true });
+      onRemove(item);
+    },
+  };
+  const press = useMenuPress((x, y) => openMenu(it, x, y, from));
   const way = playOnClick && onWay(() => ready(it));
 
   return (
     <div
+      ref={ref}
       className={`card ${variant} ${now ? 'now' : ''}`}
       role="button"
       tabIndex={0}
@@ -145,7 +159,7 @@ export default memo(function Card({
         if (isMenuKey(e)) {
           e.preventDefault();
           const r = el.getBoundingClientRect();
-          openMenu(it, r.left + 16, r.top + 16);
+          openMenu(it, r.left + 16, r.top + 16, from);
         } else onActivateKey(() => activate(el))(e);
       }}
       {...way}
@@ -157,7 +171,7 @@ export default memo(function Card({
     >
       <div className="card-art">
         <Img art={wide ? jf.landscape(it, imageWidth(340)) : jf.poster(it, imageWidth(230))} alt={label} wide={wide} />
-        <ArtMarks item={it} onPlay={isPlayable(it) ? () => play(it) : undefined} />
+        <ArtMarks item={it} onPlay={isPlayable(it) ? () => play(it) : undefined} from={from} />
       </div>
       <div className="card-meta">
         <div className="card-title">{title}</div>

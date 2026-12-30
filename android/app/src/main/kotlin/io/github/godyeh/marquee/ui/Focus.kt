@@ -114,6 +114,12 @@ class PageFocus {
         return nearest?.take() == true
     }
 
+    /** Gives it to [key], if something here has it: that's about to go. False when there's no such thing. */
+    internal fun passes(key: String): Boolean = here && there.any { !it.main && it.key == key && it.take() }
+
+    /** Gives it to the main thing there is to do now. */
+    internal fun toMain(): Boolean = there.any { it.main && it.take() }
+
     /** Goes [pages] of them on, and what has the focus goes along. */
     internal suspend fun turn(pages: Float, still: Boolean) {
         val list = scroll ?: return

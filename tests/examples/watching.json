@@ -1,0 +1,105 @@
+[
+  {
+    "what": "One card for each show, and what was stopped halfway before what comes next",
+    "resume": [
+      { "Id": "film", "UserData": { "LastPlayedDate": "2026-12-30T20:00:00.1234567Z" } },
+      { "Id": "e3", "SeriesId": "show", "UserData": { "LastPlayedDate": "2026-12-29T20:00:00.1234567Z" } }
+    ],
+    "nextUp": [
+      { "Id": "e5", "SeriesId": "show" },
+      { "Id": "o2", "SeriesId": "other" }
+    ],
+    "row": ["film", "e3", "o2"]
+  },
+  {
+    "what": "A film that's taken out",
+    "resume": [
+      { "Id": "film", "UserData": { "LastPlayedDate": "2026-12-30T20:00:00.1234567Z" } },
+      { "Id": "second", "UserData": { "LastPlayedDate": "2026-12-28T20:00:00.1234567Z" } }
+    ],
+    "takeOut": ["film"],
+    "kept": ["film|2026-12-30T20:00:00|"],
+    "row": ["second"],
+    "later": [
+      {
+        "when": "nobody went back to it, and the server says its time in another way",
+        "resume": [{ "Id": "film", "UserData": { "LastPlayedDate": "2026-12-30T20:00:00Z" } }],
+        "row": []
+      },
+      {
+        "when": "it's played again",
+        "resume": [
+          { "Id": "film", "UserData": { "LastPlayedDate": "2026-12-31T09:30:00.1234567Z" } },
+          { "Id": "second", "UserData": { "LastPlayedDate": "2026-12-28T20:00:00.1234567Z" } }
+        ],
+        "row": ["film", "second"]
+      }
+    ]
+  },
+  {
+    "what": "A show goes with everything of it that's under its card",
+    "resume": [
+      { "Id": "film", "UserData": { "LastPlayedDate": "2026-12-31T08:00:00Z" } },
+      { "Id": "e3", "SeriesId": "show", "UserData": { "LastPlayedDate": "2026-12-30T20:00:00Z" } },
+      { "Id": "e2", "SeriesId": "show", "UserData": { "LastPlayedDate": "2026-12-29T20:00:00Z" } }
+    ],
+    "nextUp": [{ "Id": "e5", "SeriesId": "show" }],
+    "takeOut": ["e3"],
+    "kept": ["show|2026-12-30T20:00:00|e5"],
+    "row": ["film"],
+    "later": [
+      {
+        "when": "an older episode of it that was stopped halfway comes into the list",
+        "resume": [{ "Id": "e1", "SeriesId": "show", "UserData": { "LastPlayedDate": "2026-12-20T20:00:00Z" } }],
+        "nextUp": [{ "Id": "e5", "SeriesId": "show" }],
+        "row": []
+      },
+      {
+        "when": "another episode of it is started",
+        "resume": [
+          { "Id": "e7", "SeriesId": "show", "UserData": { "LastPlayedDate": "2026-12-31T21:00:00Z" } },
+          { "Id": "e3", "SeriesId": "show", "UserData": { "LastPlayedDate": "2026-12-30T20:00:00Z" } }
+        ],
+        "nextUp": [{ "Id": "e5", "SeriesId": "show" }],
+        "row": ["e7"]
+      },
+      {
+        "when": "the one that came next is watched, and another comes next",
+        "nextUp": [{ "Id": "e6", "SeriesId": "show" }],
+        "row": ["e6"]
+      },
+      {
+        "when": "the one that came next is started and stopped too soon to go on from there",
+        "nextUp": [{ "Id": "e5", "SeriesId": "show", "UserData": { "LastPlayedDate": "2026-12-31T21:00:00Z" } }],
+        "row": ["e5"]
+      }
+    ]
+  },
+  {
+    "what": "A show of which only the next episode was there",
+    "nextUp": [{ "Id": "e5", "SeriesId": "show", "UserData": { "Played": false } }],
+    "takeOut": ["e5"],
+    "kept": ["show||e5"],
+    "row": [],
+    "later": [
+      { "when": "a new season comes", "nextUp": [{ "Id": "e5", "SeriesId": "show" }], "row": [] },
+      {
+        "when": "that episode is started",
+        "resume": [{ "Id": "e5", "SeriesId": "show", "UserData": { "LastPlayedDate": "2026-12-31T21:00:00Z" } }],
+        "row": ["e5"]
+      }
+    ]
+  },
+  {
+    "what": "Several, and one of them again",
+    "removed": ["film|2026-12-01T20:00:00|", "show|2026-12-02T20:00:00|e4"],
+    "resume": [{ "Id": "film", "UserData": { "LastPlayedDate": "2026-12-30T20:00:00Z" } }],
+    "nextUp": [
+      { "Id": "e4", "SeriesId": "show" },
+      { "Id": "o2", "SeriesId": "other" }
+    ],
+    "takeOut": ["film", "o2"],
+    "kept": ["show|2026-12-02T20:00:00|e4", "film|2026-12-30T20:00:00|", "other||o2"],
+    "row": []
+  }
+]

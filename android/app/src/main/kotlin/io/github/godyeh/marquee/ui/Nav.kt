@@ -35,6 +35,7 @@ object Routes {
     const val SEARCH = "search"
     const val FAVORITES = "favorites"
     const val SETTINGS = "settings"
+    const val SKIPPING = "settings/skipping"
     const val DOWNLOADS = "downloads"
     const val LIBRARIES = "libraries"
 
@@ -42,8 +43,11 @@ object Routes {
     fun library(id: String, title: String, type: String?, recent: Boolean = false) = "library/$id?title=${Uri.encode(title)}&type=${type.orEmpty()}" + if (recent) RECENT else ""
     private const val RECENT = "&sort=recent"
 
+    /** Whether [route] is Settings, or a page of it. */
+    fun inSettings(route: String?) = route == SETTINGS || route == SKIPPING
+
     /** Whether what's on [route] comes from the server and can be asked for again. */
-    fun reloads(route: String?) = route != SETTINGS && route != DOWNLOADS
+    fun reloads(route: String?) = !inSettings(route) && route != DOWNLOADS
 
     /** The place [target] is: a library is the same one in any order. */
     fun place(target: String) = target.removeSuffix(RECENT)
@@ -69,6 +73,12 @@ class HeaderInfo {
 }
 
 /**
+ * What the actions sheet is open for. In a list that several can be chosen in, [select] starts that with it;
+ * in a row that things can be taken out of, [remove] does that.
+ */
+class Actions(val item: Item, val select: (() -> Unit)?, val remove: (() -> Unit)?)
+
+/**
  * Stack navigation (§7): opening a screen pushes, Back pops (system back gesture), and opening
  * the screen you're already on scrolls it to the top instead of stacking a duplicate. The phone's
  * tab bar switches with [tab]: a place opens over Home, so Back from it returns Home.
@@ -78,10 +88,8 @@ class Navigator(private val context: Context, val controller: NavHostController,
     /** Screens listen for this to scroll to the top. */
     val scrollTop = MutableSharedFlow<String>(extraBufferCapacity = 1)
 
-    /** Item whose actions sheet is open; and in a list that several can be chosen in, what starts that with it. */
-    var actionsFor by mutableStateOf<Item?>(null)
-    internal var actionsSelect: (() -> Unit)? = null
-        private set
+    /** The actions sheet, while it's open. */
+    var actions by mutableStateOf<Actions?>(null)
 
     /** The large pictures on the pages that are there: the player takes over the one it opens with. */
     internal val pictures = LinkedHashSet<PagePicture>()
@@ -193,9 +201,8 @@ class Navigator(private val context: Context, val controller: NavHostController,
         context.startActivity(PlayerActivity.intent(context, request.copy(itemId = it.id, preview = preview)), options.toBundle())
     }
 
-    fun showActions(it: Item, select: (() -> Unit)? = null) {
-        actionsSelect = select
-        actionsFor = it
+    fun showActions(it: Item, select: (() -> Unit)? = null, remove: (() -> Unit)? = null) {
+        actions = Actions(it, select, remove)
     }
 
     companion object {

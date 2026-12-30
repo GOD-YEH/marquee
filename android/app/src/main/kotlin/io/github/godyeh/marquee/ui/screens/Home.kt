@@ -14,15 +14,25 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalDensity
+import androidx.lifecycle.compose.LifecycleStartEffect
 import io.github.godyeh.marquee.R
 import io.github.godyeh.marquee.core.Item
+import io.github.godyeh.marquee.core.RANDOM
+import io.github.godyeh.marquee.core.choosePicks
+import io.github.godyeh.marquee.core.continueWatching
 import io.github.godyeh.marquee.core.fromLastTime
+import io.github.godyeh.marquee.core.picksAround
+import io.github.godyeh.marquee.core.rememberPicks
+import io.github.godyeh.marquee.core.removal
+import io.github.godyeh.marquee.core.toAsk
 import io.github.godyeh.marquee.ui.Arrives
 import io.github.godyeh.marquee.ui.Load
 import io.github.godyeh.marquee.ui.LocalApp
@@ -75,23 +85,19 @@ fun HomeScreen() {
     val layout = LocalMqLayout.current
     val libs = app.views?.filter { it.collectionType in SUPPORTED_LIBRARIES }
 
-    val resume = rememberLoad("home.resume", kept = true) { jf.resume().items }
-    val nextUp = rememberLoad("home.nextUp", kept = true) { jf.nextUp().items }
-    val picks = rememberPicks()
+    val watching = rememberWatching()
+    /** The pick that's up, by its id. */
+    var showing by rememberSaveable { mutableStateOf<String?>(null) }
+    val picks = rememberPicks { showing }
     // Asked for here rather than by each row, so they're ready before they scroll into view.
     val latest = libs.orEmpty().filter { it.collectionType != "boxsets" }.map { v ->
         key(v.id) { v to rememberLoad("home.latest", v.id, kept = true) { jf.latest(v.id) } }
     }
 
-    // Continue Watching and Next Up are shown together, like most streaming apps: one card for each show.
-    val watching = remember(resume.data, nextUp.data) {
-        val seen = HashSet<String>()
-        (resume.data.orEmpty() + nextUp.data.orEmpty()).filter { seen.add(it.seriesId ?: it.id) }
-    }
     val saved = app.graph.downloads.entries.count { it.done }
     // Also when nothing failed because all of it could be shown from last time.
     val away = rememberAway()
-    val failed = app.viewsError ?: resume.error ?: AWAY.takeIf { away }
+    val failed = app.viewsError ?: watching.error ?: AWAY.takeIf { away }
     val nothing = libs != null && libs.isEmpty()
     val featured = picks.data.orEmpty()
 
@@ -110,7 +116,7 @@ fun HomeScreen() {
             } else {
                 // The rows start a little way up into it, so it's drawn taller than the room it takes.
                 Arrives(featured.isNotEmpty(), Modifier.height(height - heroOverlap()).wrapContentHeight(Alignment.Top, unbounded = true), waiting = { SkeletonHero(height) }) {
-                    Hero(featured, height, scrolled = { if (list.firstVisibleItemIndex == 0) list.firstVisibleItemScrollOffset.toFloat() else heightPx })
+                    Hero(featured, showing, onShow = { showing = it }, height, scrolled = { if (list.firstVisibleItemIndex == 0) list.firstVisibleItemScrollOffset.toFloat() else heightPx })
                 }
             }
         }
@@ -118,14 +124,16 @@ fun HomeScreen() {
             item("failed", contentType = "note") {
                 Box(Modifier.makesRoom(this).padding(horizontal = layout.pad).padding(bottom = rowGap())) {
                     if (saved > 0) OfflineNote(saved, app::reload)
-                    else if (resume.data != null) ErrorBox("Couldn’t reach your server", if (away) AWAY else "What you see is from last time. $failed", app::reload)
+                    else if (watching.data != null) ErrorBox("Couldn’t reach your server", if (away) AWAY else "What you see is from last time. $failed", app::reload)
                     else ErrorBox("Couldn’t load your library", failed, app::reload)
                 }
             }
         }
         item("continue", contentType = "landscape-row") {
-            Arrives(resume.data != null || !resume.loading, Modifier.makesRoom(this, fades = false), waiting = { SkeletonRow("Continue Watching", landscape = true) }) {
-                CardRow("Continue Watching", watching, landscape = true, playOnClick = true)
+            Arrives(watching.data != null || !watching.loading, Modifier.makesRoom(this, fades = false), waiting = { SkeletonRow("Continue Watching", landscape = true) }) {
+                val lists = watching.data ?: return@Arrives
+                val cards = remember(lists, app.takenOut.toList()) { continueWatching(lists.halfway, lists.next, lists.removed + app.takenOut) }
+                CardRow("Continue Watching", cards, landscape = true, playOnClick = true, onRemove = { app.takeOut(removal(it, lists.halfway, lists.next)) })
             }
         }
         items(latest, key = { (v) -> "latest-" + v.id }, contentType = { "poster-row" }) { (v, load) -> Latest(v, load, quiet = failed != null, Modifier.makesRoom(this, fades = false)) }
@@ -166,28 +174,70 @@ private fun Latest(v: Item, load: Load<List<Item>>, quiet: Boolean, modifier: Mo
     }
 }
 
-private val PICKS = mapOf(
-    "recursive" to true, "includeItemTypes" to "Movie,Series", "sortBy" to "Random", "limit" to 6,
-    "imageTypes" to "Backdrop", "isPlayed" to false, "hasOverview" to true,
-)
+/** What Continue Watching is made of (core, Watching.kt): what was stopped halfway, what comes next, and what was taken out. */
+private class Watching(val halfway: List<Item>, val next: List<Item>, val removed: List<String>)
+
+@Composable
+private fun rememberWatching(): Load<Watching> {
+    val jf = LocalJf.current
+    var load: Load<Watching>? = null
+    // How many to ask for depends on what was taken out. All of it changes at once: a card that goes makes room for the next.
+    suspend fun lists(removed: List<String>) = coroutineScope {
+        val next = async { runCatching { jf.nextUp(toAsk(removed)).items } }
+        val halfway = jf.resume(toAsk(removed)).items
+        val known = load?.data
+        // With nothing there yet it doesn't wait for what comes next, which takes some servers a while.
+        if (known == null) load?.set(Watching(halfway, emptyList(), removed))
+        Watching(halfway, next.await().getOrElse { known?.next.orEmpty() }, removed)
+    }
+    load = rememberLoad("home.watching", before = { lists(jf.removed()) }) {
+        lists(runCatching { jf.removed() }.getOrElse { load?.data?.removed.orEmpty() })
+    }
+    return load
+}
 
 /**
- * The picks at the top: random titles not watched yet, with artwork. Home opens with those of last time,
- * less any watched or removed since, so there's no wait; the server's new ones are for next time. A reload
- * goes by those that are there too: other pictures would come out of nowhere.
+ * The picks at the top (core, Picks.kt). Home opens with some of what came last time, so there's no wait, and what comes
+ * now is for the next time it's come back to. Then the one that's [showing] stays until its time is up; after a reload
+ * it makes way at once.
  */
 @Composable
-private fun rememberPicks(): Load<List<Item>> {
+private fun rememberPicks(showing: () -> String?): Load<List<Item>> {
+    val app = LocalApp.current
     val jf = LocalJf.current
+    val me = jf.session.userId
+    // How often it was come to: from another page, from the player or from another app.
+    var visits by rememberSaveable { mutableIntStateOf(0) }
+    LifecycleStartEffect(Unit) {
+        visits++
+        onStopOrDispose { }
+    }
+    // A reload of another page is none of this one.
+    var heard by remember { mutableIntStateOf(app.asked) }
     var load: Load<List<Item>>? = null
-    load = rememberLoad("home.picks", refresh = 0, before = { jf.items(PICKS).items }) {
-        val last = load?.data ?: runCatching { fromLastTime { jf.items(PICKS).items } }.getOrDefault(emptyList())
-        coroutineScope {
-            val next = async { runCatching { jf.items(PICKS).items } }
-            if (last.isEmpty()) return@coroutineScope next.await().getOrThrow()
-            val now = jf.items(mapOf("ids" to last.joinToString(",") { it.id })).items.associateBy { it.id }
-            last.mapNotNull { now[it.id] }.filter { !it.played }.ifEmpty { next.await().getOrThrow() }
+
+    /** Puts others up. */
+    suspend fun change(all: Boolean): List<Item> {
+        val random = fromLastTime { jf.items(RANDOM).items }
+        val before = app.graph.prefs.picked(me)
+        val up = load?.data.orEmpty()
+        return picksAround(up, up.find { it.id == showing() }.takeUnless { all }, choosePicks(random, before))
+            .also { app.graph.prefs.setPicked(me, rememberPicks(before, it)) }
+    }
+    load = rememberLoad("home.picks", refresh = app.refreshKey + visits.coerceAtLeast(1), before = { change(all = true) }) {
+        val here = checkNotNull(load)
+        val all = heard != app.asked
+        heard = app.asked
+        val up = here.data.orEmpty()
+        if (up.isNotEmpty() && !here.lastTime) {
+            here.set(change(all))
+        } else if (up.isNotEmpty()) {
+            // Some may be gone from the server since last time.
+            val still = jf.items(mapOf("ids" to up.joinToString(",") { it.id })).items.associateBy { it.id }
+            here.set(up.mapNotNull { still[it.id] })
         }
+        jf.items(RANDOM)
+        here.data?.ifEmpty { null } ?: change(all = true)
     }
     return load
 }

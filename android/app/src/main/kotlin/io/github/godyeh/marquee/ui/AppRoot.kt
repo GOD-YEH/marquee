@@ -104,6 +104,7 @@ import io.github.godyeh.marquee.ui.screens.LoginScreen
 import io.github.godyeh.marquee.ui.screens.PersonScreen
 import io.github.godyeh.marquee.ui.screens.SearchScreen
 import io.github.godyeh.marquee.ui.screens.SettingsScreen
+import io.github.godyeh.marquee.ui.screens.SkippingScreen
 import io.github.godyeh.marquee.ui.screens.rememberInView
 import io.github.godyeh.marquee.ui.theme.LocalMqLayout
 import io.github.godyeh.marquee.ui.theme.LocalReducedMotion
@@ -191,6 +192,7 @@ private fun Signed() {
                 screen(Routes.SEARCH) { SearchScreen() }
                 screen(Routes.FAVORITES) { FavoritesScreen() }
                 screen(Routes.SETTINGS) { SettingsScreen() }
+                screen(Routes.SKIPPING) { SkippingScreen() }
                 screen(Routes.DOWNLOADS) { DownloadsScreen() }
                 screen(Routes.LIBRARIES) { LibrariesScreen() }
             }
@@ -211,9 +213,9 @@ private fun Signed() {
             app.choosing = choosing
             onDispose { app.choosing = false }
         }
-        nav.actionsFor?.let { ActionsSheet(it) { nav.actionsFor = null } }
+        nav.actions?.let { ActionsSheet(it) { nav.actions = null } }
         LaunchedEffect(controller) {
-            controller.currentBackStackEntryFlow.collect { app.inSettings = it.destination.route == Routes.SETTINGS }
+            controller.currentBackStackEntryFlow.collect { app.inSettings = Routes.inSettings(it.destination.route) }
         }
         LaunchedEffect(app.openDownloads) {
             if (app.openDownloads) {
@@ -404,16 +406,15 @@ private fun ToastCard(t: Toast, onDismiss: () -> Unit) {
  * (components/ItemMenu.tsx).
  */
 @Composable
-private fun ActionsSheet(item: Item, onDismiss: () -> Unit) {
+private fun ActionsSheet(of: Actions, onDismiss: () -> Unit) {
     val app = LocalApp.current
     val nav = LocalNav.current
     val jf = LocalJf.current
     val downloads = app.graph.downloads
     // As things stood when it opened: what the chosen action changes shouldn't rewrite the sheet as it leaves.
-    val now = app.titles.current(item)
+    val now = app.titles.current(of.item)
     val it = remember { now }
-    val saved = remember { downloads.entry(item.id) }
-    val select = remember { nav.actionsSelect }
+    val saved = remember { downloads.entry(it.id) }
     val here = thisDevice()
     val canDownload = it.type in Item.DIRECT_PLAY_TYPES && it.canDownload != false
     MqSheet(itemLabel(it), onDismiss) { sheet ->
@@ -440,9 +441,10 @@ private fun ActionsSheet(item: Item, onDismiss: () -> Unit) {
                 sheet.close { app.setFavorite(it, !it.isFavorite) }
             }
         }
+        if (of.remove != null) SheetItem("Remove from Continue Watching", R.drawable.ic_close) { sheet.close(of.remove) }
         if (saved != null || canDownload) {
             SheetLine()
-            if (select != null) SheetItem("Select", R.drawable.ic_select) { sheet.close(select) }
+            if (of.select != null) SheetItem("Select", R.drawable.ic_select) { sheet.close(of.select) }
         }
         if (canDownload && saved == null) {
             SheetItem("Download", R.drawable.ic_download) {

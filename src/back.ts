@@ -5,8 +5,8 @@ import { IS_WEB } from './platform';
 
 type Watcher = EventTarget & { destroy(): void };
 
-/** While `open`, the browser's Back gesture or button runs `close` instead of going back a page. */
-export function useBackCloses(open: boolean, close: () => void) {
+/** While there's something `open`, the browser's Back gesture or button runs `close` instead of going back a page. */
+export function useBackCloses(open: unknown, close: () => void) {
   const run = useRef(close);
   run.current = close;
   useEffect(() => {

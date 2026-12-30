@@ -562,14 +562,14 @@ const EpisodeRow = memo(function EpisodeRow({ episode, chosen, does }: { episode
     open: (el) => go({ name: 'detail', id: ep.Id }, el.querySelector('.episode-art')),
     menu: (el, at) => {
       const r = el.getBoundingClientRect();
-      openMenu(ep, at?.x ?? r.left + 32, at?.y ?? r.top + 32, select);
+      openMenu(ep, at?.x ?? r.left + 32, at?.y ?? r.top + 32, { select });
     },
   });
   return (
     <div className="episode" aria-label={`${episodeLabel(ep)}, ${ep.Name}`} {...row}>
       <div className="episode-art">
         <Img art={jf.primary(ep, imageWidth(300))} alt={ep.Name} fallback={episodeLabel(ep)} wide />
-        <ArtMarks item={ep} onPlay={() => play(ep)} onSelect={select} />
+        <ArtMarks item={ep} onPlay={() => play(ep)} from={{ select }} />
         {can && <PickMark />}
       </div>
       <div className="episode-info">

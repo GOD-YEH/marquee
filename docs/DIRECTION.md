@@ -14,27 +14,31 @@ Three questions for every idea:
 
 When something new goes on a screen, something there goes, or moves one step further in.
 
-## Four steps to 1.0
+## Five steps to 1.0
 
 One at a time. What's taken away first doesn't have to be carried along, tested and translated later.
 
-### 1. Simpler
+### 1. Simpler: done, in 0.10.0
 
-- **Settings** has 40 rows on the Mac, 26 of them keys. Eleven will do: the keys become one row and the five kinds of skipping another, and each opens its list.
-- **The player's Video tab** has 11 controls on Windows, 8 on the Mac and 3 on Android. Those three are enough everywhere, with the fine tuning behind one more row. How subtitles look goes behind a row as well, so the panel covers less of the film.
-- **Continue Watching** lets go of what you gave up on. Today the only way is to mark it as watched.
+- **Settings** had 40 rows on the Mac, 26 of them keys. It has eleven: the keys are one row and the five kinds of skipping another, and each opens its list.
+- **The player's panel** had up to 11 controls on a tab. It has four at most, and the fine tuning and how subtitles look are behind one row each, so it covers less of the film.
+- **Continue Watching** lets go of what you gave up on.
+- **The top of Home** is a surprise: chance chooses it from everything you have, watched or not, and there's something else each time.
 
-### 2. Knows you
+### 2. On your TV
+
+The Android app opens on a TV already, and a remote reaches everything. It should feel made for one: easy to read from the couch, a few presses to anything, next to no typing, the best picture and sound that the TV and its speakers can play, and what you're in the middle of on the TV's own home screen. It stays one app with the phone's.
+
+### 3. Knows you
 
 - **It finds your server.** Nobody should have to type an address, least of all with a remote or on glasses.
 - **Your choices come with you.** How subtitles look, what's skipped, and each show's sound and subtitles stay on the device you chose them on. Kept with your account on your own server, you choose them once.
-- **The top of Home is for you.** Today chance picks it. It becomes what to start next: favorites you haven't watched, what's new, titles like those you finished. That makes the heart your watchlist, without another button.
 
-### 3. Plays everything itself
+### 4. Plays everything itself
 
 Windows plays nearly every file as it is. The Mac plays the picture, but not Dolby, DTS or TrueHD sound, nor the picture subtitles of a Blu-ray, and many phones can't play that sound either. Your server has to convert those, which costs quality and time and keeps it busy. Marquee learns to play them itself.
 
-### 4. Speaks your language
+### 5. Speaks your language
 
 Everything it says is in English. It should follow the language of the device, without a setting: Chinese first, then others.
 

@@ -113,7 +113,7 @@ const aligned = (n: number, old = false): Cue['at'] => {
 };
 
 /**
- * The words of an ASS/SSA file as plain cues, for when its styling can't be kept ("Use my style" on a
+ * The words of an ASS/SSA file as plain cues, for when its styling can't be kept ("Styled subtitles too" on a
  * downloaded subtitle, or no font here that can draw it): each line once, without its effects, at the
  * top, in the middle or at the bottom as the file has it.
  */
