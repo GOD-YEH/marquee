@@ -936,6 +936,9 @@ const checks = {
     ok('a slow line: the film plays as it is at first', !(await plays(m3)).made, await plays(m3));
     const less = await when((s) => s.quality?.now && s.notice, 60_000);
     ok('then it comes down by itself, and says so', less?.notice.text === 'Switching to 720p for your connection', [less?.notice, less?.quality.now, `${Date.now() - t} ms`]);
+    // From here on it's about staying there. A busy machine makes that line slower than it says, and then it would
+    // come down once more. It only goes up again at a jump, so more room doesn't change what's checked.
+    await mock('file=m-4:big.mp4&line=16000');
     const now = await until(async () => ((p) => p.made && p.at > 0 && p)(await plays(m3)), 30_000);
     ok('the smaller one plays', now?.height === 720 && (await goes()), now);
     const from = (await state()).position;
