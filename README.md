@@ -59,7 +59,7 @@ The same library on your phone, made for your thumb. Download a movie, a season 
 You need a [Jellyfin](https://jellyfin.org) server, version 10.9 or newer.
 
 - **Windows** 10 or 11, 64-bit: the installer or the portable app from [Releases](https://github.com/GOD-YEH/marquee/releases/latest). The installed one keeps itself up to date.
-- **Android** 8 or newer, phones and tablets: the APK from [Releases](https://github.com/GOD-YEH/marquee/releases/latest). It keeps itself up to date.
+- **Android** 8 or newer, on screens of any size, with touch, a controller, a remote or a mouse: the APK from [Releases](https://github.com/GOD-YEH/marquee/releases/latest). It keeps itself up to date.
 - **Web:** the zip from [Releases](https://github.com/GOD-YEH/marquee/releases/latest), on any web host. [How to set it up](docs/WEB.md).
 - **Mac:** [three commands](docs/BUILDING.md#mac) build and install it. There's no download yet.
 

@@ -1,6 +1,6 @@
 # Keyboard shortcuts
 
-These work in the player of every app, on Android with a keyboard connected. On a computer you can change all of them but <kbd>Esc</kbd> in Settings › Player Keys: click one and press the key you'd rather use.
+These work in the player of every app, on Android with a keyboard connected (there Settings › Controls lists them). On a computer you can change all of them but <kbd>Esc</kbd> in Settings › Player Keys: click one and press the key you'd rather use.
 
 | Key | What it does |
 |:---:|---|
@@ -17,6 +17,35 @@ These work in the player of every app, on Android with a keyboard connected. On 
 | <kbd>I</kbd> | Statistics about what's playing |
 | <kbd>Esc</kbd> | Leave full screen, then close the player |
 | <kbd>Q</kbd> <kbd>Backspace</kbd> | Close the player |
+
+## On Android: a controller, a remote or a keyboard
+
+For a tablet, a TV, AR glasses or a phone with a game controller. While one is connected, Settings › Controls shows what its buttons do.
+
+| | Controller | Remote | Keyboard |
+|---|:---:|:---:|:---:|
+| **On every page** | | | |
+| Move, open | <kbd>←</kbd><kbd>↑</kbd><kbd>↓</kbd><kbd>→</kbd> or the left stick, <kbd>A</kbd> | arrows, <kbd>OK</kbd> | arrows, <kbd>Enter</kbd> |
+| Back | <kbd>B</kbd> | <kbd>Back</kbd> | <kbd>Esc</kbd> |
+| What a title can do | <kbd>X</kbd> | hold <kbd>OK</kbd>, or <kbd>Menu</kbd> | <kbd>Menu</kbd> |
+| Play a title | <kbd>Start</kbd> | <kbd>Play</kbd> | |
+| Search | <kbd>Y</kbd> | <kbd>Search</kbd> | <kbd>Ctrl</kbd>+<kbd>F</kbd> |
+| The place beside this one | <kbd>L1</kbd> <kbd>R1</kbd> | | |
+| Up and down the page | <kbd>L2</kbd> <kbd>R2</kbd>, or the right stick | <kbd>Channel</kbd> | <kbd>Page Up</kbd> <kbd>Page Down</kbd> |
+| Reload, Settings | | | <kbd>Ctrl</kbd>+<kbd>R</kbd>, <kbd>Ctrl</kbd>+<kbd>,</kbd> |
+| **While something plays** | | | |
+| Play or pause | <kbd>A</kbd> <kbd>Start</kbd> | <kbd>OK</kbd> <kbd>Play</kbd> | <kbd>Space</kbd> |
+| Back or forward 10 seconds | <kbd>←</kbd> <kbd>→</kbd> <kbd>L1</kbd> <kbd>R1</kbd> | <kbd>←</kbd> <kbd>→</kbd> | <kbd>←</kbd> <kbd>→</kbd> |
+| Back or forward a minute | <kbd>L2</kbd> <kbd>R2</kbd> | | <kbd>Shift</kbd>+<kbd>←</kbd> <kbd>→</kbd> |
+| Go to the controls | <kbd>↑</kbd> <kbd>↓</kbd> | <kbd>↑</kbd> <kbd>↓</kbd> | <kbd>Tab</kbd> |
+| Subtitles | <kbd>X</kbd> | <kbd>CC</kbd> | <kbd>S</kbd> |
+| Sound and picture | <kbd>Y</kbd> | <kbd>Menu</kbd> | |
+| Fill the screen | <kbd>Select</kbd> | | <kbd>F</kbd> |
+| Volume | the right stick | the remote's own | <kbd>↑</kbd> <kbd>↓</kbd> |
+| Chapters, next episode | | <kbd>Previous</kbd> <kbd>Next</kbd> | <kbd>N</kbd> |
+| Close | <kbd>B</kbd> | <kbd>Back</kbd> | <kbd>Esc</kbd> |
+
+**With a mouse, a trackpad or an air pointer** you can click and drag as you would with a finger. A right click opens what a title can do, and the wheel scrolls. While something plays, a click pauses, a double click fills the screen, the wheel changes the volume, and resting on the timeline shows what's there.
 
 ## With your fingers
 

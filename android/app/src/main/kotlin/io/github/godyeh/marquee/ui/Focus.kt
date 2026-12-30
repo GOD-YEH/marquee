@@ -1,5 +1,6 @@
 package io.github.godyeh.marquee.ui
 
+import android.annotation.SuppressLint
 import android.os.SystemClock
 import androidx.compose.foundation.gestures.ScrollableState
 import androidx.compose.foundation.gestures.animateScrollBy
@@ -28,6 +29,7 @@ import androidx.compose.ui.node.currentValueOf
 import androidx.compose.ui.node.requireLayoutCoordinates
 import androidx.compose.ui.platform.InspectorInfo
 import androidx.compose.ui.platform.LocalInputModeManager
+import androidx.compose.ui.platform.LocalWindowInfo
 
 /**
  * Where a page has the focus, for whoever uses a remote, a controller or a keyboard (§7). A page that opens has it on
@@ -82,6 +84,8 @@ class PageFocus {
             val waited = SystemClock.uptimeMillis() - began
             if (back != null && there.any { !it.main && it.key == back && it.take() }) return
             if (back == null || waited > BACK_MS) {
+                // Scrolled by hand before: it goes on from there, not from the top.
+                if (scroll?.canScrollBackward == true && catchUp()) return
                 if (there.any { it.main && it.take() }) return
                 if (waited > MAIN_MS && page.requestFocus()) return
             }
@@ -132,14 +136,18 @@ class PageFocus {
 /** The page something is on. Null in the header, in a sheet and in the player, which see to the focus themselves. */
 val LocalPageFocus = compositionLocalOf<PageFocus?> { null }
 
-/** The focus comes to the [page] that's opened or come back to, once its [group] has something to give it to. Not while fingers are used. */
+/**
+ * The focus comes to the [page] that's opened or come back to, once its [group] has something to give it to. Not while
+ * fingers are used, nor under a sheet: the first arrow pressed in one tells the page below about keys as well.
+ */
 @Composable
 internal fun FocusComes(page: PageFocus, group: FocusRequester, chosenInBars: () -> Boolean) {
     val keys = LocalInputModeManager.current.inputMode == InputMode.Keyboard
     val leaving = LocalScreen.current?.leaving == true
-    LaunchedEffect(keys, leaving) {
+    val front = LocalWindowInfo.current.isWindowFocused
+    LaunchedEffect(keys, leaving, front) {
         // Chosen in the header or the tab bar, it stays there: the next place may be the one that's meant.
-        if (keys && !leaving) page.comes(group) { page.fresh && chosenInBars() }
+        if (keys && !leaving && front) page.comes(group) { page.fresh && chosenInBars() }
     }
 }
 
@@ -163,6 +171,8 @@ internal class Keeper(private var name: String, val main: Boolean) : Modifier.No
         private set
     private var focused = false
 
+    // Which page it's on doesn't change while it's there.
+    @SuppressLint("SuspiciousCompositionLocalModifierRead")
     override fun onAttach() {
         page = currentValueOf(LocalPageFocus)
         key = "${currentValueOf(LocalPlace)}/$name"

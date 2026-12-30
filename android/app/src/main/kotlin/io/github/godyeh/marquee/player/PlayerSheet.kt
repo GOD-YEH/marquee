@@ -418,7 +418,7 @@ private fun Section(title: String, onReset: (() -> Unit)? = null, first: Boolean
             val pressed by source.collectIsHeldAsState()
             val focused by source.collectIsFocusedAsState()
             val hovered by source.collectIsHoveredAsState()
-    val fill by animateColorAsState(if (pressed) MqColor.fill2 else if (hovered) MqColor.fill else MqColor.fill2.copy(alpha = 0f), MqMotion.fading(), label = "fill")
+            val fill by animateColorAsState(if (pressed) MqColor.fill2 else if (hovered) MqColor.fill else MqColor.fill2.copy(alpha = 0f), MqMotion.fading(), label = "fill")
             // Its word lines up with what's under it.
             Box(
                 Modifier

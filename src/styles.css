@@ -2110,8 +2110,14 @@ div.picker {
   );
   --under: linear-gradient(to top, var(--bg), rgba(var(--bg-rgb), 0.82) 12%, rgba(var(--bg-rgb), 0.32) 32%, rgba(var(--bg-rgb), 0) 52%);
   --under-mask: linear-gradient(to top, transparent, rgba(0, 0, 0, 0.18) 12%, rgba(0, 0, 0, 0.68) 32%, #000 52%);
+  /* A window more than 2.9 times as wide as the picture is high would show only a strip of it. There it's that
+     wide, at the right, and comes out of the page at its left; the words have that side to themselves. */
+  --beside: max(0px, 100vw - 2.9 * var(--pic-h));
+  --out: linear-gradient(to right, var(--bg), rgba(var(--bg-rgb), 0.95) 5%, rgba(var(--bg-rgb), 0.55) 18%, rgba(var(--bg-rgb), 0.16) 32%, rgba(var(--bg-rgb), 0) 42%)
+    0 0 / min(100%, var(--beside) * 100) 100% no-repeat;
 }
 .hero {
+  --pic-h: var(--hero-h);
   --hero-stay: 9s; /* how long each pick stays */
   position: relative;
   height: var(--hero-h);
@@ -2129,6 +2135,10 @@ div.picker {
 .hero-bg {
   position: absolute;
   inset: 0;
+}
+.hero-pics {
+  left: var(--beside);
+  overflow: clip; /* it stands a little larger than its place at times */
 }
 .hero-bg .img,
 .hero-bg .img > img,
@@ -2173,8 +2183,8 @@ div.picker {
 .hero-shade,
 .detail-shade {
   position: absolute;
-  inset: 0;
-  background: var(--under), var(--side);
+  inset: 0 0 0 var(--beside);
+  background: var(--out), var(--under), var(--side);
   pointer-events: none;
 }
 /* On the way to its title page (and back) the picture takes the shade along, and what's written on it
@@ -2186,7 +2196,7 @@ div.picker {
   content: '';
   position: absolute;
   inset: 0;
-  background: var(--side);
+  background: var(--out), var(--side);
 }
 .hero-pics[style*='view-transition-name'] ~ .hero-shade {
   visibility: hidden;
@@ -2539,6 +2549,7 @@ div.picker {
 }
 .detail-bg {
   position: absolute;
+  --pic-h: var(--detail-h);
   inset: 0 0 auto;
   height: var(--detail-h);
   overflow: clip;
@@ -2548,6 +2559,10 @@ div.picker {
 .detail-pic .img {
   position: absolute;
   inset: 0;
+}
+.detail-pic {
+  left: var(--beside);
+  overflow: clip; /* it stands a little larger than its place at times */
 }
 /* A title without a backdrop: its own picture, out of focus. */
 .detail-pic .img.soft {

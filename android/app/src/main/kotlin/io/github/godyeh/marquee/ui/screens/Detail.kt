@@ -269,7 +269,7 @@ private fun Backdrop(it: Item, saved: Boolean, flight: Flight, height: Dp, gone:
             .clearAndSetSemantics {},
     ) {
         // Cut off at its own edges, wherever it is: on its way from a card further down it's outside its place here.
-        Box(bannerPlace(height).flies(flight).clipToBounds()) {
+        Box(Modifier.bannerPlace(this, height).flies(flight).clipToBounds()) {
             Box(
                 Modifier.fillMaxSize().graphicsLayer {
                     val p = if (reduced) 0f else (gone() / far).coerceIn(0f, 1f)

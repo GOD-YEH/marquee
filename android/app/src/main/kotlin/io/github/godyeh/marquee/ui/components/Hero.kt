@@ -181,9 +181,9 @@ fun Modifier.topShade(): Modifier {
  * at the right, as only a strip of it would show otherwise. The words have the left to themselves there.
  */
 @Composable
-internal fun BoxScope.bannerPlace(height: Dp): Modifier {
+internal fun Modifier.bannerPlace(within: BoxScope, height: Dp): Modifier {
     val most = height * WIDEST
-    return if (LocalMqLayout.current.width <= most) Modifier.fillMaxSize() else Modifier.align(Alignment.CenterEnd).fillMaxHeight().width(most)
+    return if (LocalMqLayout.current.width <= most) fillMaxSize() else with(within) { align(Alignment.CenterEnd) }.fillMaxHeight().width(most)
 }
 
 /** How many times as wide as it's high. */
@@ -339,9 +339,9 @@ fun Hero(items: List<Item>, height: Dp, scrolled: () -> Float, modifier: Modifie
                 alpha = 1f - 0.65f * (s / far).coerceIn(0f, 1f)
             },
         ) {
-            shown.forEach { x -> key(x.id) { HeroPicture(x, first = !picks.turned, away = away, onSpot = { spots[x.id] = it }, bannerPlace(height)) } }
+            shown.forEach { x -> key(x.id) { HeroPicture(x, first = !picks.turned, away = away, onSpot = { spots[x.id] = it }, Modifier.bannerPlace(this, height)) } }
         }
-        Spacer(bannerPlace(height).topShade())
+        Spacer(Modifier.bannerPlace(this, height).topShade())
         shown.forEach { x ->
             key(x.id) {
                 HeroWords(
