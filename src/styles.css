@@ -2642,8 +2642,26 @@ div.picker {
   gap: var(--sp-3) var(--sp-4);
   margin-bottom: var(--sp-4);
 }
-.seasons-head .tabs {
+/* The one that's chosen, and its own tick beside it. */
+.season-names {
+  display: flex;
+  align-items: center;
+  gap: var(--sp-3);
   min-width: 0;
+}
+.season-names .tabs {
+  min-width: 0;
+}
+/* A watched one's tick has its room beside the name all along, so marking a season moves nothing. */
+.season-names .tabs button {
+  padding: 0 20px;
+}
+.season-names .tabs svg {
+  position: absolute;
+  right: 5px;
+}
+.season-names .btn {
+  flex: none;
 }
 .season-saved {
   color: var(--muted);

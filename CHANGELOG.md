@@ -8,15 +8,17 @@ Releases are on [GitHub Releases](https://github.com/GOD-YEH/marquee/releases): 
 
 ## [0.8.2] - 2026-12-30
 
-Links to TMDB, IMDb and your server’s own website, a way to reload a page, and Recently Added opens with the newest first.
+Mark a whole season as watched, links to TMDB, IMDb and your server’s own website, a way to reload a page, and Recently Added opens with the newest first.
 
 ### Added
 
+- **Mark a season as watched,** in all four apps: a round tick beside the seasons on a show’s page, for the one that’s chosen. Its episodes follow, and pressing it again takes it back.
 - **A way out to TMDB, IMDb and your server’s website,** in all four apps. A round button with an arrow, beside the heart on a title’s or a person’s page, opens a short menu: their pages on TMDB, IMDb and wherever else your server knows them, and their page on Jellyfin’s own website. They open in your browser. Settings › Account has a way to the website itself.
 - **Reload the page you’re on,** without a button for it. ⌘R on the Mac (View › Reload), Ctrl+R or F5 on Windows, and on Android pull the page down. In all four apps, choosing the tab you’re in once more at the top of its page does it too. A small ring shows while it loads; what’s on the page is brought up to date where it stands.
 
 ### Fixed
 
+- **A show’s Play button goes on to the right episode** as soon as you mark some of it as watched. It kept offering the old one until the page was opened again.
 - **“Recently Added in …” on Home opens that library with the newest first,** in all four apps. It opened in whatever order you’d last had it in. That order stays the library’s own: you get it back when you open it any other way.
 - **Recently Added puts a show with a new episode at the top,** as Home does. In a library of shows it went by when the show itself was added, so a new season of an old one was far down the list.
 - **The ⋯ button on a card no longer starts the video now and then** (Mac, Windows and web). A click a few pixels beside it went to the card, which plays in Continue Watching; the card also shrank as you pressed, so the button could slip out from under the pointer; and low in the window its menu came up right over it, where a double click landed on Resume. The button now takes clicks out to the picture’s edge, the card stays still, and the menu opens beside the button.
