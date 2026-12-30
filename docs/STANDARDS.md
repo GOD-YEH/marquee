@@ -17,7 +17,7 @@ Contents: [Principles](#1-principles) · [Tokens](#2-tokens) · [Shape](#3-shape
 4. **Never lose the user's place.** Going back returns to the same screen at the same scroll position, with the same filters.
 5. **Every wait and every failure has a shape.** Loading shows a skeleton of what's coming, failure says what went wrong and offers Try Again, empty says why it's empty.
 6. **Feedback for every action.** Anything that changes state (volume, watched, favorite, a setting) shows its result within 100 ms.
-7. **Only what's needed.** A feature earns its place by saving the user time or confusion. No settings for things we can decide well ourselves.
+7. **Only what's needed.** A feature earns its place by saving the user time or confusion. No settings for things we can decide well ourselves. The questions every idea has to pass, and what stays out, are in [DIRECTION.md](DIRECTION.md).
 
 ## 2. Tokens
 

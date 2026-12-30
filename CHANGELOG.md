@@ -6,6 +6,10 @@ Releases are on [GitHub Releases](https://github.com/GOD-YEH/marquee/releases): 
 
 ## [Unreleased]
 
+### Added
+
+- **Where Marquee is going:** [docs/DIRECTION.md](docs/DIRECTION.md) says what it's for, the four steps to 1.0, and what stays out.
+
 ## [0.9.0] - 2026-12-30
 
 The Android app fits any screen, from a phone to AR glasses and a TV, and takes a controller, a remote or a mouse as well as your fingers.

@@ -34,6 +34,7 @@ The user runs Marquee from `/Applications/Marquee.app` day to day, built from th
 
 ## Rules
 
+- [docs/DIRECTION.md](docs/DIRECTION.md) says what comes next and what stays out. An idea for something new has to pass its three questions first.
 - UI changes follow docs/STANDARDS.md; check them against its review checklist (§13).
 - One branch per piece of work, merged by pull request. Don't commit straight to `main`.
 - Commit messages say in plain words what changes for the person using the app.

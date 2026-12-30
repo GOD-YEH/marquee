@@ -65,7 +65,7 @@ You need a [Jellyfin](https://jellyfin.org) server, version 10.9 or newer.
 
 ## More
 
-[What's new](CHANGELOG.md) · [Shortcuts](docs/SHORTCUTS.md) · [How the players work](docs/PLAYERS.md) · [Building and developing](docs/BUILDING.md) · [Design rules](docs/STANDARDS.md)
+[What's new](CHANGELOG.md) · [Where it's going](docs/DIRECTION.md) · [Shortcuts](docs/SHORTCUTS.md) · [How the players work](docs/PLAYERS.md) · [Building and developing](docs/BUILDING.md) · [Design rules](docs/STANDARDS.md)
 
 Marquee is open source under the [MIT license](LICENSE). The Windows app includes mpv, which is GPL; the [notices](notices/THIRD_PARTY_NOTICES.md) list everything inside and its license. Marquee is independent and not affiliated with the Jellyfin project.
 
