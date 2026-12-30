@@ -6,6 +6,10 @@ Releases are on [GitHub Releases](https://github.com/GOD-YEH/marquee/releases): 
 
 ## [Unreleased]
 
+## [0.10.0] - 2026-12-31
+
+Less to look through: a short Settings page and a small panel in the player, in all four apps. And the top of Home is something else every time.
+
 ### Added
 
 - **Take something out of Continue Watching.** In a title's menu there (right-click, a long press or ⋯): Remove from Continue Watching. It stays away on every device until you play it again, and nothing else about it changes.
@@ -494,7 +498,8 @@ The first public release: a Jellyfin player for Windows 10 and 11 that plays vid
 - Skip Intro (Enter), Up Next (N) and the next episode playing on its own.
 - Subtitle styling: any installed font (including Chinese, Japanese and Korean), colour, outline, position and delay.
 
-[Unreleased]: https://github.com/GOD-YEH/marquee/compare/v0.9.0...HEAD
+[Unreleased]: https://github.com/GOD-YEH/marquee/compare/v0.10.0...HEAD
+[0.10.0]: https://github.com/GOD-YEH/marquee/compare/v0.9.0...v0.10.0
 [0.9.0]: https://github.com/GOD-YEH/marquee/compare/v0.8.2...v0.9.0
 [0.8.2]: https://github.com/GOD-YEH/marquee/compare/v0.8.1...v0.8.2
 [0.8.1]: https://github.com/GOD-YEH/marquee/compare/v0.8.0...v0.8.1

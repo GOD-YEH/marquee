@@ -18,11 +18,11 @@ When something new goes on a screen, something there goes, or moves one step fur
 
 One at a time. What's taken away first doesn't have to be carried along, tested and translated later.
 
-### 1. Simpler
+### 1. Simpler: done, in 0.10.0
 
-- **Settings** has 40 rows on the Mac, 26 of them keys. Eleven will do: the keys become one row and the five kinds of skipping another, and each opens its list.
-- **The player's Video tab** has 11 controls on Windows, 8 on the Mac and 3 on Android. Those three are enough everywhere, with the fine tuning behind one more row. How subtitles look goes behind a row as well, so the panel covers less of the film.
-- **Continue Watching** lets go of what you gave up on. Today the only way is to mark it as watched.
+- **Settings** had 40 rows on the Mac, 26 of them keys. It has eleven: the keys are one row and the five kinds of skipping another, and each opens its list.
+- **The player's panel** had up to 11 controls on a tab. It has four at most, and the fine tuning and how subtitles look are behind one row each, so it covers less of the film.
+- **Continue Watching** lets go of what you gave up on.
 - **The top of Home** is a surprise: chance chooses it from everything you have, watched or not, and there's something else each time.
 
 ### 2. On your TV
