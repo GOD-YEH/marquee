@@ -33,7 +33,7 @@ export default function Timeline({ s, visible, onScrub, scrub }: { s: OverlaySta
     running: false,
     speed: 1,
     drag: null as number | null,
-    hold: { until: 0, target: 0 },
+    hold: { until: 0, target: 0, from: 0 },
     lastShown: -1,
     /** Where the bar is, and where it set off from to a place it was sent to by a button or a key. */
     at: s.position,
@@ -69,8 +69,11 @@ export default function Timeline({ s, visible, onScrub, scrub }: { s: OverlaySta
     const running = !s.paused && !s.buffering && !s.loading;
     L.duration = s.duration;
     L.speed = s.props.speed || 1;
-    // Right after a seek, ignore stale reports from before the jump.
-    if (now < L.hold.until && Math.abs(s.position - L.hold.target) > 1.5) return;
+    // Right after a seek, ignore stale reports from before the jump. It may end a little before the place that was picked,
+    // where the video can go on at once.
+    const { target, from } = L.hold;
+    const short = s.position < target && target - s.position < 13 && !(s.position > from - 0.5 && s.position < from + 1.5);
+    if (now < L.hold.until && Math.abs(s.position - target) > 1.5 && !short) return;
     const est = estimate(now);
     const drift = s.position - est;
     if (!L.running || !running || Math.abs(drift) > 0.75) {
@@ -133,10 +136,11 @@ export default function Timeline({ s, visible, onScrub, scrub }: { s: OverlaySta
   const seekTo = (f: number) => {
     const L = live.current;
     const t = f * (L.duration || 0);
+    const from = estimate(performance.now());
     cmd({ type: 'seek', to: t });
     L.anchorPos = t;
     L.anchorAt = performance.now();
-    L.hold = { until: performance.now() + 1500, target: t };
+    L.hold = { until: performance.now() + 1500, target: t, from };
     L.lastShown = -1;
   };
 

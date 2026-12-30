@@ -1,5 +1,5 @@
 // A file read in parts from its address: the server's, or a downloaded one's.
-import type { Read } from './film';
+import { indexOf, type Index, type Read } from './film';
 
 /** An answer has to come within this. */
 const ANSWER_MS = 15_000;
@@ -18,6 +18,27 @@ export function partsOf(url: string, stopped: AbortSignal): Read {
       if (r.status >= 500 || r.status === 429) throw new Error(`The server answered ${r.status}`);
       throw new NoParts();
     });
+}
+
+/** The indexes of what's open, by address: the subtitles, the timeline's pictures and the player each need a video's. */
+const known = new Map<string, Promise<Index | undefined>>();
+
+/** The index of the file at an address, read once for everyone who asks. */
+export async function indexAt(url: string, stopped: AbortSignal): Promise<Index | undefined> {
+  const others = known.get(url);
+  if (others)
+    try {
+      return await others;
+    } catch {
+      // Whoever asked may only have stopped, so it's asked again.
+    }
+  const own = indexOf(partsOf(url, stopped));
+  known.set(url, own);
+  const forget = () => void (known.get(url) === own && known.delete(url));
+  // The next time it may be another file.
+  stopped.addEventListener('abort', forget);
+  own.catch(forget);
+  return own;
 }
 
 /** Has a request take no longer than so long, nor longer than something else lets it. */

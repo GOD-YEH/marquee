@@ -103,7 +103,9 @@ test('styled lines at the bottom move out of the controls’ way, and signs stay
 // ---------------------------------------------------------------- where the player gets them (src/web/subtitles.ts)
 
 /** A player's subtitles, and a server that answers for a film with some inside, as long as `there` says so. */
+let films = 0;
 function player(t: TestContext, { bytes = new Uint8Array(film()), parts = true, codec = 'subrip', slow = false } = {}) {
+  const file = `film:${++films}`; // each server's is another
   const asked: string[] = [];
   const there = { file: true, server: true };
   t.mock.method(globalThis, 'fetch', async (url: string, init?: RequestInit) => {
@@ -124,7 +126,7 @@ function player(t: TestContext, { bytes = new Uint8Array(film()), parts = true, 
     index,
     codec,
     styled: codec === 'ass',
-    file: 'film:',
+    file,
     fonts: () => ['font:'],
     server: async (format, stopped) => {
       asked.push(format);

@@ -165,6 +165,20 @@ export async function matroska(file: Pieces): Promise<Matroska | undefined> {
   return tracks && cues && { base, tick: (info ? value(info, whole(info), 0x2ad7b1, 1e6) : 1e6) / 1e9, tracks, cues, tags };
 }
 
+export type Index = { kind: 'matroska'; film: Matroska } | { kind: 'mp4'; moov: Uint8Array };
+
+/** The index of a file. Undefined when it has none, or is of another kind. */
+export async function indexOf(read: Read): Promise<Index | undefined> {
+  const file = new Pieces(read);
+  const kind = await kindOf(file);
+  if (kind === 'matroska') {
+    const film = await matroska(file);
+    return film && { kind, film };
+  }
+  const moov = kind && (await movie(file));
+  return moov && { kind: 'mp4', moov };
+}
+
 /** The most that the head of an element takes. */
 const HEAD = 12;
 

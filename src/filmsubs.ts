@@ -4,8 +4,8 @@
 //
 // Files whose index leaves the subtitles out have none here: finding a line in those means reading all before it.
 import {
-  BLOCK, box, boxAt, boxes, codecOf, element, elements, first, GROUP, GROUPED, join, kindOf, matroska, movie, number, Pieces, placesOf, samplesOf, tagOf, u16, unpacking, unsigned, value,
-  whole, type Box, type Element, type Matroska, type Read,
+  BLOCK, box, boxAt, boxes, codecOf, element, elements, first, GROUP, GROUPED, indexOf, join, number, placesOf, samplesOf, tagOf, u16, unpacking, unsigned, value,
+  whole, type Box, type Element, type Index, type Matroska, type Read,
 } from './film';
 import { NoParts } from './parts';
 
@@ -40,19 +40,16 @@ export interface FilmSubtitles {
   track(index: number, codec: string): SubtitleTrack | undefined;
 }
 
-export async function subtitlesIn(read: Read): Promise<FilmSubtitles | undefined> {
-  const file = new Pieces(read);
-  const kind = await kindOf(file);
-  if (kind === 'matroska') {
-    const film = await matroska(file);
-    if (!film) return undefined;
+export async function subtitlesIn(read: Read, asked: Promise<Index | undefined> = indexOf(read)): Promise<FilmSubtitles | undefined> {
+  const index = await asked;
+  if (index?.kind === 'matroska') {
+    const { film } = index;
     // The ones ffmpeg counts, which finds the streams for the server: pictures, sound, subtitles and data.
     const streams = [...elements(film.tracks, whole(film.tracks))].filter((t) => t.id === 0xae && [1, 2, 17, 33].includes(value(film.tracks, t, 0x83)));
     return { track: (index, codec) => streams[index] && fromMatroska(read, film, streams[index]!, codec.toLowerCase()) };
   }
-  if (kind === 'mp4') {
-    const b = await movie(file);
-    if (!b) return undefined;
+  if (index?.kind === 'mp4') {
+    const b = index.moov;
     const streams = [...boxes(b, whole(b))].filter((x) => x.type === 'trak');
     return { track: (index, codec) => (streams[index] && codec.toLowerCase() === 'mov_text' ? fromMp4(read, b, streams[index]!) : undefined) };
   }

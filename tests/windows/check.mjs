@@ -911,6 +911,23 @@ const checks = {
     // machine that has too much to do it carries a good deal less than it says.
     await mock('file=m-4:big.mp4');
     await ready('m-4', 4_000_000, 720);
+    // Its key frames are three seconds apart. What's resumed, or picked on the timeline and not loaded, begins at one.
+    await mock('file=m-4:big.mp4&line=16000');
+    await open('m-4', { startTicks: 41e7 });
+    await cmd({ type: 'toggle-pause' });
+    await when((s) => s.paused);
+    const m4 = await mpv();
+    const [resumed, played] = [await m4.get('time-pos'), (await state()).position];
+    ok('resuming begins at the key frame before', resumed >= 38.9 && resumed < 40.9, [resumed, played]);
+    const pressed = Date.now();
+    await cmd({ type: 'seek', to: 83.5 });
+    const there = await until(async () => !(await m4.get('seeking')) && ((t) => t > 70 && t)(await m4.get('time-pos')), 15_000);
+    ok('and so does a place picked on the timeline', near(there, 81, 0.2), [there, `${Date.now() - pressed} ms`]);
+    await cmd({ type: 'seek-rel', by: -10 });
+    ok('ten seconds back are ten seconds', await until(async () => near(await m4.get('time-pos'), 71, 0.3), 15_000), await m4.get('time-pos'));
+    m4.close();
+    await close();
+
     await mock('file=m-4:big.mp4&line=6500');
     const t = Date.now();
     await open('m-4');

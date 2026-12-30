@@ -8,7 +8,7 @@
 //
 // What came once is kept while the title is open: going back to a track, or on in another quality, shows it at once.
 import { assFile, LinesNear, subtitlesIn, type FilmSubtitles, type Line, type SubtitleTrack } from '../filmsubs';
-import { NoParts, partsOf, within } from '../parts';
+import { indexAt, NoParts, partsOf, within } from '../parts';
 import { cueOf, parseAssText, parseVtt, type Cue } from './vtt';
 
 /** A styled track (ASS or SSA) for libass to draw, and the addresses of the fonts attached to the video. */
@@ -151,7 +151,7 @@ export class Subtitles {
   private inFile(file: string, closing: AbortSignal) {
     let film = this.films.get(file);
     if (!film) {
-      film = subtitlesIn(partsOf(file, closing)).catch((e) => {
+      film = subtitlesIn(partsOf(file, closing), indexAt(file, closing)).catch((e) => {
         // It may answer the next time.
         if (!(e instanceof NoParts)) this.films.delete(file);
         return undefined;

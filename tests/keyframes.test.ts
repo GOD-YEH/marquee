@@ -1,7 +1,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { deflateSync } from 'node:zlib';
-import { keyFrames, lastBefore, readStart, type KeyFrames } from '../src/keyframes';
+import { keyFrames, lastBefore, quickly, readStart, type KeyFrames } from '../src/keyframes';
 import { roomFor } from '../src/overlay/stills';
 import { big, block, box, el, flat, full, HEAD, id, num, reading, table, u16, u32, type Bytes } from './support/films';
 
@@ -188,13 +188,15 @@ test('no key frames from other files', async () => {
 test('what a player needs first is the index and the key frame it begins from', async () => {
   const film = matroska({ near: true });
   const { asked, read } = reading(film, 5_000_000);
-  await readStart(read, 7.5);
+  const about = await keyFrames(read);
+  await readStart({ ...about!, fromStart: false }, read, 7.5, 1_000_000);
   // (The second cluster's key frame says 11.)
   const place = film.findIndex((_, i) => film.slice(i, i + 300).every((x) => x === 11));
   assert.ok(asked.length <= 4, `${asked.length} parts`);
   assert.ok(asked.at(-1)![0] <= place && asked.at(-1)![1] >= place + 300, `${asked.at(-1)} has ${place}`);
-  // One without an index is no trouble.
-  await readStart(reading([1, 2, 3]).read, 7.5);
+  // A browser goes through the first pictures as well when they're H.264.
+  await readStart(about!, read, 7.5, 1_000_000);
+  assert.deepEqual(asked.at(-1), [0, 2_500_000]);
 });
 
 // ---------------------------------------------------------------- the pictures made of them
@@ -210,4 +212,18 @@ test('a picture over the timeline is as wide as there’s room, and an upright o
   assert.deepEqual(roomFor({ width: 320, height: 134 }), { width: 200, height: 84 });
   assert.deepEqual(roomFor({ width: 640, height: 480 }), { width: 200, height: 150 });
   assert.deepEqual(roomFor({ width: 1080, height: 1920 }), { width: 84, height: 150 });
+});
+
+test('a place that isn’t loaded is gone to by the key frame before it', () => {
+  const times = [0, 10.385, 20.771, 60];
+  const goes = (t: number, from?: number) => Math.round(quickly(times, t, from) * 1000) / 1000;
+  assert.equal(goes(30), 20.772, 'a hair after it');
+  assert.equal(quickly(times, 20.771), 20.771);
+  assert.equal(quickly(times, 40), 40, 'too far back');
+  assert.equal(quickly(times, 19, 15), 19, 'never back from where it is when going on');
+  assert.equal(goes(30, 15), 20.772);
+  assert.equal(goes(15, 30), 10.386, 'and back is back');
+  assert.equal(quickly([5], 3), 3, 'none before it');
+  assert.equal(quickly([], 3), 3);
+  assert.equal(quickly(undefined, 3), 3);
 });

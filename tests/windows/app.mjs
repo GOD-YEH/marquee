@@ -196,6 +196,11 @@ export const mouse = {
     let since = 0;
     mouse.down();
     await sleep(40);
+    // A hand sets off slowly, and a busy machine needs that: what takes hold of the window asks where the pointer is.
+    for (let i = 1; i <= 6; i++) {
+      win.cursor(Math.round(x + Math.sign(dx) * i), Math.round(y + Math.sign(dy) * i));
+      await sleep(30);
+    }
     for (let i = 1; i <= steps; i++) {
       win.cursor(Math.round(x + (dx * i) / steps), Math.round(y + (dy * i) / steps));
       for (const end = performance.now() + 16; performance.now() < end; ) {

@@ -43,8 +43,8 @@ import {
   audioChoice, firstTracks, isImageSub, placeInFile, sourceTracks, standIn, subChoice, trackAfter, type AudioChoice, type SubChoice, type TrackMemory,
 } from '../../electron/tracks';
 import { bitrateOf, comingDown, convertedTo, NOT_CONVERTED, QualityKeeper, within, type Limit, type Quality } from '../../electron/quality';
-import { readStart } from '../keyframes';
-import { partsOf } from '../parts';
+import { keyFrames, quickly, readStart } from '../keyframes';
+import { indexAt, partsOf } from '../parts';
 import { Subtitles, STYLED, type AssTrack, type Wanted } from './subtitles';
 import { segmentAt, segmentKey, segmentsFrom, skipLabel, skippedLabel, type Segment, type SkipPrefs } from '../../electron/segments';
 import { Upscaler, type UpscaleStatus, type UpscaleView } from './upscaler';
@@ -57,6 +57,9 @@ const blankState = () => sharedBlankState({ unsupported: UNSUPPORTED, maxVolume:
 
 /** Ceiling for what the server may send, in bits per second. High enough that it never limits a home network. */
 const MAX_BITRATE = 120_000_000;
+/** The video is open and could begin: the file's index may take this much longer to say where that's quickest. */
+const KEYS_MS = 500;
+const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
 
 /** Attachments that are fonts, by codec, MIME type or file name (MKVs label them inconsistently). */
 const isFontAttachment = (a: any) => /ttf|otf|woff|truetype|opentype|font/i.test(`${a?.Codec} ${a?.MimeType} ${a?.FileName}`);
@@ -120,6 +123,13 @@ interface Current {
   plain?: Promise<any>;
   /** The server doesn't let the page read the video's pictures. */
   unread?: boolean;
+  keys?: Keys;
+}
+/** When the key frames are of one of a title's files, in seconds. `found`: it's being looked for. */
+interface Keys {
+  of: string;
+  times?: number[];
+  found?: Promise<void>;
 }
 /** What the server is asked about. */
 type Asked = Pick<Current, 'req' | 'source' | 'audioIndex' | 'subtitleIndex' | 'limit' | 'forceTranscode'>;
@@ -237,7 +247,9 @@ export class WebPlayer {
   private subtitles = this.newSubtitles();
   /** What was asked of the server for a video that's likely to be played next, and its subtitles (prepare). */
   private early = new Early();
-  private soon?: { of: string; subtitles: Subtitles };
+  private soon?: { of: string; subtitles: Subtitles; keys?: Keys };
+  /** The key frames are being looked for. */
+  private reading = new AbortController();
 
   constructor(private opts: EngineOptions) {
     // Closing the tab mid-video still saves where you were.
@@ -400,16 +412,19 @@ export class WebPlayer {
     if (seq !== this.playSeq) throw new Superseded();
   }
 
-  /** The last video stops, and the player shows what the screen already knew about this one. */
+  /** The last video stops, and the player shows what the screen already knew about this one. Returns what was made ready of it. */
   private open(req: PlayRequest) {
     // The server hears about the last one in the background; this one doesn't wait for its answer.
     void this.reportStopped();
     this.loadSeq++;
     this.endRetries();
     this.cur = undefined;
+    this.reading.abort();
+    this.reading = new AbortController();
     this.subtitles.close();
     if (this.soon?.of === titleOf(req)) this.subtitles = this.soon.subtitles;
     else this.soon?.subtitles.close();
+    const ready = this.soon?.of === titleOf(req) ? this.soon : undefined;
     this.soon = undefined;
     const p = req.preview;
     if (this.video) this.teardownStream(this.video);
@@ -433,13 +448,14 @@ export class WebPlayer {
     };
     this.setActive(true);
     this.pushState({});
+    return ready;
   }
 
   async play(req: PlayRequest): Promise<void> {
     const seq = ++this.playSeq;
     // A browser only allows fullscreen straight after a click, so ask before any waiting.
     if (this.opts.fullscreen() && !this.state.fullscreen && !document.fullscreenElement) this.enterFullscreenSoon();
-    this.open(req);
+    const ready = this.open(req);
     const s = req.session;
     // A downloaded title plays from this computer, with or without the server.
     const local = (await this.opts.local?.(req.itemId).catch(() => null)) ?? undefined;
@@ -450,7 +466,7 @@ export class WebPlayer {
     const item = local ? local.entry.item : knows(req) ? req.item : await this.early.take(titleOf(req), () => this.getItem(s, req.itemId));
     this.still(seq);
     // (It may have been moved while the details were on their way.)
-    const c = (this.cur = { ...this.choose(req, item, local), at: this.state.position, plain });
+    const c = (this.cur = { ...this.choose(req, item, local), at: this.state.position, plain, keys: ready?.keys });
     // The window takes the picture's shape while it opens, not once it plays with the controls already up.
     const shape = shapeOf(c.source);
     if (shape) this.opts.videoSize?.(shape);
@@ -513,7 +529,14 @@ export class WebPlayer {
       const source = sourceOf(c, info);
       if (source?.TranscodingUrl) await import('hls.js/light');
       // And the picture it begins with, in the app's memory.
-      else if (source && this.opts.readAhead) await readStart(partsOf(this.opts.readAhead.address(this.pathOf(c, source, info), bitrateOf(source) ?? 0, true), new AbortController().signal), c.at);
+      else if (source && this.opts.readAhead) {
+        const bits = bitrateOf(source) ?? 0;
+        const read = partsOf(this.opts.readAhead.address(this.pathOf(c, source, info), bits, true), new AbortController().signal);
+        const film = await keyFrames(read);
+        if (this.soon?.of === titleOf(req)) this.soon.keys = { of: source.Id, times: film?.times };
+        subtitles.at(quickly(film?.times, c.at));
+        if (film) await readStart(film, read, c.at, bits / 8);
+      }
     } catch {
       // What's wrong is said once it's played.
     }
@@ -601,7 +624,19 @@ export class WebPlayer {
       return this.load(c, c.at);
     }
     // hls.js starts at the right place by itself, unless the user has seeked since.
-    if (this.hls ? Math.abs(c.at - at) > 0.5 : c.at > 0) video.currentTime = c.at;
+    if (this.hls) {
+      if (Math.abs(c.at - at) > 0.5) video.currentTime = c.at;
+    } else if (c.at > 0) {
+      // One that begins begins at a key frame. The place it was at comes back exactly.
+      if (!c.plays && !c.playingLocal) {
+        await Promise.race([this.findKeys(c), sleep(KEYS_MS)]);
+        if (seq !== this.loadSeq) return;
+        c.at = quickly(c.keys?.times, c.at);
+        this.subtitles.at(c.at);
+        this.pushState({ position: c.at });
+      }
+      video.currentTime = c.at;
+    }
     this.applyPictureProps();
     video.volume = Math.min(1, this.state.volume / 100);
     video.muted = this.state.muted;
@@ -627,6 +662,7 @@ export class WebPlayer {
     this.syncUpscaler();
     void firstPicture(video).then(() => {
       if (seq !== this.loadSeq) return;
+      if (c.method === 'DirectPlay' && !c.playingLocal) void this.findKeys(c);
       this.showPicture();
       this.pushState({ opening: false });
     });
@@ -764,6 +800,7 @@ export class WebPlayer {
     } else if (source.SupportsDirectPlay || source.SupportsDirectStream) {
       c.method = 'DirectPlay';
       const file = this.pathOf(c, source, info);
+      if (at > 0 && !c.plays) void this.findKeys(c);
       url = this.opts.readAhead?.address(file, bitrateOf(c.source) ?? 0) ?? this.signed(s.server + file, s.token);
     } else {
       throw new Error('Your server can’t convert this video for the browser. Check its transcoding settings.');
@@ -1375,6 +1412,8 @@ export class WebPlayer {
     // kept the video playing for as long as a slow server took to reply.
     const reported = this.reportStopped();
     this.cur = undefined;
+    this.reading.abort();
+    this.reading = new AbortController();
     this.subtitles.close();
     window.clearInterval(this.statsTimer);
     window.clearInterval(this.keepTimer);
@@ -1407,7 +1446,7 @@ export class WebPlayer {
       case 'fullscreen':
         return this.toggleFullscreen();
       case 'seek':
-        return this.seek(c.to);
+        return this.pick(c.to);
       case 'seek-rel':
         return this.seek(this.now() + c.by);
       case 'volume':
@@ -1534,6 +1573,26 @@ export class WebPlayer {
     else if (v) v.currentTime = t;
     else if (c) c.at = this.retryAt = t;
     this.pushState({ position: t });
+  }
+
+  /** A place picked on the timeline: if it has to be loaded first, the key frame before it does, which is also what the picture over the timeline shows. */
+  private pick(to: number) {
+    const v = this.running();
+    this.seek(v && this.cur?.keys?.times && !isLoaded(v, to) ? quickly(this.cur.keys.times, to, v.currentTime) : to);
+  }
+
+  /** Finds out where the key frames are of the file that plays, unless that's known. */
+  private findKeys(c: Current): Promise<void> {
+    const known = c.keys;
+    if (known && known.of === c.source.Id) return known.found ?? Promise.resolve();
+    const keys: Keys = (c.keys = { of: c.source.Id });
+    const [file, { signal }] = [this.fileOf(c), this.reading];
+    const found = keyFrames(partsOf(file, signal), indexAt(file, signal)).then(
+      (film) => void (keys.times = film?.times),
+      () => void (c.keys === keys && (c.keys = undefined)), // it may answer the next time
+    );
+    keys.found = found;
+    return found;
   }
 
   private setPaused(on: boolean) {

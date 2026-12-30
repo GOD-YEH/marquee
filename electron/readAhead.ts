@@ -13,6 +13,7 @@
 // part of the file is never fetched, and the player is told that it's empty.
 import os from 'node:os';
 import { attachedIn, emptied, type Part } from '../src/film';
+import { firstOf } from '../src/keyframes';
 import { stampOf } from './fileFetch';
 import type { Kept } from './types';
 
@@ -114,7 +115,7 @@ export class ReadAhead {
     if (this.soon?.key !== key || this.soon.refused) {
       this.soon?.close();
       this.soon = new Film(key, url, this.ask);
-      this.soon.room(between(SOON_LEAST, second * SOON_S, SOON_MOST), MB);
+      this.soon.room(between(SOON_LEAST, second * SOON_S, SOON_MOST) + firstOf(second), MB);
     }
     clearTimeout(this.forget);
     this.forget = setTimeout(() => this.drop(), SOON_MS);

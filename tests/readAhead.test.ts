@@ -288,7 +288,7 @@ test('one that isn’t playing yet: the start of it is made ready, and is there 
     await p.read(length);
     void p.close();
   }
-  assert.ok(a.kept.bytes < 2 * MB, `${a.kept.bytes / MB} MB left`);
+  assert.ok(a.kept.bytes < 5 * MB, `${a.kept.bytes / MB} MB left`);
   server.goOn();
   // (Its share: the player was at three places.)
   await until(() => a.kept.bytes >= 8 * MB);

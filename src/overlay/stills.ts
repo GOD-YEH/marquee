@@ -2,7 +2,7 @@
 // The index in the file says where its key frames are (keyframes.ts). One is fetched and decoded at a time, so a picture
 // costs the server about as much as a moment of playing.
 import { keyFrames, lastBefore, type KeyFrames } from '../keyframes';
-import { NoParts, partsOf } from '../parts';
+import { indexAt, NoParts, partsOf } from '../parts';
 
 /** The most room a picture has over the timeline, in CSS pixels. An upright video's is narrower. */
 const ROOM = { width: 200, height: 150 };
@@ -69,7 +69,7 @@ export class Stills {
     this.busy = true;
     try {
       if (!this.film) {
-        const film = await keyFrames(partsOf(this.url, this.reading.signal));
+        const film = await keyFrames(partsOf(this.url, this.reading.signal), indexAt(this.url, this.reading.signal));
         if (this.over) return;
         if (!film || !(await canTake(film))) return this.giveUp();
         this.film = film;

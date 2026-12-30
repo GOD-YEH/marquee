@@ -207,6 +207,15 @@ export class Mpv extends EventEmitter {
     return this.until(() => this.file.id !== id || this.file.drawn, ms);
   }
 
+  /** Moves to the key frame before `at` seconds, which is shown at once, and resolves once it's there. */
+  async near(at: number, ms: number): Promise<void> {
+    const was = this.begun;
+    const going = this.until(() => this.begun > was, ms);
+    going.catch(() => undefined);
+    await this.command('seek', at, 'absolute+keyframes');
+    await going;
+  }
+
   /** Reads the open file again from `at` seconds, as if nothing of it were here yet, and resolves once it has begun there. */
   async readFrom(at: number, ms: number): Promise<void> {
     const was = this.begun;

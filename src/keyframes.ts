@@ -2,8 +2,8 @@
 // decoded on its own, so the pictures over the timeline are made of these (overlay/stills.ts).
 // Files without an index have none here, nor have other kinds: finding a moment in those means reading all before it.
 import {
-  BLOCK, box, boxAt, boxes, CLUSTER, codecOf, element, elements, first, GROUP, GROUPED, i32, kindOf, matroska, movie, number, Pieces, placesOf, samplesOf, text, u16, u32,
-  unpacking, unsigned, value, whole, type Box, type Read,
+  BLOCK, box, boxAt, boxes, CLUSTER, codecOf, element, elements, first, GROUP, GROUPED, i32, indexOf, number, Pieces, placesOf, samplesOf, text, u16, u32,
+  unpacking, unsigned, value, whole, type Box, type Index, type Matroska, type Read,
 } from './film';
 
 export interface KeyFrames {
@@ -13,22 +13,31 @@ export interface KeyFrames {
   shape: { width: number; height: number };
   /** When each is on the screen, in seconds, in order. */
   times: number[];
+  /** A browser reads the video's first fifty pictures before it shows any, wherever it begins: the file doesn't say in which order they're shown. */
+  fromStart?: boolean;
   /** One of them, as the decoder takes it. One at a time. */
   frame(n: number): Promise<Uint8Array | undefined>;
 }
 
-export async function keyFrames(read: Read): Promise<KeyFrames | undefined> {
+export async function keyFrames(read: Read, asked: Promise<Index | undefined> = indexOf(read)): Promise<KeyFrames | undefined> {
+  const index = await asked;
   const file = new Pieces(read);
-  const kind = await kindOf(file);
-  if (kind === 'matroska') return inMatroska(file);
-  if (kind === 'mp4') return inMp4(file);
-  return undefined;
+  if (index?.kind === 'matroska') return inMatroska(file, index.film);
+  return index && inMp4(file, index.moov);
 }
 
-/** Reads what a player needs first: the file's index, and the key frame it begins from at `at` seconds. */
-export async function readStart(read: Read, at: number) {
-  const film = await keyFrames(read);
-  await film?.frame(lastBefore(film.times, at));
+/** The most that a browser reads of a video's first pictures: this, or so many seconds of it if that's less. */
+const FIRST = 5_000_000;
+const FIRST_S = 2.5;
+export const firstOf = (second: number) => Math.min(FIRST, Math.round(second * FIRST_S));
+
+/**
+ * Reads what a player needs of a film after its index: the key frame it begins from at `at` seconds, and the video's first
+ * pictures where it asks for those. `second`: how many bytes one takes.
+ */
+export async function readStart(film: KeyFrames, read: Read, at: number, second: number) {
+  await film.frame(lastBefore(film.times, at));
+  if (film.fromStart) await read(0, firstOf(second));
 }
 
 /** Which key frame a moment is shown by: the last one up to it, as it's mostly of the same shot. */
@@ -40,6 +49,21 @@ export function lastBefore(times: number[], t: number) {
     else to = middle;
   }
   return from;
+}
+
+/** A key frame further back than this isn't what somebody meant who asked for a moment. In most films there's one every ten seconds or sooner. */
+export const NEAR = 12;
+
+/**
+ * Where to go for a moment that isn't loaded yet: to the key frame before it, which is there at once. For any other place
+ * all from there on has to be loaded first, and decoded. `from`: where the video is now. Going on from there never takes
+ * it back.
+ */
+export function quickly(times: number[] | undefined, t: number, from?: number): number {
+  const key = times?.length ? times[lastBefore(times, t)]! : Infinity;
+  if (key > t || t - key > NEAR || (from != null && from < t && key <= from)) return t;
+  // A hair later, or rounding makes it the one before.
+  return Math.min(t, key + 0.001);
 }
 
 // ---------------------------------------------------------------- what the codecs are called (RFC 6381)
@@ -73,11 +97,9 @@ function configOf(kind: string, about: Uint8Array): VideoDecoderConfig | undefin
 
 const MATROSKA: Record<string, string> = { 'V_MPEG4/ISO/AVC': 'avc', 'V_MPEGH/ISO/HEVC': 'hevc', V_AV1: 'av1', V_VP9: 'vp9', V_VP8: 'vp8' };
 
-async function inMatroska(file: Pieces): Promise<KeyFrames | undefined> {
-  const film = await matroska(file);
-  if (!film) return undefined;
+function inMatroska(file: Pieces, film: Matroska): KeyFrames | undefined {
   const { base, tick, tracks } = film;
-  let track: { number: number; config: VideoDecoderConfig; shape: KeyFrames['shape']; unpack: (b: Uint8Array) => Uint8Array | Promise<Uint8Array> } | undefined;
+  let track: { kind: string; number: number; config: VideoDecoderConfig; shape: KeyFrames['shape']; unpack: (b: Uint8Array) => Uint8Array | Promise<Uint8Array> } | undefined;
   for (const t of elements(tracks, whole(tracks))) {
     const kind = MATROSKA[codecOf(tracks, t)];
     const about = first(tracks, t, 0x63a2);
@@ -87,11 +109,11 @@ async function inMatroska(file: Pieces): Promise<KeyFrames | undefined> {
     // As it's meant to be shown, or as it is.
     const [width, height] = [[0x54b0, 0xb0], [0x54ba, 0xba]].map(([shown, is]) => (picture ? value(tracks, picture, shown!) || value(tracks, picture, is!) : 0));
     const unpack = unpacking(tracks, first(tracks, t, 0x6d80));
-    if (unpack && width && height) track = { number: value(tracks, t, 0xd7), config: { ...config, displayAspectWidth: width, displayAspectHeight: height }, shape: { width, height }, unpack };
+    if (unpack && width && height) track = { kind: kind!, number: value(tracks, t, 0xd7), config: { ...config, displayAspectWidth: width, displayAspectHeight: height }, shape: { width, height }, unpack };
     break;
   }
   if (!track) return undefined;
-  const { number: ours, config, shape, unpack } = track;
+  const { kind, number: ours, config, shape, unpack } = track;
 
   const points = placesOf(film, ours);
   if (!points.length) return undefined;
@@ -102,6 +124,7 @@ async function inMatroska(file: Pieces): Promise<KeyFrames | undefined> {
     config,
     shape,
     times: points.map((p) => p.time * tick),
+    fromStart: kind === 'avc',
     async frame(n) {
       const { time, cluster, inside } = points[n]!;
       const top = base + cluster;
@@ -140,10 +163,9 @@ const MP4: Record<string, [kind: string, about: string]> = {
   vp08: ['vp8', 'vpcC'],
 };
 
-async function inMp4(file: Pieces): Promise<KeyFrames | undefined> {
-  const moov = await movie(file);
-  for (const t of moov ? boxes(moov, whole(moov)) : []) {
-    const found = t.type === 'trak' && fromTrack(file, moov!, t);
+function inMp4(file: Pieces, moov: Uint8Array): KeyFrames | undefined {
+  for (const t of boxes(moov, whole(moov))) {
+    const found = t.type === 'trak' && fromTrack(file, moov, t);
     if (found) return found;
   }
   return undefined;

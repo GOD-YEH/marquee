@@ -4,6 +4,7 @@
 // apps' player is src/web/player.ts; the two behave alike.
 import { net } from 'electron';
 import { Early } from './early';
+import { NEAR } from '../src/keyframes';
 import { answers, fetchJson, onServer, REQUEST_TIMEOUT_MS } from './http';
 import { Mpv } from './mpv';
 import { segmentAt, segmentKey, segmentsFrom, skipLabel, skippedLabel, type Segment, type SkipPrefs } from './segments';
@@ -166,6 +167,8 @@ export class Playback {
   private drawing = 0;
   /** Another video, or another place in it, since the frames were last counted. */
   private jumped = false;
+  /** How often it was moved to another place. */
+  private moves = 0;
   private state: OverlayState = blankState();
   /** Where the picture sits inside mpv's window (letterbox margins), from osd-dimensions. */
   private osd = { w: 0, h: 0, ml: 0, mt: 0 };
@@ -928,9 +931,10 @@ export class Playback {
       case 'chapter':
         return this.toChapter(c.by);
       case 'seek':
-        return this.seekTo(c.to);
+        return this.seekTo(c.to, true);
       case 'seek-rel':
         // mpv adds up the presses of a held key by itself.
+        this.moves++;
         if (this.ready) mpv!.command('seek', c.by, 'relative+exact').catch(ignore);
         else this.seekTo(this.state.position + c.by);
         return;
@@ -1111,21 +1115,30 @@ export class Playback {
     ].filter(Boolean);
   }
 
-  /** Moves to `to` seconds, or has it go on from there once it's open. */
-  private seekTo(to: number) {
+  /** Moves to `to` seconds, or has it go on from there once it's open. `picked`: on the timeline (see jump). */
+  private seekTo(to: number, picked = false) {
     const at = Math.max(0, Math.min(to, this.state.duration || Infinity));
-    if (this.ready) void this.jump(at);
+    this.moves++;
+    if (this.ready) void this.jump(at, picked);
     this.pushState({ position: at });
   }
 
-  /** Where it has to be loaded from anyway, it comes at a better quality, if the connection has become fast enough. */
-  private async jump(at: number) {
-    const [c, mpv] = [this.cur, this.mpv];
+  /**
+   * Where it has to be loaded from anyway, it comes at a better quality, if the connection has become fast enough. A place
+   * that was picked on the timeline comes from the key frame before it, which is there at once and is also what the
+   * picture over the timeline shows. Going on from here never takes it back.
+   */
+  private async jump(at: number, picked: boolean) {
+    const { cur: c, mpv, moves } = this;
+    const { position } = this.state;
     const better = c?.limit && this.quality.better(c.req.session.server, c.source, c.limit);
-    if (better) {
+    const quick = picked && c && this.quick(c) && (at < position || at > position + NEAR);
+    if (better || quick) {
       const cache = await mpv!.get<any>('demuxer-cache-state').catch(() => undefined);
       if (this.cur !== c || this.mpv !== mpv || !this.ready) return;
-      if (!cache?.['seekable-ranges']?.some((r: any) => at >= r.start && at <= r.end)) return void this.setLimit(c, better.limit, at);
+      const here = cache?.['seekable-ranges']?.some((r: any) => at >= r.start && at <= r.end);
+      if (!here && better) return void this.setLimit(c, better.limit, at);
+      if (!here && quick) return mpv!.near(at, OPEN_MS).then(() => this.landed(c, mpv!, at, moves), () => undefined);
     }
     await mpv?.command('seek', at, 'absolute+exact').catch(() => undefined);
   }
@@ -1382,6 +1395,7 @@ export class Playback {
     let mpv: Mpv;
     let file: number;
     let at: number;
+    const { moves } = this;
     try {
       mpv = await this.ensureMpv();
       this.still(seq);
@@ -1396,6 +1410,19 @@ export class Playback {
     }
 
     this.goesOn(cur, mpv, file, at);
+    if (this.quick(cur)) void mpv.drawn(file, OPEN_MS).then(() => this.landed(cur, mpv, at, moves), () => undefined);
+  }
+
+  /** Whether it's read from the server as it is: then another place than a key frame takes loading all from the one before it. */
+  private quick(c: Current) {
+    return !c.limit && /^https?:/.test(c.file.url);
+  }
+
+  /** A key frame was gone to. In a few films they're so far apart that it isn't what was meant: then it's the place itself. */
+  private async landed(c: Current, mpv: Mpv, at: number, moves: number) {
+    const now = await mpv.get<number>('time-pos').catch(() => undefined);
+    if (typeof now !== 'number' || now > at - NEAR || this.cur !== c || this.moves !== moves || !this.ready) return;
+    await mpv.command('seek', at, 'absolute+exact').catch(() => undefined);
   }
 
   /** The video is open and goes on from `at` seconds. The first time, the server and the app hear that it plays. */
@@ -1444,6 +1471,8 @@ export class Playback {
     const { title, subtitle } = titles(c.item);
     const options: Record<string, string> = { 'force-media-title': subtitle ? `${title} · ${subtitle}` : title };
     if (at > 0) options.start = String(at);
+    // One that begins begins at a key frame. The place it was at comes back exactly.
+    if (at > 0 && !c.plays && this.quick(c)) options['hr-seek'] = 'no';
     let file: number | undefined;
     while (file === undefined) {
       try {
