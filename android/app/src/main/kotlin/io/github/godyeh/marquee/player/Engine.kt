@@ -80,7 +80,7 @@ class Engine(context: Context, val effects: List<Effect>?, private val subtitles
 
     @Volatile private var playing = false
 
-    private val reserve = Reserve()
+    private val reserve = Reserve { subtitles.fonts?.coming == true }
 
     val player: ExoPlayer = ExoPlayer.Builder(context, Renderers(context, ass, subtitles) { if (!playing) main.post(redraw) })
         .setLoadControl(reserve)
@@ -158,6 +158,9 @@ class SubtitleFeed : TextOutput {
     @Deprecated("Media3 still calls it next to onCues(CueGroup).")
     override fun onCues(cues: List<Cue>) = Unit
 
+    /** What comes with the film for its styled lines, which wait for it. */
+    @Volatile var fonts: Fonts? = null
+
     fun clear() {
         cues = emptyList()
     }
@@ -169,7 +172,7 @@ class SubtitleFeed : TextOutput {
  * now and then too.
  */
 @OptIn(UnstableApi::class)
-private class Renderers(context: Context, ass: AssHandler, private val feed: SubtitleFeed, private val worked: () -> Unit) : RenderersFactory {
+private class Renderers(context: Context, private val ass: AssHandler, private val feed: SubtitleFeed, private val worked: () -> Unit) : RenderersFactory {
     // A decoder that won't start (some phones' hardware ones, for some files) makes way for the next one.
     private val made = DefaultRenderersFactory(context).setEnableDecoderFallback(true).withAssSupport(ass)
 
@@ -181,14 +184,15 @@ private class Renderers(context: Context, ass: AssHandler, private val feed: Sub
         metadataRendererOutput: MetadataOutput,
     ): Array<Renderer> = made
         .createRenderers(eventHandler, videoRendererEventListener, audioRendererEventListener, feed, metadataRendererOutput)
-        .map { r -> if (r is AssRenderer) Shifted(r, feed, worked) else if (r is TextRenderer) Shifted(r, feed) else r }
+        .map { r -> if (r is AssRenderer) Shifted(r, feed, worked) { feed.fonts?.due(ass::ass) == true } else if (r is TextRenderer) Shifted(r, feed) else r }
         .toTypedArray()
 }
 
 /** A subtitle renderer that believes the video is somewhere else in time. */
 @OptIn(UnstableApi::class)
-private class Shifted(renderer: Renderer, private val feed: SubtitleFeed, private val worked: () -> Unit = {}) : ForwardingRenderer(renderer) {
+private class Shifted(renderer: Renderer, private val feed: SubtitleFeed, private val worked: () -> Unit = {}, private val waits: () -> Boolean = { false }) : ForwardingRenderer(renderer) {
     override fun render(positionUs: Long, elapsedRealtimeUs: Long) {
+        if (waits()) return
         super.render(positionUs - feed.delayUs, elapsedRealtimeUs)
         worked()
     }

@@ -665,16 +665,26 @@ class PlayerModel(app: Application) : AndroidViewModel(app) {
             val came = Arrivals(inPieces = address.isHls).also { arrivals = it }
             val server = OkHttpDataSource.Factory(graph.okForVideo).setDefaultRequestProperties(jf.signIn(address.url)).setTransferListener(came)
             val head = ready.head(jf, it.id, src.id)
-            if (address.method != PlayMethod.DirectPlay) head?.close()
+            val direct = address.method == PlayMethod.DirectPlay
+            if (!direct) head?.close()
+            bringFonts(address.url.takeIf { direct }, head) { Request.Builder().url(address.url).header("Authorization", jf.authorization).build() }
             play(
                 ToPlay(
                     media, if (address.method == PlayMethod.Transcode) From.Converted else From.Server,
-                    if (address.method == PlayMethod.DirectPlay) head?.before(server) ?: server else server,
+                    if (direct) (head ?: fonts?.second?.head)?.before(server) ?: server else server,
                     Patience { lost = true }, servedSubtitles(jf, src), asked.limit?.bitrate?.toDouble() ?: bitrateOf(src),
                 ),
             )
             return
         }
+    }
+
+    /** The fonts in the file that's about to play, if its start has been read ahead ([head]). The same file again has them already. */
+    private fun bringFonts(url: String?, head: Head?, request: () -> Request) {
+        if (url != null && fonts?.first == url) return
+        fonts?.second?.close()
+        fonts = if (url != null && head != null) url to Fonts(head, viewModelScope, graph.ok, request()) else null
+        feed.fonts = fonts?.second
     }
 
     /** Another stream takes over: the server can stop converting the one that's on. */
@@ -698,6 +708,7 @@ class PlayerModel(app: Application) : AndroidViewModel(app) {
         thumbs = thumbsFor(it, src.id)
         makeStills(src, file.path) { PartsOnPhone(file) }
         local = e
+        bringFonts(null, null) { error("They’re in the file") }
         arrivals = null
         showQuality()
         val media = MediaItem.Builder()
@@ -1114,6 +1125,9 @@ class PlayerModel(app: Application) : AndroidViewModel(app) {
     // ---- Subtitle files beside the video (SubtitleFile.kt)
 
     /** Those of this title, by where they are. What came is kept while it's open. */
+    /** The fonts in the file that's on, by its address. */
+    private var fonts: Pair<String, Fonts>? = null
+
     private val files = HashMap<Uri, SubtitleFile>()
 
     /** The ones beside the video that's on, by the number of their stream. */
@@ -1150,6 +1164,8 @@ class PlayerModel(app: Application) : AndroidViewModel(app) {
      * video first waits until that plays: it has enough to do until then.
      */
     private fun loadSubtitles() {
+        val codec = subtitleList.firstOrNull { it.index == subtitleIndex }?.codec
+        if (showing && (codec == "ass" || codec == "ssa")) fonts?.second?.load(engine.ass.ass)
         val file = beside[subtitleIndex] ?: return
         if (showing || local != null || subtitleList.firstOrNull { it.index == subtitleIndex }?.isExternal == true) file.load()
     }
@@ -1182,6 +1198,9 @@ class PlayerModel(app: Application) : AndroidViewModel(app) {
         files.values.forEach { it.close() }
         files.clear()
         wordsOf = null
+        fonts?.second?.close()
+        fonts = null
+        feed.fonts = null
     }
 
     private fun subtitleConfig(uri: Uri, format: String, s: MediaStream): MediaItem.SubtitleConfiguration? {

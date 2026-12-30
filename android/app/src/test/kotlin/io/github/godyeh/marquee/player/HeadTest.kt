@@ -98,6 +98,48 @@ class HeadTest {
         assertEquals(2, asked.size)
     }
 
+    private fun element(id: Long, size: Int) = Buffer().apply {
+        for (shift in listOf(24, 16, 8, 0)) if (id shr shift != 0L) writeByte((id shr shift).toInt() and 0xFF)
+        writeByte(0x08).writeInt(size) // five bytes for its length
+    }.readByteArray()
+
+    /** A film's fonts are left out of what the player reads, and never asked for; the video after them comes as ever. */
+    @Test
+    fun thePlayerReadsNothingOfTheFonts() {
+        val before = element(0x1A45DFA3, 20) + ByteArray(20) + element(0x18538067, all.size - 34) + element(0x1549A966, 5_000) + ByteArray(5_000)
+        val from = before.size.toLong()
+        val fonts = 9_000_000
+        (before + element(0x1941A469, fonts)).copyInto(all)
+        val video = from + 9 + fonts
+        element(0x1F43B675, 5_000_000).copyInto(all, video.toInt())
+        val head = head { it.read(0, 100) }
+        assertNotNull(head.at(0))
+        assertArrayEquals("up to them", all.copyOf(from.toInt()), head.from(0))
+        assertEquals(from until video, head.attached)
+        val empty = ByteArray(fonts + 9) { 1 }
+        var n = 0
+        while (n < empty.size) n += head.emptied(from + n, empty, n, 7)
+        assertEquals(0xEC.toByte(), empty[0])
+        assertEquals(fonts.toLong(), Buffer().write(empty, 1, 8).readLong() and 0xFFFFFFFFFFFFFFL)
+        assertTrue(empty.drop(9).all { it == 0.toByte() })
+        assertEquals(listOf("bytes=0-65535"), asked)
+    }
+
+    @Test
+    fun fontsComeOutOfAFile() {
+        fun part(id: Long, bytes: ByteArray) = element(id, bytes.size) + bytes
+        fun file(name: String, type: String, bytes: ByteArray) = part(0x61A7, part(0x466E, name.toByteArray()) + part(0x4660, type.toByteArray()) + part(0x465C, bytes) + part(0x46AE, ByteArray(4)))
+        val some = ByteArray(300) { it.toByte() }
+        val all = part(0x1941A469, file("cover.jpg", "image/jpeg", ByteArray(50)) + file("A.TTF", "application/octet-stream", some) + file("b", "font/otf", byteArrayOf(1, 2)))
+        val found = mutableListOf<Font?>()
+        fontsIn(Buffer().write(all)) { found += it }
+        assertEquals(listOf(null, "A.TTF", "b"), found.map { it?.name })
+        assertArrayEquals(some, found[1]!!.bytes)
+        found.clear()
+        fontsIn(Buffer().write(all), but = 2) { found += it }
+        assertEquals("goes on after those that came", listOf("b"), found.map { it?.name })
+    }
+
     /** What has come can be used before the rest is there. */
     @Test
     fun nothingWaitsForTheWholePart() {

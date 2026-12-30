@@ -2,7 +2,7 @@
 
 Where Marquee stands right now, for whoever picks it up next: you, or a Claude Code session on the other computer. Work moves between a Mac and a Windows PC, and this file is how each side knows what the other did. Read it first; update it before you stop (see [Keeping this file current](#keeping-this-file-current)).
 
-**Last updated:** 2026-12-25, on the Mac. The README is new, and `feature/speed` makes videos and their subtitles quicker to start on all four apps (see [Open work](#open-work)). Nothing else from [Ideas for next](#ideas-for-next) until the user asks.
+**Last updated:** 2026-12-30, on the Mac. The README is new, and `feature/speed` makes videos and their subtitles quicker to start, to resume and to jump in on all four apps (see [Open work](#open-work)). Nothing else from [Ideas for next](#ideas-for-next) until the user asks.
 
 ## Where things stand
 
@@ -26,6 +26,18 @@ None of it has been run against a real Jellyfin server from here: running a down
 | Android (emulator) | 0.66 s, words after 1.4 s | 0.25 s, 1.1 s (the first line is half a second into the film) | |
 
 How: subtitles inside a file are read out of it by the app itself (web, Mac), what the server knows of a video is asked for before Play is pressed (all four), and its file's start and index are read by then too (Mac, Android); those two keep minutes of a video ready instead of seconds, and nothing waits for a subtitle file or, with a download, for the server. Windows hasn't been measured with it yet.
+
+A realistic film (1080p, 20 Mbps, a key frame every ten seconds) over a line of 50 Mbps, 30 ms away:
+
+| | 0.8.0 | Now |
+|---|---|---|
+| Mac: resumed in the middle | 4.9 s | 0.9 s; 0.15 to 0.8 s when the pointer rested on Play |
+| Mac: a jump to what isn't loaded | 3 s (0.7 to 4.6) | 0.13 to 0.34 s |
+| Web: the same jump | not measured | 0.11 s |
+| Android (emulator): resumed in the middle | 3.7 s | 0.3 to 0.45 s |
+| Mac and Android: a film with 23 MB of fonts attached | 4.6 s, 3.9 s | 0.8 s |
+
+How: they begin at the key frame before that place (STANDARDS §8), and leap over the fonts, which come beside the video. In a browser a film with fonts still takes 4.5 s: a page can't get between its player and the file. Windows begins and jumps at key frames too, and has checks for it (`quality` in `tests/windows/check.mjs`).
 
 Before that came 0.8, which was these two, and then a stop:
 
@@ -63,6 +75,8 @@ STANDARDS says how things should behave; the files themselves say at the top wha
 | Pictures over the timeline | `src/overlay/Preview.tsx` (which ones), `stills.ts` (making them), `src/keyframes.ts` (which key frames there are) | `player/Stills.kt`, `Film.kt` (reading), `Dock.kt` |
 | Having a video ready before Play | `onWay` in `src/play.ts` (when), `electron/early.ts` (what was asked ahead), `prepare` in `electron/playback.ts` and `src/web/player.ts` | `ui/components/OnWay.kt` (when), core `Early.kt`, `player/Ready.kt`, and `player/Head.kt` for the file itself |
 | Keeping minutes of a video ready | `electron/readAhead.ts` on the Mac; mpv does it on Windows; a browser keeps what it likes | `player/Reserve.kt` |
+| Beginning at a key frame | `quickly` and `readStart` in `src/keyframes.ts`; `pick` in `src/web/player.ts`; `quick` and `landed` in `electron/playback.ts` | `Kept` in `player/Reserve.kt` |
+| Fonts attached to a film | `electron/readAhead.ts` (Mac) | `player/Head.kt` (left out), `Fonts.kt` (fetched) |
 | Reading a video's file in parts | `src/film.ts` (the index of an MKV, WebM or MP4), `parts.ts` (fetching) | `player/Film.kt` |
 | Subtitles | `src/web/subtitles.ts` (where they come from), `src/filmsubs.ts` (out of the file), `PlayerHost.tsx` and `assWorker.ts` (drawing); on Windows mpv does all of it | `player/Subtitles.kt` (drawing), `SubtitleFile.kt` (files beside the video) |
 | Engines | `electron/playback.ts` (mpv), `src/web/player.ts` with `PlayerHost.tsx` (web and Mac) | `player/PlayerModel.kt`, `Engine.kt`, `SessionPlayer.kt` |
@@ -316,6 +330,7 @@ Keep this file about the present. Trim the log to the last 10 entries; git histo
 
 Newest first: date, computer, what was done, what's next.
 
+- **2026-12-30, Mac.** Speed, going on: a film with fonts attached starts as soon as any other (Mac, Android), and resuming and jumping on the timeline begin at the key frame before that place (all four apps). Measured with a film like real ones; times in Open work. All of Windows' checks passed on GitHub's machine with it. Next: one more round on every platform, then 0.8.1.
 - **2026-12-25, Mac.** The second half of the same request: "then improve optimisation( video buffer/subtitle loading time) and all". On `feature/speed`, one app after the other, measured before and after (the table in Open work). Tried in the browser, in the Mac app and on the emulator with near and far servers, slow and missing subtitle files, a server that goes away in the middle, downloads without a server and the next episode. Next: what's left of it on Windows, all checks on every platform, and 0.8.1.
 - **2026-12-24, Mac.** The user: "first update the readme files, it is too messy now, i want clean and nice page and some images". On `docs/clean-readme`: README.md went from 271 lines with badges, emoji and tables to a short page with pictures; building, hosting, shortcuts and the players got pages in `docs/`, and the Android README is shorter. The pictures are the real apps with the fake server's own artwork (`MOCK_SHOWCASE=1`), put together by `scripts/readme-pictures.mjs`. Next: speed, on `feature/speed`.
 - **2026-12-24, Mac.** "…and also add select option for downloads like selecting specific episode to downloads/selecting specific to remove/ allow batch option". On `feature/select-downloads`: Select in a season and on the Downloads page of the Mac, Windows and Android apps, with groups to choose many at once and one bar that says how large they are and asks before it removes. On an Android phone the tab bar turns into that bar. Tried in the Mac app (by mouse and by keyboard only, 50 downloads, a small window, less motion), on the emulator (phone, small phone, tablet, sideways, text at twice the size, animations off, a remote control) and on GitHub's Windows machine with a real mouse and keys (`choosing`). The remote brought up an old fault on Android, fixed too: from the header it never got into the page. Not tried: a real phone, a Windows PC. Released as 0.8.0, with the quality menu. Next: nothing until the user asks.
@@ -325,4 +340,3 @@ Newest first: date, computer, what was done, what's next.
 - **2026-12-24, Mac.** The user, with a picture of the Windows player: "is it possible to get rid of the top bar on windows". On `feature/windows-one-window`: mpv's window has no title bar now, and the controls bring what one is for: minimize, maximize and close at the upper right, a strip to drag it by, edges to size it by, the window's menu, Windows' own keys. Tried on GitHub's Windows machines, on Server 2022 too as the nearest thing to Windows 10, with some 50 new checks (`window`). They brought up four older faults, all fixed: mpv didn't start on a PC without Vulkan; the mouse went through see-through spots where Windows draws without a graphics card; mpv kept hold of the controls' line to the app, so a crash of the controls was never noticed; and controls that crashed or hung stayed that way, on the Mac too. Next: preview pictures above the timeline for servers that have none ("add preview when hovering through timeline"), then the quality menu on Windows and Android.
 - **2026-12-24, Mac.** The user, awake again: "when the slider appears the header will need to move slightly left to fit it, maybe make a more good looking one also", and "the overall animation is slightly slow, get it 1.25x or 1.5x faster". On `polish/scrollbar-and-speed`: the app's own floating scroll bar had been there since 0.7.2 but only when macOS used the wide kind as the app started, and theirs changed later; now there's one bar of ours everywhere. All lengths are about 1.4 times shorter, in three files that a test compares. Filming the changes of page at the new speed showed that the new bar cut most steps to a cast member short, and that a message going away had always done that: both fixed, and checked on GitHub's Macs from now on (`pages`). On Android a video that came quickly showed through its artwork before the phone had turned; it waits now. GitHub's Macs also showed that full screen without a video could leave a strip on a very slow Mac: how long a page takes is measured now down to the screen, and it has its last size before the edges are there. Next: the quality menu on Windows and Android, on `feature/quality`.
 - **2026-12-24, Mac.** While 0.7.2 was being installed over itself, the old copy didn't quit: it had been waiting for hours for macOS's question about the keychain, behind the lock screen. On `fix/quit-while-asked`: macOS now ends Marquee five seconds after it has quit, if one of its threads is still held up then (`endIn`), and the installer ends a hanging copy of an older version itself. The check on GitHub's Macs brings up the real question, with a locked keychain of its own (`quitting`). It also turned out that the local certificate never kept macOS from asking after an update, so the README and the scripts no longer say so. Next: the quality menu on Windows and Android, on `feature/quality`.
-- **2026-12-24, Mac.** After 0.7.2, on `fix/fullscreen-pages`: pages without a video go into full screen without a strip along their edge, by giving the page's own view another size than the window's. Three rounds on GitHub's Macs found what the user's own didn't show: those lay a page out in 80 to 140 ms (they're virtual machines, though they say they have a graphics card), so there it's done once before anything moves, and macOS can be late with the edge on the way back, so the page follows it. Next: 0.8, on `feature/quality`.
