@@ -26,8 +26,9 @@ function Mark({ on, label, look = '', onToggle, children }: { on: boolean; label
 /** Watched, as everywhere: a tick. */
 export function WatchedButton({ item }: { item: Item }) {
   const { played, togglePlayed } = useMarks(item);
+  const of = item.Type === 'Season' ? 'Season ' : '';
   return (
-    <Mark on={played} look="seen" label={played ? 'Mark as Unwatched' : 'Mark as Watched'} onToggle={() => void togglePlayed()}>
+    <Mark on={played} look="seen" label={`Mark ${of}as ${played ? 'Unwatched' : 'Watched'}`} onToggle={() => void togglePlayed()}>
       <CheckIcon size={18} />
     </Mark>
   );

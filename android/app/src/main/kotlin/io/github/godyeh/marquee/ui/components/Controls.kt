@@ -271,6 +271,8 @@ fun MqIconButton(
     restTint: Color = MqColor.text2,
     /** Switched on, its sign is written from left to right (a tick) instead of popping up. */
     written: Boolean = false,
+    /** What it's on or off for. When that changes nothing was switched, so the sign keeps still. */
+    about: Any? = null,
     /** Drawn instead of the [icon], in its colour and size: one with a part that moves by itself. */
     sign: (@Composable (Color, Modifier) -> Unit)? = null,
     /** Drawn over the button, such as the ring that fills while a title downloads. */
@@ -296,12 +298,12 @@ fun MqIconButton(
         },
         MqMotion.fading(if (pressed) MqMotion.press else MqMotion.fast), label = "fill",
     )
-    val was = remember { booleanArrayOf(on == true) }
+    val was = remember(about) { booleanArrayOf(on == true) }
     val reduced = LocalReducedMotion.current
     // Switched just now, it starts from less in the very same frame. On it springs up; off it only gives way for a moment.
-    val turned = remember(on) { (on != null && on != was[0] && !reduced).also { was[0] = on == true } }
-    val pop = remember(on) { Animatable(if (!turned || on == true && written) 1f else if (on == true) 0.4f else 0.8f) }
-    val stroke = remember(on) { Animatable(if (turned && on == true && written) 0f else 1f) }
+    val turned = remember(on, about) { (on != null && on != was[0] && !reduced).also { was[0] = on == true } }
+    val pop = remember(on, about) { Animatable(if (!turned || on == true && written) 1f else if (on == true) 0.4f else 0.8f) }
+    val stroke = remember(on, about) { Animatable(if (turned && on == true && written) 0f else 1f) }
     LaunchedEffect(pop) { pop.animateTo(1f, MqMotion.lively()) }
     LaunchedEffect(stroke) { stroke.animateTo(1f, MqMotion.moving(MqMotion.base)) }
     val size = if (round || glass) MqSize.ctlH else MqSize.ctlHSm

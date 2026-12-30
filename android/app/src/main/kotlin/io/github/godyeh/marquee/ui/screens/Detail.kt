@@ -362,7 +362,9 @@ private fun DetailHead(given: Item, more: Boolean, saved: Boolean, places: Detai
         it.id, mediaSourceId = source?.id, audioIndex = tracks.audio, subtitleIndex = tracks.sub, rememberAudio = tracks.audioPicked, rememberSubtitle = tracks.subPicked,
     )
     // For a show, Play plays the episode it's up to, and says which.
-    val next = if (it.type == "Series") rememberLoad("detail.next", it.id, kept = true) { jf.nextEpisode(it.id) }.data?.let { n -> app.titles.current(n) } else null
+    // Asked again when some of it has been marked as watched, or not.
+    val marked = listOf(app.refreshKey, it.played, it.userData?.unplayedItemCount).hashCode()
+    val next = if (it.type == "Series") rememberLoad("detail.next", it.id, refresh = marked, kept = true) { jf.nextEpisode(it.id) }.data?.let { n -> app.titles.current(n) } else null
     // Room for what's still on its way, so nothing moves when it comes.
     val waits = video && more
 

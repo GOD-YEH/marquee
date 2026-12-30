@@ -49,7 +49,7 @@ import io.github.godyeh.marquee.ui.theme.MqSize
 import io.github.godyeh.marquee.ui.theme.MqSpace
 import kotlin.math.roundToInt
 
-/** One of a row of choices, with a small icon after its name that says something about it ([iconLabel]). */
+/** One of a row of choices. With an [iconLabel] it has room beside its name for a small [icon] that says something about it, whether that's there or not. */
 class Choice(val key: Any, val name: String, @param:DrawableRes val icon: Int? = null, val iconLabel: String? = null)
 
 /**
@@ -88,17 +88,15 @@ private fun TabItem(o: Choice, on: Boolean, onClick: () -> Unit, modifier: Modif
     val pressed by source.collectIsHeldAsState()
     val focused by source.collectIsFocusedAsState()
     val tint by animateColorAsState(if (on || pressed) MqColor.text else MqColor.text2, MqMotion.fading(), label = "tab")
-    Row(
+    Box(
         modifier
             .focusRing(focused, MqShape.full, inside = true)
             .height(MqSize.ctlHSm)
-            .selectable(selected = on, interactionSource = source, indication = null, role = Role.Tab, onClick = onClick)
-            .padding(horizontal = MqSpace.sp4),
-        verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.spacedBy(6.dp),
+            .selectable(selected = on, interactionSource = source, indication = null, role = Role.Tab, onClick = onClick),
+        contentAlignment = Alignment.Center,
     ) {
-        Text(o.name, color = tint, style = MaterialTheme.typography.labelMedium, maxLines = 1)
-        if (o.icon != null) Icon(painterResource(o.icon), contentDescription = o.iconLabel, tint = MqColor.accent, modifier = Modifier.size(14.dp))
+        Text(o.name, color = tint, style = MaterialTheme.typography.labelMedium, maxLines = 1, modifier = Modifier.padding(horizontal = if (o.iconLabel != null) MqSpace.sp5 else MqSpace.sp4))
+        if (o.icon != null) Icon(painterResource(o.icon), contentDescription = o.iconLabel, tint = MqColor.accent, modifier = Modifier.align(Alignment.CenterEnd).padding(end = 5.dp).size(12.dp))
     }
 }
 
