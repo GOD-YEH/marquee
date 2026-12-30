@@ -1020,7 +1020,10 @@ const server = http.createServer(async (req, res) => {
   }
   if (p === '/Shows/NextUp') {
     const seriesId = q.get('seriesId');
-    const series = seriesId ? [seriesId] : [...items.values()].filter((x) => x.Type === 'Series' && episodesOf(x.Id).some((e) => ud(e.Id).Played)).map((x) => x.Id);
+    const all = [...items.values()].filter((x) => x.Type === 'Series');
+    const watching = all.filter((x) => episodesOf(x.Id).some((e) => ud(e.Id).Played));
+    // Like Jellyfin 10.9: when no show is being watched, the first episodes of all of them, unless they're refused.
+    const series = seriesId ? [seriesId] : (watching.length || q.get('disableFirstEpisode') === 'true' ? watching : all).map((x) => x.Id);
     const resumable = q.get('enableResumable') !== 'false';
     return send(res, 200, page(series.map((id) => nextUpFor(id, resumable)).filter(Boolean), q));
   }

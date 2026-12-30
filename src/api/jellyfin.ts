@@ -402,7 +402,8 @@ export class Jellyfin {
       limit,
       fields: LIST_FIELDS,
       enableResumable: false,
-      disableFirstEpisode: false,
+      // While no show is being watched, older servers fill the list with the first episodes of others otherwise.
+      disableFirstEpisode: true,
     });
   }
 

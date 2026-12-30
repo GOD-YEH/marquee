@@ -408,7 +408,8 @@ class Jellyfin(
     /** The next episode of each show being watched, without those already started (they're in [resume]). */
     suspend fun nextUp(limit: Int = 16) = items(
         "Shows/NextUp",
-        mapOf("userId" to uid, "limit" to limit, "fields" to LIST_FIELDS, "enableResumable" to false, "disableFirstEpisode" to false),
+        // While no show is being watched, older servers fill the list with the first episodes of others, if they're let.
+        mapOf("userId" to uid, "limit" to limit, "fields" to LIST_FIELDS, "enableResumable" to false, "disableFirstEpisode" to true),
     )
 
     /**
