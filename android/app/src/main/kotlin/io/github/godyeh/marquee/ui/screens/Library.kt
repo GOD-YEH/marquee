@@ -47,6 +47,8 @@ import io.github.godyeh.marquee.core.fromLastTime
 import io.github.godyeh.marquee.core.letterOf
 import io.github.godyeh.marquee.ui.LocalApp
 import io.github.godyeh.marquee.ui.LocalJf
+import io.github.godyeh.marquee.ui.LocalPageFocus
+import io.github.godyeh.marquee.ui.LocalPlace
 import io.github.godyeh.marquee.ui.Routes
 import io.github.godyeh.marquee.ui.ScreenStore
 import io.github.godyeh.marquee.ui.arriving
@@ -363,12 +365,17 @@ fun LibraryScreen(id: String, title: String, collectionType: String?, recent: Bo
             Modifier.align(Alignment.CenterEnd).padding(top = headerTop(), bottom = bottomInset()),
             enter = fadeIn(MqMotion.fading(MqMotion.base)), exit = fadeOut(MqMotion.fading()), label = "letters",
         ) {
-            Letters(atTop?.ifEmpty { null } ?: picked) { l ->
+            // Where the letter chosen last starts: the focus goes on from there.
+            val starts = remember { arrayOfNulls<Int>(1) }
+            val place = LocalPlace.current
+            val focus = LocalPageFocus.current
+            Letters(atTop?.ifEmpty { null } ?: picked, onLeave = { starts[0]?.let { list?.get(it) }?.let { focus?.passes("$place/${it.id}") } == true }) { l ->
                 going[0]?.cancel()
                 going[0] = scope.launch {
-                    val at = model.placeOf(l) ?: return@launch
+                    val at = model.placeOf(l)?.coerceAtMost(total - 1) ?: return@launch
                     picked = l
-                    grid.scrollToItem(if (at == 0) 0 else HEADS + at.coerceAtMost(total - 1))
+                    starts[0] = at
+                    grid.scrollToItem(if (at == 0) 0 else HEADS + at)
                 }
             }
         }

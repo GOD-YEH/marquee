@@ -6,6 +6,13 @@ Releases are on [GitHub Releases](https://github.com/GOD-YEH/marquee/releases): 
 
 ## [Unreleased]
 
+### Changed
+
+- **On a TV, the Android app is laid out for the couch.** Everything keeps clear of the TV's edges, and what has the focus has a wide ring and grows a little. On Home the title you're on shows its picture, its facts and what it's about above the rows, and the rows stay on one line while you go through them. OK on an episode plays it; hold OK for its page and the rest. What a TV has no use for (links to websites, mobile data, choosing episodes to download) isn't there.
+- **Back on a TV leads up first:** from further down a page it goes to the header, and from there out.
+- **A long library's alphabet works with a remote:** Right from the last card, up or down to a letter, and Left to go on from there.
+- **The arrows turn the picks on Home,** on any Android device with a remote, a controller or a keyboard: past the last button is the next pick, before the first the one before.
+
 ## [0.10.0] - 2026-12-31
 
 Less to look through: a short Settings page and a small panel in the player, in all four apps. And the top of Home is something else every time.
