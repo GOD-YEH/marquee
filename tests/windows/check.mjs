@@ -761,7 +761,8 @@ const checks = {
     await screen('broke-down');
     await app.eval(`document.querySelector('.toast button').click()`);
     await plays('the same again');
-    ok('Try Again goes on from there', near((await state()).position, 101, 6), (await state()).position);
+    // (From the key frame before it.)
+    ok('Try Again goes on from there', near((await state()).position, 97, 10), (await state()).position);
     await close();
 
     await mock('junk=m-4');
@@ -1137,14 +1138,16 @@ const checks = {
 
   async quitting() {
     await open('m-6', { startTicks: 700_000_000 });
-    await when((s) => s.position > 71);
+    const from = (await state()).position;
+    ok('it resumes at the key frame before', from > 57 && from < 72, from);
+    await when((s) => s.position > from + 1);
     closeWindow(appWindow());
     ok('closing the app during a video quits it', await until(() => appGone(), 6000));
     ok('mpv goes with it', await gone(2000));
     const left = execFileSync('tasklist', ['/FI', 'IMAGENAME eq mpv.exe', '/NH']).toString();
     ok('nothing stays behind', !/mpv\.exe/i.test(left), left.trim());
     const last = told(/Stopped +item=m-6/).at(-1);
-    ok('the server heard where it was', near(Number(/pos=([\d.]+)/.exec(last)?.[1]), 72, 3), last);
+    ok('the server heard where it was', near(Number(/pos=([\d.]+)/.exec(last)?.[1]), from + 1, 3), last);
     const t = Date.now();
     app = await startApp();
     ok('it opens signed in', await app.until(`!!document.querySelector('.nav')`, 20_000), `${Date.now() - t} ms`);
