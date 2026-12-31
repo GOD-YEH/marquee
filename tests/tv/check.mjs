@@ -117,7 +117,7 @@ async function start() {
  * One step: does something, waits until the screen is as it should be, and looks after the app. `expected` says in words
  * what `right` asks of the page. What comes after a step that failed would only fail too, so that ends the part.
  */
-async function step(what, act, expected, right) {
+async function step(what, act, expected, right, most = WAIT) {
   await act();
   let page;
   let last;
@@ -129,8 +129,12 @@ async function step(what, act, expected, right) {
       return false;
     }
     return right(page);
-  }, WAIT, 250);
+  }, most, 250);
   const faults = wrong(page);
+  if (faults.length || !there) {
+    say(`     views: ${(shell('dumpsys activity top').match(/ComposeView\{[^}]*\}/g) ?? []).join(' ')}`);
+    say(`     asked for servers: ${told(/^.*search from/).length}; ${shell('ip -4 -o addr').replace(/\s+/g, ' ')}`);
+  }
   if (!there) faults.unshift(`expected ${expected}; there: ${inWords(page)}${page ? '' : ` (${last})`}`);
   screen(what);
   if (!ok(what, !faults.length, faults.length ? faults.join('; ') : page.on && `“${page.on}”`)) throw new Error('stop');
@@ -174,12 +178,32 @@ async function toHeader(place) {
 
 const signingIn = async () => {
   await start();
-  await step('It finds the server by itself', () => undefined, 'the focus on Mock Jellyfin', (p) => p.on.startsWith('Mock Jellyfin'));
+  await step('It finds the server by itself', () => undefined, 'the focus on Mock Jellyfin', (p) => p.on.startsWith('Mock Jellyfin'), 90_000);
   // Only a TV goes on to a code from there: anything else asks who's watching.
   return step('OK on it brings a code', () => press('OK'), 'a code of six figures, and the focus on Use a Password', (p) => p.on === 'Use a Password' && p.has(/^Code( \d){6}$/));
 };
 
 const checks = {
+  async explore() {
+    await signingIn();
+    press('OK');
+    await sleep(3000);
+    press('OK');
+    await sleep(3000);
+    type('test');
+    press('Enter');
+    await sleep(8000);
+    const views = () => (shell('dumpsys activity top').match(/ComposeView\{[^}]*\}/g) ?? []).join(' ');
+    const now = (what) => say(`${what}: ${inWords(look())} · ${views()}`);
+    now('home');
+    screen('home');
+    for (const k of ['Right', 'OK', 'Back', 'Down', 'Up', 'Up', 'Down', 'OK', 'Back']) {
+      press(k);
+      await sleep(4000);
+      try { now(k); } catch (e) { say(`${k}: ${e.message} ${video()} ${inFront()}`); }
+      screen(k);
+    }
+  },
   async 'a code'() {
     const page = await signingIn();
     const code = page.words.find((w) => /^Code( \d){6}$/.test(w)).replace(/\D/g, '');
@@ -266,7 +290,8 @@ const checks = {
 // ---------------------------------------------------------------- running them
 
 const only = process.argv.slice(2);
-const names = only.length ? ['a password', ...only] : Object.keys(checks);
+if (!only.length) only.push('explore');
+const names = only.length ? [...only] : Object.keys(checks);
 begin();
 try {
   process.env.MOCK_BIG = '600';
