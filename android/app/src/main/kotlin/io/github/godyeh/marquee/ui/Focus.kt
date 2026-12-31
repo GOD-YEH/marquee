@@ -113,16 +113,20 @@ class PageFocus {
     /** Gives it to what had it last, or to the page's main thing. A page that's still loading has neither yet: then the first thing there is, after a while. */
     internal suspend fun comes(page: FocusRequester, chosen: () -> Boolean) {
         val began = SystemClock.uptimeMillis()
+        // Since when nothing says any more that the main thing is on its way.
+        var ready = began
         val back = last
         while (!here && !chosen()) {
             withFrameNanos { }
-            val waited = SystemClock.uptimeMillis() - began
+            val at = SystemClock.uptimeMillis()
+            val waited = at - began
+            if (coming > 0) ready = at
             if (back != null && there.any { !it.main && it.key == back && it.take() }) return
             if (back == null || waited > BACK_MS) {
                 // Scrolled by hand before: it goes on from there, not from the top.
                 if (scroll?.canScrollBackward == true && catchUp()) return
                 if (there.any { it.main && it.take() }) return
-                if (waited > (if (coming > 0) COMING_MS else MAIN_MS) && page.requestFocus()) return
+                if ((at - ready > MAIN_MS || waited > COMING_MS) && page.requestFocus()) return
             }
             if (waited > GIVE_UP_MS) return
         }

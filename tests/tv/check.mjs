@@ -363,7 +363,10 @@ const checks = {
   async alphabet() {
     await home();
     await toHeader('Archive');
+    // The filters are there at once and the titles aren't: the focus has to wait for those.
+    await fetch(`${SERVER}/mock?latency=2500`);
     await step('OK opens the long library', () => press('OK'), '600 items, and the focus on the first', (p) => p.has('600 items') && p.on.startsWith('Amber Archive'));
+    await fetch(`${SERVER}/mock`);
     await walk('Right leads to the alphabet', 'Right', 14, 'the focus on the alphabet', (p) => p.on.startsWith('Go to '));
     await walk('Down goes through the letters', 'Down', 14, 'the alphabet at M', (p) => p.on === 'Go to M');
     await step('and the titles follow', () => undefined, 'titles with M', (p) => p.on === 'Go to M' && p.has(/^Midnight /));

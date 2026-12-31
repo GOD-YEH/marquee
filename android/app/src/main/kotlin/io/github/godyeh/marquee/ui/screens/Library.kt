@@ -49,6 +49,7 @@ import io.github.godyeh.marquee.ui.LocalApp
 import io.github.godyeh.marquee.ui.LocalJf
 import io.github.godyeh.marquee.ui.LocalPageFocus
 import io.github.godyeh.marquee.ui.LocalPlace
+import io.github.godyeh.marquee.ui.MainFocusComes
 import io.github.godyeh.marquee.ui.Routes
 import io.github.godyeh.marquee.ui.ScreenStore
 import io.github.godyeh.marquee.ui.arriving
@@ -330,7 +331,12 @@ fun LibraryScreen(id: String, title: String, collectionType: String?, recent: Bo
                 if (list == null) {
                     item(span = whole, key = "waiting") {
                         val e = model.error
-                        if (e != null) FailedPage("Couldn’t load this library", e, model::again) else SkeletonGrid()
+                        if (e != null) FailedPage("Couldn’t load this library", e, model::again)
+                        else {
+                            // Not the filters over it, which are there at once.
+                            MainFocusComes()
+                            SkeletonGrid()
+                        }
                     }
                 } else {
                     // Places, not titles, are what's counted: a title the server moved between two pages is
