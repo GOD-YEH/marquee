@@ -68,6 +68,8 @@ jobs:
           sdkmanager emulator platform-tools "$IMAGE" > /dev/null
           mkdir -p "$ANDROID_AVD_HOME" check-tv
           echo no | avdmanager create avd --force --name tv --package "$IMAGE" --device tv_1080p
+          # First, so that its key is there for the TV to know: made while that starts, it may be another one than the TV was told of.
+          adb start-server
           nohup emulator -avd tv -no-window -no-audio -no-boot-anim -no-snapshot -gpu swiftshader_indirect -memory 4096 -cores 4 > "$RUNNER_TEMP/emulator.log" 2>&1 &
           # It lets go of adb more than once on its way up, so it's asked anew each time.
           timeout 300 bash -c 'until [ "$(timeout 10 adb shell getprop sys.boot_completed 2> /dev/null)" = 1 ]; do sleep 2; done' || { tail -50 "$RUNNER_TEMP/emulator.log"; exit 1; }

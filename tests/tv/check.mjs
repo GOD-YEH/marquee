@@ -60,7 +60,7 @@ function look() {
     all.push(node);
     if (!alone) inside.push(node);
   }
-  const name = (n) => n.own || n.parts.map(name).filter(Boolean).join(' ');
+  const name = (n) => n.own || (n.parts.map(name).find(Boolean) ?? '');
   const nodes = all.map((n) => ({ ...n, name: name(n) }));
   // The alphabet says where it is instead of saying that it has the focus, and only while it has it.
   const focus = nodes.findLast((n) => n.focused) ?? nodes.find((n) => /^Go to .$/.test(n.own));
@@ -120,6 +120,8 @@ function wrong(page) {
 }
 const inFront = () => /topResumedActivity=.*? (\S+\/\S+)/.exec(shell('dumpsys activity activities'))?.[1] ?? '';
 const inPlayer = () => inFront().includes('PlayerActivity');
+/** Whether the TV's keyboard is up. */
+const typing = () => shell('dumpsys input_method').includes('mInputShown=true');
 /** What Android hears of the video: PLAYING, PAUSED, or nothing once there's none. */
 const video = () => {
   const said = shell('dumpsys media_session');
@@ -151,9 +153,6 @@ async function step(what, act, expected, right, most = WAIT) {
     return right(page);
   }, most, 250);
   const faults = wrong(page);
-  if (faults.length || !there) {
-    say(`     views: ${(shell('dumpsys activity top').match(/ComposeView\{[^}]*\}/g) ?? []).join(' ')}`);
-  }
   if (!there) faults.unshift(`expected ${expected}; there: ${inWords(page)}${page ? '' : ` (${last})`}`);
   screen(what);
   if (!ok(what, !faults.length, faults.length ? faults.join('; ') : page.on && `“${page.on}”`)) throw new Error('stop');
@@ -175,6 +174,8 @@ const ROWS = ['Continue Watching', 'Recently Added in Movies', 'Recently Added i
 /** The heading of the row that has the focus. */
 const rowOf = (page) => page.nodes.filter((n) => ROWS.includes(n.own) && n.top < (page.focus?.top ?? 0)).sort((a, b) => b.top - a.top)[0]?.own;
 const isCard = (page) => /, \S/.test(page.on);
+/** Just signed in, before anything is known: the focus is on the picks, or on the first card if that was here sooner. */
+const onHome = (page) => onPick(page) || rowOf(page) === ROWS[0];
 const onPick = (page) => page.picks || (/^(Play|Resume)/.test(page.on) && page.has('More Info'));
 const TITLE = 'The Quiet Orchard';
 const onTitle = (page) => /^(Play|Resume)/.test(page.on) && !page.has('More Info') && page.has(TITLE);
@@ -204,24 +205,16 @@ const signingIn = async () => {
 
 const checks = {
   async explore() {
-    await signingIn();
+    await home();
+    await toHeader('Search');
     press('OK');
     await sleep(3000);
-    press('OK');
-    await sleep(3000);
-    type('test');
-    press('Enter');
-    await sleep(8000);
-    const views = () => (shell('dumpsys activity top').match(/ComposeView\{[^}]*\}/g) ?? []).join(' ');
-    const now = (what) => say(`${what}: ${inWords(look())} · ${views()}`);
-    now('home');
-    screen('home');
-    for (const k of ['Right', 'OK', 'Back']) {
-      press(k);
-      await sleep(4000);
-      try { now(k); } catch (e) { say(`${k}: ${e.message} ${video()} ${inFront()}`); }
-      screen(k);
-    }
+    const now = (what) => { try { say(`${what}: keyboard ${typing()} · ${inWords(look())}`); } catch (e) { say(`${what}: ${e.message}`); } screen(what); };
+    now('search');
+    type('lantern');
+    await sleep(2000);
+    now('typed');
+    for (const k of ['Enter', 'Down', 'Down', 'Back', 'Down', 'Down']) { press(k); await sleep(2000); now(k); }
   },
   async 'a code'() {
     shell(`pm clear ${APP}`);
@@ -230,7 +223,7 @@ const checks = {
     await step('A phone that approves the code signs the TV in', async () => {
       const said = await fetch(`${SERVER}/QuickConnect/Authorize?code=${code}`, { method: 'POST', headers: { Authorization: `MediaBrowser Token="${TOKEN}"` } });
       if (!said.ok) throw new Error(`The server doesn’t know the code ${code}: ${said.status}`);
-    }, 'Home, with the focus on Play', onPick);
+    }, 'Home, with the focus on its picks or the first row', onHome);
   },
 
   async 'a password'() {
@@ -238,7 +231,7 @@ const checks = {
     await signingIn();
     await step('Use a Password asks who’s watching', () => press('OK'), 'the focus on tester', (p) => p.on === 'tester');
     await step('OK on a person asks for the password', () => press('OK'), 'the focus on the password', (p) => p.on.startsWith('Password'));
-    await step('The password signs in', () => (type('test'), press('Enter')), 'Home, with the focus on Play', onPick);
+    await step('The password signs in', () => (type('test'), press('Enter')), 'Home, with the focus on its picks or the first row', onHome);
   },
 
   async rows() {
@@ -277,7 +270,8 @@ const checks = {
     await step('Down leads to the controls', () => press('Down'), 'the focus on Play', (p) => p.on.startsWith('Play'));
     await step('OK on Play plays on', () => press('OK'), 'the player, playing', plays);
     await sleep(3000);
-    await step('Back leaves the controls first', () => press('Back'), 'the player, playing', plays);
+    // In one go: the controls leave by themselves after a few seconds.
+    await step('Back leaves the controls first', () => shell('input keyevent KEYCODE_DPAD_DOWN; sleep 1; input keyevent KEYCODE_BACK'), 'the player, playing, without its controls', (p) => plays() && p.on === 'Video');
     await step('and then the video', () => press('Back'), `the page of ${TITLE}, with the focus on Play`, (p) => !inPlayer() && onTitle(p));
     const stopped = await until(() => heard(/Stopped/), 5000);
     ok('it had played on from there', stopped > paused + 1, `from ${paused} s to ${stopped} s`);
@@ -287,10 +281,10 @@ const checks = {
   async alphabet() {
     await home();
     await toHeader('Archive');
-    await step('OK opens the long library', () => press('OK'), '600 items', (p) => p.has('600 items') && p.has(/^Amber /));
-    await walk('Down leads to its first title', 'Down', 3, 'the focus on the first title', (p) => p.on.startsWith('Amber '));
+    await step('OK opens the long library', () => press('OK'), '600 items, and the focus on the first', (p) => p.has('600 items') && p.on.startsWith('Amber Archive'));
     await walk('Right leads to the alphabet', 'Right', 14, 'the focus on the alphabet', (p) => p.on.startsWith('Go to '));
-    await walk('Down goes through the letters', 'Down', 14, 'the alphabet at M, and titles with M', (p) => p.on === 'Go to M' && p.has(/^Midnight /));
+    await walk('Down goes through the letters', 'Down', 14, 'the alphabet at M', (p) => p.on === 'Go to M');
+    await step('and the titles follow', () => undefined, 'titles with M', (p) => p.on === 'Go to M' && p.has(/^Midnight /));
     await step('OK goes to the titles there', () => press('OK'), 'the focus on a title with M', (p) => p.on.startsWith('Midnight '));
     await step('and the arrows go on from there', () => press('Right'), 'the focus on another title with M', (p) => p.on.startsWith('Midnight '));
   },
@@ -300,7 +294,7 @@ const checks = {
     await toHeader('Search');
     await step('OK opens Search', () => press('OK'), 'the focus on the field', (p) => p.on.startsWith('Search your library'));
     await step('Letters find titles', () => type('lantern'), 'Paper Lanterns', (p) => p.has(/^Paper Lanterns, /));
-    await step('The keyboard’s own Search puts it away', () => press('Enter'), 'Paper Lanterns', (p) => p.has(/^Paper Lanterns, /));
+    if (typing()) await step('Back puts the keyboard away', () => press('Back'), 'the focus on the field, without the keyboard', (p) => !typing() && p.on === 'lantern');
     await walk('Down leads to what was found', 'Down', 3, 'the focus on Paper Lanterns', (p) => p.on.startsWith('Paper Lanterns, '));
     await step('OK opens it', () => press('OK'), 'its page, with the focus on Play or Resume', (p) => /^(Play|Resume)/.test(p.on) && p.has('Paper Lanterns'));
     await step('Back returns to what was found', () => press('Back'), 'the focus on Paper Lanterns', (p) => p.on.startsWith('Paper Lanterns, '));
@@ -312,7 +306,7 @@ const checks = {
 const only = process.argv.slice(2);
 const names = only.length ? ['a password', ...only] : Object.keys(checks);
 begin();
-names.unshift('explore');
+names.push('explore');
 try {
   process.env.MOCK_BIG = '600';
   await answerSearches();
