@@ -249,7 +249,12 @@ const onTitle = (page) => /^(Play|Resume)/.test(page.on) && !page.has('More Info
 
 /** Home, at its top, whatever came before. */
 async function home() {
-  if (inFront().includes(`${APP}/`)) shell(`am force-stop ${APP}`);
+  if (inFront().includes(`${APP}/`)) {
+    shell(`am force-stop ${APP}`);
+    // The TV's home comes in its place. If that has to start first and Marquee is opened meanwhile, it can end up in front.
+    await until(() => /\w\/\w/.test(inFront()) && !inFront().includes(`${APP}/`), WAIT, 250);
+    await sleep(1000);
+  }
   await start();
   await step('Home opens', () => undefined, 'the focus on Play, on one of Home’s picks', onPick);
 }
