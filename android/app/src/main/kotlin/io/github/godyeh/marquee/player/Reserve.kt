@@ -37,9 +37,10 @@ enum class From {
 /**
  * Minutes of a video from the server, as far as the phone's memory goes: Media3 by itself keeps 50 seconds. A file on the
  * phone needs no more than it gives that anyway. While something is [awaited] that shows with it, a few seconds will do.
+ * It doesn't begin while it's [held].
  */
 @OptIn(UnstableApi::class)
-class Reserve(private val awaited: () -> Boolean) : DefaultLoadControl(
+class Reserve(private val held: () -> Boolean = { false }, private val awaited: () -> Boolean) : DefaultLoadControl(
     DefaultAllocator(/* trimOnReset = */ true, C.DEFAULT_BUFFER_SEGMENT_SIZE),
     /* minBufferMs = */ AHEAD_MS - 60_000, DEFAULT_MIN_BUFFER_FOR_LOCAL_PLAYBACK_MS,
     /* maxBufferMs = */ AHEAD_MS, DEFAULT_MAX_BUFFER_FOR_LOCAL_PLAYBACK_MS,
@@ -56,6 +57,8 @@ class Reserve(private val awaited: () -> Boolean) : DefaultLoadControl(
     override fun shouldContinueLoading(parameters: LoadControl.Parameters): Boolean =
         !(from == From.Converted && parameters.bufferedDurationUs > CONVERTED_MS * 1000) &&
             !(parameters.bufferedDurationUs > ENOUGH_MS * 1000 && awaited()) && super.shouldContinueLoading(parameters)
+
+    override fun shouldStartPlayback(parameters: LoadControl.Parameters): Boolean = !held() && super.shouldStartPlayback(parameters)
 
     companion object {
         private const val AHEAD_MS = 300_000

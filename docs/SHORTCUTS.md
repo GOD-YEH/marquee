@@ -36,14 +36,18 @@ For a tablet, a TV, AR glasses or a phone with a game controller. While one is c
 | **While something plays** | | | |
 | Play or pause | <kbd>A</kbd> <kbd>Start</kbd> | <kbd>OK</kbd> <kbd>Play</kbd> | <kbd>Space</kbd> |
 | Back or forward 10 seconds | <kbd>←</kbd> <kbd>→</kbd> <kbd>L1</kbd> <kbd>R1</kbd> | <kbd>←</kbd> <kbd>→</kbd> | <kbd>←</kbd> <kbd>→</kbd> |
+| Run through the video | hold <kbd>←</kbd> <kbd>→</kbd> | hold <kbd>←</kbd> <kbd>→</kbd> | hold <kbd>←</kbd> <kbd>→</kbd> |
 | Back or forward a minute | <kbd>L2</kbd> <kbd>R2</kbd> | | <kbd>Shift</kbd>+<kbd>←</kbd> <kbd>→</kbd> |
 | Go to the controls | <kbd>↑</kbd> <kbd>↓</kbd> | <kbd>↑</kbd> <kbd>↓</kbd> | <kbd>Tab</kbd> |
+| Subtitles, sound and picture | hold <kbd>A</kbd> | hold <kbd>OK</kbd> | |
 | Subtitles | <kbd>X</kbd> | <kbd>CC</kbd> | <kbd>S</kbd> |
 | Sound and picture | <kbd>Y</kbd> | <kbd>Menu</kbd> | |
 | Fill the screen | <kbd>Select</kbd> | | <kbd>F</kbd> |
 | Volume | the right stick | the remote's own | <kbd>↑</kbd> <kbd>↓</kbd> |
 | Chapters, next episode | | <kbd>Previous</kbd> <kbd>Next</kbd> | <kbd>N</kbd> |
 | Close | <kbd>B</kbd> | <kbd>Back</kbd> | <kbd>Esc</kbd> |
+
+Several presses of <kbd>←</kbd> or <kbd>→</kbd> add up on the timeline, and the video goes there a moment after the last one. <kbd>OK</kbd> goes there at once, <kbd>Back</kbd> stays where you are.
 
 **With a mouse, a trackpad or an air pointer** you can click and drag as you would with a finger. A right click opens what a title can do, and the wheel scrolls. While something plays, a click pauses, a double click fills the screen, the wheel changes the volume, and resting on the timeline shows what's there.
 

@@ -17,6 +17,7 @@ import androidx.compose.animation.scaleOut
 import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.focusable
 import androidx.compose.foundation.gestures.awaitEachGesture
 import androidx.compose.foundation.gestures.awaitFirstDown
 import androidx.compose.foundation.gestures.detectTapGestures
@@ -63,6 +64,7 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
+import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Rect
@@ -76,6 +78,7 @@ import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.TransformOrigin
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.graphics.drawscope.DrawScope
+import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.drawscope.clipPath
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.lerp
@@ -128,6 +131,7 @@ import io.github.godyeh.marquee.ui.components.rememberTipPlace
 import io.github.godyeh.marquee.ui.rememberActing
 import io.github.godyeh.marquee.ui.rememberLast
 import io.github.godyeh.marquee.ui.solidGlass
+import io.github.godyeh.marquee.ui.theme.LocalMqLayout
 import io.github.godyeh.marquee.ui.theme.LocalReducedMotion
 import io.github.godyeh.marquee.ui.theme.MqColor
 import io.github.godyeh.marquee.ui.theme.MqMotion
@@ -165,7 +169,7 @@ internal fun Dock(model: PlayerModel, frame: Frame, visible: Boolean, scrub: Mut
     val subtitles = model.sheet?.tab == SheetTab.Subtitles
     val gear = model.sheet != null && !subtitles
     // Each button takes a finger halfway to the next one; the outer ones, and all of them upwards, as far as the bar's edge.
-    val side = Frame.BAR_SIDE - frame.gap / 2
+    val side = frame.barSide - frame.gap / 2
     // A tap on the glass between the buttons isn't one on the picture.
     Box(modifier.size(frame.barWidth, Frame.BAR).pointerInput(Unit) { detectTapGestures { } }) {
         // The glass is a pane behind them: around them it would cut off the timeline's preview over the bar.
@@ -179,7 +183,7 @@ internal fun Dock(model: PlayerModel, frame: Frame, visible: Boolean, scrub: Mut
             Spacer(Modifier.weight(1f))
             Key(frame, R.drawable.ic_subtitles, "Subtitles", on = subtitles, end = side, modifier = Modifier.focusRequester(focus.words)) { model.openSheet(if (subtitles) null else SheetTab.Subtitles) }
         }
-        Timeline(model, visible, scrub, peek, Modifier.align(Alignment.BottomCenter).padding(horizontal = Frame.LINE_SIDE).height(Frame.LINE))
+        Timeline(model, visible, scrub, peek, focus, Modifier.align(Alignment.BottomCenter).padding(horizontal = Frame.LINE_SIDE).height(Frame.LINE))
     }
 }
 
@@ -191,9 +195,10 @@ private fun PlayKeys(model: PlayerModel, frame: Frame, playFocus: FocusRequester
     val after = rememberActing()
     fun leans(of: Acting, way: Dp) = Modifier.acts(of, shift = DpOffset(way, 0.dp))
     Key(frame, R.drawable.ic_previous, if (chapters) "Previous Chapter" else "Restart", moves = leans(before, (-4).dp)) { before.go(); model.chapter(false) }
-    Key(frame, R.drawable.ic_back_10, "Back 10 s", sign = { JumpSign(-1, model.jumpsBack, it) }) { model.seekBy(-10) }
+    // A remote's arrows do that on the timeline.
+    if (!frame.tv) Key(frame, R.drawable.ic_back_10, "Back 10 s", sign = { JumpSign(-1, model.jumpsBack, it) }) { model.seekBy(-10) }
     Key(frame, if (model.paused) R.drawable.ic_play else R.drawable.ic_pause, if (model.paused) "Play" else "Pause", play = true, modifier = Modifier.focusRequester(playFocus)) { model.togglePlay() }
-    Key(frame, R.drawable.ic_forward_10, "Forward 10 s", sign = { JumpSign(1, model.jumpsOn, it) }) { model.seekBy(10) }
+    if (!frame.tv) Key(frame, R.drawable.ic_forward_10, "Forward 10 s", sign = { JumpSign(1, model.jumpsOn, it) }) { model.seekBy(10) }
     Key(frame, R.drawable.ic_next, if (model.next != null) "Next Episode" else "Next Chapter", enabled = model.next != null || chapters, moves = leans(after, 4.dp)) { after.go(); model.forwardOne() }
 }
 
@@ -234,7 +239,7 @@ private fun Key(
     sign: (@Composable (Dp) -> Unit)? = null,
     onClick: () -> Unit,
 ) {
-    val size = if (play) frame.button + Frame.MORE else frame.button
+    val size = if (play) frame.play else frame.button
     PlayerButton(
         icon, label, onClick,
         modifier.fillMaxHeight().width(size + frame.gap + start + end),
@@ -267,6 +272,8 @@ internal fun PlayerButton(
     /** How its icon moves by itself, and what's drawn in its place in the same size. */
     moves: Modifier = Modifier,
     sign: (@Composable (Dp) -> Unit)? = null,
+    /** Whether its name shows; not where that's beside it already. */
+    named: Boolean = true,
 ) {
     val source = remember { MutableInteractionSource() }
     val pressed by source.collectIsHeldAsState()
@@ -277,7 +284,7 @@ internal fun PlayerButton(
     val lit by animateFloatAsState(if (pressed || on == true || hovered && rest.alpha > 0f) 1f else if (hovered) 0.65f else 0f, MqMotion.fading(if (pressed) MqMotion.press else MqMotion.fast), label = "lit")
     val there by animateFloatAsState(if (enabled) 1f else 0.32f, MqMotion.fading(), label = "enabled")
     Box(modifier, propagateMinConstraints = true) {
-        TooltipBox(rememberTipPlace(), { NameTip(label) }, rememberTooltipState()) {
+        TooltipBox(rememberTipPlace(), { NameTip(label) }, rememberTooltipState(), enableUserInput = named) {
             Box(
                 Modifier
                     .fillMaxSize()
@@ -328,12 +335,12 @@ private fun SwapIcon(@DrawableRes icon: Int, size: Dp) {
 
 /**
  * Where the video is, drawn like the desktop's: a thin track that thickens while it's dragged, how much
- * has loaded, chapter marks, and a round knob. A tap or a drag anywhere on it moves the video; what's
+ * has loaded, chapter marks, and a round knob. A tap, a drag or an arrow anywhere on it moves the video; what's
  * there shows above it meanwhile. [scrub] is where a finger is taking the video, here or on the picture, and [peek]
  * where a mouse rests on it: then nothing moves.
  */
 @Composable
-private fun Timeline(model: PlayerModel, visible: Boolean, scrub: MutableState<Long?>, peek: MutableState<Long?>, modifier: Modifier) {
+private fun Timeline(model: PlayerModel, visible: Boolean, scrub: MutableState<Long?>, peek: MutableState<Long?>, focus: PlayerFocus, modifier: Modifier) {
     val length = model.durationMs
     val at = remember { mutableLongStateOf(model.positionMs) }
     var width by remember { mutableIntStateOf(0) }
@@ -366,9 +373,11 @@ private fun Timeline(model: PlayerModel, visible: Boolean, scrub: MutableState<L
 
     val seconds by remember(model) { derivedStateOf { (scrub.value ?: at.longValue) / 1000 } }
     val held = scrub.value != null || peek.value != null
-    DisposableEffect(Unit) { onDispose { peek.value = null } }
+    DisposableEffect(Unit) { onDispose { peek.value = null; focus.onTimeline = false } }
+    val focused = focus.onTimeline
     val thick by animateDpAsState(if (held) 6.dp else 4.dp, MqMotion.arriving(MqMotion.base), label = "track")
-    val knob by animateFloatAsState(if (held && !reduced) 1.25f else 1f, MqMotion.spring(), label = "knob")
+    val knob by animateFloatAsState(if ((held || focused) && !reduced) 1.25f else 1f, MqMotion.spring(), label = "knob")
+    val ring = if (LocalMqLayout.current.tv) 3.dp else 2.dp
     val marks = remember(model.chapters, length) {
         if (length <= 0) emptyList() else model.chapters.map { it.startPositionTicks / 10_000f / length }.filter { it > 0f && it < 1f }
     }
@@ -381,6 +390,8 @@ private fun Timeline(model: PlayerModel, visible: Boolean, scrub: MutableState<L
                 .weight(1f)
                 .fillMaxHeight()
                 .onSizeChanged { width = it.width }
+                .onFocusChanged { focus.onTimeline = it.isFocused }
+                .focusable()
                 .pointerInput(length) {
                     if (length <= 0) return@pointerInput
                     awaitPointerEventScope {
@@ -445,6 +456,7 @@ private fun Timeline(model: PlayerModel, visible: Boolean, scrub: MutableState<L
                         for (m in marks) drawRect(Color.Black.copy(alpha = 0.45f), Offset(size.width * m - mark / 2, top), Size(mark, h))
                     }
                     drawKnob(Offset(played, mid), knob)
+                    if (focused) drawCircle(MqColor.focus, 6.dp.toPx() * knob + 2.dp.toPx() + ring.toPx() / 2, Offset(played, mid), style = Stroke(ring.toPx()))
                 },
         ) { Preview(model, scrub.value ?: peek.value, length) }
         Clock("-${formatClock((length / 1000 - seconds).coerceAtLeast(0))}", TextAlign.End)
@@ -466,7 +478,7 @@ private fun Clock(text: String, align: TextAlign) {
     // In line with the track.
     Box(Modifier.fillMaxHeight().padding(bottom = Frame.LINE_LOW), contentAlignment = Alignment.Center) {
         Text(
-            text, color = Over.text2, fontSize = MqType.xs2, fontWeight = FontWeight.SemiBold, style = Digits, textAlign = align, maxLines = 1,
+            text, color = Over.text2, fontSize = if (LocalMqLayout.current.tv) MqType.xs else MqType.xs2, fontWeight = FontWeight.SemiBold, style = Digits, textAlign = align, maxLines = 1,
             // The timeline says the time to screen readers.
             modifier = Modifier.widthIn(min = 42.dp).clearAndSetSemantics {},
         )
@@ -531,7 +543,7 @@ private fun Preview(model: PlayerModel, ms: Long?, length: Long) {
                     modifier = Modifier.widthIn(max = if (still != null) 200.dp else 260.dp).padding(start = 10.dp, end = 10.dp, top = 2.dp),
                 )
             }
-            Text(formatClock(shown / 1000), color = Over.text, fontSize = MqType.xs2, fontWeight = FontWeight.SemiBold, style = Digits)
+            Text(formatClock(shown / 1000), color = Over.text, fontSize = if (LocalMqLayout.current.tv) MqType.sm else MqType.xs2, fontWeight = FontWeight.SemiBold, style = Digits)
         }
     }
 }

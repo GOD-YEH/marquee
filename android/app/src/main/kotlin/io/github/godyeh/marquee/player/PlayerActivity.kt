@@ -69,6 +69,7 @@ class PlayerActivity : ComponentActivity() {
     private val model: PlayerModel by viewModels()
     private val levels by lazy { PhoneLevels(this) }
     private var controller: ListenableFuture<MediaController>? = null
+    private var listening = false
 
     private val inPip = mutableStateOf(false)
 
@@ -98,9 +99,8 @@ class PlayerActivity : ComponentActivity() {
         // It turns once it has opened (onEnterAnimationComplete), so it never shows sideways while it
         // grows in; this is for when that never comes.
         if (savedInstanceState != null) turn() else window.decorView.postDelayed(::turn, 800)
-        // Binding a controller starts the media-session service, which shows the media notification.
-        controller = MediaController.Builder(this, SessionToken(this, ComponentName(this, PlaybackService::class.java))).buildAsync()
         ContextCompat.registerReceiver(this, pipKeys, IntentFilter(PIP_KEY), ContextCompat.RECEIVER_NOT_EXPORTED)
+        listening = true
 
         // Also while nothing of it is on screen: stopped from the notification, say.
         lifecycleScope.launch { snapshotFlow { model.finished }.collect { if (it) finish() } }
@@ -242,29 +242,42 @@ class PlayerActivity : ComponentActivity() {
 
     override fun onStart() {
         super.onStart()
-        if (model.opened) model.onScreen = true
+        if (!model.opened) return
+        model.onScreen = true
+        if (controller != null) return
+        if (isTv) model.announced(true)
+        // Binding a controller starts the media-session service, which shows the media notification.
+        controller = MediaController.Builder(this, SessionToken(this, ComponentName(this, PlaybackService::class.java))).buildAsync()
     }
 
     override fun onStop() {
         super.onStop()
         if (!model.opened) return
         model.onScreen = false
-        // Sound goes on in the background only when Settings says so (§11, Android).
-        if (!graph.prefs.backgroundAudio && !isChangingConfigurations) model.pause()
+        if (isChangingConfigurations) return
+        // Sound goes on in the background only when Settings says so (§11, Android). A TV that's left is about something
+        // else: it pauses there, and its home screen doesn't go on about the video.
+        if (isTv || !graph.prefs.backgroundAudio) model.pause()
+        if (isTv && !model.finished) {
+            unbind()
+            model.announced(false)
+        }
     }
 
     override fun onDestroy() {
-        controller?.let {
-            MediaController.releaseFuture(it)
-            unregisterReceiver(pipKeys)
-        }
-        controller = null
+        unbind()
+        if (listening) unregisterReceiver(pipKeys)
         super.onDestroy()
+    }
+
+    private fun unbind() {
+        controller?.let(MediaController::releaseFuture)
+        controller = null
     }
 
     // ---- Picture in picture
 
-    private val hasPip by lazy { packageManager.hasSystemFeature(PackageManager.FEATURE_PICTURE_IN_PICTURE) }
+    private val hasPip by lazy { !isTv && packageManager.hasSystemFeature(PackageManager.FEATURE_PICTURE_IN_PICTURE) }
 
     private fun pipParams(): PictureInPictureParams {
         // Android takes shapes up to 2.39 to 1, either way.
@@ -371,7 +384,7 @@ class PlayerActivity : ComponentActivity() {
     override fun dispatchKeyEvent(event: KeyEvent): Boolean {
         val e = event.asOk()
         val plain = !e.isCtrlPressed && !e.isAltPressed && !e.isMetaPressed
-        if (e.action == KeyEvent.ACTION_DOWN && plain && !inPip.value && !closing.value && key(e)) return true
+        if (plain && !inPip.value && !closing.value && (if (e.action == KeyEvent.ACTION_DOWN) key(e) else e.action == KeyEvent.ACTION_UP && released(e))) return true
         // Otherwise Android makes another key of a controller's.
         return super.dispatchKeyEvent(e) || KeyEvent.isGamepadButton(e.keyCode)
     }
@@ -384,19 +397,22 @@ class PlayerActivity : ComponentActivity() {
             KeyEvent.KEYCODE_DPAD_LEFT, KeyEvent.KEYCODE_DPAD_RIGHT -> {
                 if (onControls) return pokes()
                 val by = if (e.isShiftPressed) 60 else 10
-                model.seekBy(if (e.keyCode == KeyEvent.KEYCODE_DPAD_LEFT) -by else by)
-                // The controls stay away, so the next press goes on with it.
-                return true
+                steer(e, if (e.keyCode == KeyEvent.KEYCODE_DPAD_LEFT) -by else by)
             }
             KeyEvent.KEYCODE_DPAD_UP, KeyEvent.KEYCODE_DPAD_DOWN -> {
                 if (onControls) return pokes()
-                // A remote has volume keys of its own; its arrows are for getting to the controls.
-                if (e.device?.keyboardType != InputDevice.KEYBOARD_TYPE_ALPHABETIC) {
-                    model.focusControls()
-                    return true
+                val up = e.keyCode == KeyEvent.KEYCODE_DPAD_UP
+                when {
+                    // The buttons are over it, and nothing's under it.
+                    model.timelineFocused -> if (up) model.focusControls()
+                    // A remote has volume keys of its own; its arrows are for getting to the controls. (One that comes
+                    // through a TV's cable calls itself a keyboard.)
+                    isTv || e.device?.keyboardType != InputDevice.KEYBOARD_TYPE_ALPHABETIC -> model.focusControls(offered = up)
+                    else -> {
+                        louder(if (up) 0.05f else -0.05f)
+                        return true
+                    }
                 }
-                louder(if (e.keyCode == KeyEvent.KEYCODE_DPAD_UP) 0.05f else -0.05f)
-                return true
             }
             KeyEvent.KEYCODE_TAB -> {
                 // From one control to the next, once they're there to go to.
@@ -408,7 +424,17 @@ class PlayerActivity : ComponentActivity() {
             KeyEvent.KEYCODE_X -> model.nudgeSubtitles(1)
             KeyEvent.KEYCODE_SPACE -> if (onControls) return pokes() else once(e) { model.togglePlay() }
             KeyEvent.KEYCODE_ENTER, KeyEvent.KEYCODE_NUMPAD_ENTER -> if (onControls || !model.canConfirm) return pokes() else once(e) { model.confirm() }
-            KeyEvent.KEYCODE_DPAD_CENTER -> if (onControls) return pokes() else once(e) { if (!model.confirm()) model.togglePlay() }
+            KeyEvent.KEYCODE_DPAD_CENTER -> when {
+                // The rest of a long press, after what it did.
+                ok == Ok.Done -> return true
+                onControls -> return pokes()
+                e.repeatCount == 0 -> ok = Ok.Down
+                ok == Ok.Down -> {
+                    ok = Ok.Done
+                    model.letGo()
+                    model.openSheet(model.menuTab)
+                }
+            }
             KeyEvent.KEYCODE_K -> once(e) { model.togglePlay() }
             KeyEvent.KEYCODE_M -> once(e) { model.toggleMute() }
             KeyEvent.KEYCODE_A -> once(e) { model.cycleAudio() }
@@ -416,14 +442,13 @@ class PlayerActivity : ComponentActivity() {
             KeyEvent.KEYCODE_F -> once(e) { model.toggleFit() }
             KeyEvent.KEYCODE_I -> once(e) { model.toggleStats() }
             KeyEvent.KEYCODE_N -> once(e) { model.playNext() }
-            KeyEvent.KEYCODE_ESCAPE -> once(e) { if (model.sheet != null) model.openSheet(null) else model.stop() }
             KeyEvent.KEYCODE_Q, KeyEvent.KEYCODE_DEL, KeyEvent.KEYCODE_MEDIA_STOP -> once(e) { model.stop() }
             // A remote's own keys, and a controller's buttons.
             KeyEvent.KEYCODE_BUTTON_START, KeyEvent.KEYCODE_MEDIA_PLAY_PAUSE -> once(e) { model.togglePlay() }
-            KeyEvent.KEYCODE_BUTTON_L1, KeyEvent.KEYCODE_MEDIA_REWIND, KeyEvent.KEYCODE_MEDIA_SKIP_BACKWARD -> model.seekBy(-10)
-            KeyEvent.KEYCODE_BUTTON_R1, KeyEvent.KEYCODE_MEDIA_FAST_FORWARD, KeyEvent.KEYCODE_MEDIA_SKIP_FORWARD -> model.seekBy(10)
-            KeyEvent.KEYCODE_BUTTON_L2 -> model.seekBy(-60)
-            KeyEvent.KEYCODE_BUTTON_R2 -> model.seekBy(60)
+            KeyEvent.KEYCODE_BUTTON_L1, KeyEvent.KEYCODE_MEDIA_REWIND, KeyEvent.KEYCODE_MEDIA_SKIP_BACKWARD -> steer(e, -10)
+            KeyEvent.KEYCODE_BUTTON_R1, KeyEvent.KEYCODE_MEDIA_FAST_FORWARD, KeyEvent.KEYCODE_MEDIA_SKIP_FORWARD -> steer(e, 10)
+            KeyEvent.KEYCODE_BUTTON_L2 -> steer(e, -60)
+            KeyEvent.KEYCODE_BUTTON_R2 -> steer(e, 60)
             KeyEvent.KEYCODE_MEDIA_PREVIOUS, KeyEvent.KEYCODE_CHANNEL_DOWN -> once(e) { model.chapter(false) }
             KeyEvent.KEYCODE_MEDIA_NEXT, KeyEvent.KEYCODE_CHANNEL_UP -> once(e) { model.forwardOne() }
             KeyEvent.KEYCODE_BUTTON_X, KeyEvent.KEYCODE_CAPTIONS -> once(e) { model.openSheet(if (model.sheet?.tab == SheetTab.Subtitles) null else SheetTab.Subtitles) }
@@ -431,9 +456,27 @@ class PlayerActivity : ComponentActivity() {
                 once(e) { model.openSheet(if (model.sheet == null || model.sheet?.tab == SheetTab.Subtitles) model.gearTab else null) }
             KeyEvent.KEYCODE_BUTTON_SELECT, KeyEvent.KEYCODE_TV_ZOOM_MODE -> once(e) { model.toggleFit() }
             KeyEvent.KEYCODE_INFO -> once(e) { model.toggleStats() }
-            KeyEvent.KEYCODE_BUTTON_B -> once(e) { onBackPressedDispatcher.onBackPressed() }
+            KeyEvent.KEYCODE_BUTTON_B, KeyEvent.KEYCODE_ESCAPE -> {
+                once(e) { onBackPressedDispatcher.onBackPressed() }
+                return true
+            }
             else -> return false
         }
+        model.poke()
+        return true
+    }
+
+    private fun steer(e: KeyEvent, seconds: Int) = model.steer(seconds, held = e.repeatCount > 0)
+
+    /** OK on the picture: it counts when it's let go, because held down it opens the sheet, as it opens a title's menu on the pages. */
+    private enum class Ok { Up, Down, Done }
+
+    private var ok = Ok.Up
+
+    private fun released(e: KeyEvent): Boolean {
+        if (e.keyCode != KeyEvent.KEYCODE_DPAD_CENTER || ok == Ok.Up) return false
+        if (ok == Ok.Down && !e.isCanceled && !model.arrive() && !model.confirm()) model.togglePlay()
+        ok = Ok.Up
         model.poke()
         return true
     }

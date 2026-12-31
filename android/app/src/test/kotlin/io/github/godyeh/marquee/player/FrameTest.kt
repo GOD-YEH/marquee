@@ -21,7 +21,7 @@ class FrameTest {
 
     @Test
     fun `seven buttons fit on the bar, and the bar in the window`() = frames { f ->
-        val row = 7 * f.button + Frame.MORE + 6 * f.gap + 2 * Frame.BAR_SIDE
+        val row = 6 * f.button + f.play + 6 * f.gap + 2 * f.barSide
         atLeast(f.barWidth, row, f)
         atLeast(f.width, f.barWidth, f)
         if (f.barWidth >= 344.dp) assertEquals("$f", 44.dp, f.button)
@@ -72,5 +72,20 @@ class FrameTest {
         assertEquals(640.dp, tablet.sheetWidth)
         assertEquals(tablet.barTop + 8.dp, tablet.sheetBottom)
         assertEquals(0.dp, tablet.up(500.dp))
+    }
+
+    @Test
+    fun `on a TV everything keeps clear of the edges, and the rings of its buttons stay on the bar`() {
+        for ((w, h) in listOf(960 to 540, 1280 to 720, 1920 to 1080)) for (text in listOf(1f, 1.3f)) {
+            val f = Frame(w.dp, h.dp, Edges(48.dp, 27.dp, 48.dp, 27.dp), text, tv = true)
+            atLeast(f.barBottom, 27.dp, f)
+            atLeast(f.headTop, 27.dp, f)
+            atLeast(f.headStart, 48.dp, f)
+            atLeast(f.promptEnd, 48.dp, f)
+            atLeast((f.width - f.barWidth) / 2, 48.dp, f)
+            atLeast(f.barSide, 6.dp, f)
+            atLeast(f.gap, 6.dp, f)
+            assertTrue("$f", !f.sheetHidesBar && (f.sheetWide || text > 1f))
+        }
     }
 }

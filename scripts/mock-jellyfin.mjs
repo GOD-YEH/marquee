@@ -288,7 +288,7 @@ const cast = (i) => [
 ];
 
 const streams = (hdr = true) => [
-  { Index: 0, Type: 'Video', Codec: hdr ? 'hevc' : 'h264', Width: hdr ? 3840 : 1920, Height: hdr ? 2160 : 1080, VideoRange: hdr ? 'HDR' : 'SDR', VideoRangeType: hdr ? 'HDR10' : 'SDR', IsDefault: true },
+  { Index: 0, Type: 'Video', Codec: hdr ? 'hevc' : 'h264', Width: hdr ? 3840 : 1920, Height: hdr ? 2160 : 1080, VideoRange: hdr ? 'HDR' : 'SDR', VideoRangeType: hdr ? 'HDR10' : 'SDR', IsDefault: true, RealFrameRate: 24, AverageFrameRate: 24 },
   { Index: 1, Type: 'Audio', Codec: hdr ? 'truehd' : 'aac', Language: 'eng', DisplayTitle: hdr ? 'English - Dolby TrueHD Atmos 7.1' : 'English - AAC - 5.1', Profile: hdr ? 'Dolby TrueHD + Dolby Atmos' : 'LC', Channels: hdr ? 8 : 6, IsDefault: true },
   { Index: 2, Type: 'Subtitle', Codec: 'subrip', Language: 'eng', DisplayTitle: 'English - SRT - External', IsExternal: true },
   { Index: 3, Type: 'Subtitle', Codec: 'subrip', Language: 'chi', DisplayTitle: 'Chinese - SRT - External', IsExternal: true },
@@ -351,6 +351,11 @@ const probe = (file) => {
     format: { duration: 90, size, bit_rate: Math.round((size * 8) / 90) },
   };
 };
+/** "24000/1001" as Jellyfin gives it. */
+const rateOf = (said) => {
+  const [n, of = 1] = String(said ?? '').split('/').map(Number);
+  return n / of || undefined;
+};
 /** That in Jellyfin's words. */
 const describe = (id, file) => {
   const found = probe(file);
@@ -365,7 +370,7 @@ const describe = (id, file) => {
     DisplayTitle: [s.tags?.language, s.codec_name.toUpperCase(), s.channel_layout].filter(Boolean).join(' - '),
     Channels: s.channels,
     IsDefault: !!s.disposition?.default,
-    ...(s.codec_type === 'video' && { Width: s.width, Height: s.height, BitDepth: /1[02]/.test(s.pix_fmt) ? 10 : 8, VideoRange: 'SDR', VideoRangeType: 'SDR' }),
+    ...(s.codec_type === 'video' && { Width: s.width, Height: s.height, BitDepth: /1[02]/.test(s.pix_fmt) ? 10 : 8, RealFrameRate: rateOf(s.r_frame_rate), AverageFrameRate: rateOf(s.avg_frame_rate), VideoRange: 'SDR', VideoRangeType: 'SDR' }),
   }));
   return {
     RunTimeTicks: Math.round(found.format.duration * TICKS),

@@ -50,6 +50,9 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.blur
 import androidx.compose.ui.draw.drawBehind
+import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.focus.focusRequester
+import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Brush
@@ -204,9 +207,13 @@ internal val OnVideo: TextStyle
 
 // ---- Skip and Up Next
 
-/** What's offered right above the control bar, in the same place whether or not the controls show (§8). */
+/**
+ * What's offered right above the control bar, in the same place whether or not the controls show (§8). It has the ring
+ * of the focus when it's [ready]: OK on the picture takes it. An arrow up takes the focus there.
+ */
 @Composable
-internal fun BoxScope.Prompt(model: PlayerModel, asking: SegmentAction?, frame: Frame, modifier: Modifier, onSize: (IntSize) -> Unit) {
+internal fun BoxScope.Prompt(model: PlayerModel, asking: SegmentAction?, frame: Frame, ready: Boolean, focus: PlayerFocus, modifier: Modifier, onSize: (IntSize) -> Unit) {
+    focus.Follow(asking)
     val shown = rememberLast(asking) ?: return
     // On its way out the card says what it did: by then the next episode has begun, with a next one of its own.
     val offered = asking == SegmentAction.Next
@@ -214,13 +221,13 @@ internal fun BoxScope.Prompt(model: PlayerModel, asking: SegmentAction?, frame: 
     val left = rememberLast(if (offered) model.durationMs - model.positionMs else null) ?: 0L
     // One question after another comes in as a new one.
     key(if (shown is SegmentAction.Button) shown.seg.key else shown.toString()) {
-        Floats(asking == shown, modifier.align(Alignment.BottomEnd).padding(end = frame.promptEnd, bottom = frame.promptBottom), from = DpOffset(16.dp, 0.dp), comes = MqMotion.slow) {
+        Floats(asking == shown, modifier.onFocusChanged { focus.onOffer = it.hasFocus }.align(Alignment.BottomEnd).padding(end = frame.promptEnd, bottom = frame.promptBottom), from = DpOffset(16.dp, 0.dp), comes = MqMotion.slow) {
             when (shown) {
-                is SegmentAction.Button -> SkipButton(shown.seg.type.skip, { model.skip() }, Modifier.onSizeChanged(onSize))
+                is SegmentAction.Button -> SkipButton(shown.seg.type.skip, ready, { model.skip() }, Modifier.focusRequester(focus.offer).onSizeChanged(onSize))
                 SegmentAction.Next -> if (next != null) {
                     UpNext(
                         title = next.name, code = episodeLabel(next), art = model.artOf(next), auto = model.playsOn, left = left,
-                        onPlay = { model.playNext() }, onCancel = { model.stay() },
+                        ready = ready, offer = focus.offer, onPlay = { model.playNext() }, onCancel = { model.stay() },
                         modifier = Modifier.width((frame.width - frame.promptEnd * 2).coerceIn(160.dp, 380.dp)).onSizeChanged(onSize),
                     )
                 }
@@ -232,7 +239,7 @@ internal fun BoxScope.Prompt(model: PlayerModel, asking: SegmentAction?, frame: 
 
 /** Skip Intro, Skip Credits: a glass capsule with its name on it. */
 @Composable
-private fun SkipButton(text: String, onClick: () -> Unit, modifier: Modifier) {
+private fun SkipButton(text: String, ready: Boolean, onClick: () -> Unit, modifier: Modifier) {
     val source = remember { MutableInteractionSource() }
     val pressed by source.collectIsHeldAsState()
     val focused by source.collectIsFocusedAsState()
@@ -244,7 +251,7 @@ private fun SkipButton(text: String, onClick: () -> Unit, modifier: Modifier) {
     Box(
         modifier.offset(x = out, y = out).clickable(source, indication = null, role = Role.Button, onClick = onClick).padding(out)
             .graphicsLayer { scaleX = scale; scaleY = scale }
-            .focusRing(focused, MqShape.full)
+            .focusRing(focused || ready, MqShape.full)
             .solidGlass(MqShape.full, MqColor.glassOver)
             .drawBehind { drawRect(MqColor.fill2, alpha = lit) }
             .height(MqSize.ctlH)
@@ -258,7 +265,7 @@ private fun SkipButton(text: String, onClick: () -> Unit, modifier: Modifier) {
  * itself, a ring around Play fills up until it does.
  */
 @Composable
-private fun UpNext(title: String, code: String, art: Art?, auto: Boolean, left: Long, onPlay: () -> Unit, onCancel: () -> Unit, modifier: Modifier) {
+private fun UpNext(title: String, code: String, art: Art?, auto: Boolean, left: Long, ready: Boolean, offer: FocusRequester, onPlay: () -> Unit, onCancel: () -> Unit, modifier: Modifier) {
     // How long was left when the card appeared: the ring runs from there to the end.
     var from by remember { mutableLongStateOf(left) }
     if (left > from) from = left
@@ -279,7 +286,8 @@ private fun UpNext(title: String, code: String, art: Art?, auto: Boolean, left: 
         Row(
             Modifier
                 .weight(1f)
-                .focusRing(focused, MqShape.art)
+                .focusRing(focused || ready, MqShape.art)
+                .focusRequester(offer)
                 .clickable(source, indication = null, onClickLabel = "Play the next episode", role = Role.Button, onClick = onPlay),
             Arrangement.spacedBy(14.dp), Alignment.CenterVertically,
         ) {

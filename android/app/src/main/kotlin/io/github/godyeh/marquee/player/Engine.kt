@@ -70,7 +70,7 @@ class ToPlay(
  * it first prepares, so a picture mode chosen later takes a new one; [PlayerModel] swaps them.
  */
 @OptIn(UnstableApi::class)
-class Engine(context: Context, val effects: List<Effect>?, private val subtitles: SubtitleFeed) {
+class Engine internal constructor(context: Context, val effects: List<Effect>?, private val subtitles: SubtitleFeed, screen: ScreenRate) {
     val ass = AssHandler(AssRenderType.OVERLAY_OPEN_GL)
 
     private val main = Handler(Looper.getMainLooper())
@@ -80,7 +80,7 @@ class Engine(context: Context, val effects: List<Effect>?, private val subtitles
 
     @Volatile private var playing = false
 
-    private val reserve = Reserve { subtitles.fonts?.coming == true }
+    private val reserve = Reserve(held = { screen.changing }) { subtitles.fonts?.coming == true }
 
     val player: ExoPlayer = ExoPlayer.Builder(context, Renderers(context, ass, subtitles) { if (!playing) main.post(redraw) })
         .setLoadControl(reserve)

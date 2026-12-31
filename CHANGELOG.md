@@ -11,7 +11,14 @@ Releases are on [GitHub Releases](https://github.com/GOD-YEH/marquee/releases): 
 - **On a TV, the Android app is laid out for the couch.** Everything keeps clear of the TV's edges, and what has the focus has a wide ring and grows a little. On Home the title you're on shows its picture, its facts and what it's about above the rows, and the rows stay on one line while you go through them. OK on an episode plays it; hold OK for its page and the rest. What a TV has no use for (links to websites, mobile data, choosing episodes to download) isn't there.
 - **Back on a TV leads up first:** from further down a page it goes to the header, and from there out.
 - **A long library's alphabet works with a remote:** Right from the last card, up or down to a letter, and Left to go on from there.
+- **A player for a remote.** Left and Right go 10 seconds at a time; press several times and they add up on the timeline, with a picture of where you'll land, or hold one down to run through the film. OK pauses, and holding it opens subtitles, sound and picture. Up and Down lead to the controls and the timeline, and Back puts those away before it closes the video. Skip and Up Next have a ring when OK takes them. On a TV the player shows only what a remote needs. The arrows work like this on phones and tablets with a controller, a remote or a keyboard too.
+- **Films at their own pace on a TV.** With "Match content frame rate" set to Always in the TV's settings (Android 12 or newer), the TV changes to the film's frame rate, so slow movement doesn't judder, and the film waits until the picture is back.
+- **Leaving Marquee on a TV pauses the video,** and it's still there when you come back.
 - **The arrows turn the picks on Home,** on any Android device with a remote, a controller or a keyboard: past the last button is the next pick, before the first the one before.
+
+### Fixed
+
+- **After a film ends, a remote goes on from the next card** in Continue Watching. The film's own card was gone by then, and the focus landed in the header.
 
 ## [0.10.0] - 2026-12-31
 

@@ -1,6 +1,9 @@
 package io.github.godyeh.marquee.player
 
 import android.content.Context
+import android.os.Build
+import android.view.Surface
+import android.view.SurfaceHolder
 import android.view.SurfaceView
 import android.view.View
 import android.view.ViewGroup
@@ -57,11 +60,13 @@ import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.CompositingStrategy
 import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.input.InputMode
 import androidx.compose.ui.input.pointer.PointerEventPass
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalAccessibilityManager
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.platform.LocalInputModeManager
 import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
@@ -84,6 +89,7 @@ import io.github.godyeh.marquee.ui.fades
 import io.github.godyeh.marquee.ui.rememberHeld
 import io.github.godyeh.marquee.ui.rememberLast
 import io.github.godyeh.marquee.ui.solidGlass
+import io.github.godyeh.marquee.ui.theme.LocalMqLayout
 import io.github.godyeh.marquee.ui.theme.LocalReducedMotion
 import io.github.godyeh.marquee.ui.theme.MqColor
 import io.github.godyeh.marquee.ui.theme.MqMotion
@@ -103,20 +109,29 @@ import kotlinx.coroutines.delay
  */
 @Composable
 fun PlayerScreen(model: PlayerModel, levels: Levels, mouse: () -> Boolean, inPip: Boolean, settled: Boolean, closing: Boolean, hidePicture: Boolean, onPip: (() -> Unit)?) {
-    // Back closes the sheet, and then the video: its sound stops at once, whatever the screen does on its way out.
+    val focus = remember { PlayerFocus(model) }
+    // Back closes the sheet, and then the video: its sound stops at once, whatever the screen does on its way out. With
+    // the arrows it first takes back what they're about to do, and leaves the controls they're on.
     BackHandler {
-        when (val page = model.sheet) {
-            null -> model.stop()
-            else -> model.openSheet(page.under)
+        val page = model.sheet
+        when {
+            page != null -> model.openSheet(page.under)
+            model.letGo() -> model.poke()
+            focus.onOffer -> focus.leave()
+            focus.onControls && !model.paused && model.error == null -> {
+                focus.leave()
+                model.hideControls()
+            }
+            else -> model.stop()
         }
     }
 
-    val focus = remember { PlayerFocus(model) }
+    val tv = LocalMqLayout.current.tv
     BoxWithConstraints(Modifier.fillMaxSize().background(Color.Black)) {
-        val edges = safeEdges()
+        val edges = if (tv) Edges(MqSize.tvSide, MqSize.tvTop, MqSize.tvSide, MqSize.tvTop) else safeEdges()
         val text = textScale()
-        val frame = remember(maxWidth, maxHeight, edges, text) { Frame(maxWidth, maxHeight, edges, text) }
-        val scrub = remember { mutableStateOf<Long?>(null) }
+        val frame = remember(maxWidth, maxHeight, edges, text) { Frame(maxWidth, maxHeight, edges, text, tv) }
+        val scrub = model.scrub
         val peek = remember { mutableStateOf<Long?>(null) }
         val zoom = remember(model) { Zoom(model.fit) }
         LaunchedEffect(model.fit, zoom.held) {
@@ -157,7 +172,9 @@ fun PlayerScreen(model: PlayerModel, levels: Levels, mouse: () -> Boolean, inPip
         val bar = dock && !(open && frame.sheetHidesBar)
         val beside = open && frame.short
         val none = model.wordless
-        val lift = subtitleLift(frame, bar, promptSize.value.takeIf { asking != null }, if (open && !beside) tall else 0.dp, unseen = beside, none)
+        // A button that has the focus says its name right over the bar.
+        val named = tv && bar && focus.onControls && !focus.onTimeline
+        val lift = subtitleLift(frame, bar, promptSize.value.takeIf { asking != null }, if (open && !beside) tall else 0.dp, unseen = beside, none, more = if (named) 28.dp else 0.dp)
         // The ones at the top of the picture go under the title.
         val under = clearBy(if (controls) frame.below + 8.dp else 0.dp, none = none)
 
@@ -192,7 +209,9 @@ fun PlayerScreen(model: PlayerModel, levels: Levels, mouse: () -> Boolean, inPip
             val over = animateDpAsState(if (!open || frame.short) 0.dp else if (frame.up(picture) > 0.dp) frame.up(picture) else (frame.sheetBottom + tall) / 2, pushed, label = "middle")
             val middle = Modifier.offset { IntOffset(-aside.value.roundToPx(), -over.value.roundToPx()) }
             Waiting(busy && here && model.error == null, if (model.reconnecting) "Reconnecting…" else null, middle)
-            Prompt(model, asking, frame, Modifier.fades { lines.value }) { promptSize.value = it }
+            // OK takes it from the picture too, so that shows.
+            val ready = !focus.onControls && !focus.onOthers && LocalInputModeManager.current.inputMode == InputMode.Keyboard
+            Prompt(model, asking, frame, ready, focus, Modifier.fades { lines.value }) { promptSize.value = it }
             Statistics(model.stats.takeIf { here && (!open || frame.roomBeside > 0.dp) }, frame, if (open) frame.roomBeside else Dp.Infinity)
             if (here) PlayerSheet(model, frame, picture) { tall = it }
             Notes(model, frame, taken, aside, middle)
@@ -215,7 +234,7 @@ private const val TALL = 0.2f
 /**
  * Where a keyboard's or a remote's focus is. The picture has it, so the arrows move through the video
  * (PlayerActivity, "Keys"), until Tab or a remote's arrow takes it to the controls. It's back on the
- * picture once those have gone.
+ * picture once those have gone. On the timeline the arrows do the same as on the picture.
  */
 @Stable
 internal class PlayerFocus(private val model: PlayerModel) {
@@ -223,39 +242,61 @@ internal class PlayerFocus(private val model: PlayerModel) {
     val play = FocusRequester()
     val gear = FocusRequester()
     val words = FocusRequester()
+    val offer = FocusRequester()
     var onControls by mutableStateOf(false)
+    var onTimeline by mutableStateOf(false)
     var onOthers by mutableStateOf(false)
+    var onOffer by mutableStateOf(false)
 
     /** It's as large as the screen, so an arrow at the end of the controls would go there: only this does. */
     var toPicture = false
         private set
 
-    private fun back() {
+    /** Back to the picture, before the controls have faded away. */
+    fun leave() {
         toPicture = true
         runCatching { picture.requestFocus() }
         toPicture = false
     }
 
+    /** What's offered goes away by itself too: the focus goes to what comes in its place, or back to the picture. */
+    @Composable
+    fun Follow(asking: SegmentAction?) {
+        val on = remember(asking) { onOffer }
+        LaunchedEffect(asking) {
+            if (!on) return@LaunchedEffect
+            withFrameNanos { }
+            if (asking == null || !runCatching { offer.requestFocus() }.getOrDefault(false)) leave()
+        }
+    }
+
     @Composable
     fun Follow(vararg shown: Boolean) {
-        SideEffect { model.controlsFocused = onControls || onOthers }
+        SideEffect {
+            model.timelineFocused = onTimeline
+            model.controlsFocused = onControls && !onTimeline || onOthers
+        }
         LaunchedEffect(*shown.toTypedArray(), onControls, onOthers) {
             // What had it may only have moved it on.
             withFrameNanos { }
-            if (!onControls && !onOthers) back()
+            if (!onControls && !onOthers) leave()
         }
         LaunchedEffect(model.focusTick) {
             if (model.focusTick == 0) return@LaunchedEffect
             // The controls may only just be coming.
             withFrameNanos { }
+            if (model.focusOffered && runCatching { offer.requestFocus() }.getOrDefault(false)) return@LaunchedEffect
             runCatching { play.requestFocus() }
         }
-        // It has gone into the sheet (PlayerSheet.kt), and goes back to the button that opened it.
+        // It has gone into the sheet (PlayerSheet.kt), and goes back to the button that opened it, or to the picture.
         val tab = rememberLast(model.sheet)
         val open = model.sheet != null
+        val button = remember { booleanArrayOf(false) }
         LaunchedEffect(open) {
+            if (open) button[0] = onControls
             if (open || tab == null || !onOthers) return@LaunchedEffect
             withFrameNanos { }
+            if (!button[0]) return@LaunchedEffect leave()
             runCatching { (if (tab.tab == SheetTab.Subtitles) words else gear).requestFocus() }
         }
     }
@@ -339,21 +380,25 @@ private fun TopLine(model: PlayerModel, frame: Frame, rests: MutableInteractionS
     // The buttons look 44 high; a finger has 48, which reaches [out] over their edges.
     val out = (MqSize.touch - MqSize.ctlH) / 2
     Row(
-        modifier.fillMaxWidth().padding(start = frame.headStart - out, end = frame.headEnd - out, top = frame.headTop - out).height(MqSize.touch),
+        modifier.fillMaxWidth().padding(start = if (frame.tv) frame.headStart else frame.headStart - out, end = frame.headEnd - out, top = frame.headTop - out).height(MqSize.touch),
         verticalAlignment = Alignment.CenterVertically,
     ) {
-        PlayerButton(R.drawable.ic_close, "Close", { model.stop() }, Modifier.pokes(model, rests).size(MqSize.touch), glass = true)
-        Spacer(Modifier.width(12.dp - out))
+        // A remote has Back, and what's about the screen is in the sheet.
+        if (!frame.tv) {
+            PlayerButton(R.drawable.ic_close, "Close", { model.stop() }, Modifier.pokes(model, rests).size(MqSize.touch), glass = true)
+            Spacer(Modifier.width(12.dp - out))
+        }
         Box(Modifier.weight(1f)) {
             // A note over the middle has room beside the names where there's any.
             Column(if (frame.roomy) Modifier.widthIn(max = frame.width / 2 - frame.headStart - 240.dp) else Modifier) {
                 Text(
-                    model.title, color = Over.text, fontSize = if (frame.phone) MqType.md else MqType.lg, lineHeight = 1.3.em, fontWeight = FontWeight.SemiBold, style = OnVideo,
+                    model.title, color = Over.text, fontSize = if (frame.tv) MqType.xl else if (frame.phone) MqType.md else MqType.lg, lineHeight = 1.3.em, fontWeight = FontWeight.SemiBold, style = OnVideo,
                     maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.semantics { heading() },
                 )
-                if (model.line.isNotEmpty()) Text(model.line, color = Over.text2, fontSize = MqType.xs, lineHeight = 1.35.em, style = OnVideo, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                if (model.line.isNotEmpty()) Text(model.line, color = Over.text2, fontSize = if (frame.tv) MqType.sm else MqType.xs, lineHeight = 1.35.em, style = OnVideo, maxLines = 1, overflow = TextOverflow.Ellipsis)
             }
         }
+        if (frame.tv) return@Row
         Spacer(Modifier.width(12.dp - out))
         // Beside the picture the sheet has the whole height.
         val there by animateFloatAsState(if (frame.short && model.sheet != null) 0f else 1f, MqMotion.fading(), label = "screen")
@@ -414,11 +459,11 @@ private fun Modifier.comes(e: Entrance, from: Dp): Modifier {
  * are; or over the [sheet], this high. With the controls gone there's room for them under it.
  */
 @Composable
-private fun subtitleLift(frame: Frame, dock: Boolean, prompt: IntSize?, sheet: Dp, unseen: Boolean, none: Boolean): State<Float> {
+private fun subtitleLift(frame: Frame, dock: Boolean, prompt: IntSize?, sheet: Dp, unseen: Boolean, none: Boolean, more: Dp): State<Float> {
     val offered = with(LocalDensity.current) {
         if (dock && prompt != null && frame.width - frame.promptEnd - prompt.width.toDp() < frame.width * 0.78f) frame.promptBottom + prompt.height.toDp() else 0.dp
     }
-    val reach = maxOf(if (sheet > 0.dp) frame.sheetBottom + sheet else if (dock) frame.barTop else 0.dp, offered)
+    val reach = maxOf(if (sheet > 0.dp) frame.sheetBottom + sheet else if (dock) frame.barTop + more else 0.dp, offered)
     return clearBy(if (reach > 0.dp) reach + 12.dp else 0.dp, rides = sheet > 0.dp, unseen, none)
 }
 
@@ -476,6 +521,7 @@ private fun Picture(model: PlayerModel, zoom: Zoom, lift: State<Float>, up: Stat
             val engine = model.engine
             if (v.player !== engine.player) v.player = engine.player
             v.shape = model.shape
+            v.rate = model.screen.rate
             val subtitles = v.subtitleView
             if (subtitles != null) {
                 // Another engine (picture modes can bring one) has another libass, so its view is swapped too.
@@ -505,6 +551,31 @@ private class VideoView(context: Context) : PlayerView(context) {
             field = to
             (subtitleView?.parent as? AspectRatioFrameLayout)?.setAspectRatio(to)
         }
+
+    /** What it asks the screen for (ScreenRate.kt). */
+    var rate = 0f
+        set(to) {
+            if (to == field) return
+            field = to
+            ask()
+        }
+
+    init {
+        (videoSurfaceView as? SurfaceView)?.holder?.addCallback(object : SurfaceHolder.Callback {
+            override fun surfaceCreated(holder: SurfaceHolder) {
+                if (rate > 0) ask()
+            }
+
+            override fun surfaceChanged(holder: SurfaceHolder, format: Int, width: Int, height: Int) = Unit
+            override fun surfaceDestroyed(holder: SurfaceHolder) = Unit
+        })
+    }
+
+    private fun ask() {
+        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.S) return
+        val surface = (videoSurfaceView as? SurfaceView)?.holder?.surface?.takeIf { it.isValid } ?: return
+        surface.setFrameRate(rate, Surface.FRAME_RATE_COMPATIBILITY_FIXED_SOURCE, Surface.CHANGE_FRAME_RATE_ALWAYS)
+    }
 
     // Called while the view is still being made, too.
     override fun onContentAspectRatioChanged(contentFrame: AspectRatioFrameLayout?, aspectRatio: Float) =

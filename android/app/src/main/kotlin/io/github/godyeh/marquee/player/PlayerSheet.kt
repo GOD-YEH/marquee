@@ -127,6 +127,7 @@ import io.github.godyeh.marquee.ui.components.pressScale
 import io.github.godyeh.marquee.ui.glides
 import io.github.godyeh.marquee.ui.rememberLast
 import io.github.godyeh.marquee.ui.solidGlass
+import io.github.godyeh.marquee.ui.theme.LocalMqLayout
 import io.github.godyeh.marquee.ui.theme.LocalReducedMotion
 import io.github.godyeh.marquee.ui.theme.MqColor
 import io.github.godyeh.marquee.ui.theme.MqMotion
@@ -213,7 +214,7 @@ internal fun BoxScope.PlayerSheet(model: PlayerModel, frame: Frame, picture: Dp,
                     when (page) {
                         SheetTab.Subtitles -> SubtitlesPage(model)
                         SheetTab.Audio -> AudioPage(model)
-                        SheetTab.Video -> VideoPage(model)
+                        SheetTab.Video -> VideoPage(model, fills = frame.tv && model.shape > 0 && abs(model.shape / (frame.width / frame.height) - 1) > 0.02f)
                         SheetTab.Appearance -> AppearancePage(model)
                         SheetTab.Quality -> QualityPage(model)
                     }
@@ -392,7 +393,7 @@ private fun AudioPage(model: PlayerModel) = Columns({
 private val SPEEDS = listOf(0.5f, 0.75f, 1f, 1.25f, 1.5f, 2f)
 
 @Composable
-private fun VideoPage(model: PlayerModel) = Columns({
+private fun VideoPage(model: PlayerModel, fills: Boolean) = Columns({
     val quality = model.quality
     if (quality != null) FurtherRow(model, SheetTab.Quality, quality.line, starts = true)
     SettingRow("Picture", fill = true) {
@@ -401,6 +402,8 @@ private fun VideoPage(model: PlayerModel) = Columns({
     // A finger can't rest on it to ask, as a pointer can.
     if (model.pictureModeBlocked) Hint("HDR video is shown as it is.")
 }) {
+    // Elsewhere there's a button for it at the end of the top line.
+    if (fills) SwitchRow("Fill the Screen", !model.fit) { model.changeFit(!it) }
     SwitchRow("Statistics", model.stats != null) { model.toggleStats() }
 }
 
@@ -676,10 +679,12 @@ private fun Swatches(chosen: SubtitleColor, onChoose: (SubtitleColor) -> Unit) {
 /** Less and more, with how much there is between them. One that's missing is at its end. */
 @Composable
 private fun Stepper(what: String, value: String, less: (() -> Unit)?, more: (() -> Unit)?) {
+    // On a TV the name of the button with the focus would lie over the subtitles.
+    val named = !LocalMqLayout.current.tv
     Row(verticalAlignment = Alignment.CenterVertically) {
-        PlayerButton(R.drawable.ic_subtract, "Less $what", less ?: {}, Modifier.size(MqSize.ctlH), iconSize = 16.dp, enabled = less != null, rest = MqColor.fill2)
+        PlayerButton(R.drawable.ic_subtract, "Less $what", less ?: {}, Modifier.size(MqSize.ctlH), iconSize = 16.dp, enabled = less != null, rest = MqColor.fill2, named = named)
         Text(value, color = Over.text, fontSize = MqType.xs, fontWeight = FontWeight.SemiBold, style = Digits, textAlign = TextAlign.Center, maxLines = 1, modifier = Modifier.widthIn(min = 76.dp))
-        PlayerButton(R.drawable.ic_add, "More $what", more ?: {}, Modifier.size(MqSize.ctlH), iconSize = 16.dp, enabled = more != null, rest = MqColor.fill2)
+        PlayerButton(R.drawable.ic_add, "More $what", more ?: {}, Modifier.size(MqSize.ctlH), iconSize = 16.dp, enabled = more != null, rest = MqColor.fill2, named = named)
     }
 }
 

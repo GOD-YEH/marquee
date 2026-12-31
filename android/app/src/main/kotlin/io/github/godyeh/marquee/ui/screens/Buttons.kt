@@ -56,7 +56,7 @@ private enum class Steering(val row: String, val pages: List<Does>, val player: 
         ),
         player = listOf(
             Does("Play or pause", "A", "Start"), Does("Back or forward 10 seconds", "←", "→", "L1", "R1"), Does("Back or forward a minute", "L2", "R2"),
-            Does("Go to the controls", "↑", "↓"), Does("Subtitles", "X"), Does("Sound and picture", "Y"), Does("Fill the screen", "Select"),
+            Does("Run through the video", "Hold ←", "Hold →"), Does("Go to the controls", "↑", "↓"), Does("Subtitles, sound and picture", "Hold A"), Does("Subtitles", "X"), Does("Sound and picture", "Y"), Does("Fill the screen", "Select"),
             Does("Volume", "Right Stick"), Does("Close", "B"),
         ),
     ),
@@ -67,8 +67,8 @@ private enum class Steering(val row: String, val pages: List<Does>, val player: 
             Does("Up and down the page", "CH +", "CH −"), Does("Back", "Back"),
         ),
         player = listOf(
-            Does("Play or pause", "OK", "Play"), Does("Back or forward 10 seconds", "←", "→"), Does("Go to the controls", "↑", "↓"),
-            Does("Subtitles", "CC"), Does("Sound and picture", "Menu"), Does("Chapters, next episode", "Previous", "Next"), Does("Close", "Back"),
+            Does("Play or pause", "OK", "Play"), Does("Back or forward 10 seconds", "←", "→"), Does("Run through the video", "Hold ←", "Hold →"),
+            Does("Go to the controls", "↑", "↓"), Does("Subtitles, sound and picture", "Hold OK"), Does("Subtitles", "CC"), Does("Sound and picture", "Menu"), Does("Chapters, next episode", "Previous", "Next"), Does("Close", "Back"),
         ),
     ),
     Keyboard(
