@@ -483,6 +483,78 @@ describe('the Windows player', { skip: process.platform === 'win32', concurrency
     assert.deepEqual(p.remembered, []);
   });
 
+  /** What mpv itself shows, whatever the sheet says. */
+  const drawn = (p: ReturnType<typeof player>) => (p.playback as any).mpv.get('sid');
+  const chosen = (server: { reports: { [field: string]: any }[] }) => server.reports.filter((r) => /TrackChange/.test(r.EventName ?? ''));
+
+  test('a skip back shows what’s said up to where one came from, and nobody has chosen that', async (t) => {
+    const server = await jellyfin(t);
+    const p = player(t, server, 10);
+    await p.play('e1');
+    p.playback.command({ type: 'seek', to: 50 });
+    await until(() => p.state.position >= 50);
+    await moment();
+    assert.equal(await drawn(p), 'no');
+    p.playback.command({ type: 'seek-rel', by: -10 });
+    await until(async () => (await drawn(p)) === 3); // French, as the sound is
+    assert.ok(p.state.position < 50);
+    assert.equal(shown(p), undefined, 'the sheet still says Off');
+    await until(async () => (await drawn(p)) === 'no', 3000);
+    assert.ok(p.state.position > 51, `up to ${p.state.position}`);
+    await moment();
+    assert.equal(shown(p), undefined);
+    assert.deepEqual([chosen(server), p.remembered, p.notes], [[], [], []]);
+  });
+
+  test('a skip ahead shows nothing, nor does a long way back', async (t) => {
+    const server = await jellyfin(t);
+    const p = player(t, server);
+    await p.play('e1');
+    p.playback.command({ type: 'seek', to: 80 });
+    await until(() => p.state.position >= 80);
+    for (const by of [10, -60]) {
+      p.playback.command({ type: 'seek-rel', by });
+      await moment(80);
+      assert.equal(await drawn(p), 'no', `${by}`);
+    }
+  });
+
+  test('subtitles chosen while those show stay, also when they’re the same', async (t) => {
+    for (const [id, lang] of [[3, 'fre'], [2, 'ger']] as const) {
+      const server = await jellyfin(t);
+      const p = player(t, server);
+      await p.play('e1');
+      p.playback.command({ type: 'seek', to: 50 });
+      await until(() => p.state.position >= 50);
+      p.playback.command({ type: 'seek-rel', by: -10 });
+      await until(async () => (await drawn(p)) === 3);
+      p.playback.command({ type: 'sid', id });
+      await until(() => shown(p) === lang);
+      p.playback.command({ type: 'seek', to: 90 });
+      await until(() => p.state.position >= 90);
+      await moment(80);
+      assert.deepEqual([await drawn(p), shown(p)], [id, lang]);
+      assert.equal(p.remembered.length, 1);
+      assert.equal(chosen(server).length, 1);
+    }
+  });
+
+  test('where only foreign lines are on, those are back afterwards', async (t) => {
+    const server = await jellyfin(t);
+    server.beside = [{ ...FILE, Codec: 'subrip', Language: 'fre', IsForced: true }];
+    const p = player(t, server, 10);
+    await p.play('e1', { subtitleIndex: 6 });
+    await until(async () => (await drawn(p)) === 4);
+    p.playback.command({ type: 'seek', to: 50 });
+    await until(() => p.state.position >= 50);
+    p.playback.command({ type: 'seek-rel', by: -10 });
+    await until(async () => (await drawn(p)) === 3);
+    assert.equal(p.state.tracks.find((x) => x.type === 'sub' && x.selected)?.id, 4);
+    await until(async () => (await drawn(p)) === 4, 3000);
+    await moment();
+    assert.deepEqual([chosen(server), p.remembered], [[], []]);
+  });
+
   test('a video that’s kept on another server isn’t told who’s watching', async (t) => {
     const server = await jellyfin(t);
     const other = await serve(t, (_, res) => res.writeHead(206, { 'Content-Range': 'bytes 0-99999/100000', 'Content-Length': 100_000 }).end(Buffer.alloc(100_000)));

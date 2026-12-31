@@ -16,7 +16,8 @@ import {
 } from './playerInfo';
 import type { PlayerWindows } from './playerWindow';
 import { PICTURE_MODES, PLAYER_DEFAULTS, REMEMBERED_PROPS } from './types';
-import { audioChoice, firstTracks, isImageSub, sourceTracks, subChoice, trackAfter, type AudioChoice, type SubChoice, type TrackMemory } from './tracks';
+import { isOver, saidIn, saidUntil } from './said';
+import { audioChoice, firstTracks, isImageSub, sourceTracks, subChoice, trackAfter, type AudioChoice, type StreamInfo, type SubChoice, type TrackMemory } from './tracks';
 import type {
   GlassLayout, LocalMedia, OverlayCommand, OverlayState, PictureMode, PictureModeState, PlayRequest, PlayerEvent, PlayerProp, PlayerProps, Session, TrackInfo,
 } from './types';
@@ -66,6 +67,12 @@ interface Current {
   firstSubtitle?: number;
   /** That one, while it's a file that's still on its way. Until it's here mpv shows none, which nobody chose. */
   coming?: Promise<void>;
+  /**
+   * After a skip back: the subtitles that say what's said (its number for the server, and for mpv once it shows), and up
+   * to where they do, in seconds (said.ts). `instead`: mpv's number of the ones that are chosen. `over`: they're on their
+   * way out, and mpv may still say that they're on.
+   */
+  said?: { index: number; until: number; id?: number; instead?: number; over?: boolean };
   /** Playing the downloaded copy on this computer (electron/downloads.ts). */
   local?: LocalMedia;
   /** Where it last ended too soon (seconds), and how many times in a row. */
@@ -391,6 +398,7 @@ export class Playback {
       case 'time-pos':
         if (typeof v !== 'number' || !this.ready) break;
         this.state.position = v;
+        if (this.cur?.said && isOver(v, this.cur.said.until)) this.hush(this.cur);
         this.updatePrompt();
         this.pushState({}, false);
         break;
@@ -456,10 +464,22 @@ export class Playback {
       case 'track-list':
         // A converted video has one sound track and no subtitles: what there is to choose from is what the file has.
         if (this.cur?.stream?.converted) break;
-        this.pushState({ tracks: (Array.isArray(v) ? v : []).map(toTrack).filter((t: TrackInfo) => t.type !== 'video') });
+        this.pushState({ tracks: this.asChosen((Array.isArray(v) ? v : []).map(toTrack).filter((t: TrackInfo) => t.type !== 'video')) });
         this.syncSelection(!opening);
         break;
     }
+  }
+
+  /** What's marked in the sheet is what somebody chose, also while what's said shows for a moment. */
+  private asChosen(tracks: TrackInfo[]) {
+    const said = this.cur?.said;
+    if (said?.id === undefined) return tracks;
+    const shows = tracks.some((t) => t.type === 'sub' && t.id === said.id && t.selected);
+    if (!shows) {
+      if (said.over) this.cur!.said = undefined;
+      return tracks;
+    }
+    return tracks.map((t) => (t.type === 'sub' ? { ...t, selected: t.id === said.instead } : t));
   }
 
   /** The video can be played and moved through. If not, Play, Pause and seeking set how it goes on (see goOn). */
@@ -516,6 +536,7 @@ export class Playback {
       if (name === 'marquee-key' && msg.args[1]) this.opts.windows.send('overlay:key', String(msg.args[1]));
     } else if (msg.event === 'file-loaded' || msg.event === 'playback-restart') {
       this.jumped = true;
+      if (msg.event === 'playback-restart') void this.showSaid();
     } else if (msg.event === 'seek') {
       this.moved();
       clearTimeout(this.seekTimer);
@@ -591,6 +612,7 @@ export class Playback {
   /** What mpv says no longer counts: another file, or none, comes next. */
   private letGo() {
     this.loaded = false;
+    if (this.cur) this.cur.said = undefined;
     this.lost = undefined;
     this.seeking = this.starved = this.atEnd = false;
     clearTimeout(this.stallTimer);
@@ -935,8 +957,10 @@ export class Playback {
       case 'seek-rel':
         // mpv adds up the presses of a held key by itself.
         this.moves++;
-        if (this.ready) mpv!.command('seek', c.by, 'relative+exact').catch(ignore);
-        else this.seekTo(this.state.position + c.by);
+        if (this.ready) {
+          this.skipped(this.state.position, this.state.position + c.by);
+          mpv!.command('seek', c.by, 'relative+exact').catch(ignore);
+        } else this.seekTo(this.state.position + c.by);
         return;
       case 'grab':
       case 'window':
@@ -1143,6 +1167,46 @@ export class Playback {
     await mpv?.command('seek', at, 'absolute+exact').catch(() => undefined);
   }
 
+  /** The video skips from one place to another. A little back is asking what they said there. */
+  private skipped(from: number, to: number) {
+    const c = this.cur;
+    if (!c?.source) return;
+    const on = c.said?.over ? undefined : c.said;
+    const until = saidUntil(from, to, on?.until);
+    if (until === undefined) return this.hush(c);
+    if (on) return void (on.until = until);
+    // For one that's in the file of a converted video the server would have to read all of that.
+    const index = saidIn((c.source.MediaStreams || []) as StreamInfo[], c.audioIndex, c.subtitleIndex, (s) => !c.stream?.converted || (!!s.IsExternal && !isImageSub(s.Codec)));
+    if (index !== undefined) c.said = { index, until };
+  }
+
+  /** mpv is where it skipped to. (Asked before that, it would look for the lines from where it was.) */
+  private async showSaid() {
+    const [{ cur: c, mpv }, said] = [this, this.cur?.said];
+    if (!c || !mpv || !said || said.id !== undefined) return;
+    const { converted } = c.stream ?? {};
+    const mine = () => this.cur === c && c.said === said && !said.over;
+    if (converted && (await this.subtitleTrack(mpv, said.index)) === undefined) await this.addSubtitle(mpv, c, streamAt(c, said.index));
+    const id = converted ? await this.subtitleTrack(mpv, said.index) : this.state.tracks.find((t) => t.type === 'sub' && this.streamIndex(c, t) === said.index)?.id;
+    if (!mine()) return;
+    if (id === undefined) return void (c.said = undefined);
+    said.instead = converted ? await this.subtitleTrack(mpv, c.subtitleIndex ?? -1) : this.state.tracks.find((t) => t.type === 'sub' && t.selected)?.id;
+    if (!mine()) return;
+    said.id = id;
+    await mpv.set('sid', id).catch(() => undefined);
+  }
+
+  /** What was said has shown for long enough, or something else is wanted. `next`: what shows instead of it, if not what did before. */
+  private hush(c: Current, next?: number | 'no') {
+    const { said } = c;
+    if (!said || said.over) return;
+    if (said.id === undefined) return void (c.said = undefined);
+    // A converted video says nothing about its subtitles (track-list).
+    if (c.stream?.converted) c.said = undefined;
+    else said.over = true;
+    if (next === undefined) this.mpv?.set('sid', said.instead ?? 'no').catch(() => undefined);
+  }
+
   private toChapter(by: number) {
     const to = chapterFrom(this.state.chapters, this.state.position, by);
     if (to === undefined) return this.notice('Last chapter');
@@ -1193,6 +1257,19 @@ export class Playback {
   /** Another sound or subtitle, by its number in the list on the screen, or none. */
   private setTrack(mpv: Mpv, type: 'audio' | 'sub', id: number | 'no') {
     const c = this.cur;
+    const said = c?.said;
+    if (c && said) {
+      if (type === 'audio' || c.stream?.converted) this.hush(c);
+      else if (said.id !== id) this.hush(c, id);
+      else {
+        // The one that shows for a moment, which now stays.
+        c.said = undefined;
+        if (!said.over) {
+          this.pushState({ tracks: this.state.tracks.map((t) => (t.type === 'sub' ? { ...t, selected: t.id === id } : t)) });
+          return this.syncSelection();
+        }
+      }
+    }
     // mpv goes from one to the other by itself in a file that has them all, and says so (syncSelection).
     if (!c || (this.loaded && !c.stream?.converted)) {
       // None is what mpv shows already, while the first one is on its way.

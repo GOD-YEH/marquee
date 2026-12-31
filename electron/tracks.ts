@@ -16,6 +16,9 @@ export interface StreamInfo {
   Codec?: string;
   Channels?: number;
   IsForced?: boolean;
+  /** Every sound is written down too, for people who can't hear it. */
+  IsHearingImpaired?: boolean;
+  IsExternal?: boolean;
 }
 
 /**

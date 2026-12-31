@@ -40,8 +40,9 @@ import {
   ReportQueue, RETRY_MS, shapeOf, STALL_MS, Superseded, TICKS, titles, trickplayFor,
 } from '../../electron/playerInfo';
 import {
-  audioChoice, firstTracks, isImageSub, placeInFile, sourceTracks, standIn, subChoice, trackAfter, type AudioChoice, type SubChoice, type TrackMemory,
+  audioChoice, firstTracks, isImageSub, placeInFile, sourceTracks, standIn, subChoice, trackAfter, type AudioChoice, type StreamInfo, type SubChoice, type TrackMemory,
 } from '../../electron/tracks';
+import { isOver, saidIn, saidUntil } from '../../electron/said';
 import { bitrateOf, comingDown, convertedTo, NOT_CONVERTED, QualityKeeper, within, type Limit, type Quality } from '../../electron/quality';
 import { keyFrames, quickly, readStart } from '../keyframes';
 import { indexAt, partsOf } from '../parts';
@@ -127,6 +128,8 @@ interface Current {
   /** The server doesn't let the page read the video's pictures. */
   unread?: boolean;
   keys?: Keys;
+  /** After a skip back: the subtitles that say what's said, and up to where they show, in seconds (electron/said.ts). */
+  said?: { index: number; until: number };
 }
 /** When the key frames are of one of a title's files, in seconds. `found`: it's being looked for. */
 interface Keys {
@@ -961,26 +964,49 @@ export class WebPlayer {
     return this.opts.signsRequests ? 'player' : 'browser';
   }
 
-  /** Shows the chosen subtitle, unless it's off or part of the picture. */
+  /** Shows the chosen subtitle, unless it's off or part of the picture, or for a moment the one that says what's said (electron/said.ts). */
   private showSubtitles(c: Current) {
-    this.subtitles.show(this.subtitlesOf(c));
+    this.subtitles.show(this.subtitlesOf(c, c.said?.index) ?? this.subtitlesOf(c));
   }
 
-  private subtitlesOf(c: Current): Wanted | undefined {
-    const index = c.subtitleIndex ?? -1;
+  /** The video has skipped from one place to another. A little back is asking what they said there. */
+  private skipped(c: Current, from: number, to: number) {
+    const until = saidUntil(from, to, c.said?.until);
+    if (until === undefined) return this.hush(c);
+    if (c.said) return void (c.said.until = until);
+    const index = saidIn((c.source?.MediaStreams || []) as StreamInfo[], c.audioIndex, c.subtitleIndex, (s) => !isImageSub(s.Codec) && !!(s.IsExternal || c.local || !c.source.IsRemote));
+    if (index === undefined) return;
+    c.said = { index, until };
+    this.showSubtitles(c);
+  }
+
+  /** What was said has shown for long enough, or something else is wanted. */
+  private hush(c: Current) {
+    if (!c.said) return;
+    c.said = undefined;
+    this.showSubtitles(c);
+  }
+
+  /** `said`: that one, for a moment. */
+  private subtitlesOf(c: Current, said?: number): Wanted | undefined {
+    const index = said ?? c.subtitleIndex ?? -1;
     const sub = (c.source.MediaStreams || []).find((x: any) => x.Type === 'Subtitle' && x.Index === index);
     if (!sub || isImageSub(sub.Codec)) return undefined;
     const s = c.req.session;
     const codec = String(sub.Codec).toLowerCase();
+    const key = `${c.source.Id} ${index}`;
+    const unasked = said !== undefined;
     return {
-      key: `${c.source.Id} ${index}`,
+      // Without the server there may be less of it than somebody gets who chooses it.
+      key: unasked && !this.subtitles.has(key) ? `${key} said` : key,
+      unasked,
       index,
       codec,
       styled: STYLED.has(codec) && this.state.props['sub-ass-override'] !== 'force',
       saved: c.local?.subtitles.find((x) => x.index === index),
       // One the server gets from elsewhere itself it passes on only as a whole.
       file: sub.IsExternal ? undefined : c.local?.url || (c.source.IsRemote ? undefined : this.fileOf(c)),
-      server: (format, stopped) => fetch(`${s.server}/Videos/${c.item.Id}/${c.source.Id}/Subtitles/${index}/0/Stream.${format}`, { headers: { Authorization: authHeader(s.token) }, signal: stopped }),
+      server: unasked && !sub.IsExternal ? undefined : (format, stopped) => fetch(`${s.server}/Videos/${c.item.Id}/${c.source.Id}/Subtitles/${index}/0/Stream.${format}`, { headers: { Authorization: authHeader(s.token) }, signal: stopped }),
       // They come from the server, so a download has them only while there's a connection.
       fonts: () => (c.local && !navigator.onLine ? [] : this.fontUrls(c)),
     };
@@ -1043,6 +1069,7 @@ export class WebPlayer {
       if (!mine() || this.state.loading) return;
       this.state.position = v.currentTime;
       this.subtitles.at(v.currentTime);
+      if (this.cur?.said && isOver(v.currentTime, this.cur.said.until)) this.hush(this.cur);
       // Playing past where the connection dropped: the next drop starts counting afresh.
       if (this.retries && !this.retryTimer && v.currentTime > this.retryAt + 3) this.retries = 0;
       this.updatePrompt();
@@ -1480,8 +1507,12 @@ export class WebPlayer {
         return this.toggleFullscreen();
       case 'seek':
         return this.pick(c.to);
-      case 'seek-rel':
-        return this.seek(this.now() + c.by);
+      case 'seek-rel': {
+        const from = this.now();
+        this.seek(from + c.by);
+        if (this.cur && this.running()) this.skipped(this.cur, from, from + c.by);
+        return;
+      }
       case 'volume':
         return this.setVolume(c.value, false);
       case 'volume-rel':
@@ -1741,6 +1772,7 @@ export class WebPlayer {
     const c = this.cur;
     if (c) c.tried = undefined;
     if (!c || c.audioIndex === id) return;
+    this.hush(c);
     c.audioIndex = id;
     if (c.playsAsIs) c.forceTranscode = false;
     this.pushState({ tracks: tracksOf(c) });
@@ -1756,7 +1788,9 @@ export class WebPlayer {
   private setSub(id: number) {
     const c = this.cur;
     if (c) c.tried = undefined;
-    if (!c || (c.subtitleIndex ?? -1) === id) return;
+    if (!c) return;
+    this.hush(c);
+    if ((c.subtitleIndex ?? -1) === id) return;
     const wasBurnedIn = c.burnedIn;
     c.subtitleIndex = id;
     const sub = (c.source.MediaStreams || []).find((x: any) => x.Type === 'Subtitle' && x.Index === id);

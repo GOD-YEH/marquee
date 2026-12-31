@@ -36,8 +36,11 @@ export interface Wanted {
   saved?: { url: string; format: string };
   /** The video's file, when it's inside that. */
   file?: string;
-  server(format: 'ass' | 'vtt', stopped: AbortSignal): Promise<Response>;
+  /** Not when it isn't worth the server reading a whole video for it. */
+  server?(format: 'ass' | 'vtt', stopped: AbortSignal): Promise<Response>;
   fonts(): string[];
+  /** Nobody has chosen it (electron/said.ts), so nobody waits for it, and nothing is said when it can't be had. */
+  unasked?: boolean;
 }
 
 /** What there is of a track: all of it, or the lines so far. */
@@ -92,8 +95,13 @@ export class Subtitles {
     if (!w) return;
     this.prepare(w);
     void this.playing.given.then(() => {
-      if (this.wanted === w && this.coming.has(w.key)) this.slow = setTimeout(() => this.say('Loading subtitles…'), SLOW_MS);
+      if (!w.unasked && this.wanted === w && this.coming.has(w.key)) this.slow = setTimeout(() => this.say('Loading subtitles…'), SLOW_MS);
     });
+  }
+
+  /** There's something of it already. */
+  has(key: string) {
+    return this.kept.has(key);
   }
 
   /** Fetches a track that's about to be shown. */
@@ -188,7 +196,7 @@ export class Subtitles {
   private async fromServer(w: Wanted, closing: AbortSignal, instead?: LinesNear) {
     if (w.file) await this.playing.given;
     // Styled ones as the file has them. What every server can make is the words.
-    for (const format of STYLED.has(w.codec) ? (['ass', 'vtt'] as const) : (['vtt'] as const)) {
+    for (const format of !w.server ? [] : STYLED.has(w.codec) ? (['ass', 'vtt'] as const) : (['vtt'] as const)) {
       const content = await this.ask(w, format, closing);
       if (content == null) continue;
       instead?.close();
@@ -196,7 +204,7 @@ export class Subtitles {
     }
     if (closing.aborted) return;
     this.coming.delete(w.key);
-    if (this.wanted?.key !== w.key || this.kept.get(w.key)?.lines.length) return;
+    if (w.unasked || this.wanted?.key !== w.key || this.kept.get(w.key)?.lines.length) return;
     clearTimeout(this.slow);
     this.say('Couldn’t load those subtitles');
   }
@@ -205,7 +213,7 @@ export class Subtitles {
     for (let tries = 0; tries < TRIES && !closing.aborted; tries++) {
       try {
         const [status, text] = await within(SERVER_MS, closing, async (stopped) => {
-          const r = await w.server(format, stopped);
+          const r = await w.server!(format, stopped);
           return [r.status, r.ok ? await r.text() : undefined] as const;
         });
         if (text != null || !GAVE_UP.includes(status)) return text;
