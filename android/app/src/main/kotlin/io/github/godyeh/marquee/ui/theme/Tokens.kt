@@ -105,6 +105,9 @@ object MqType {
     val phoneTitle = 28.sp
     val xl3 = 34.sp
     val xl4 = 44.sp
+
+    /** A Quick Connect code on a TV, read from the couch while it's typed into a phone. */
+    val tvCode = 72.sp
 }
 
 object MqSpace {

@@ -75,7 +75,7 @@ System fonts only: Segoe UI Variable on Windows, San Francisco on Apple, Roboto 
 | `fs-xl` | 20 | Headings of rows and sections, an empty page's title |
 | `fs-2xl` | 24 | The sign-in card's title |
 | `fs-3xl` | 34, phones 28 | Page titles |
-| `fs-4xl` | 44 | A Quick Connect code |
+| `fs-4xl` | 44 | A Quick Connect code (on a TV 72, to read from the couch) |
 
 A title without a logo of its own has its name in letters at clamp(36, 4.4vw, 60), 32 on phones; a long one, and an episode's, at clamp(30, 3.2vw, 44).
 
