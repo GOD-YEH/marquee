@@ -590,7 +590,6 @@ class PlayerModel(app: Application) : AndroidViewModel(app) {
                 findExtras(jf, it, fresh = it !== here?.first?.item)
                 if (here == null) return@launch stream(jf, it, req.mediaSourceId ?: first?.id)
                 // Sound this phone can't play is often in the file in another form too.
-                val caps = caps
                 val heard = soundIn(first)
                 if (req.audioIndex == null && first != null && heard != null && !caps.plays(heard, first.container)) {
                     audioIndex = standIn(first.fileAudio, audioIndex) { caps.plays(it, first.container) } ?: audioIndex
@@ -651,7 +650,7 @@ class PlayerModel(app: Application) : AndroidViewModel(app) {
         while (true) {
             val asked = wanted
             val info = try {
-                ready.stream(jf, Ask(it.id, sourceId, asked.audio, asked.subtitle, asked.convert, asked.limit, caps), now() * 10_000)
+                ready.stream(jf, Ask(it.id, sourceId, asked.audio, asked.subtitle, asked.convert, asked.limit), now() * 10_000)
             } catch (e: ApiException) {
                 // One that fails at making something smaller may still have the file.
                 if (asked.limit == null || unreached(e)) throw e else PlaybackInfoResponse()
@@ -721,18 +720,17 @@ class PlayerModel(app: Application) : AndroidViewModel(app) {
     }
 
     private fun soundIn(src: MediaSource?) = src?.fileAudio?.firstOrNull { it.index == audioIndex }
-    private fun playsFrom(e: DownloadEntry) = caps.let { caps -> listOfNotNull(soundIn(e.source), e.source?.videoStream).all { caps.plays(it, e.source?.container) } }
+    private fun playsFrom(e: DownloadEntry) = listOfNotNull(soundIn(e.source), e.source?.videoStream).all { caps.plays(it, e.source?.container) }
 
     // ---- Sound that goes out as it is, to a TV's receiver (Engine.kt, SoundOut)
 
     /** The output said it takes such sound, and then it didn't. */
     private var refused = false
 
-    /** At another speed than its own, sound has to be decoded: here, or by the server. */
+    /** At another speed than its own, sound has to be decoded, and not by a receiver. */
     private val decoded get() = speed != 1f || refused
 
-    /** What plays here now, the way it's to play. */
-    private val caps get() = if (decoded) graph.decoders else graph.caps
+    private val caps get() = graph.caps
 
     /** A TV that changes to the video's frame rate takes its receiver away meanwhile. Sound that's for that one waits until it's back. */
     private var receiver: Job? = null

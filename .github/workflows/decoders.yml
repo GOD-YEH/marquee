@@ -1,0 +1,69 @@
+name: Sound decoders
+
+# Builds the decoders for Dolby and DTS sound (decoders/) and puts what comes of it on the branch they were built from.
+# Push a branch named decoders/… after changing something there, and merge what it brings.
+on:
+  push:
+    branches: ['decoders/**']
+
+permissions:
+  contents: write
+
+jobs:
+  build:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    env:
+      EMSDK_VERSION: 7.0.5
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Emscripten
+        run: |
+          git clone --quiet --depth 1 --branch "$EMSDK_VERSION" https://github.com/emscripten-core/emsdk.git "$RUNNER_TEMP/emsdk"
+          "$RUNNER_TEMP/emsdk/emsdk" install "$EMSDK_VERSION" > /dev/null
+          "$RUNNER_TEMP/emsdk/emsdk" activate "$EMSDK_VERSION" > /dev/null
+
+      - name: For the page
+        run: |
+          source "$RUNNER_TEMP/emsdk/emsdk_env.sh"
+          decoders/build.sh wasm
+
+      - name: For Android
+        run: ANDROID_NDK="$ANDROID_NDK_LATEST_HOME" decoders/build.sh android
+
+      - name: What they are
+        run: |
+          echo "NDK $(sed -n 's/Pkg.Revision = //p' "$ANDROID_NDK_LATEST_HOME/source.properties")"
+          ls -l src/web/sound/*.wasm android/app/src/main/jniLibs/*/libmarqueesound.so
+          for so in android/app/src/main/jniLibs/*/libmarqueesound.so; do
+            readelf -lW "$so" | awk '$1 == "LOAD" { print $NF }' | sort -u
+            readelf -dW "$so" | grep NEEDED
+            ! readelf -dW "$so" | grep -q TEXTREL
+          done
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+          cache: npm
+
+      # Real sound of every kind, from FFmpeg's own tests: what comes out has to be what FFmpeg makes of it.
+      - name: As FFmpeg decodes it
+        env:
+          ELECTRON_SKIP_BINARY_DOWNLOAD: '1'
+        run: |
+          (sudo apt-get update -qq && sudo apt-get install -qq ffmpeg > /dev/null) & (npm ci --silent) & decoders/build.sh reference & wait
+          mkdir -p "$RUNNER_TEMP/sounds"
+          for of in ac3 eac3 truehd dts dts/dcadec-suite; do
+            rsync -dt --timeout=60 --max-size=40M --exclude='*.pcm' --exclude='*.md5' --exclude='*.f32' "rsync://fate-suite.ffmpeg.org/fate-suite/$of/" "$RUNNER_TEMP/sounds/"
+          done
+          find "$RUNNER_TEMP/sounds" -mindepth 1 -type d -empty -delete
+          npx esbuild decoders/check.ts --bundle --platform=node --outfile="$RUNNER_TEMP/check.cjs" --log-level=warning
+          FFMPEG=decoders/.build/reference/ffmpeg node "$RUNNER_TEMP/check.cjs" "$RUNNER_TEMP/sounds"
+
+      - name: On the branch
+        run: |
+          git config user.name 'github-actions[bot]'
+          git config user.email '41898282+github-actions[bot]@users.noreply.github.com'
+          git add src/web/sound/sound.wasm android/app/src/main/jniLibs
+          git diff --cached --quiet || { git commit -q -m 'The sound decoders, as GitHub built them' && git push -q; }

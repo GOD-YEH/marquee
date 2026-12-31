@@ -34,6 +34,7 @@ import androidx.media3.exoplayer.RenderersFactory
 import androidx.media3.exoplayer.audio.AudioRendererEventListener
 import androidx.media3.exoplayer.audio.AudioSink
 import androidx.media3.exoplayer.audio.ForwardingAudioSink
+import androidx.media3.exoplayer.mediacodec.MediaCodecSelector
 import androidx.media3.exoplayer.metadata.MetadataOutput
 import androidx.media3.exoplayer.source.DefaultMediaSourceFactory
 import androidx.media3.exoplayer.source.MediaSource
@@ -88,7 +89,7 @@ class Engine internal constructor(context: Context, val effects: List<Effect>?, 
 
     private val bytes = ActivityManager.MemoryInfo().let { context.getSystemService(ActivityManager::class.java).getMemoryInfo(it); reserveBytes(it.totalMem, Runtime.getRuntime().maxMemory()) }
 
-    val sound = SoundOut()
+    val sound = SoundOut(context.applicationContext)
 
     private val reserve = Reserve(bytes, held = { screen.changing }) { subtitles.fonts?.coming == true }
 
@@ -189,6 +190,21 @@ private class Renderers(context: Context, private val ass: AssHandler, private v
     private val made = object : DefaultRenderersFactory(context) {
         override fun buildAudioSink(context: Context, enableFloatOutput: Boolean, enableAudioOutputPlaybackParameters: Boolean): AudioSink? =
             super.buildAudioSink(context, enableFloatOutput, enableAudioOutputPlaybackParameters)?.let(sound::through)
+
+        override fun buildAudioRenderers(
+            context: Context,
+            extensionRendererMode: Int,
+            mediaCodecSelector: MediaCodecSelector,
+            enableDecoderFallback: Boolean,
+            audioSink: AudioSink,
+            eventHandler: Handler,
+            eventListener: AudioRendererEventListener,
+            out: ArrayList<Renderer>,
+        ) {
+            super.buildAudioRenderers(context, extensionRendererMode, mediaCodecSelector, enableDecoderFallback, audioSink, eventHandler, eventListener, out)
+            // After Media3's own, which come first with a receiver and with what the device decodes.
+            out += OwnSound(eventHandler, eventListener, audioSink)
+        }
     }
         // A decoder that won't start (some phones' hardware ones, for some files) makes way for the next one.
         .setEnableDecoderFallback(true)
@@ -211,8 +227,8 @@ private class Renderers(context: Context, private val ass: AssHandler, private v
  * device could decode. Nothing here can change that sound then: it has one speed, and a volume of its own.
  */
 @OptIn(UnstableApi::class)
-class SoundOut {
-    /** It's to be decoded, here or by the server. Counts for what's loaded from then on. */
+class SoundOut(private val context: Context) {
+    /** It's to be decoded here. Counts for what's loaded from then on. */
     @Volatile var decoded = false
 
     /** What's on goes out as it is. */
@@ -220,7 +236,7 @@ class SoundOut {
         private set
 
     fun through(sink: AudioSink): AudioSink = object : ForwardingAudioSink(sink) {
-        private fun stays(format: Format) = decoded && format.sampleMimeType != MimeTypes.AUDIO_RAW
+        private fun stays(format: Format) = format.sampleMimeType != MimeTypes.AUDIO_RAW && (decoded || SoundOutput.cutsShort(context, format))
 
         override fun supportsFormat(format: Format): Boolean = !stays(format) && super.supportsFormat(format)
         override fun getFormatSupport(format: Format): Int = if (stays(format)) AudioSink.SINK_FORMAT_UNSUPPORTED else super.getFormatSupport(format)

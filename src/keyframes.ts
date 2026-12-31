@@ -72,7 +72,7 @@ const hex = (n: number) => n.toString(16).toUpperCase().padStart(2, '0');
 const two = (n: number) => String(n).padStart(2, '0');
 
 /** `about`: the codec's own setup, which both kinds of files carry in the same form. */
-function configOf(kind: string, about: Uint8Array): VideoDecoderConfig | undefined {
+export function configOf(kind: string, about: Uint8Array): VideoDecoderConfig | undefined {
   // The decoder keeps it, and what it was read from is much larger.
   const description = about.slice();
   if (kind === 'avc' && about.length > 6) return { codec: `avc1.${hex(about[1]!)}${hex(about[2]!)}${hex(about[3]!)}`, description };
@@ -95,7 +95,7 @@ function configOf(kind: string, about: Uint8Array): VideoDecoderConfig | undefin
 
 // ---------------------------------------------------------------- Matroska and WebM
 
-const MATROSKA: Record<string, string> = { 'V_MPEG4/ISO/AVC': 'avc', 'V_MPEGH/ISO/HEVC': 'hevc', V_AV1: 'av1', V_VP9: 'vp9', V_VP8: 'vp8' };
+export const MATROSKA: Record<string, string> = { 'V_MPEG4/ISO/AVC': 'avc', 'V_MPEGH/ISO/HEVC': 'hevc', V_AV1: 'av1', V_VP9: 'vp9', V_VP8: 'vp8' };
 
 function inMatroska(file: Pieces, film: Matroska): KeyFrames | undefined {
   const { base, tick, tracks } = film;
@@ -153,7 +153,7 @@ function inMatroska(file: Pieces, film: Matroska): KeyFrames | undefined {
 
 // ---------------------------------------------------------------- MP4 and MOV
 
-const MP4: Record<string, [kind: string, about: string]> = {
+export const MP4: Record<string, [kind: string, about: string]> = {
   avc1: ['avc', 'avcC'],
   avc3: ['avc', 'avcC'],
   hvc1: ['hevc', 'hvcC'],

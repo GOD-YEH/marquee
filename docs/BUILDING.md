@@ -53,6 +53,10 @@ cd android
 
 More in [Marquee for Android](../android/README.md).
 
+## The sound decoders
+
+`src/web/sound/sound.wasm` and `libmarqueesound.so` are built from [decoders/](../decoders) by GitHub, and are in the repo so that nobody needs the tools for it. After a change there, push a branch named `decoders/…`: `.github/workflows/decoders.yml` builds them, compares what they make of real Dolby and DTS sound with FFmpeg's own decoding, and puts them on that branch. With Emscripten and Android's NDK, `decoders/build.sh` does the same on your computer.
+
 ## Working on it
 
 Read the [design and engineering rules](STANDARDS.md) before changing how something looks or behaves: all the apps share them. [HANDOVER.md](../HANDOVER.md) says where the work stands and what still needs testing, and [CHANGELOG.md](../CHANGELOG.md) lists every change.
@@ -82,10 +86,11 @@ src/            the interface
   screens/      pages
   components/   what they're made of
   overlay/      the player's controls, on Windows, the Mac and the web
-  web/          the web version's player and routing
+  web/          the web version's player and routing; sound/ plays Dolby and DTS
   api/          the Jellyfin client
 web/            the web version's page
 android/        the Android app: core/ (rules, plain Kotlin) and app/ (Compose, Media3)
+decoders/       Dolby and DTS sound for the page and Android: a little C around parts of FFmpeg
 resources/mpv/  Marquee's own settings and shaders for mpv
 scripts/        building, icons, the fake Jellyfin, the README's pictures
 tests/          unit tests, and checks of the real app on Windows and the Mac and with real Jellyfin servers

@@ -62,6 +62,7 @@ for (const b of BUNDLED) packages.add(b);
 const parts = [...packages].sort((a, b) => a.localeCompare(b, 'en')).map((name) => [name, licenseOf(name)]);
 parts.push(
   ['AMD FidelityFX Super Resolution 1 (ported in the web version and the Mac app)', mit('Copyright (c) 2021 Advanced Micro Devices, Inc. All rights reserved.')],
+  ['Decoders for Dolby and DTS sound (web version, Mac and Android apps): FFmpeg', own('ffmpeg')],
   ['Inside JASSUB and the Android app’s subtitle library: libass', own('libass')],
   ['Inside JASSUB and the Android app’s subtitle library: FreeType', own('freetype')],
   ['Inside JASSUB and the Android app’s subtitle library: HarfBuzz', own('harfbuzz')],

@@ -29,6 +29,7 @@ the Android app and the web version.
 | JASSUB, which draws styled subtitles (web version and Mac app) | MIT | https://github.com/ThaUnknown/jassub |
 | Inside JASSUB, compiled to WebAssembly: libass, FreeType, HarfBuzz, FriBidi, libunibreak, Brotli | ISC (libass); FreeType License; MIT-style (HarfBuzz, Brotli); LGPL-2.1-or-later (FriBidi); zlib (libunibreak) | https://github.com/libass/libass; build scripts and the exact sources: https://github.com/ThaUnknown/jassub |
 | Liberation Sans, JASSUB's fallback font | SIL Open Font License 1.1 | https://github.com/liberationfonts/liberation-fonts |
+| FFmpeg 9.1's decoders for Dolby Digital, Dolby Digital Plus, DTS and TrueHD, and its FLAC encoder, in `sound.wasm` (web version and Mac app) | LGPL-2.1-or-later; built without its GPL parts | https://github.com/FFmpeg/FFmpeg/tree/n9.1, unchanged; what's built around it, and how to build it again: [decoders/](https://github.com/GOD-YEH/marquee/tree/main/decoders) |
 | AMD FidelityFX Super Resolution 1 (EASU and RCAS), ported to WebGL in `src/web/upscaler.ts` (web version and Mac app) | MIT, © 2021 Advanced Micro Devices, Inc. | https://github.com/GPUOpen-Effects/FidelityFX-FSR |
 
 ## In the Android app
@@ -40,11 +41,13 @@ the Android app and the web version.
 | OkHttp and Okio | Apache-2.0; OkHttp's list of public suffixes is under MPL-2.0 | https://github.com/square/okhttp, https://github.com/square/okio |
 | Coil and Accompanist | Apache-2.0 | https://github.com/coil-kt/coil, https://github.com/google/accompanist |
 | Guava, and the JSpecify, Error Prone, J2ObjC, JSR 305 and Checker Framework annotations | Apache-2.0; MIT (Checker Framework) | https://github.com/google/guava |
+| FFmpeg 9.1's decoders for Dolby Digital, Dolby Digital Plus, DTS and TrueHD, and its FLAC encoder, in `libmarqueesound.so` | LGPL-2.1-or-later; built without its GPL parts | https://github.com/FFmpeg/FFmpeg/tree/n9.1, unchanged; what's built around it, and how to build it again: [decoders/](https://github.com/GOD-YEH/marquee/tree/main/decoders) |
 | libass-android, which draws styled subtitles | MIT | https://github.com/peerless2012/libass-android |
 | Inside libass-android: libass, FreeType, HarfBuzz, FriBidi, Fontconfig, Expat, libunibreak | ISC (libass); FreeType License; MIT-style (HarfBuzz, Fontconfig, Expat); LGPL-2.1-or-later (FriBidi); zlib (libunibreak) | build scripts and the exact sources, as submodules: https://github.com/peerless2012/libass-cmake |
 
 ## Trademarks
 
-Jellyfin is a trademark of its respective owners. AMD and FidelityFX are trademarks of Advanced Micro
+Jellyfin is a trademark of its respective owners. Dolby, Dolby Digital, Dolby Digital Plus, Dolby Atmos
+and TrueHD are trademarks of Dolby Laboratories, DTS and DTS-HD of DTS, Inc. AMD and FidelityFX are trademarks of Advanced Micro
 Devices, Inc. Marquee is an independent client and is not affiliated with or endorsed by the Jellyfin
 project, or by the makers of any other media player.

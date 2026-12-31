@@ -39,7 +39,10 @@ One at a time. What's taken away first doesn't have to be carried along, tested 
 
 ### 4. Plays everything itself
 
-Windows plays nearly every file as it is. The Mac plays the picture, but not Dolby, DTS or TrueHD sound, nor the picture subtitles of a Blu-ray, and many phones can't play that sound either. Your server has to convert those, which costs quality and time and keeps it busy. Marquee learns to play them itself.
+Windows plays nearly every file as it is. Elsewhere your server has to convert some, which costs quality and time and keeps it busy. Marquee learns to play them itself.
+
+- **Dolby and DTS sound: done,** on the Mac, in browsers and on Android.
+- **The picture subtitles of a Blu-ray** are what's left.
 
 ### 5. Speaks your language
 
