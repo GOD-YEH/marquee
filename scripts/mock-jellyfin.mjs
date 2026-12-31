@@ -410,7 +410,7 @@ const limitIn = (ask, m) => {
 /** Whether a profile's conditions for a codec hold, by Jellyfin's own rule: what isn't known counts as fine. */
 const meets = (conditions, s) =>
   conditions.every(({ Condition, Property, Value }) => {
-    const is = { VideoBitDepth: s.BitDepth, Width: s.Width, Height: s.Height, VideoProfile: s.Profile, VideoRangeType: s.VideoRangeType }[Property];
+    const is = { VideoBitDepth: s.BitDepth, Width: s.Width, Height: s.Height, VideoProfile: s.Profile, VideoRangeType: s.VideoRangeType, AudioChannels: s.Channels, AudioProfile: s.Profile }[Property];
     if (is == null || is === 'Unknown') return true;
     const any = Value.toLowerCase().split('|').includes(String(is).toLowerCase());
     return Condition === 'LessThanEqual' ? is <= Number(Value) : Condition === 'NotEquals' ? !any : Condition === 'Equals' || Condition === 'EqualsAny' ? any : true;
@@ -421,7 +421,8 @@ const playsAsIs = (profile, m, audio) => {
   const picture = m.MediaStreams.find((s) => s.Type === 'Video');
   const has = (list, x) => !list || !x || list.split(',').includes(x);
   if (!profile) return true;
-  const fits = (profile.CodecProfiles || []).filter((p) => p.Type === 'Video' && p.Codec === picture?.Codec).every((p) => meets(p.Conditions, picture));
+  const keeps = (type, s) => (profile.CodecProfiles || []).filter((p) => p.Type === type && p.Codec === s?.Codec).every((p) => meets(p.Conditions, s));
+  const fits = keeps('Video', picture) && keeps('VideoAudio', sound);
   return fits && (profile.DirectPlayProfiles || []).some((p) => p.Type === 'Video' && has(p.Container, m.Container) && has(p.VideoCodec, picture?.Codec) && has(p.AudioCodec, sound?.Codec));
 };
 const source = (id, name = 'Default', hdr = true) => ({

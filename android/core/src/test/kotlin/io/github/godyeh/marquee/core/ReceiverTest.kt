@@ -127,6 +127,23 @@ class ReceiverTest {
         assertEquals(tv.audioCodecs + "ac3", direct(tv.on(Sound.Ac3 to 6)).getValue("ts").toSet())
     }
 
+    /** The same for a download, which nobody asks the server about. */
+    @Test fun aSavedTransportStreamTheSame() {
+        val caps = tv.on(*everything)
+        assertFalse(caps.plays(sound("dts"), "ts") || caps.plays(sound("truehd"), "mpegts"))
+        assertTrue(caps.plays(sound("dts"), "mkv") && caps.plays(sound("ac3"), "ts") && caps.plays(sound("dts")))
+        assertTrue(tv.copy(audioCodecs = tv.audioCodecs + "dts").on(*everything).plays(sound("dts"), "ts"))
+    }
+
+    @Test fun whichKindItIs() {
+        assertEquals(Sound.Eac3Atmos, Sound.of(sound("eac3", 6, "Dolby Digital Plus + Dolby Atmos")))
+        assertEquals(Sound.Eac3, Sound.of(sound("eac3")))
+        assertEquals(Sound.DtsHd, Sound.of(sound("dts", 8, "DTS-HD MA")))
+        assertEquals(Sound.Dts, Sound.of(sound("dts", 6, "DTS-ES")))
+        assertEquals(Sound.TrueHd, Sound.of(sound("truehd", 8, "Dolby TrueHD + Dolby Atmos")))
+        assertEquals(null, Sound.of(sound("aac")))
+    }
+
     @Test fun theOldRefusalsStay() {
         assertEquals(setOf("Advanced Simple Profile"), tv.on(Sound.Dts to 6).refuses["mpeg4"])
     }

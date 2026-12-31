@@ -187,8 +187,8 @@ class RealServerTest {
         return main to bytes(first(playlist, pieces))
     }
 
-    private suspend fun ask(it: Item, audio: Int? = null, limit: Limit? = null, start: Int = 0) =
-        jf.playbackInfo(it.id, playbackInfoRequest(jf.session.userId, phone, it.id, start * TICKS_PER_SECOND, audio, -1, limit = limit))
+    private suspend fun ask(it: Item, audio: Int? = null, limit: Limit? = null, start: Int = 0, caps: DeviceCaps = phone) =
+        jf.playbackInfo(it.id, playbackInfoRequest(jf.session.userId, caps, it.id, start * TICKS_PER_SECOND, audio, -1, limit = limit))
 
     @Test fun whatPlays() = runBlocking {
         val film = named("Northbound")
@@ -215,6 +215,24 @@ class RealServerTest {
         val other = ask(lanterns)
         assertTrue(firstPiece(streamPlan(jf, lanterns.id, other.mediaSources.single(), other.playSessionId)).second.size > 10_000)
         jf.stopConverting(other.playSessionId!!)
+    }
+
+    /** What a TV's receiver takes comes as it is, and what it takes with fewer channels only is converted. */
+    @Test fun soundForAReceiver() = runBlocking {
+        val film = named("Northbound")
+        val lanterns = named("Paper Lanterns")
+        suspend fun plays(it: Item, kind: Sound, most: Int, caps: DeviceCaps = phone, pick: (MediaStream) -> Boolean = { true }): PlayMethod {
+            val sound = jf.item(it.id).mediaSources.single().mediaStreams.first { s -> s.type == "Audio" && pick(s) }
+            assertEquals(kind to 6, Sound.of(sound) to sound.channels)
+            val info = ask(it, audio = sound.index, caps = caps.withReceiver { k, channels -> Sent.Whole.takeIf { k == kind && channels <= most } })
+            return streamPlan(jf, it.id, info.mediaSources.single(), info.playSessionId).method
+        }
+        val french = { s: MediaStream -> langKey(s.language) == "fre" }
+        assertEquals(PlayMethod.DirectPlay, plays(film, Sound.Ac3, 6, pick = french))
+        assertEquals(PlayMethod.Transcode, plays(film, Sound.Ac3, 2, pick = french))
+        val tv = phone.copy(tenBit = setOf("hevc"))
+        assertEquals(PlayMethod.DirectPlay, plays(lanterns, Sound.Eac3, 8, tv))
+        assertEquals(PlayMethod.Transcode, plays(lanterns, Sound.Eac3, 2, tv))
     }
 
     @Test fun subtitles() = runBlocking {

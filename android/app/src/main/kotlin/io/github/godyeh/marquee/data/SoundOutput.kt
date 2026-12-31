@@ -11,6 +11,7 @@ import androidx.media3.common.Format
 import androidx.media3.common.MimeTypes
 import androidx.media3.common.util.UnstableApi
 import androidx.media3.exoplayer.audio.AudioCapabilities
+import io.github.godyeh.marquee.core.MediaStream
 import io.github.godyeh.marquee.core.Sent
 import io.github.godyeh.marquee.core.Sound
 import io.github.godyeh.marquee.ui.theme.isTv
@@ -21,8 +22,8 @@ import io.github.godyeh.marquee.ui.theme.isTv
  */
 @OptIn(UnstableApi::class)
 object SoundOutput {
-    /** The player's own (player/Engine.kt): Android answers for a kind of sound. */
-    private val FILM = AudioAttributes.Builder().setUsage(C.USAGE_MEDIA).setContentType(C.AUDIO_CONTENT_TYPE_MOVIE).build()
+    /** What the player says its sound is: Android answers for a kind of sound. */
+    val FILM: AudioAttributes = AudioAttributes.Builder().setUsage(C.USAGE_MEDIA).setContentType(C.AUDIO_CONTENT_TYPE_MOVIE).build()
 
     private val MIME = mapOf(
         Sound.Ac3 to MimeTypes.AUDIO_AC3,
@@ -46,6 +47,9 @@ object SoundOutput {
         }.getOrNull() ?: return null
         return { kind, channels -> sent(output, kind, channels) }
     }
+
+    /** Whether a TV's output gets this track as it is, right now. */
+    fun takes(context: Context, s: MediaStream?): Boolean = s?.let(Sound::of)?.let { sent(context)?.invoke(it, s.channels ?: 2) } != null
 
     private fun sent(output: AudioCapabilities, kind: Sound, channels: Int): Sent? {
         val format = Format.Builder().setSampleMimeType(MIME.getValue(kind)).setChannelCount(channels).build()

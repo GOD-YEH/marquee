@@ -1,6 +1,7 @@
 package io.github.godyeh.marquee.player
 
 import android.app.Application
+import android.media.AudioManager
 import android.net.Uri
 import android.os.SystemClock
 import android.util.Log
@@ -91,7 +92,9 @@ import io.github.godyeh.marquee.core.standIn
 import io.github.godyeh.marquee.core.streamPlan
 import io.github.godyeh.marquee.core.thumbsFor
 import io.github.godyeh.marquee.core.trackName
+import io.github.godyeh.marquee.data.SoundOutput
 import io.github.godyeh.marquee.ui.OnPage
+import io.github.godyeh.marquee.ui.theme.isTv
 import io.github.godyeh.marquee.ui.theme.orPretendTv
 import io.github.godyeh.marquee.ui.theme.thisDevice
 import java.io.File
@@ -367,12 +370,12 @@ class PlayerModel(app: Application) : AndroidViewModel(app) {
     private var extras: Job? = null
     private var reporter: Job? = null
 
-    /** What a stream was asked for with: the tracks, and the quality. */
-    private data class Plays(val audio: Int?, val subtitle: Int, val convert: Convert, val limit: Limit?, val picked: Quality?)
+    /** What a stream was asked for with: the tracks, the quality, and whether its sound has to be [decoded]. */
+    private data class Plays(val audio: Int?, val subtitle: Int, val convert: Convert, val limit: Limit?, val picked: Quality?, val decoded: Boolean)
 
     /** What has played, to go back to when something else won't. */
     private var plays: Plays? = null
-    private val wanted get() = Plays(audioIndex, subtitleIndex, convert, limit, keeper.picked)
+    private val wanted get() = Plays(audioIndex, subtitleIndex, convert, limit, keeper.picked, decoded)
 
     /** The server has been asked for another stream. What plays meanwhile is the one before. */
     private val asking get() = loader?.isActive == true
@@ -524,6 +527,7 @@ class PlayerModel(app: Application) : AndroidViewModel(app) {
     private fun close() {
         letGo()
         loader?.cancel()
+        receiver?.cancel()
         extras?.cancel()
         reporter?.cancel()
         calm()
@@ -586,7 +590,11 @@ class PlayerModel(app: Application) : AndroidViewModel(app) {
                 findExtras(jf, it, fresh = it !== here?.first?.item)
                 if (here == null) return@launch stream(jf, it, req.mediaSourceId ?: first?.id)
                 // Sound this phone can't play is often in the file in another form too.
-                if (req.audioIndex == null && first != null && !decodes(soundIn(first))) audioIndex = standIn(first.fileAudio, audioIndex, ::decodes) ?: audioIndex
+                val caps = caps
+                val heard = soundIn(first)
+                if (req.audioIndex == null && first != null && heard != null && !caps.plays(heard, first.container)) {
+                    audioIndex = standIn(first.fileAudio, audioIndex) { caps.plays(it, first.container) } ?: audioIndex
+                }
                 // Where it isn't, and for a picture it can't show, the server converts the title if it's there.
                 val stuck = !playsFrom(here.first)
                 if (stuck && attempt { withTimeoutOrNull(CONVERT_WAIT_MS) { stream(jf, it, first?.id) } } != null) return@launch
@@ -643,7 +651,7 @@ class PlayerModel(app: Application) : AndroidViewModel(app) {
         while (true) {
             val asked = wanted
             val info = try {
-                ready.stream(jf, Ask(it.id, sourceId, asked.audio, asked.subtitle, asked.convert, asked.limit), now() * 10_000)
+                ready.stream(jf, Ask(it.id, sourceId, asked.audio, asked.subtitle, asked.convert, asked.limit, caps), now() * 10_000)
             } catch (e: ApiException) {
                 // One that fails at making something smaller may still have the file.
                 if (asked.limit == null || unreached(e)) throw e else PlaybackInfoResponse()
@@ -712,9 +720,36 @@ class PlayerModel(app: Application) : AndroidViewModel(app) {
         graph.appScope.launch { jf.stopConverting(session) }
     }
 
-    private fun decodes(s: MediaStream?) = s == null || graph.caps.plays(s)
     private fun soundIn(src: MediaSource?) = src?.fileAudio?.firstOrNull { it.index == audioIndex }
-    private fun playsFrom(e: DownloadEntry) = decodes(soundIn(e.source)) && decodes(e.source?.videoStream)
+    private fun playsFrom(e: DownloadEntry) = caps.let { caps -> listOfNotNull(soundIn(e.source), e.source?.videoStream).all { caps.plays(it, e.source?.container) } }
+
+    // ---- Sound that goes out as it is, to a TV's receiver (Engine.kt, SoundOut)
+
+    /** The output said it takes such sound, and then it didn't. */
+    private var refused = false
+
+    /** At another speed than its own, sound has to be decoded: here, or by the server. */
+    private val decoded get() = speed != 1f || refused
+
+    /** What plays here now, the way it's to play. */
+    private val caps get() = if (decoded) graph.decoders else graph.caps
+
+    /** A TV that changes to the video's frame rate takes its receiver away meanwhile. Sound that's for that one waits until it's back. */
+    private var receiver: Job? = null
+
+    private fun loadWithReceiver(at: Long) {
+        val sound = soundIn(source)
+        val app = getApplication<Application>()
+        // (Asked right after the change began: the output is still there.)
+        if (!screen.changing || decoded || plan?.method == PlayMethod.Transcode || !SoundOutput.takes(app, sound)) return load(at)
+        heldMs = at
+        player.stop()
+        receiver = viewModelScope.launch {
+            screen.settled()
+            withTimeoutOrNull(RECEIVER_MS) { while (!SoundOutput.takes(app, sound)) delay(TICK_MS) }
+            load(now())
+        }
+    }
 
     /** Plays a download from the phone's storage, with the subtitles saved beside it. */
     private fun playLocal(jf: Jellyfin, it: Item, e: DownloadEntry, file: File) {
@@ -762,9 +797,10 @@ class PlayerModel(app: Application) : AndroidViewModel(app) {
         // The effects go only on SDR video with a picture mode; anything else plays as it always has.
         if (wantsEffects() != (engine.effects != null)) swap(wantsEffects())
         else if (engine.effects != null) player.setVideoEffects(videoEffects())
+        receiver?.cancel()
         screen.show(source, durationMs)
         player.videoChangeFrameRateStrategy = if (screen.rate > 0) C.VIDEO_CHANGE_FRAME_RATE_STRATEGY_OFF else C.VIDEO_CHANGE_FRAME_RATE_STRATEGY_ONLY_IF_SEAMLESS
-        load(at)
+        loadWithReceiver(at)
     }
 
     /** Where it was last begun: nothing before that is loaded. */
@@ -781,6 +817,8 @@ class PlayerModel(app: Application) : AndroidViewModel(app) {
         dryMs = 0
         keeper.opened()
         looked = null
+        engine.sound.decoded = decoded
+        player.setPlaybackSpeed(speed)
         player.setMediaSource(engine.source(video, begins = !started), at)
         player.prepare()
         begunAt = at
@@ -887,6 +925,11 @@ class PlayerModel(app: Application) : AndroidViewModel(app) {
             }
             // The sound's way out broke (headphones that went away, say): a new one usually works.
             e.errorCode in 5_000..5_999 && again() -> load(now())
+            // One that says it takes this sound and doesn't.
+            e.errorCode in 5_000..5_999 && engine.sound.untouched && !decoded -> {
+                refused = true
+                tracksChosen(true)
+            }
             else -> anotherWay(
                 decoding = e.errorCode in 4_000..5_999,
                 why = when {
@@ -961,8 +1004,10 @@ class PlayerModel(app: Application) : AndroidViewModel(app) {
         val audio = was.audio != audioIndex
         val subtitle = was.subtitle != subtitleIndex
         val sized = was.limit != limit
+        val sped = speed != 1f && !was.decoded
         plays = null
-        if (!audio && !subtitle && !sized) return false
+        if (!audio && !subtitle && !sized && !sped) return false
+        if (sped) speed = 1f
         if (audio || subtitle) tried = Tried(audioIndex.takeIf { audio }, subtitleIndex.takeIf { subtitle })
         audioIndex = was.audio
         subtitleIndex = was.subtitle
@@ -1164,7 +1209,8 @@ class PlayerModel(app: Application) : AndroidViewModel(app) {
         feed.clear()
         val e = Engine(getApplication(), if (effects) videoEffects() else null, feed, screen)
         e.player.volume = p.volume
-        e.player.playbackParameters = p.playbackParameters
+        e.sound.decoded = decoded
+        e.player.setPlaybackSpeed(speed)
         e.player.trackSelectionParameters = p.trackSelectionParameters
         e.player.videoChangeFrameRateStrategy = p.videoChangeFrameRateStrategy
         e.player.playWhenReady = p.playWhenReady
@@ -1661,7 +1707,12 @@ class PlayerModel(app: Application) : AndroidViewModel(app) {
 
     fun changeSpeed(to: Float) {
         speed = to
+        // Untouched sound has to be decoded for that, and may go out untouched again afterwards.
+        val anew = if (to != 1f) engine.sound.untouched else plays?.decoded == true && limit == null && SoundOutput.takes(getApplication(), soundIn(source))
+        if (anew) return tracksChosen(true)
+        engine.sound.decoded = decoded
         player.setPlaybackSpeed(to)
+        plays = plays?.copy(decoded = decoded)
     }
 
     /** Player-only mute; the phone's own volume is left alone. */
@@ -1669,6 +1720,8 @@ class PlayerModel(app: Application) : AndroidViewModel(app) {
         private set
 
     fun toggleMute() {
+        // A TV's sound may be its receiver's, where only the TV's own mute gets to.
+        if (getApplication<Application>().isTv) return getApplication<Application>().getSystemService(AudioManager::class.java).adjustStreamVolume(AudioManager.STREAM_MUSIC, AudioManager.ADJUST_TOGGLE_MUTE, AudioManager.FLAG_SHOW_UI)
         muted = !muted
         player.volume = if (muted) 0f else 1f
         say(if (muted) "Muted" else "Sound on")
@@ -1755,7 +1808,7 @@ class PlayerModel(app: Application) : AndroidViewModel(app) {
                 "Picture", videoSize.takeIf { it.width > 0 }?.let { "${it.width}×${it.height}" },
                 picture?.codec?.let { "source ${codecName(it)} ${picture.width ?: ""}×${picture.height ?: ""}" },
             ),
-            line("Audio", codecName(sound?.codec, sound?.profile), channelsName(sound?.channels), languageName(sound?.language)) ?: if (audioIndex == NO_SOUND) "Audio: None" else "Audio: Default",
+            line("Audio", codecName(sound?.codec, sound?.profile), channelsName(sound?.channels), languageName(sound?.language), "untouched".takeIf { engine.sound.untouched }) ?: if (audioIndex == NO_SOUND) "Audio: None" else "Audio: Default",
             line("File", src?.container?.uppercase(), src?.bitrate?.let { english("%.1f Mbps", it / 1e6) }),
             english("Buffered ahead: %.1f s", (bufferedMs - positionMs).coerceAtLeast(0) / 1000.0),
             counters?.let { "Dropped frames: ${it.droppedBufferCount} of ${it.renderedOutputBufferCount + it.droppedBufferCount}" },
@@ -1819,6 +1872,9 @@ class PlayerModel(app: Application) : AndroidViewModel(app) {
 
         /** How long a download this phone can't play waits for the server to convert it. */
         const val CONVERT_WAIT_MS = 4_000L
+
+        /** How long a receiver may take to be back, once the TV shows a picture again. */
+        const val RECEIVER_MS = 3_000L
 
         /** When subtitles haven't come for so long, it says that they're on their way. */
         const val SLOW_MS = 1_500L

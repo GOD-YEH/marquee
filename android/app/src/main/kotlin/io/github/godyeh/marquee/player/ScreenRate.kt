@@ -40,6 +40,11 @@ internal class ScreenRate(private val context: Context, private val scope: Corou
 
     private var change: Job? = null
 
+    /** Waits until the TV shows a picture again. */
+    suspend fun settled() {
+        change?.join()
+    }
+
     /** The next video is [src], so [long] in ms. One with the same rate as the last has the TV as it needs it. */
     fun show(src: MediaSource?, long: Long) {
         if (Build.VERSION.SDK_INT < Build.VERSION_CODES.S) return

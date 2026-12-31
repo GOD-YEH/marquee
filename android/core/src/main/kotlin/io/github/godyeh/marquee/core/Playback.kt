@@ -32,11 +32,16 @@ data class DeviceCaps(
 
     /**
      * Whether this phone plays a track of a file as it is: what [deviceProfile] tells the server,
-     * for a download, which plays without asking it. What isn't known about a track counts as fine.
+     * for a download, which plays without asking it. What isn't known about a track counts as fine, or about the [container] it's in.
      */
-    fun plays(s: MediaStream): Boolean {
+    fun plays(s: MediaStream, container: String? = null): Boolean {
         val codec = s.codec ?: return true
-        if (s.type == "Audio") return codec in audioCodecs && s.profile !in refuses[codec].orEmpty() && untouched[codec]?.let { s.channels == null || s.channels in it } != false
+        if (s.type == "Audio") {
+            if (codec !in audioCodecs) return false
+            // What the decoders here do they do whatever it's like. A receiver has its limits.
+            val taken = untouched[codec] ?: return true
+            return (s.channels == null || s.channels in taken) && s.profile !in refuses[codec].orEmpty() && !(codec in LOST_IN_TS && container in TS)
+        }
         val most = maxSize[codec]
         val ranges = videoRanges(this)[codec]
         return codec in videoCodecs &&
@@ -60,7 +65,12 @@ enum class Sound(val codec: String, val profiles: Set<String> = emptySet()) {
     TrueHd("truehd"),
     Dts("dts"),
     DtsHd("dts", setOf("DTS-HD MA", "DTS-HD HRA", "DTS-HD MA + DTS:X", "DTS-HD MA + DTS:X IMAX")),
-    DtsExpress("dts", setOf("DTS Express")),
+    DtsExpress("dts", setOf("DTS Express"));
+
+    companion object {
+        /** Null for what's never sent as it is. */
+        fun of(s: MediaStream): Sound? = entries.filter { it.codec == s.codec }.let { of -> of.firstOrNull { s.profile in it.profiles } ?: of.firstOrNull { it.profiles.isEmpty() } }
+    }
 }
 
 /** How a kind of sound gets to a receiver. */
@@ -104,6 +114,7 @@ fun DeviceCaps.withReceiver(sent: (Sound, Int) -> Sent?): DeviceCaps {
 
 /** What Media3 doesn't find in an MPEG transport stream as Blu-rays have it: the video would play without a sound. */
 private val LOST_IN_TS = setOf("dts", "truehd")
+private val TS = setOf("ts", "mpegts", "m2ts", "mts")
 
 /**
  * Which kinds of HDR the server may send as they are, per codec (Jellyfin's VideoRangeType).

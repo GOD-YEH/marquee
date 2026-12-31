@@ -472,7 +472,8 @@ private val ROW: Dp = 48.dp
 /** A setting: its name, and at the other end what sets it. With [fill] that has all the room there is. */
 @Composable
 private fun SettingRow(label: String, modifier: Modifier = Modifier, onReset: (() -> Unit)? = null, fill: Boolean = false, content: @Composable () -> Unit) {
-    Row(modifier.fillMaxWidth().heightIn(min = ROW).padding(horizontal = OUT), Arrangement.spacedBy(12.dp), Alignment.CenterVertically) {
+    // (Reset has room of its own at its sides.)
+    Row(modifier.fillMaxWidth().heightIn(min = ROW).padding(horizontal = OUT), Arrangement.spacedBy(if (fill || onReset == null) 12.dp else 0.dp), Alignment.CenterVertically) {
         Text(label, color = Over.text, fontSize = MqType.sm, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = if (fill) Modifier else Modifier.weight(1f))
         Reset(label, onReset)
         if (fill) Box(Modifier.weight(1f)) { content() } else content()
@@ -680,10 +681,11 @@ private fun Swatches(chosen: SubtitleColor, onChoose: (SubtitleColor) -> Unit) {
 @Composable
 private fun Stepper(what: String, value: String, less: (() -> Unit)?, more: (() -> Unit)?) {
     // On a TV the name of the button with the focus would lie over the subtitles.
-    val named = !LocalMqLayout.current.tv
+    val tv = LocalMqLayout.current.tv
+    val named = !tv
     Row(verticalAlignment = Alignment.CenterVertically) {
         PlayerButton(R.drawable.ic_subtract, "Less $what", less ?: {}, Modifier.size(MqSize.ctlH), iconSize = 16.dp, enabled = less != null, rest = MqColor.fill2, named = named)
-        Text(value, color = Over.text, fontSize = MqType.xs, fontWeight = FontWeight.SemiBold, style = Digits, textAlign = TextAlign.Center, maxLines = 1, modifier = Modifier.widthIn(min = 76.dp))
+        Text(value, color = Over.text, fontSize = MqType.xs, fontWeight = FontWeight.SemiBold, style = Digits, textAlign = TextAlign.Center, maxLines = 1, modifier = Modifier.widthIn(min = if (tv) 60.dp else 76.dp))
         PlayerButton(R.drawable.ic_add, "More $what", more ?: {}, Modifier.size(MqSize.ctlH), iconSize = 16.dp, enabled = more != null, rest = MqColor.fill2, named = named)
     }
 }

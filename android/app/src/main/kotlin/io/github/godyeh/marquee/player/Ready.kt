@@ -3,6 +3,7 @@ package io.github.godyeh.marquee.player
 import android.os.SystemClock
 import io.github.godyeh.marquee.AppGraph
 import io.github.godyeh.marquee.core.Convert
+import io.github.godyeh.marquee.core.DeviceCaps
 import io.github.godyeh.marquee.core.Early
 import io.github.godyeh.marquee.core.Item
 import io.github.godyeh.marquee.core.Jellyfin
@@ -23,8 +24,8 @@ import okhttp3.Request
 /** What plays of a title: this file of it, with these tracks, and no larger than that. */
 data class Choice(val source: MediaSource?, val audio: Int?, val subtitle: Int, val limit: Limit?)
 
-/** What a stream is asked for with. */
-data class Ask(val itemId: String, val sourceId: String?, val audio: Int?, val subtitle: Int, val convert: Convert, val limit: Limit?)
+/** What a stream is asked for with. [caps]: with a receiver switched on or off since, it's another question. */
+data class Ask(val itemId: String, val sourceId: String?, val audio: Int?, val subtitle: Int, val convert: Convert, val limit: Limit?, val caps: DeviceCaps)
 
 /**
  * What the server has to say about a video before it can play: its details, and how it would have it played. The player
@@ -49,10 +50,11 @@ class Ready(private val graph: AppGraph) {
                 // The episode a show is up to can be on the phone.
                 if (graph.downloads.playable(it.id, req) != null) return@launch
                 val c = choose(jf, it, req)
-                val ask = Ask(it.id, req.mediaSourceId ?: c.source?.id, c.audio, c.subtitle, Convert.Needed, c.limit)
+                val caps = graph.caps
+                val ask = Ask(it.id, req.mediaSourceId ?: c.source?.id, c.audio, c.subtitle, Convert.Needed, c.limit, caps)
                 val from = if (req.fromStart) 0 else carryOn(it.resumeTicks, it.runTimeTicks)
                 early.get(key(jf, ask)) { put(jf, ask, from) }
-                if (playsAsItIs(c)) readAhead(jf, it.id, c.source!!, fromStart = from == 0L)
+                if (playsAsItIs(c, caps)) readAhead(jf, it.id, c.source!!, fromStart = from == 0L)
             } catch (e: CancellationException) {
                 throw e
             } catch (_: Exception) {
@@ -68,9 +70,9 @@ class Ready(private val graph: AppGraph) {
     suspend fun stream(jf: Jellyfin, ask: Ask, ticks: Long): PlaybackInfoResponse = early.take(key(jf, ask)) { put(jf, ask, ticks) }
 
     /** As far as can be said without the server: this phone plays the file itself, and nothing keeps it smaller. */
-    private fun playsAsItIs(c: Choice): Boolean {
+    private fun playsAsItIs(c: Choice, caps: DeviceCaps): Boolean {
         val source = c.source ?: return false
-        return c.limit == null && source.isRemote != true && listOfNotNull(source.videoStream, source.fileAudio.firstOrNull { it.index == c.audio }).all(graph.caps::plays)
+        return c.limit == null && source.isRemote != true && listOfNotNull(source.videoStream, source.fileAudio.firstOrNull { it.index == c.audio }).all { caps.plays(it, source.container) }
     }
 
     private fun readAhead(jf: Jellyfin, itemId: String, source: MediaSource, fromStart: Boolean) {
@@ -128,7 +130,7 @@ class Ready(private val graph: AppGraph) {
     private suspend fun details(jf: Jellyfin, id: String): Item = jf.titles.fresh(id, maxOf(played, jf.titles.now() - LATELY_NS)) ?: jf.item(id)
 
     private suspend fun put(jf: Jellyfin, ask: Ask, ticks: Long) = with(ask) {
-        jf.playbackInfo(itemId, playbackInfoRequest(jf.session.userId, graph.caps, sourceId, ticks, audio, subtitle, convert, limit))
+        jf.playbackInfo(itemId, playbackInfoRequest(jf.session.userId, caps, sourceId, ticks, audio, subtitle, convert, limit))
     }
 
     private companion object {

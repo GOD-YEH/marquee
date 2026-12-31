@@ -93,6 +93,7 @@ private class Windows(private val graph: AppGraph) : Application.ActivityLifecyc
 /** The app's long-lived objects, built once. */
 class AppGraph(context: Context) {
     private val app = context.applicationContext
+
     val prefs = Prefs(context)
     val sessions = SessionStore(context)
 
@@ -135,9 +136,11 @@ class AppGraph(context: Context) {
 
     /** Signing in asks any address that's typed, so it doesn't go through the client that keeps answers and says whether the server is there. */
     val auth = JellyfinAuth(JellyfinHttp(ok, client))
-    private val decoders by lazy { DeviceCapsProbe.probe() }
 
-    /** What plays here right now: a receiver can be switched on or off, or headphones connected. The decoders stay as they are. */
+    /** What's decoded here, whatever the sound goes to. */
+    val decoders by lazy { DeviceCapsProbe.probe() }
+
+    /** What plays here right now: a receiver can be switched on or off, or headphones connected. */
     val caps: DeviceCaps get() = SoundOutput.sent(app)?.let(decoders::withReceiver) ?: decoders
 
     /** For work that must finish even when the screen that started it closes (e.g. the stop report). */

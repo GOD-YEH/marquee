@@ -12,7 +12,9 @@ import androidx.compose.runtime.setValue
 import androidx.media3.common.AudioAttributes
 import androidx.media3.common.C
 import androidx.media3.common.Effect
+import androidx.media3.common.Format
 import androidx.media3.common.MediaItem
+import androidx.media3.common.MimeTypes
 import androidx.media3.common.ParserException
 import androidx.media3.common.Player
 import androidx.media3.common.Tracks
@@ -30,6 +32,8 @@ import androidx.media3.exoplayer.ForwardingRenderer
 import androidx.media3.exoplayer.Renderer
 import androidx.media3.exoplayer.RenderersFactory
 import androidx.media3.exoplayer.audio.AudioRendererEventListener
+import androidx.media3.exoplayer.audio.AudioSink
+import androidx.media3.exoplayer.audio.ForwardingAudioSink
 import androidx.media3.exoplayer.metadata.MetadataOutput
 import androidx.media3.exoplayer.source.DefaultMediaSourceFactory
 import androidx.media3.exoplayer.source.MediaSource
@@ -41,6 +45,7 @@ import androidx.media3.exoplayer.upstream.LoadErrorHandlingPolicy
 import androidx.media3.exoplayer.upstream.Loader
 import androidx.media3.exoplayer.video.VideoRendererEventListener
 import androidx.media3.extractor.DefaultExtractorsFactory
+import io.github.godyeh.marquee.data.SoundOutput
 import io.github.peerless2012.ass.AssTexType
 import io.github.peerless2012.ass.media.AssHandler
 import io.github.peerless2012.ass.media.kt.withAssMkvSupport
@@ -83,11 +88,13 @@ class Engine internal constructor(context: Context, val effects: List<Effect>?, 
 
     private val bytes = ActivityManager.MemoryInfo().let { context.getSystemService(ActivityManager::class.java).getMemoryInfo(it); reserveBytes(it.totalMem, Runtime.getRuntime().maxMemory()) }
 
+    val sound = SoundOut()
+
     private val reserve = Reserve(bytes, held = { screen.changing }) { subtitles.fonts?.coming == true }
 
-    val player: ExoPlayer = ExoPlayer.Builder(context, Renderers(context, ass, subtitles) { if (!playing) main.post(redraw) })
+    val player: ExoPlayer = ExoPlayer.Builder(context, Renderers(context, ass, subtitles, sound) { if (!playing) main.post(redraw) })
         .setLoadControl(reserve)
-        .setAudioAttributes(AudioAttributes.Builder().setUsage(C.USAGE_MEDIA).setContentType(C.AUDIO_CONTENT_TYPE_MOVIE).build(), true)
+        .setAudioAttributes(SoundOutput.FILM, true)
         .setHandleAudioBecomingNoisy(true)
         // With the screen off and background sound on, the phone and its Wi-Fi stay awake for it.
         .setWakeMode(C.WAKE_MODE_NETWORK)
@@ -178,9 +185,14 @@ class SubtitleFeed : TextOutput {
  * now and then too.
  */
 @OptIn(UnstableApi::class)
-private class Renderers(context: Context, private val ass: AssHandler, private val feed: SubtitleFeed, private val worked: () -> Unit) : RenderersFactory {
-    // A decoder that won't start (some phones' hardware ones, for some files) makes way for the next one.
-    private val made = DefaultRenderersFactory(context).setEnableDecoderFallback(true).withAssSupport(ass)
+private class Renderers(context: Context, private val ass: AssHandler, private val feed: SubtitleFeed, private val sound: SoundOut, private val worked: () -> Unit) : RenderersFactory {
+    private val made = object : DefaultRenderersFactory(context) {
+        override fun buildAudioSink(context: Context, enableFloatOutput: Boolean, enableAudioOutputPlaybackParameters: Boolean): AudioSink? =
+            super.buildAudioSink(context, enableFloatOutput, enableAudioOutputPlaybackParameters)?.let(sound::through)
+    }
+        // A decoder that won't start (some phones' hardware ones, for some files) makes way for the next one.
+        .setEnableDecoderFallback(true)
+        .withAssSupport(ass)
 
     override fun createRenderers(
         eventHandler: Handler,
@@ -192,6 +204,37 @@ private class Renderers(context: Context, private val ass: AssHandler, private v
         .createRenderers(eventHandler, videoRendererEventListener, audioRendererEventListener, feed, metadataRendererOutput)
         .map { r -> if (r is AssRenderer) Shifted(r, feed, worked) { feed.fonts?.due(ass::ass) == true } else if (r is TextRenderer) Shifted(r, feed) else r }
         .toTypedArray()
+}
+
+/**
+ * Where the sound goes. Media3 sends Dolby and DTS as they are to whatever takes them (a TV's receiver), also what this
+ * device could decode. Nothing here can change that sound then: it has one speed, and a volume of its own.
+ */
+@OptIn(UnstableApi::class)
+class SoundOut {
+    /** It's to be decoded, here or by the server. Counts for what's loaded from then on. */
+    @Volatile var decoded = false
+
+    /** What's on goes out as it is. */
+    @Volatile var untouched = false
+        private set
+
+    fun through(sink: AudioSink): AudioSink = object : ForwardingAudioSink(sink) {
+        private fun stays(format: Format) = decoded && format.sampleMimeType != MimeTypes.AUDIO_RAW
+
+        override fun supportsFormat(format: Format): Boolean = !stays(format) && super.supportsFormat(format)
+        override fun getFormatSupport(format: Format): Int = if (stays(format)) AudioSink.SINK_FORMAT_UNSUPPORTED else super.getFormatSupport(format)
+
+        override fun configure(audioSinkConfig: AudioSink.AudioSinkConfig) {
+            super.configure(audioSinkConfig)
+            untouched = audioSinkConfig.format.sampleMimeType != MimeTypes.AUDIO_RAW
+        }
+
+        override fun reset() {
+            super.reset()
+            untouched = false
+        }
+    }
 }
 
 /** A subtitle renderer that believes the video is somewhere else in time. */
