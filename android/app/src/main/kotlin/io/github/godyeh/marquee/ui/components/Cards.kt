@@ -183,7 +183,10 @@ fun ItemCard(
     val away by spot.away()
     val marks by animateFloatAsState(if (away) 0f else 1f, MqMotion.fading(), label = "marks")
     val stage = LocalStage.current
-    if (stage != null) LaunchedEffect(focused) { if (focused) stage.about = now }
+    if (stage != null) {
+        LaunchedEffect(focused) { if (focused) stage.about = now }
+        LaunchedEffect(hovered) { if (hovered) stage.points(now) }
+    }
     val open = { nav.open(now, stage?.spot(now.id) ?: spot) }
     val plays = playOnClick && item.isPlayable
     val actions = { nav.showActions(now, remove = onRemove) }

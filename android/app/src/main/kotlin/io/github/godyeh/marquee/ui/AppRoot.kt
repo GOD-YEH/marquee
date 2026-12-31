@@ -173,7 +173,8 @@ private fun Signed() {
         val route = top?.destination?.route
         BehindGlass(
             Modifier.fillMaxSize().drawBehind { drawRect(page.value) }
-                .pullToRefresh(app.reloading, pull, enabled = Routes.reloads(route) && !choosing) { app.reloadPage(says = route == Routes.HOME) },
+                .pullToRefresh(app.reloading, pull, enabled = Routes.reloads(route) && !choosing) { app.reloadPage(says = route == Routes.HOME) }
+                .wheelStops(),
         ) {
             NavHost(
                 controller,

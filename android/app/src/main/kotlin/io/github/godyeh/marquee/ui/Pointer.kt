@@ -9,6 +9,15 @@ import android.view.Window
 import androidx.activity.ComponentDialog
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
+import androidx.compose.runtime.remember
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.input.nestedscroll.NestedScrollConnection
+import androidx.compose.ui.input.nestedscroll.NestedScrollSource
+import androidx.compose.ui.input.nestedscroll.nestedScroll
+import androidx.compose.ui.input.pointer.PointerEventPass
+import androidx.compose.ui.input.pointer.PointerEventType
+import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.window.DialogWindowProvider
 
@@ -48,6 +57,26 @@ class MouseAsFinger {
 inline fun MouseAsFinger.pass(event: MotionEvent, to: (MotionEvent) -> Boolean): Boolean {
     val e = of(event)
     return to(e).also { if (e !== event) e.recycle() }
+}
+
+/** What a wheel turns past the end of a list goes no further: only what's held and let go of can pull the page down. */
+@Composable
+internal fun Modifier.wheelStops(): Modifier {
+    val wheel = remember { WheelStops() }
+    return nestedScroll(wheel).pointerInput(wheel) {
+        awaitPointerEventScope {
+            while (true) when (awaitPointerEvent(PointerEventPass.Initial).type) {
+                PointerEventType.Scroll -> wheel.turning = true
+                PointerEventType.Press -> wheel.turning = false
+            }
+        }
+    }
+}
+
+private class WheelStops : NestedScrollConnection {
+    var turning = false
+
+    override fun onPostScroll(consumed: Offset, available: Offset, source: NestedScrollSource): Offset = if (turning) available else Offset.Zero
 }
 
 /** A sheet has a window of its own, whose presses and keys don't pass the activity: the same goes for them. */

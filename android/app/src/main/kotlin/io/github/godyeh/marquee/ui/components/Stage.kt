@@ -32,6 +32,7 @@ import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Alignment
@@ -96,6 +97,15 @@ class Stage {
     /** The title whose card has the focus; null for something that isn't one. */
     var about by mutableStateOf<Item?>(null)
 
+    /** The one a pointer was on last. Scrolling with a wheel leaves the focus where it was. */
+    internal var pointed by mutableStateOf<Item?>(null)
+
+    /** A pointer is on the card of [title]: with the focus in the rows, the one that was reached last counts. */
+    fun points(title: Item) {
+        pointed = title
+        if (down) about = title
+    }
+
     /** The focus is in the rows, and not on the picks. */
     internal var down by mutableStateOf(false)
 
@@ -142,14 +152,20 @@ internal fun StageHome(stage: Stage, list: LazyListState, height: Dp, start: Dp?
     val quiet = stage.down || !atTop || start == null
 
     LaunchedEffect(stage.down) { if (!stage.down && list.canScrollBackward) if (reduced) list.scrollToItem(0) else list.animateScrollToItem(0) }
-    LaunchedEffect(nav) { nav.scrollTop.collect { if (it == Routes.HOME) stage.down = false } }
+    // Without picks there's nothing to go up to: what's shown stays.
+    val picks by rememberUpdatedState(start != null)
+    LaunchedEffect(nav) { nav.scrollTop.collect { if (it == Routes.HOME && picks) stage.down = false } }
     // However it got to the header: the picks are under that.
-    LaunchedEffect(nav) { snapshotFlow { nav.inBars }.drop(1).collect { if (it) stage.down = false } }
+    LaunchedEffect(nav) { snapshotFlow { nav.inBars && picks }.drop(1).collect { if (it) stage.down = false } }
 
     Box(Modifier.fillMaxSize()) {
         Box(
             Modifier.focusRequester(top)
-                .onFocusChanged { if (it.hasFocus) stage.down = false }
+                .onFocusChanged {
+                    if (!it.hasFocus) return@onFocusChanged
+                    stage.down = false
+                    stage.pointed = null
+                }
                 // The rows go on behind the picks, so by its place nothing of them is under those.
                 .onKeyEvent { it.key == Key.DirectionDown && it.type == KeyEventType.KeyDown && under.requestFocus(FocusDirection.Down) }
                 .focusGroup(),
@@ -214,7 +230,7 @@ internal fun Modifier.leavesOver(list: LazyListState, key: Any): Modifier {
     }
 }
 
-/** What's over the rows: the picture of the card that has the focus, and what there is to say about it. */
+/** What's over the rows: the picture of the card that has the focus or a pointer on it, and what there is to say about it. */
 @Composable
 private fun About(stage: Stage, on: Boolean, height: Dp, line: Dp) {
     val app = LocalApp.current
@@ -224,8 +240,10 @@ private fun About(stage: Stage, on: Boolean, height: Dp, line: Dp) {
     val layout = LocalMqLayout.current
     val density = LocalDensity.current
     val load = rememberPickLoader()
-    LaunchedEffect(stage.about?.id, stage.down) {
-        val it = stage.about.takeIf { stage.down }
+    val live = stage.down || on && stage.pointed != null
+    val about = if (stage.down) stage.about else stage.pointed.takeIf { live }
+    LaunchedEffect(about?.id, live) {
+        val it = about
         if (it != null) {
             if (stage.said != null) delay(REST_MS)
             stage.said = it
@@ -233,7 +251,7 @@ private fun About(stage: Stage, on: Boolean, height: Dp, line: Dp) {
             delay(PICTURE_MS)
             withTimeoutOrNull(LOAD_MS) { load(it) }
             stage.shown = it
-        } else if (stage.down) {
+        } else if (live) {
             delay(REST_MS)
             stage.said = null
         } else {
@@ -244,7 +262,7 @@ private fun About(stage: Stage, on: Boolean, height: Dp, line: Dp) {
         }
     }
     val up by animateFloatAsState(if (on) 1f else 0f, MqMotion.fading(MqMotion.slow), label = "rows are up")
-    val there by animateFloatAsState(if (on && stage.down && stage.shown != null) 1f else 0f, MqMotion.fading(FADE_MS), label = "picture")
+    val there by animateFloatAsState(if (on && live && stage.shown != null) 1f else 0f, MqMotion.fading(FADE_MS), label = "picture")
     Box(Modifier.fillMaxSize()) {
         CompositionLocalProvider(LocalPlace provides "${LocalPlace.current}/stage") {
             AnimatedContent(

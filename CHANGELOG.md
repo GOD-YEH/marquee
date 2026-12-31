@@ -19,6 +19,7 @@ Releases are on [GitHub Releases](https://github.com/GOD-YEH/marquee/releases): 
 ### Fixed
 
 - **After a film ends, a remote goes on from the next card** in Continue Watching. The film's own card was gone by then, and the focus landed in the header.
+- **A mouse's wheel no longer pulls the page down** on Android. Turned past the top of a page, it left the ring for reloading hanging there.
 
 ## [0.10.0] - 2026-12-31
 

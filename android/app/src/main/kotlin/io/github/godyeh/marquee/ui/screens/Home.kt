@@ -113,15 +113,15 @@ fun HomeScreen() {
     val solid by rememberSolidHeader(list)
     // A TV's rows are on a stage of their own (Stage.kt). A server with nothing on it has none.
     val stage = viewModel<ScreenStore>().stage.takeIf { layout.tv && !nothing }
-    // A TV's header leaves the rows their room, but not what there's to say about the server: that's the first thing on the page.
+    // Nothing to pick from, and nothing that may still come.
+    val bare = featured.isEmpty() && (!picks.loading || failed != null || nothing)
+    // A TV's header leaves the rows their room, but not what's first on the page: without picks the first row, or what there's to say about the server.
     var onNote by remember { mutableStateOf(false) }
-    ScreenHeader(if (stage != null) (solid || stage.down) && !onNote else solid, overArt = featured.isNotEmpty())
+    ScreenHeader(if (stage != null) (solid || stage.down && !bare) && !onNote else solid, overArt = featured.isNotEmpty())
 
     val height = heroHeight()
     val heightPx = with(LocalDensity.current) { height.toPx() }
     val scrolled = { if (list.firstVisibleItemIndex == 0) list.firstVisibleItemScrollOffset.toFloat() else heightPx }
-    // Nothing to pick from, and nothing that may still come.
-    val bare = featured.isEmpty() && (!picks.loading || failed != null || nothing)
     // Content types let a row scrolling in reuse the composition of one that scrolled out.
     val rows: LazyListScope.() -> Unit = {
         if (failed != null) {
