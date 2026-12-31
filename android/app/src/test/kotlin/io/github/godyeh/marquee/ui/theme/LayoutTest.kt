@@ -38,5 +38,10 @@ class LayoutTest {
     fun aTvKeepsWordsFromItsEdges() {
         assertEquals(48.dp, layoutFor(960.dp, 540.dp, tv = true).pad)
         assertTrue(layoutFor(960.dp, 540.dp).pad < 48.dp)
+        // Whatever its density says: a TV has no tab bar, and its margins stay.
+        for (w in listOf(960, 1280, 1920)) with(layoutFor(w.dp, (w * 9 / 16).dp, tv = true)) {
+            assertFalse(compact)
+            assertTrue(pad >= 48.dp)
+        }
     }
 }

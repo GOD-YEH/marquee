@@ -12,6 +12,7 @@ import androidx.compose.foundation.lazy.LazyListScope
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
@@ -22,6 +23,7 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.platform.LocalDensity
 import androidx.lifecycle.compose.LifecycleStartEffect
 import androidx.lifecycle.viewmodel.compose.viewModel
@@ -111,7 +113,9 @@ fun HomeScreen() {
     val solid by rememberSolidHeader(list)
     // A TV's rows are on a stage of their own (Stage.kt). A server with nothing on it has none.
     val stage = viewModel<ScreenStore>().stage.takeIf { layout.tv && !nothing }
-    ScreenHeader(solid || stage?.down == true, overArt = featured.isNotEmpty())
+    // A TV's header leaves the rows their room, but not what there's to say about the server: that's the first thing on the page.
+    var onNote by remember { mutableStateOf(false) }
+    ScreenHeader(if (stage != null) (solid || stage.down) && !onNote else solid, overArt = featured.isNotEmpty())
 
     val height = heroHeight()
     val heightPx = with(LocalDensity.current) { height.toPx() }
@@ -122,7 +126,9 @@ fun HomeScreen() {
     val rows: LazyListScope.() -> Unit = {
         if (failed != null) {
             item("failed", contentType = "note") {
-                Box(Modifier.makesRoom(this).leavesOver(list, "failed").padding(horizontal = layout.pad).padding(bottom = rowGap())) {
+                DisposableEffect(Unit) { onDispose { onNote = false } }
+                val leaves = if (onNote) Modifier else Modifier.leavesOver(list, "failed")
+                Box(Modifier.onFocusChanged { onNote = it.hasFocus }.makesRoom(this).then(leaves).padding(horizontal = layout.pad).padding(bottom = rowGap())) {
                     if (saved > 0) OfflineNote(saved, app::reload)
                     else if (watching.data != null) ErrorBox("Couldn’t reach your server", if (away) AWAY else "What you see is from last time. $failed", app::reload)
                     else ErrorBox("Couldn’t load your library", failed, app::reload)

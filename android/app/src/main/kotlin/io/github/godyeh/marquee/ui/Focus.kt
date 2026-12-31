@@ -11,6 +11,7 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.Stable
 import androidx.compose.runtime.compositionLocalOf
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.withFrameNanos
@@ -58,6 +59,10 @@ class PageFocus {
     /** The arrow that's being pressed is the one down. */
     internal var goingDown = false
 
+    /** Goes up when what had it has gone from the page. */
+    internal var gone by mutableIntStateOf(0)
+        private set
+
     /** What the page scrolls with. */
     internal var scroll by mutableStateOf<ScrollableState?>(null)
 
@@ -67,7 +72,9 @@ class PageFocus {
 
     internal fun went(k: Keeper) {
         there -= k
-        if (now === k) now = null
+        if (now !== k) return
+        now = null
+        gone++
     }
 
     internal fun has(k: Keeper, focused: Boolean) {
@@ -121,6 +128,9 @@ class PageFocus {
     /** Gives it to [key], if something here has it: that's about to go. False when there's no such thing. */
     internal fun passes(key: String): Boolean = here && there.any { !it.main && it.key == key && it.take() }
 
+    /** Whether [key] has it. */
+    internal fun on(key: String): Boolean = now?.key == key
+
     /** Gives it to the main thing there is to do now. */
     internal fun toMain(): Boolean = there.any { it.main && it.take() }
 
@@ -158,6 +168,12 @@ internal fun FocusComes(page: PageFocus, group: FocusRequester, chosenInBars: ()
     LaunchedEffect(keys, leaving, front) {
         // Chosen in the header or the tab bar, it stays there: the next place may be the one that's meant.
         if (keys && !leaving && front) page.comes(group) { page.fresh && chosenInBars() }
+    }
+    // What had it isn't there any more, and the system gives it to whatever comes first, up in the header.
+    LaunchedEffect(page.gone) {
+        if (page.gone == 0 || !keys || leaving) return@LaunchedEffect
+        repeat(2) { withFrameNanos { } }
+        if (!page.here) page.catchUp()
     }
 }
 

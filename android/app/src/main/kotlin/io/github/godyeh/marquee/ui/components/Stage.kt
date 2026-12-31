@@ -33,6 +33,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
+import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.focus.FocusDirection
@@ -80,6 +81,7 @@ import io.github.godyeh.marquee.ui.theme.LocalReducedMotion
 import io.github.godyeh.marquee.ui.theme.MqMotion
 import io.github.godyeh.marquee.ui.theme.MqSpace
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.drop
 import kotlinx.coroutines.withTimeoutOrNull
 
 /*
@@ -141,6 +143,8 @@ internal fun StageHome(stage: Stage, list: LazyListState, height: Dp, start: Dp?
 
     LaunchedEffect(stage.down) { if (!stage.down && list.canScrollBackward) if (reduced) list.scrollToItem(0) else list.animateScrollToItem(0) }
     LaunchedEffect(nav) { nav.scrollTop.collect { if (it == Routes.HOME) stage.down = false } }
+    // However it got to the header: the picks are under that.
+    LaunchedEffect(nav) { snapshotFlow { nav.inBars }.drop(1).collect { if (it) stage.down = false } }
 
     Box(Modifier.fillMaxSize()) {
         Box(
