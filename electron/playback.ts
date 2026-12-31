@@ -398,7 +398,8 @@ export class Playback {
       case 'time-pos':
         if (typeof v !== 'number' || !this.ready) break;
         this.state.position = v;
-        if (this.cur?.said && isOver(v, this.cur.said.until)) this.hush(this.cur);
+        // (Before it's there, mpv may still say where it was.)
+        if (this.cur?.said?.id !== undefined && isOver(v, this.cur.said.until)) this.hush(this.cur);
         this.updatePrompt();
         this.pushState({}, false);
         break;
@@ -1143,6 +1144,7 @@ export class Playback {
   private seekTo(to: number, picked = false) {
     const at = Math.max(0, Math.min(to, this.state.duration || Infinity));
     this.moves++;
+    if (this.cur?.said && isOver(at, this.cur.said.until)) this.hush(this.cur);
     if (this.ready) void this.jump(at, picked);
     this.pushState({ position: at });
   }
