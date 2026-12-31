@@ -3,6 +3,7 @@ package io.github.godyeh.marquee
 import android.annotation.SuppressLint
 import android.content.Context
 import android.content.Intent
+import android.content.res.Configuration
 import android.os.Bundle
 import android.view.KeyEvent
 import android.view.MotionEvent
@@ -27,12 +28,13 @@ import io.github.godyeh.marquee.ui.pageKey
 import io.github.godyeh.marquee.ui.pass
 import io.github.godyeh.marquee.ui.theme.MarqueeTheme
 import io.github.godyeh.marquee.ui.theme.isTv
-import io.github.godyeh.marquee.ui.theme.orPretendTv
+import io.github.godyeh.marquee.ui.theme.forTv
+import io.github.godyeh.marquee.ui.theme.tvChanged
 
 class MainActivity : ComponentActivity() {
     private val app: AppViewModel by viewModels()
 
-    override fun attachBaseContext(newBase: Context) = super.attachBaseContext(newBase.orPretendTv())
+    override fun attachBaseContext(newBase: Context) = super.attachBaseContext(newBase.forTv())
 
     override fun onCreate(savedInstanceState: Bundle?) {
         // Dark only (§2.1): light status-bar icons on the dark background.
@@ -59,6 +61,11 @@ class MainActivity : ComponentActivity() {
                 return true
             }
         })
+    }
+
+    override fun onConfigurationChanged(newConfig: Configuration) {
+        super.onConfigurationChanged(newConfig)
+        if (tvChanged()) recreate()
     }
 
     override fun onNewIntent(intent: Intent) {

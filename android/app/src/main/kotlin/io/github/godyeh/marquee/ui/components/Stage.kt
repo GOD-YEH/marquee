@@ -61,6 +61,7 @@ import androidx.compose.ui.platform.InspectorInfo
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.IntSize
+import androidx.compose.ui.unit.coerceAtLeast
 import androidx.compose.ui.unit.dp
 import io.github.godyeh.marquee.core.Item
 import io.github.godyeh.marquee.core.cardTitle
@@ -181,8 +182,8 @@ internal fun StageHome(stage: Stage, list: LazyListState, height: Dp, start: Dp?
         CompositionLocalProvider(LocalStage provides stage, LocalBringIntoViewSpec provides spec) {
             LazyColumn(
                 state = list,
-                // The last row has to come up to the line as well.
-                contentPadding = PaddingValues(top = if (start == null) line else maxOf(start, line + MqSpace.sp16), bottom = windowHeight() - line - landRowHeight()),
+                // The last row has to come up to the line as well. While the TV's resolution changes the window is low for a moment.
+                contentPadding = PaddingValues(top = if (start == null) line else maxOf(start, line + MqSpace.sp16), bottom = (windowHeight() - line - landRowHeight()).coerceAtLeast(0.dp)),
                 modifier = Modifier.fillMaxSize()
                     // While the picks are up a pointer reaches their buttons, which are under this.
                     .letsThrough(!quiet)
@@ -292,7 +293,7 @@ private fun About(stage: Stage, on: Boolean, height: Dp, line: Dp) {
             },
         )
         AnimatedContent(
-            stage.said, Modifier.fillMaxWidth().height(line - MqSpace.sp4).padding(horizontal = layout.pad), contentKey = { it?.id }, contentAlignment = Alignment.BottomStart,
+            stage.said, Modifier.fillMaxWidth().height((line - MqSpace.sp4).coerceAtLeast(0.dp)).padding(horizontal = layout.pad), contentKey = { it?.id }, contentAlignment = Alignment.BottomStart,
             transitionSpec = {
                 val rise = with(density) { 10.dp.roundToPx() }
                 (fadeIn(MqMotion.arriving(delay = MqMotion.press)) + slideInVertically(MqMotion.arriving(delay = MqMotion.press)) { rise }).togetherWith(fadeOut(MqMotion.leaving(MqMotion.press))).using(null)

@@ -143,6 +143,7 @@ import io.github.godyeh.marquee.ui.theme.MqColor
 import io.github.godyeh.marquee.ui.theme.MqShape
 import io.github.godyeh.marquee.ui.theme.MqSize
 import io.github.godyeh.marquee.ui.theme.MqSpace
+import io.github.godyeh.marquee.ui.theme.kept
 import io.github.godyeh.marquee.ui.theme.thisDevice
 
 /** A title as far as its page has it: [whole] with everything it shows; [saved] when that's from its download, without the server. */
@@ -398,7 +399,7 @@ private fun DetailHead(given: Item, more: Boolean, saved: Boolean, places: Detai
         // What it’s about goes by here on its way from one of Home’s picks.
         Marks(marks, Modifier.follows(flight, if (flight.carried?.banner == true) 4 else 2).padding(top = 10.dp), waits = waits && badges.isEmpty())
         val tagline = it.taglines.firstOrNull()?.takeIf { t -> t.isNotBlank() && !places.low }
-        val overview = it.overview?.takeIf { o -> o.isNotBlank() }
+        val overview = it.overview?.takeIf { o -> o.isNotBlank() }?.kept()
         val body = MaterialTheme.typography.bodyLarge.copy(lineHeight = 1.55.em)
         if (tagline != null) {
             // What it's about goes by here on its way from Home's pick.

@@ -33,15 +33,25 @@ class LayoutTest {
         assertEquals(36.dp, layoutFor(411.dp, 914.dp, side = 24.dp).pad)
     }
 
-    /** It may cut off the edges of its picture. */
+    /** It may cut off the edges of its picture: 5 % at each. */
     @Test
     fun aTvKeepsWordsFromItsEdges() {
-        assertEquals(48.dp, layoutFor(960.dp, 540.dp, tv = true).pad)
         assertTrue(layoutFor(960.dp, 540.dp).pad < 48.dp)
+        assertEquals(0.dp, layoutFor(1280.dp, 800.dp).over)
         // Whatever its density says: a TV has no tab bar, and its margins stay.
-        for (w in listOf(960, 1280, 1920)) with(layoutFor(w.dp, (w * 9 / 16).dp, tv = true)) {
+        for (w in listOf(960, 1130, 1280, 1920)) with(layoutFor(w.dp, (w * 9 / 16).dp, tv = true)) {
             assertFalse(compact)
-            assertTrue(pad >= 48.dp)
+            assertEquals(w * 0.05f, pad.value, 0.01f)
+            assertEquals((w * 9 / 16) * 0.05f, over.value, 0.01f)
         }
+    }
+
+    @Test
+    fun theLastTwoWordsStayTogether() {
+        assertEquals("One that refuses to go\u00A0out.", "One that refuses to go out.".kept())
+        assertEquals("Out.", "Out.".kept())
+        assertEquals("", "".kept())
+        // Too long a word to take along.
+        assertEquals("A story of incomprehensibilities", "A story of incomprehensibilities".kept())
     }
 }

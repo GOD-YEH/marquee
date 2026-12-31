@@ -128,7 +128,7 @@ fun PlayerScreen(model: PlayerModel, levels: Levels, mouse: () -> Boolean, inPip
 
     val tv = LocalMqLayout.current.tv
     BoxWithConstraints(Modifier.fillMaxSize().background(Color.Black)) {
-        val edges = if (tv) Edges(MqSize.tvSide, MqSize.tvTop, MqSize.tvSide, MqSize.tvTop) else safeEdges()
+        val edges = if (tv) Edges(maxWidth * MqSize.tvEdge, maxHeight * MqSize.tvEdge, maxWidth * MqSize.tvEdge, maxHeight * MqSize.tvEdge) else safeEdges()
         val text = textScale()
         val frame = remember(maxWidth, maxHeight, edges, text) { Frame(maxWidth, maxHeight, edges, text, tv) }
         val scrub = model.scrub

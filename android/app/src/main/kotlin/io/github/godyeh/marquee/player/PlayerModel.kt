@@ -95,7 +95,7 @@ import io.github.godyeh.marquee.core.trackName
 import io.github.godyeh.marquee.data.SoundOutput
 import io.github.godyeh.marquee.ui.OnPage
 import io.github.godyeh.marquee.ui.theme.isTv
-import io.github.godyeh.marquee.ui.theme.orPretendTv
+import io.github.godyeh.marquee.ui.theme.forTv
 import io.github.godyeh.marquee.ui.theme.thisDevice
 import java.io.File
 import kotlin.math.abs
@@ -133,7 +133,7 @@ class PlayerModel(app: Application) : AndroidViewModel(app) {
     private var jf: Jellyfin? = null
 
     /** "this phone" or "this TV", and the same at the start of a sentence. */
-    private val device: String get() = thisDevice(getApplication<Application>().orPretendTv().resources.configuration)
+    private val device: String get() = thisDevice(getApplication<Application>().forTv().resources.configuration)
     private val theDevice: String get() = device.replaceFirstChar { it.uppercase() }
 
     // ---- What's on

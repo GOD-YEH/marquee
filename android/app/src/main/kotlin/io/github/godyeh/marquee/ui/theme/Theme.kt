@@ -1,5 +1,6 @@
 package io.github.godyeh.marquee.ui.theme
 
+import android.app.Activity
 import android.content.Context
 import android.content.pm.PackageManager
 import android.content.res.Configuration
@@ -45,15 +46,17 @@ import androidx.compose.ui.unit.TextUnit
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.em
 import io.github.godyeh.marquee.BuildConfig
+import kotlin.math.roundToInt
 
 /** True when the system asks for less motion (animations off): no transforms, auto-advance or shimmer (§2.6). */
 val LocalReducedMotion = staticCompositionLocalOf { false }
 
 /**
  * Layout facts derived from the window, so screens size cards and padding the same way. [side] is what the system or
- * the camera takes at the left or the right, which [pad] already keeps clear of; [tv], a screen across the room.
+ * the camera takes at the left or the right, which [pad] already keeps clear of; [tv], a screen across the room, and
+ * [over] what it may cut off at the top and the bottom.
  */
-data class MqLayout(val width: Dp, val compact: Boolean, val pad: Dp, val posterW: Dp, val landW: Dp, val headerH: Dp, val side: Dp = 0.dp, val tv: Boolean = false)
+data class MqLayout(val width: Dp, val compact: Boolean, val pad: Dp, val posterW: Dp, val landW: Dp, val headerH: Dp, val side: Dp = 0.dp, val over: Dp = 0.dp, val tv: Boolean = false)
 
 val LocalMqLayout = staticCompositionLocalOf { layoutFor(400.dp, 800.dp) }
 
@@ -61,20 +64,20 @@ internal fun layoutFor(width: Dp, height: Dp, side: Dp = 0.dp, tv: Boolean = fal
     // A small phone on its side, or small glasses: a bar at the top and another at the bottom would leave too little between them.
     val low = width >= MqSize.lowMin && height < MqSize.lowMax
     val compact = width < MqSize.compactMax && !low
-    val pad = maxOf(MqSpace.pad(width, compact), if (tv) MqSize.tvSide else 0.dp, if (side > 0.dp) side + MqSpace.sp3 else 0.dp)
+    val pad = maxOf(MqSpace.pad(width, compact), if (tv) width * MqSize.tvEdge else 0.dp, if (side > 0.dp) side + MqSpace.sp3 else 0.dp)
     return MqLayout(
         width, compact, pad, MqSize.posterW(width, compact, tv), MqSize.landW(width, compact),
-        headerH = if (compact) MqSize.phoneHeader else if (tv) MqSize.tvHeader else MqSize.header, side, tv,
+        headerH = if (compact) MqSize.phoneHeader else if (tv) MqSize.tvHeader else MqSize.header, side, if (tv) height * MqSize.tvEdge else 0.dp, tv,
     )
 }
 
 /** What's at a window's top: the status bar, the title bar it has in a desktop's window, a camera. */
 val WindowInsets.Companion.top: WindowInsets
-    @Composable get() = statusBars.union(captionBar).union(displayCutout).only(WindowInsetsSides.Top).union(WindowInsets(top = if (LocalMqLayout.current.tv) MqSize.tvTop else 0.dp))
+    @Composable get() = statusBars.union(captionBar).union(displayCutout).only(WindowInsetsSides.Top).union(WindowInsets(top = LocalMqLayout.current.over))
 
 /** What's at its bottom: the navigation bar, and a title bar that's down there. */
 val WindowInsets.Companion.bottom: WindowInsets
-    @Composable get() = navigationBars.union(captionBar).only(WindowInsetsSides.Bottom).union(WindowInsets(bottom = if (LocalMqLayout.current.tv) MqSize.tvTop else 0.dp))
+    @Composable get() = navigationBars.union(captionBar).only(WindowInsetsSides.Bottom).union(WindowInsets(bottom = LocalMqLayout.current.over))
 
 /** "this phone", "this tablet" or "this TV", for sentences about what's kept on it. */
 @Composable
@@ -96,9 +99,28 @@ val Context.isTv: Boolean get() = resources.configuration.isTv || packageManager
 /** A development build takes any screen for a TV's when it's told to (HANDOVER, Testing tricks). */
 private val Context.pretendsTv: Boolean get() = BuildConfig.DEBUG && Settings.Global.getInt(contentResolver, "marquee_tv", 0) == 1
 
-/** What an activity stands on, for its attachBaseContext. */
-fun Context.orPretendTv(): Context =
-    if (!pretendsTv) this else createConfigurationContext(Configuration().apply { uiMode = Configuration.UI_MODE_TYPE_TELEVISION or Configuration.UI_MODE_NIGHT_YES })
+/**
+ * What an activity stands on, for its attachBaseContext. A TV says it's 960 dp wide however large it is, and at 55 or 65
+ * inches the sizes of a phone are more than the couch needs, so there everything is [MqSize.tvWidth] to the screen (§2.2).
+ */
+fun Context.forTv(): Context {
+    val here = resources.configuration
+    MqType.tv = here.isTv || pretendsTv
+    if (!MqType.tv) return this
+    val most = if (BuildConfig.DEBUG) Settings.Global.getInt(contentResolver, "marquee_width", 0).takeIf { it > 0 } ?: MqSize.tvWidth else MqSize.tvWidth
+    // A box with a wider screen than a TV's has smaller sizes already.
+    val by = (here.screenWidthDp / most.toFloat()).coerceIn(960f / most, 1f)
+    return createConfigurationContext(Configuration().apply {
+        uiMode = Configuration.UI_MODE_TYPE_TELEVISION or Configuration.UI_MODE_NIGHT_YES
+        densityDpi = (here.densityDpi * by).roundToInt()
+        screenWidthDp = (here.screenWidthDp / by).roundToInt()
+        screenHeightDp = (here.screenHeightDp / by).roundToInt()
+        smallestScreenWidthDp = (here.smallestScreenWidthDp / by).roundToInt()
+    })
+}
+
+/** The TV's own resolution was changed while the app was open: what [forTv] made of the old one no longer holds. */
+fun Activity.tvChanged(): Boolean = resources.configuration.isTv && applicationContext.forTv().resources.configuration.densityDpi != resources.configuration.densityDpi
 
 /** Every Material colour role is set from Marquee tokens; none is left at its default (§11, Android). */
 private val MarqueeColors: ColorScheme = darkColorScheme(
@@ -152,24 +174,32 @@ fun TextStyle.even(): TextStyle = copy(lineBreak = LineBreak.Heading)
 /** Running text doesn't leave one word alone on its last line. */
 private fun TextStyle.running() = copy(lineBreak = LineBreak.Paragraph)
 
+/** The last two words stay on one line: [running] text can still end in a word of its own otherwise. */
+fun String.kept(): String {
+    val at = trimEnd().lastIndexOf(' ')
+    return if (at <= 0 || trimEnd().length - at > 12) this else replaceRange(at, at + 1, "\u00A0")
+}
+
 /** The phone's own font at the §2.2 sizes and weights: 400 running text, 600 names and buttons, 700 headings, 800 a title in letters. */
-private val MarqueeType = Typography(
-    displayLarge = style(MqType.xl4, 800, 1.05f, (-0.02).em).even(),
-    displayMedium = style(MqType.xl3, 700, 1.2f, tight).even(),
-    displaySmall = style(MqType.xl2, 700, 1.2f, tight).even(),
-    headlineLarge = style(MqType.xl3, 700, 1.2f, tight).even(),
-    headlineMedium = style(MqType.xl, 700, 1.3f, tight).even(),
-    headlineSmall = style(MqType.lg, 700, 1.3f, tight).even(),
-    titleLarge = style(MqType.lg, 600, 1.3f),
-    titleMedium = style(MqType.md, 600, 1.3f),
-    titleSmall = style(MqType.sm, 600, 1.43f),
-    bodyLarge = style(MqType.md, 400, 1.4f).running(),
-    bodyMedium = style(MqType.sm, 400, 1.4f).running(),
-    bodySmall = style(MqType.xs, 400, 1.4f).running(),
-    labelLarge = style(MqType.md, 600, 1.2f),
-    labelMedium = style(MqType.sm, 600, 1.2f),
-    labelSmall = style(MqType.xs2, 600, 1.2f),
-)
+private val MarqueeType by lazy {
+    Typography(
+        displayLarge = style(MqType.xl4, 800, 1.05f, (-0.02).em).even(),
+        displayMedium = style(MqType.xl3, 700, 1.2f, tight).even(),
+        displaySmall = style(MqType.xl2, 700, 1.2f, tight).even(),
+        headlineLarge = style(MqType.xl3, 700, 1.2f, tight).even(),
+        headlineMedium = style(MqType.xl, 700, 1.3f, tight).even(),
+        headlineSmall = style(MqType.lg, 700, 1.3f, tight).even(),
+        titleLarge = style(MqType.lg, 600, 1.3f),
+        titleMedium = style(MqType.md, 600, 1.3f),
+        titleSmall = style(MqType.sm, 600, 1.43f),
+        bodyLarge = style(MqType.md, 400, 1.4f).running(),
+        bodyMedium = style(MqType.sm, 400, 1.4f).running(),
+        bodySmall = style(MqType.xs, 400, 1.4f).running(),
+        labelLarge = style(MqType.md, 600, 1.2f),
+        labelMedium = style(MqType.sm, 600, 1.2f),
+        labelSmall = style(MqType.xs2, 600, 1.2f),
+    )
+}
 
 /**
  * How much larger than usual the phone's text size makes small text; 1 or more. For what has to grow with

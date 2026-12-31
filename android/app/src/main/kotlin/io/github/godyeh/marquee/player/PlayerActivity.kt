@@ -55,7 +55,8 @@ import io.github.godyeh.marquee.ui.pass
 import io.github.godyeh.marquee.ui.theme.MarqueeTheme
 import io.github.godyeh.marquee.ui.theme.MqMotion
 import io.github.godyeh.marquee.ui.theme.isTv
-import io.github.godyeh.marquee.ui.theme.orPretendTv
+import io.github.godyeh.marquee.ui.theme.forTv
+import io.github.godyeh.marquee.ui.theme.tvChanged
 import kotlin.math.roundToInt
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.collectLatest
@@ -76,7 +77,7 @@ class PlayerActivity : ComponentActivity() {
     /** The phone has turned, or isn't going to: the controls can come. */
     private val settled = mutableStateOf(false)
 
-    override fun attachBaseContext(newBase: Context) = super.attachBaseContext(newBase.orPretendTv())
+    override fun attachBaseContext(newBase: Context) = super.attachBaseContext(newBase.forTv())
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
@@ -197,6 +198,7 @@ class PlayerActivity : ComponentActivity() {
 
     override fun onConfigurationChanged(newConfig: Configuration) {
         super.onConfigurationChanged(newConfig)
+        if (tvChanged()) return recreate()
         val landscape = newConfig.orientation == Configuration.ORIENTATION_LANDSCAPE
         if (closing.value) {
             // Turned back: it goes once the turn has been drawn.

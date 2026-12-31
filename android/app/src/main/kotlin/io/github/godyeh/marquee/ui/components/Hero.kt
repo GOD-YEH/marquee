@@ -111,6 +111,7 @@ import io.github.godyeh.marquee.ui.theme.MqMotion
 import io.github.godyeh.marquee.ui.theme.MqShape
 import io.github.godyeh.marquee.ui.theme.MqSize
 import io.github.godyeh.marquee.ui.theme.MqSpace
+import io.github.godyeh.marquee.ui.theme.kept
 import kotlin.math.abs
 import kotlin.math.roundToInt
 import kotlinx.coroutines.CoroutineScope
@@ -292,8 +293,13 @@ fun heroHeight(): Dp {
 @Composable
 fun heroOverlap(): Dp = heroHeight() * heroFoot()
 
+/** A TV is low for its width: there the picture goes on behind the first row, so that more of it shows. */
 @Composable
-private fun heroFoot() = if (LocalMqLayout.current.compact) 0.05f else 0.09f
+private fun heroFoot() = LocalMqLayout.current.run { if (compact) 0.05f else if (tv) 0.24f else 0.09f }
+
+/** How far up in a wide window's picks, [height] high, their buttons and dots are. */
+@Composable
+private fun wordsFoot(height: Dp): Dp = if (LocalMqLayout.current.tv) height * heroFoot() + MqSpace.sp6 else height * 0.14f
 
 /**
  * The picks at the top of Home (components/Hero.tsx), each for 9 seconds. The lit dot fills up as the
@@ -412,7 +418,7 @@ fun Hero(items: List<Item>, showing: String?, onShow: (String) -> Unit, height: 
                     onTurn = if (n > 1) ({ by -> picks.turn(by) }) else null, takes = picks.takes, onTaken = { picks.takes = 0 },
                     modifier = words
                         .align(Alignment.BottomStart)
-                        .padding(start = pad, end = pad, bottom = if (compact) height * 0.09f + (if (n > 1) MqSpace.sp10 else 0.dp) else height * 0.14f)
+                        .padding(start = pad, end = pad, bottom = if (compact) height * 0.09f + (if (n > 1) MqSpace.sp10 else 0.dp) else wordsFoot(height))
                         .widthIn(max = if (compact) Dp.Infinity else minOf(WordsWidth, layoutWidth * 0.5f)),
                 )
             }
@@ -421,7 +427,7 @@ fun Hero(items: List<Item>, showing: String?, onShow: (String) -> Unit, height: 
             Dots(
                 picks, reduced,
                 (if (compact) Modifier.align(Alignment.BottomStart).padding(start = pad - DOT_PAD, bottom = height * 0.09f).height(MqSpace.sp8)
-                else Modifier.align(Alignment.BottomEnd).padding(end = pad - DOT_PAD, bottom = height * 0.14f).height(MqSize.ctlH)).then(words).onBanner(nav.carries),
+                else Modifier.align(Alignment.BottomEnd).padding(end = pad - DOT_PAD, bottom = wordsFoot(height)).height(MqSize.ctlH)).then(words).onBanner(nav.carries),
             )
         }
     }
@@ -469,7 +475,7 @@ private fun HeroWords(
     val jf = LocalJf.current
     val layout = LocalMqLayout.current
     // Its name stays clear of the header on a low screen.
-    val lines = if (heroHeight() < 440.dp) PICK_LINES - 1 else PICK_LINES
+    val lines = if (heroHeight() - heroOverlap() < 400.dp) PICK_LINES - 1 else PICK_LINES
     val clock = remember { Animatable(if (first) WORDS_MS.toFloat() else 0f) }
     LaunchedEffect(Unit) { clock.animateTo(WORDS_MS.toFloat(), tween(WORDS_MS, easing = LinearEasing)) }
     val here by animateFloatAsState(if (on) 1f else 0f, MqMotion.leaving(), label = "words")
@@ -512,7 +518,7 @@ private fun Modifier.turns(key: Key, by: Int, onTurn: ((Int) -> Unit)?): Modifie
 @Composable
 internal fun PickOverview(text: String, modifier: Modifier = Modifier, lines: Int = PICK_LINES) {
     Text(
-        text, color = MqColor.text2, style = MaterialTheme.typography.bodyLarge.copy(lineHeight = 1.55.em),
+        text.kept(), color = MqColor.text2, style = MaterialTheme.typography.bodyLarge.copy(lineHeight = 1.55.em),
         maxLines = lines, overflow = TextOverflow.Ellipsis, modifier = modifier.fillMaxWidth(),
     )
 }
@@ -568,7 +574,7 @@ fun SkeletonHero(height: Dp) {
     Box(Modifier.fillMaxWidth().height(height).clearAndSetSemantics {}) {
         Column(
             Modifier.align(Alignment.BottomStart).padding(horizontal = layout.pad)
-                .padding(bottom = if (layout.compact) height * 0.09f + MqSpace.sp10 else height * 0.14f)
+                .padding(bottom = if (layout.compact) height * 0.09f + MqSpace.sp10 else wordsFoot(height))
                 .widthIn(max = if (layout.compact) Dp.Infinity else minOf(WordsWidth, layout.width * 0.5f)),
             verticalArrangement = Arrangement.spacedBy(MqSpace.sp3),
         ) {
