@@ -23,6 +23,7 @@ Less in the way of the film.
 ### Fixed
 
 - Android: a subtitle file didn't show any more after its last line had come, or after a styled one had been on, until the title was opened anew.
+- Windows: back or forward 10 seconds right after a jump on the timeline wasn't always counted.
 
 ## [0.12.0] - 2027-01-01
 
