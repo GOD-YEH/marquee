@@ -97,7 +97,7 @@ val Configuration.isTv: Boolean get() = uiMode and Configuration.UI_MODE_TYPE_MA
 val Context.isTv: Boolean get() = resources.configuration.isTv || packageManager.hasSystemFeature(PackageManager.FEATURE_LEANBACK) || pretendsTv
 
 /** A development build takes any screen for a TV's when it's told to (HANDOVER, Testing tricks). */
-private val Context.pretendsTv: Boolean get() = BuildConfig.DEBUG && Settings.Global.getInt(contentResolver, "marquee_tv", 0) == 1
+private val Context.pretendsTv: Boolean get() = BuildConfig.PRETENDS && Settings.Global.getInt(contentResolver, "marquee_tv", 0) == 1
 
 /**
  * What an activity stands on, for its attachBaseContext. A TV says it's 960 dp wide however large it is, and at 55 or 65
@@ -107,7 +107,7 @@ fun Context.forTv(): Context {
     val here = resources.configuration
     MqType.tv = here.isTv || pretendsTv
     if (!MqType.tv) return this
-    val most = if (BuildConfig.DEBUG) Settings.Global.getInt(contentResolver, "marquee_width", 0).takeIf { it > 0 } ?: MqSize.tvWidth else MqSize.tvWidth
+    val most = if (BuildConfig.PRETENDS) Settings.Global.getInt(contentResolver, "marquee_width", 0).takeIf { it > 0 } ?: MqSize.tvWidth else MqSize.tvWidth
     // A box with a wider screen than a TV's has smaller sizes already.
     val by = (here.screenWidthDp / most.toFloat()).coerceIn(960f / most, 1f)
     return createConfigurationContext(Configuration().apply {

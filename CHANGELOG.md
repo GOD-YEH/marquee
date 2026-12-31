@@ -6,6 +6,16 @@ Releases are on [GitHub Releases](https://github.com/GOD-YEH/marquee/releases): 
 
 ## [Unreleased]
 
+## [0.11.1] - 2026-12-31
+
+Marquee on a TV is smooth: 0.11.0 was slow on real ones.
+
+### Changed
+
+- **Moving around on a TV takes a fraction of the work.** Home painted up to ten full screens on top of each other for every step, more than the graphics chip in most TVs can keep up with. It paints what you see, once, and looks the same. Opening a title and going back are lighter too, and nothing is drawn while you only look.
+- **Marquee is prepared for your TV when it's installed.** Android runs an app that came from a file in a slow way until it has had time to prepare it, which on a TV may be never. Updates now come prepared, as apps from Google Play do. The first time, Marquee puts that right by itself once you've left it (Android 12 or newer). Where Android wants to ask you first, there's Prepare in Settings, under About.
+- **Pictures and placeholders give way on a TV,** so that you can move on while a page is still loading.
+
 ## [0.11.0] - 2026-12-31
 
 Marquee on your TV: the Android app is laid out for the couch and a remote, signs in without typing, and is on the TV's own home screen with what you're watching.
@@ -533,7 +543,8 @@ The first public release: a Jellyfin player for Windows 10 and 11 that plays vid
 - Skip Intro (Enter), Up Next (N) and the next episode playing on its own.
 - Subtitle styling: any installed font (including Chinese, Japanese and Korean), colour, outline, position and delay.
 
-[Unreleased]: https://github.com/GOD-YEH/marquee/compare/v0.11.0...HEAD
+[Unreleased]: https://github.com/GOD-YEH/marquee/compare/v0.11.1...HEAD
+[0.11.1]: https://github.com/GOD-YEH/marquee/compare/v0.11.0...v0.11.1
 [0.11.0]: https://github.com/GOD-YEH/marquee/compare/v0.10.0...v0.11.0
 [0.10.0]: https://github.com/GOD-YEH/marquee/compare/v0.9.0...v0.10.0
 [0.9.0]: https://github.com/GOD-YEH/marquee/compare/v0.8.2...v0.9.0

@@ -149,14 +149,14 @@ private fun rememberShimmer(): State<Float> {
     return at
 }
 
-/** A grey shape where something will be, with a soft light passing over it (still with reduced motion). Hidden from screen readers. */
+/** A grey shape where something will be, with a soft light passing over it (still with reduced motion, and on a TV, which has the page to load just then). Hidden from screen readers. */
 @Composable
 fun SkeletonBox(modifier: Modifier, shape: Shape = MqShape.xs) {
     // Something that's here in a moment needs no placeholder: they come in only after a short wait.
     val shown = remember { Animatable(0f) }
     LaunchedEffect(Unit) { shown.animateTo(1f, MqMotion.fading(MqMotion.base, delay = 120)) }
     val base = modifier.clearAndSetSemantics {}.graphicsLayer { alpha = shown.value }.clip(shape)
-    if (LocalReducedMotion.current) {
+    if (LocalReducedMotion.current || LocalMqLayout.current.tv) {
         Box(base.background(SkeletonDark))
         return
     }

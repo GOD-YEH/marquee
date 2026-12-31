@@ -6,6 +6,7 @@ import android.app.Application
 import android.content.Context
 import android.os.Build
 import android.os.Bundle
+import android.os.Process
 import android.os.SystemClock
 import coil3.ImageLoader
 import coil3.PlatformContext
@@ -34,10 +35,13 @@ import io.github.godyeh.marquee.player.PlayerActivity
 import io.github.godyeh.marquee.player.Ready
 import io.github.godyeh.marquee.tv.TvHome
 import io.github.godyeh.marquee.ui.theme.MqMotion
+import io.github.godyeh.marquee.ui.theme.isTv
 import io.github.godyeh.marquee.update.Updater
+import java.util.concurrent.Executors
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.asCoroutineDispatcher
 import kotlinx.coroutines.launch
 import java.io.File
 import okhttp3.ConnectionPool
@@ -61,7 +65,11 @@ class MarqueeApp : Application(), SingletonImageLoader.Factory {
             // A fifth of what an app usually gets, or a tenth on a device with little. The large heap is for the video that's kept ready (player/Reserve.kt).
             .memoryCache { MemoryCache.Builder().maxSizeBytes(getSystemService(ActivityManager::class.java).run { memoryClass * (1L shl 20) / if (isLowRamDevice) 10 else 5 }).build() }
             .crossfade(MqMotion.slow)
+            .apply { if (isTv) decoderCoroutineContext(aside()) }
             .build()
+
+    /** Two threads that give way to the page. A TV has four slow cores, and by itself Coil makes pictures on all of them while one moves on. */
+    private fun aside() = Executors.newFixedThreadPool(2) { make -> Thread({ Process.setThreadPriority(5); make.run() }, "Pictures") }.asCoroutineDispatcher()
 }
 
 /** Which of the app's windows there are, for the updater to know when it has been left. */
