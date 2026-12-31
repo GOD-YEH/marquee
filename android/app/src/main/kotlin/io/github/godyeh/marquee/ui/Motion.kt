@@ -287,20 +287,21 @@ fun Modifier.glides(choices: Choices, chosen: Any?, color: Color = MqColor.fill2
 }
 
 /**
- * Moves something over many seconds, about twenty times a second. Each step is a fraction of a pixel, so it looks the
- * same as drawing every frame does, for a third of the power: a screen that's only being looked at should cost little.
+ * Moves something over many seconds, about twenty times a second, or once [every] so many milliseconds. Each step is
+ * hardly a pixel, so it looks the same as drawing every frame does, for a third of the power or less: a screen that's
+ * only being looked at should cost little.
  * Only time on screen counts: under the player, or with the phone asleep, it waits where it is.
  */
-suspend fun drift(from: Float, to: Float, millis: Int, easing: Easing = LinearEasing, set: (Float) -> Unit) {
+suspend fun drift(from: Float, to: Float, millis: Int, easing: Easing = LinearEasing, every: Long = DRIFT_STEP_MS, set: (Float) -> Unit) {
     val slowed = currentCoroutineContext()[MotionDurationScale]?.scaleFactor ?: 1f
     val length = millis * slowed
     if (length <= 0f) return set(to)
     var last = withFrameMillis { it }
     var gone = 0f
     while (gone < length) {
-        delay(DRIFT_STEP_MS)
+        delay(every)
         withFrameMillis { now ->
-            gone = (gone + minOf(now - last, DRIFT_GAP_MS)).coerceAtMost(length)
+            gone = (gone + minOf(now - last, every + DRIFT_GAP_MS)).coerceAtMost(length)
             last = now
             set(from + (to - from) * easing.transform(gone / length))
         }
@@ -309,8 +310,8 @@ suspend fun drift(from: Float, to: Float, millis: Int, easing: Easing = LinearEa
 
 private const val DRIFT_STEP_MS = 40L
 
-/** Frames stop while a screen is covered. A longer wait for one than this is that, not a slow phone. */
-private const val DRIFT_GAP_MS = 120L
+/** Frames stop while a screen is covered. One that comes later than this is that, not a slow phone. */
+private const val DRIFT_GAP_MS = 80L
 
 /**
  * Something that floats over the rest comes and goes: it fades in as it moves [from] a little off its place

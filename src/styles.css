@@ -2118,7 +2118,6 @@ div.picker {
 }
 .hero {
   --pic-h: var(--hero-h);
-  --hero-stay: 9s; /* how long each pick stays */
   position: relative;
   height: var(--hero-h);
   overflow: hidden;
@@ -2153,12 +2152,13 @@ div.picker {
 .detail-bg .img {
   background-color: var(--bg);
 }
-/* The next pick fades in over the last one while the picture settles slowly the whole time it's up. */
+/* The next pick fades in over the last one while its picture settles into its place. Then it stands still: while
+   anything on a page moves by itself, the whole window is drawn again for every frame. */
 .hero.changing .hero-bg.on {
   animation: fade-in 0.64s linear; /* FADE_MS in components/Hero.tsx */
 }
 .hero-bg .img {
-  animation: hero-settle calc(var(--hero-stay) + 2s) linear both;
+  animation: hero-settle 1.8s cubic-bezier(0.2, 0.6, 0.2, 1) both;
 }
 @keyframes hero-settle {
   from {
@@ -2368,23 +2368,12 @@ div.picker {
   height: 100%;
   border-radius: var(--r-full);
   background: #fff;
-  animation: hero-time var(--hero-stay) linear both;
+  transform: translateX(-100%); /* Time, in components/Hero.tsx, moves it on */
 }
-@keyframes hero-time {
-  from {
-    transform: translateX(-100%);
-  }
-}
-/* It waits while you read or choose, when it's out of sight, and under the player. */
-.hero.away :is(i, .img),
-:root.player-open .hero :is(i, .img),
-.hero:has(:focus-visible) i {
+:root.player-open .hero .img {
   animation-play-state: paused;
 }
 @media (hover: hover) {
-  .hero:has(.hero-body:hover, .hero-dots:hover) i {
-    animation-play-state: paused;
-  }
   .hero-dots button:hover span {
     background: rgba(255, 255, 255, 0.65);
   }

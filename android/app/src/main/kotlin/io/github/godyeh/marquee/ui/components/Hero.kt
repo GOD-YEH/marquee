@@ -2,7 +2,9 @@ package io.github.godyeh.marquee.ui.components
 
 import androidx.compose.animation.EnterExitState
 import androidx.compose.animation.core.Animatable
+import androidx.compose.animation.core.CubicBezierEasing
 import androidx.compose.animation.core.LinearEasing
+import androidx.compose.animation.core.animate
 import androidx.compose.animation.core.animateDpAsState
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.tween
@@ -131,8 +133,12 @@ import kotlinx.coroutines.withTimeoutOrNull
 private const val STAY_MS = 9_000
 private const val FADE_MS = 640
 
-/** A pick's picture is a little enlarged when it comes, and settles this slowly. */
-private const val SETTLE_MS = 11_000
+/** How often the lit dot fills up a little more: by one of its 32 dp. A screen that's only being looked at should cost little. */
+private const val STEP_MS = STAY_MS / 32L
+
+/** A pick's picture is a little enlarged when it comes, and settles into its place. Then it stands still, for the same reason. */
+private const val SETTLE_MS = 1_800
+private val Settling = CubicBezierEasing(0.2f, 0.6f, 0.2f, 1f)
 private const val ENLARGED = 1.06f
 
 /** The words of the next pick come once the old ones have gone, line after line. */
@@ -341,7 +347,7 @@ fun Hero(items: List<Item>, showing: String?, onShow: (String) -> Unit, height: 
     val waits = touched || steered || !front || away || leaving || quiet
     LaunchedEffect(now.id, waits, reduced, n) {
         if (n < 2 || reduced || waits) return@LaunchedEffect
-        drift(picks.time, 1f, ((1f - picks.time) * STAY_MS).roundToInt()) { picks.time = it }
+        drift(picks.time, 1f, ((1f - picks.time) * STAY_MS).roundToInt(), every = STEP_MS) { picks.time = it }
         picks.to(picks.at + 1)
     }
     // Have the next one ready.
@@ -451,7 +457,7 @@ internal fun rememberPickLoader(): suspend (Item) -> Unit {
 }
 
 /**
- * [still]: it doesn't move while it's there. On a TV none does: it would be the whole screen again, twenty times a second.
+ * [still]: it doesn't move while it's there. On a TV none does: it would be the whole screen again, for every frame.
  * [foot] is how much of it, from below, the page's rows start over.
  */
 @Composable
@@ -464,7 +470,7 @@ internal fun HeroPicture(
     LaunchedEffect(Unit) { if (!first) shown.animateTo(1f, MqMotion.fading(FADE_MS)) }
     var zoom by remember { mutableFloatStateOf(if (reduced) 1f else ENLARGED) }
     LaunchedEffect(away) {
-        if (!away) drift(zoom, 1f, ((zoom - 1f) / (ENLARGED - 1f) * SETTLE_MS).roundToInt()) { zoom = it }
+        if (!away && zoom > 1f) animate(zoom, 1f, animationSpec = tween(SETTLE_MS, easing = Settling)) { v, _ -> zoom = v }
     }
     val jf = LocalJf.current
     val art = remember(jf, it) { jf.backdrop(it) }

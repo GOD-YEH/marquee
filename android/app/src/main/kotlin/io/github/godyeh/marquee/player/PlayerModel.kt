@@ -251,6 +251,11 @@ class PlayerModel(app: Application) : AndroidViewModel(app) {
         inputTick++
     }
 
+    /** For what says in a note what it did: that doesn't bring the controls, which would only cover the picture. They stay longer when they're up. */
+    fun linger() {
+        if (controlsVisible) inputTick++
+    }
+
     fun hideControls() {
         controlsVisible = false
     }
@@ -1631,9 +1636,8 @@ class PlayerModel(app: Application) : AndroidViewModel(app) {
     private val steer = Steer(SystemClock::elapsedRealtime)
     private var arrival: Job? = null
 
-    /** An arrow, pressed or [held] down (Steer.kt). */
+    /** An arrow, pressed or [held] down (Steer.kt). The controls come once it's about the timeline. */
     fun steer(seconds: Int, held: Boolean = false) {
-        poke()
         val by = seconds * 1000L
         val to = when {
             durationMs <= 0 || error != null -> return if (held) Unit else seekBy(seconds)
@@ -1641,6 +1645,7 @@ class PlayerModel(app: Application) : AndroidViewModel(app) {
             else -> steer.press(by, scrub.value, now(), durationMs) ?: return seekBy(seconds)
         }
         // The timeline says it now.
+        poke()
         note = null
         scrub.value = to
         arrival?.cancel()

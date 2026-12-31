@@ -9,6 +9,11 @@ import { PlayIcon } from './Icons';
 import Img from './Img';
 import Logo from './Logo';
 
+/** How long each pick stays, and how often the lit dot fills up a little more: by one of its 32 pixels. */
+const STAY_MS = 9000;
+const STEP_MS = STAY_MS / 32;
+/** Nobody has touched anything for this long. Then the picks rest until somebody does. */
+const GONE_MS = 120_000;
 /** How long the fade from one pick to the next takes (styles.css, .hero.changing). */
 const FADE_MS = 640;
 /** How long a pick may take to load before it's shown without its picture. */
@@ -30,10 +35,46 @@ const loaded = (urls: (string | undefined)[]) =>
     new Promise((r) => setTimeout(r, LOAD_MS)),
   ]);
 
+let touchedAt = 0;
+for (const e of ['pointermove', 'pointerdown', 'wheel', 'keydown']) window.addEventListener(e, () => (touchedAt = performance.now()), { capture: true, passive: true });
+
+/** You're reading or choosing, it's out of sight, a video plays over it, or there's nobody. */
+const waits = (hero: Element) =>
+  document.hidden ||
+  performance.now() - touchedAt > GONE_MS ||
+  hero.matches('.away') ||
+  document.documentElement.classList.contains('player-open') ||
+  !!hero.querySelector(':focus-visible') ||
+  (matchMedia('(hover: hover)').matches && !!hero.querySelector('.hero-body:hover, .hero-dots:hover'));
+
 /**
- * The picks at the top of Home, each for a while (styles.css, --hero-stay). The lit dot fills up as the
- * time runs, and waits while the pointer or the keyboard is on the pick, or when it's out of sight. When `items` are
- * others, the one that's showing makes way unless it's one of them too. `onShow` hears which one that is.
+ * The time a pick has had, in its dot. It goes on by a clock and not as an animation, which would have the whole window
+ * drawn for every frame of the screen as long as Home is open.
+ */
+function Time({ over }: { over: () => void }) {
+  const ref = useRef<HTMLElement>(null);
+  const done = useRef(over);
+  done.current = over;
+  useEffect(() => {
+    const i = ref.current!;
+    const hero = i.closest('.hero')!;
+    let had = 0;
+    const clock = window.setInterval(() => {
+      if (waits(hero)) return;
+      had += STEP_MS;
+      i.style.transform = `translateX(${Math.min(0, had / STAY_MS - 1) * 100}%)`;
+      if (had < STAY_MS) return;
+      window.clearInterval(clock);
+      done.current();
+    }, STEP_MS);
+    return () => window.clearInterval(clock);
+  }, []);
+  return <i ref={ref} />;
+}
+
+/**
+ * The picks at the top of Home, each for a while. The lit dot fills up as the time runs, and waits while the pointer or
+ * the keyboard is on the pick, or when it's out of sight. When `items` are others, the one that's showing makes way unless it's one of them too. `onShow` hears which one that is.
  */
 export default function Hero({ items: latest, onShow }: { items: Item[]; onShow: (it: Item) => void }) {
   const { jf, play, ready } = useApp();
@@ -156,8 +197,8 @@ export default function Hero({ items: latest, onShow }: { items: Item[]; onShow:
             const on = x === now;
             return (
               <button key={i} className={on ? 'on' : ''} onClick={() => void to(i)} aria-label={`Show ${x.Name}`} aria-current={on ? 'true' : undefined}>
-                {/* The time it has is the animation of its dot filling up; people who asked for less motion turn it themselves. */}
-                <span>{on && !reducedMotion() && <i key={x.Id} onAnimationEnd={() => void to(at + 1)} />}</span>
+                {/* People who asked for less motion turn it themselves. */}
+                <span>{on && !reducedMotion() && <Time key={x.Id} over={() => void to(at + 1)} />}</span>
               </button>
             );
           })}

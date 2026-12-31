@@ -400,7 +400,7 @@ class PlayerActivity : ComponentActivity() {
             KeyEvent.KEYCODE_DPAD_LEFT, KeyEvent.KEYCODE_DPAD_RIGHT -> {
                 if (onControls) return pokes()
                 val by = if (e.isShiftPressed) 60 else 10
-                steer(e, if (e.keyCode == KeyEvent.KEYCODE_DPAD_LEFT) -by else by)
+                return noted { steer(e, if (e.keyCode == KeyEvent.KEYCODE_DPAD_LEFT) -by else by) }
             }
             KeyEvent.KEYCODE_DPAD_UP, KeyEvent.KEYCODE_DPAD_DOWN -> {
                 if (onControls) return pokes()
@@ -423,8 +423,8 @@ class PlayerActivity : ComponentActivity() {
                 model.focusControls()
                 return true
             }
-            KeyEvent.KEYCODE_Z -> model.nudgeSubtitles(-1)
-            KeyEvent.KEYCODE_X -> model.nudgeSubtitles(1)
+            KeyEvent.KEYCODE_Z -> return noted { model.nudgeSubtitles(-1) }
+            KeyEvent.KEYCODE_X -> return noted { model.nudgeSubtitles(1) }
             KeyEvent.KEYCODE_SPACE -> if (onControls) return pokes() else once(e) { model.togglePlay() }
             KeyEvent.KEYCODE_ENTER, KeyEvent.KEYCODE_NUMPAD_ENTER -> if (onControls || !model.canConfirm) return pokes() else once(e) { model.confirm() }
             KeyEvent.KEYCODE_DPAD_CENTER -> when {
@@ -439,19 +439,19 @@ class PlayerActivity : ComponentActivity() {
                 }
             }
             KeyEvent.KEYCODE_K -> once(e) { model.togglePlay() }
-            KeyEvent.KEYCODE_M -> once(e) { model.toggleMute() }
-            KeyEvent.KEYCODE_A -> once(e) { model.cycleAudio() }
-            KeyEvent.KEYCODE_S -> once(e) { model.cycleSubtitles() }
+            KeyEvent.KEYCODE_M -> return noted { once(e) { model.toggleMute() } }
+            KeyEvent.KEYCODE_A -> return noted { once(e) { model.cycleAudio() } }
+            KeyEvent.KEYCODE_S -> return noted { once(e) { model.cycleSubtitles() } }
             KeyEvent.KEYCODE_F -> once(e) { model.toggleFit() }
             KeyEvent.KEYCODE_I -> once(e) { model.toggleStats() }
             KeyEvent.KEYCODE_N -> once(e) { model.playNext() }
             KeyEvent.KEYCODE_Q, KeyEvent.KEYCODE_DEL, KeyEvent.KEYCODE_MEDIA_STOP -> once(e) { model.stop() }
             // A remote's own keys, and a controller's buttons.
             KeyEvent.KEYCODE_BUTTON_START, KeyEvent.KEYCODE_MEDIA_PLAY_PAUSE -> once(e) { model.togglePlay() }
-            KeyEvent.KEYCODE_BUTTON_L1, KeyEvent.KEYCODE_MEDIA_REWIND, KeyEvent.KEYCODE_MEDIA_SKIP_BACKWARD -> steer(e, -10)
-            KeyEvent.KEYCODE_BUTTON_R1, KeyEvent.KEYCODE_MEDIA_FAST_FORWARD, KeyEvent.KEYCODE_MEDIA_SKIP_FORWARD -> steer(e, 10)
-            KeyEvent.KEYCODE_BUTTON_L2 -> steer(e, -60)
-            KeyEvent.KEYCODE_BUTTON_R2 -> steer(e, 60)
+            KeyEvent.KEYCODE_BUTTON_L1, KeyEvent.KEYCODE_MEDIA_REWIND, KeyEvent.KEYCODE_MEDIA_SKIP_BACKWARD -> return noted { steer(e, -10) }
+            KeyEvent.KEYCODE_BUTTON_R1, KeyEvent.KEYCODE_MEDIA_FAST_FORWARD, KeyEvent.KEYCODE_MEDIA_SKIP_FORWARD -> return noted { steer(e, 10) }
+            KeyEvent.KEYCODE_BUTTON_L2 -> return noted { steer(e, -60) }
+            KeyEvent.KEYCODE_BUTTON_R2 -> return noted { steer(e, 60) }
             KeyEvent.KEYCODE_MEDIA_PREVIOUS, KeyEvent.KEYCODE_CHANNEL_DOWN -> once(e) { model.chapter(false) }
             KeyEvent.KEYCODE_MEDIA_NEXT, KeyEvent.KEYCODE_CHANNEL_UP -> once(e) { model.forwardOne() }
             KeyEvent.KEYCODE_BUTTON_X, KeyEvent.KEYCODE_CAPTIONS -> once(e) { model.openSheet(if (model.sheet?.tab == SheetTab.Subtitles) null else SheetTab.Subtitles) }
@@ -481,6 +481,13 @@ class PlayerActivity : ComponentActivity() {
         if (ok == Ok.Down && !e.isCanceled && !model.arrive() && !model.confirm()) model.togglePlay()
         ok = Ok.Up
         model.poke()
+        return true
+    }
+
+    /** For what says in a note what it did (PlayerModel.linger). */
+    private inline fun noted(block: () -> Unit): Boolean {
+        block()
+        model.linger()
         return true
     }
 
