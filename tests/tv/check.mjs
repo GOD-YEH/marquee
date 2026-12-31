@@ -128,9 +128,8 @@ function screen(name) {
 }
 
 /**
- * Answers a TV that looks for a server, in the fake server's place. That one answers from 127.0.0.1, and the emulator's
- * network hands such an answer on as it is, unless it's quick enough; Android then drops it, since nobody else can be
- * 127.0.0.1. So this answers from the computer's own address, as a server at home does.
+ * Answers a TV that looks for a server, in the fake server's place. That one answers from 127.0.0.1, and most of
+ * its answers never got to the TV: it seems the emulator's network hands them on as from there, which Android drops. So this answers from the computer's own address, as a server at home does.
  */
 async function answerSearches() {
   const own = Object.values(os.networkInterfaces()).flat().find((a) => a.family === 'IPv4' && !a.internal)?.address;
@@ -180,7 +179,7 @@ async function start() {
  * One step: does something, waits until the screen is as it should be, and looks after the app. `expected` says in words
  * what `right` asks of the page. What comes after a step that failed would only fail too, so that ends the part.
  */
-async function step(what, act, expected, right, most = WAIT) {
+async function step(what, act, expected, right) {
   await act();
   let page;
   let last;
@@ -192,7 +191,7 @@ async function step(what, act, expected, right, most = WAIT) {
       return false;
     }
     return right(page);
-  }, most, 250);
+  }, WAIT, 250);
   const faults = wrong(page);
   if (!there) faults.unshift(`expected ${expected}; there: ${inWords(page)}${page ? '' : ` (${last})`}`);
   screen(what);
@@ -239,24 +238,12 @@ async function toHeader(place) {
 
 const signingIn = async () => {
   await start();
-  await step('It finds the server by itself', () => undefined, 'the focus on Mock Jellyfin', (p) => p.on.startsWith('Mock Jellyfin'), 40_000);
+  await step('It finds the server by itself', () => undefined, 'the focus on Mock Jellyfin', (p) => p.on.startsWith('Mock Jellyfin'));
   // Only a TV goes on to a code from there: anything else asks who's watching.
   return step('OK on it brings a code', () => press('OK'), 'a code of six figures, and the focus on Use a Password', (p) => p.on === 'Use a Password' && p.has(/^Code( \d){6}$/));
 };
 
 const checks = {
-  async explore() {
-    await home();
-    await toHeader('Search');
-    await press('OK');
-    await sleep(3000);
-    const now = (what) => { try { say(`${what}: keyboard ${typing()} · ${inWords(look())}`); } catch (e) { say(`${what}: ${e.message}`); } screen(what); };
-    now('search');
-    type('lantern');
-    await sleep(2000);
-    now('typed');
-    for (const k of ['Enter', 'Down', 'Down', 'Back', 'Down', 'Down']) { await (k === 'Enter' ? enter() : press(k)); await sleep(2000); now(k); }
-  },
   async 'a code'() {
     shell(`pm clear ${APP}`);
     const page = await signingIn();
@@ -286,6 +273,9 @@ const checks = {
     await step('Left goes back', () => press('Left', 'Left'), `the focus on ${first}`, (p) => p.on === first);
     await step('Back leads up to the header', () => press('Back'), 'the focus on Home in the header', (p) => p.on === 'Home');
     await step('and Down from there to the picks', () => press('Down'), 'the focus on Play, on one of Home’s picks', onPick);
+    // Which is also how it shows that the focus really is there.
+    await step('Right and OK open the page of the one that’s up', () => press('Right', 'OK'), 'a title’s page, with the focus on Play', (p) => /^(Play|Resume)/.test(p.on) && !p.has('More Info') && !rowOf(p));
+    await step('Back returns to the picks', () => press('Back'), 'the focus on Home’s picks', onPick);
   },
 
   async title() {
@@ -351,7 +341,6 @@ const checks = {
 const only = process.argv.slice(2);
 const names = only.length ? ['a password', ...only] : Object.keys(checks);
 begin();
-names.push('explore');
 try {
   process.env.MOCK_BIG = '600';
   await answerSearches();
@@ -380,6 +369,9 @@ try {
     }
     say(`     ${((Date.now() - t) / 1000).toFixed(1)} s`);
   }
+  shell(`am crash ${APP}`);
+  await sleep(3000);
+  say(`TRY a crash: ${wrong(await until(look, WAIT)).join('; ')}`);
 } finally {
   await stopAll();
 }
