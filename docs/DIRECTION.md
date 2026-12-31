@@ -25,13 +25,16 @@ One at a time. What's taken away first doesn't have to be carried along, tested 
 - **Continue Watching** lets go of what you gave up on.
 - **The top of Home** is a surprise: chance chooses it from everything you have, watched or not, and there's something else each time.
 
-### 2. On your TV
+### 2. On your TV: done, in 0.11.0
 
-The Android app opens on a TV already, and a remote reaches everything. It should feel made for one: easy to read from the couch, a few presses to anything, next to no typing, the best picture and sound that the TV and its speakers can play, and what you're in the middle of on the TV's own home screen. It stays one app with the phone's.
+- **Made for the couch:** easy to read across the room, a few presses to anything, and a player for a remote. It's still one app with the phone's.
+- **Next to no typing:** it finds your server, and a code on your phone signs you in.
+- **The best picture and sound the TV has:** films at their own pace, and Dolby and DTS untouched for a receiver.
+- **What you're in the middle of** is on the TV's own home screen.
 
 ### 3. Knows you
 
-- **It finds your server.** Nobody should have to type an address, least of all with a remote or on glasses.
+- **It finds your server,** on a computer too. Phones, tablets and TVs do that since 0.11.0.
 - **Your choices come with you.** How subtitles look, what's skipped, and each show's sound and subtitles stay on the device you chose them on. Kept with your account on your own server, you choose them once.
 
 ### 4. Plays everything itself

@@ -6,6 +6,10 @@ Releases are on [GitHub Releases](https://github.com/GOD-YEH/marquee/releases): 
 
 ## [Unreleased]
 
+## [0.11.0] - 2026-12-31
+
+Marquee on your TV: the Android app is laid out for the couch and a remote, signs in without typing, and is on the TV's own home screen with what you're watching.
+
 ### Added
 
 - **Sign in on a TV without typing.** Marquee finds the Jellyfin server on your network. Choose it with OK, then enter the code on the screen in Jellyfin on your phone. The password is still there for those who'd rather use it, and so is typing the address.
@@ -30,7 +34,6 @@ Releases are on [GitHub Releases](https://github.com/GOD-YEH/marquee/releases): 
 
 - **Search on the keyboard leads a remote to what was found.** The focus used to jump to the header.
 - **Opened after some time in the background, Marquee no longer says for a moment that it can't reach your server.** Android keeps apps in the background from the network, and Marquee took that for the server being away.
-- **When the server drops out while you're at the top of a TV's Home,** the title and its buttons stay, with the note under them. They used to disappear.
 - **When the button you're on goes away,** as Try Again does once the server is back, a remote goes on from Play and no longer from the header.
 - **After a film ends, a remote goes on from the next card** in Continue Watching. The film's own card was gone by then, and the focus landed in the header.
 - **The note about a new version no longer covers what you type into** on a phone held sideways.
@@ -528,7 +531,8 @@ The first public release: a Jellyfin player for Windows 10 and 11 that plays vid
 - Skip Intro (Enter), Up Next (N) and the next episode playing on its own.
 - Subtitle styling: any installed font (including Chinese, Japanese and Korean), colour, outline, position and delay.
 
-[Unreleased]: https://github.com/GOD-YEH/marquee/compare/v0.10.0...HEAD
+[Unreleased]: https://github.com/GOD-YEH/marquee/compare/v0.11.0...HEAD
+[0.11.0]: https://github.com/GOD-YEH/marquee/compare/v0.10.0...v0.11.0
 [0.10.0]: https://github.com/GOD-YEH/marquee/compare/v0.9.0...v0.10.0
 [0.9.0]: https://github.com/GOD-YEH/marquee/compare/v0.8.2...v0.9.0
 [0.8.2]: https://github.com/GOD-YEH/marquee/compare/v0.8.1...v0.8.2
