@@ -3,6 +3,7 @@ package io.github.godyeh.marquee.player
 import androidx.annotation.OptIn
 import androidx.media3.common.C
 import androidx.media3.common.ForwardingSimpleBasePlayer
+import androidx.media3.common.PlaybackParameters
 import androidx.media3.common.Player
 import androidx.media3.common.util.UnstableApi
 import com.google.common.util.concurrent.Futures
@@ -35,6 +36,8 @@ class SessionPlayer(player: Player, private val model: PlayerModel) : Forwarding
 
     // The model gives ExoPlayer its video. Prepared without one it would say that it's over.
     override fun handlePrepare() = done { model.revive() }
+
+    override fun handleSetPlaybackParameters(playbackParameters: PlaybackParameters) = done { model.changeSpeed(playbackParameters.speed) }
 
     override fun handleStop() = done { model.stop() }
 

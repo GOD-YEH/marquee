@@ -113,6 +113,7 @@ import io.github.godyeh.marquee.ui.components.SeenPicture
 import io.github.godyeh.marquee.ui.components.SkeletonBox
 import io.github.godyeh.marquee.ui.components.SkeletonPeople
 import io.github.godyeh.marquee.ui.components.SkeletonRow
+import io.github.godyeh.marquee.ui.components.SoftArtwork
 import io.github.godyeh.marquee.ui.components.TitleLogo
 import io.github.godyeh.marquee.ui.components.ValueRow
 import io.github.godyeh.marquee.ui.components.WatchedButton
@@ -142,6 +143,7 @@ import io.github.godyeh.marquee.ui.theme.MqColor
 import io.github.godyeh.marquee.ui.theme.MqShape
 import io.github.godyeh.marquee.ui.theme.MqSize
 import io.github.godyeh.marquee.ui.theme.MqSpace
+import io.github.godyeh.marquee.ui.theme.kept
 import io.github.godyeh.marquee.ui.theme.thisDevice
 
 /** A title as far as its page has it: [whole] with everything it shows; [saved] when that's from its download, without the server. */
@@ -158,7 +160,9 @@ private fun detailPlaces(): DetailPlaces {
     if (layout.compact) return minOf(layout.width * 1.04f, h * 0.56f).coerceAtLeast(minOf(300.dp, h * 0.7f)).let { DetailPlaces(it, top = it - 128.dp, minHead = 0.dp) }
     // Sideways the words move up under the header, so Play is in sight.
     val low = h <= 480.dp
-    val picture = maxOf(minOf(600.dp, h), minOf(h * 0.88f, layout.width * 0.6f))
+    val part = minOf(h * 0.88f, layout.width * 0.6f)
+    // On a TV what comes next is in sight from the start.
+    val picture = if (layout.tv) part else maxOf(minOf(600.dp, h), part)
     // They end where the picture has turned into the page.
     return DetailPlaces(picture, top = headerTop() + if (low) MqSpace.sp2 else MqSpace.sp10, minHead = picture - MqSpace.sp5, low = low)
 }
@@ -295,14 +299,6 @@ private fun Backdrop(it: Item, saved: Boolean, flight: Flight, height: Dp, gone:
     }
 }
 
-/** A picture out of focus. Before Android 12, which can't blur, only its few colours. */
-@Composable
-private fun SoftArtwork(art: Art, blur: Dp) {
-    val m = Modifier.fillMaxSize().clipToBounds().graphicsLayer { alpha = 0.6f }
-    if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) Artwork(art, m.graphicsLayer { scaleX = 1.2f; scaleY = 1.2f }.blur(blur), shape = null, wide = true)
-    else Artwork(art.copy(url = ""), m, shape = null, wide = true)
-}
-
 @Composable
 private fun SkeletonDetail(places: DetailPlaces) {
     val layout = LocalMqLayout.current
@@ -403,7 +399,7 @@ private fun DetailHead(given: Item, more: Boolean, saved: Boolean, places: Detai
         // What it’s about goes by here on its way from one of Home’s picks.
         Marks(marks, Modifier.follows(flight, if (flight.carried?.banner == true) 4 else 2).padding(top = 10.dp), waits = waits && badges.isEmpty())
         val tagline = it.taglines.firstOrNull()?.takeIf { t -> t.isNotBlank() && !places.low }
-        val overview = it.overview?.takeIf { o -> o.isNotBlank() }
+        val overview = it.overview?.takeIf { o -> o.isNotBlank() }?.kept()
         val body = MaterialTheme.typography.bodyLarge.copy(lineHeight = 1.55.em)
         if (tagline != null) {
             // What it's about goes by here on its way from Home's pick.
@@ -432,8 +428,9 @@ private fun DetailHead(given: Item, more: Boolean, saved: Boolean, places: Detai
             if (video && resume) MqIconButton(R.drawable.ic_restart, "Play from Start", { nav.play(it, request.copy(fromStart = true)) }, m.onWay { nav.ready(it, request) }, round = true, wide = compact, iconSize = 18.dp)
             WatchedButton(it, m, wide = compact)
             FavoriteButton(it, m, wide = compact)
-            if (video) DownloadButton(it, source?.id, m, wide = compact)
-            if (!saved) LinksButton(it, m, wide = compact)
+            // A TV has no browser, and few people keep videos on one: that's in the title's menu there.
+            if (video && (!layout.tv || downloads.entry(it.id) != null)) DownloadButton(it, source?.id, m, wide = compact)
+            if (!saved && !layout.tv) LinksButton(it, m, wide = compact)
         }
         if (compact) {
             // Play across the page, and the rest in equal parts under it.

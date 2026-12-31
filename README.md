@@ -9,7 +9,7 @@
 <p>
   <a href="https://github.com/GOD-YEH/marquee/releases/latest"><img src="docs/images/get-windows.svg" alt="Get Marquee for Windows" height="44"></a>
   <a href="docs/BUILDING.md#mac"><img src="docs/images/get-mac.svg" alt="Get Marquee for Mac" height="44"></a>
-  <a href="https://github.com/GOD-YEH/marquee/releases/latest"><img src="docs/images/get-android.svg" alt="Get Marquee for Android" height="44"></a>
+  <a href="https://github.com/GOD-YEH/marquee/releases/latest/download/Marquee-Android.apk"><img src="docs/images/get-android.svg" alt="Get Marquee for Android" height="44"></a>
   <a href="docs/WEB.md"><img src="docs/images/get-web.svg" alt="Get Marquee for the web" height="44"></a>
 </p>
 
@@ -43,6 +43,15 @@ The same library on your phone, made for your thumb. Download a movie, a season 
   <img src="docs/images/phones.webp" alt="Marquee on Android: Home, a film's page, choosing episodes to download, and choosing downloads to remove">
 </p>
 
+## On the big screen
+
+On Android TV and Google TV, everything is an arrow away. Marquee finds your server by itself, and a code on your phone signs you in. What you're in the middle of is on the TV's own home screen too. The title you're on is shown large above its row, and on Android 12 or newer the TV can switch to a film's own frame rate.
+
+<p align="center">
+  <img src="docs/images/tv-home.webp" width="49%" alt="Home on a TV: a film in the spotlight, and Continue Watching under it">
+  <img src="docs/images/tv-row.webp" width="49%" alt="Further down on a TV: a row of posters, and above it the film the highlight is on">
+</p>
+
 ## What it does
 
 - **Plays the original.** 4K, HDR, Dolby Vision, lossless sound and styled subtitles play as they are wherever the device can. Your server converts only what it can't.
@@ -59,7 +68,7 @@ The same library on your phone, made for your thumb. Download a movie, a season 
 You need a [Jellyfin](https://jellyfin.org) server, version 10.9 or newer.
 
 - **Windows** 10 or 11, 64-bit: the installer or the portable app from [Releases](https://github.com/GOD-YEH/marquee/releases/latest). The installed one keeps itself up to date.
-- **Android** 8 or newer, on screens of any size, with touch, a controller, a remote or a mouse: the APK from [Releases](https://github.com/GOD-YEH/marquee/releases/latest). It keeps itself up to date.
+- **Android** 8 or newer, on phones, tablets, TVs and any other screen, with touch, a remote, a controller or a mouse: the [APK](https://github.com/GOD-YEH/marquee/releases/latest/download/Marquee-Android.apk). It keeps itself up to date. [How to get it on a TV](android/README.md#on-a-tv).
 - **Web:** the zip from [Releases](https://github.com/GOD-YEH/marquee/releases/latest), on any web host. [How to set it up](docs/WEB.md).
 - **Mac:** [three commands](docs/BUILDING.md#mac) build and install it. There's no download yet.
 

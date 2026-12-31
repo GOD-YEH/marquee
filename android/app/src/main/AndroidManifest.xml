@@ -18,6 +18,9 @@
     <uses-permission android:name="android.permission.REQUEST_INSTALL_PACKAGES" />
     <uses-permission android:name="android.permission.UPDATE_PACKAGES_WITHOUT_USER_ACTION" />
     <uses-permission android:name="android.permission.ACCESS_NETWORK_STATE" />
+    <!-- Continue Watching on a TV's own home screen (tv/TvHome.kt), which a TV that was unplugged goes on keeping up to date. -->
+    <uses-permission android:name="com.android.providers.tv.permission.WRITE_EPG_DATA" />
+    <uses-permission android:name="android.permission.RECEIVE_BOOT_COMPLETED" />
 
     <!-- Any screen and any way to steer it: a phone, a tablet, a TV or its box, glasses, a computer. -->
     <uses-feature android:name="android.hardware.touchscreen" android:required="false" />
@@ -42,6 +45,9 @@
         android:theme="@style/Theme.Marquee"
         tools:ignore="DataExtractionRules"
         tools:targetApi="35">
+
+        <!-- A TV's remote that points is a pointer here, and isn't made into arrows. -->
+        <property android:name="android.software.leanback.supports_touch" android:value="true" />
 
         <!-- A controller that's connected, a window that's resized or a phone that's unfolded changes the page, and doesn't start it again. -->
         <activity
@@ -71,6 +77,25 @@
         <receiver
             android:name=".update.InstallResult"
             android:exported="false" />
+
+        <!-- The TV says when someone took something out of its Continue Watching, and reads the pictures for it. -->
+        <receiver
+            android:name=".tv.TvHomeNews"
+            android:exported="true"
+            tools:ignore="ExportedReceiver">
+            <intent-filter>
+                <action android:name="android.media.tv.action.WATCH_NEXT_PROGRAM_BROWSABLE_DISABLED" />
+            </intent-filter>
+        </receiver>
+        <provider
+            android:name=".tv.TvPictures$Provider"
+            android:authorities="${applicationId}.tv"
+            android:exported="true"
+            tools:ignore="ExportedContentProvider" />
+        <service
+            android:name=".tv.TvHomeJob"
+            android:exported="false"
+            android:permission="android.permission.BIND_JOB_SERVICE" />
 
         <service
             android:name=".download.DownloadJob"

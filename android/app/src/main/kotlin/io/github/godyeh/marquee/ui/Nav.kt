@@ -137,7 +137,10 @@ class Navigator(private val context: Context, val controller: NavHostController,
     }
 
     /** Something in the header or the tab bar has the focus. */
-    internal var inBars = false
+    internal var inBars by mutableStateOf(false)
+
+    /** A TV's header makes room once the page has gone down, and is back at its top or when it gets the focus. */
+    internal var headerAway by mutableStateOf(false)
 
     /** An arrow has been pressed: until then the focus is only where the system puts it when the app starts. */
     internal var steered = false

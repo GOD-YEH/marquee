@@ -46,13 +46,17 @@ fun updateText(s: UpdateState): String = when (s) {
     is UpdateState.Error -> s.message
 }
 
+/** There's a new version, and it takes somebody to say so for it to go in. */
+val UpdateState.waits: Boolean get() = this is UpdateState.Ready || this is UpdateState.Available
+
 /** What the note says, kept while it leaves. */
 private data class News(val version: String, val ready: Boolean, val busy: Boolean = false)
 
 /**
  * A note at the bottom once a new version is ready to install, or out (on mobile data), like the
  * desktop's update note: Update, or Not Now until the next version. On a phone it's as wide as the tab bar.
- * It keeps [quiet] in Settings, which says the same.
+ * It keeps [quiet] in Settings, which says the same, and on a TV: there it would lie over the rows for good, out of the
+ * arrows' way. The gear has a dot instead.
  */
 @Composable
 fun UpdateNote(quiet: Boolean, modifier: Modifier = Modifier) {

@@ -37,4 +37,40 @@ class KeysTest {
         assertEquals(PageKey.Reload, pageKey(KeyEvent.KEYCODE_R, ctrl = true))
         assertEquals(PageKey.Settings, pageKey(KeyEvent.KEYCODE_COMMA, ctrl = true))
     }
+
+    /** What a key does that goes down, is held or not, and is let go. [slow]: Compose takes it for held, whatever it was. */
+    private fun pressed(after: Long, again: Int, slow: Boolean): List<String> {
+        val did = mutableListOf<String>()
+        val held = Held()
+        held.down(0) { did += "menu" }
+        if (slow) held.long { did += "menu" }
+        repeat(again) { held.down(it + 1) { did += "menu" } }
+        held.up(after, 400, { did += "press" }, { did += "menu" })
+        return did
+    }
+
+    @Test
+    fun `a short press on a TV that's busy doesn't open the menu`() {
+        assertEquals(listOf("press"), pressed(after = 60, again = 0, slow = true))
+        // Compose does that by itself when it hears of it in time.
+        assertEquals(emptyList<String>(), pressed(after = 60, again = 0, slow = false))
+    }
+
+    @Test
+    fun `OK held down opens the menu once`() {
+        assertEquals(listOf("menu"), pressed(after = 900, again = 5, slow = true))
+        // From a remote whose keys don't come again, when it's let go.
+        assertEquals(listOf("menu"), pressed(after = 900, again = 0, slow = true))
+    }
+
+    @Test
+    fun `a finger's long press opens it at once, also after a key that went elsewhere`() {
+        val did = mutableListOf<String>()
+        val held = Held()
+        held.long { did += "menu" }
+        held.down(0) { did += "key" }
+        held.left()
+        held.long { did += "menu" }
+        assertEquals(listOf("menu", "menu"), did)
+    }
 }

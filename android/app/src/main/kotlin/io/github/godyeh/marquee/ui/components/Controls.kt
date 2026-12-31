@@ -15,6 +15,7 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.interaction.MutableInteractionSource
+import androidx.compose.foundation.interaction.PressInteraction
 import androidx.compose.foundation.interaction.collectIsFocusedAsState
 import androidx.compose.foundation.interaction.collectIsHoveredAsState
 import androidx.compose.foundation.layout.Arrangement
@@ -45,6 +46,7 @@ import androidx.compose.material3.TooltipScope
 import androidx.compose.material3.rememberTooltipState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.MutableState
 import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -57,10 +59,14 @@ import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.draw.drawWithContent
+import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.focus.focusRequester
+import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.GraphicsLayerScope
 import androidx.compose.ui.graphics.Shape
 import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.graphics.StrokeCap
@@ -69,12 +75,19 @@ import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.drawscope.clipRect
 import androidx.compose.ui.graphics.drawscope.translate
 import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.input.key.Key
+import androidx.compose.ui.input.key.KeyEventType
+import androidx.compose.ui.input.key.key
+import androidx.compose.ui.input.key.onPreviewKeyEvent
+import androidx.compose.ui.input.key.type
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.contentType
+import androidx.compose.ui.semantics.disabled
+import androidx.compose.ui.semantics.onClick
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.ui.semantics.toggleableState
@@ -94,9 +107,12 @@ import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.window.PopupPositionProvider
+import io.github.godyeh.marquee.ui.Held
 import io.github.godyeh.marquee.ui.collectIsHeldAsState
 import io.github.godyeh.marquee.ui.glassy
+import io.github.godyeh.marquee.ui.holds
 import io.github.godyeh.marquee.ui.keepsFocus
+import io.github.godyeh.marquee.ui.theme.LocalMqLayout
 import io.github.godyeh.marquee.ui.theme.LocalReducedMotion
 import io.github.godyeh.marquee.ui.theme.MqColor
 import io.github.godyeh.marquee.ui.theme.MqMotion
@@ -114,13 +130,17 @@ import io.github.godyeh.marquee.ui.titleKeys
  */
 
 /**
- * 2 dp `focus` ring, 2 dp outside the control, only while it has keyboard / D-pad focus (§7).
+ * 2 dp `focus` ring, 2 dp outside the control, only while it has keyboard / D-pad focus (§7); 3 dp on a TV.
  * [inside] it for something that sits in a capsule, which would cut it off.
  */
-fun Modifier.focusRing(focused: Boolean, shape: Shape, color: Color = MqColor.focus, inside: Boolean = false): Modifier = drawWithContent {
+@Composable
+fun Modifier.focusRing(focused: Boolean, shape: Shape, color: Color = MqColor.focus, inside: Boolean = false): Modifier =
+    focusRing(focused, shape, color, inside, if (LocalMqLayout.current.tv) 3.dp else 2.dp)
+
+private fun Modifier.focusRing(focused: Boolean, shape: Shape, color: Color, inside: Boolean, width: Dp): Modifier = drawWithContent {
     drawContent()
     if (focused) {
-        val stroke = 2.dp.toPx()
+        val stroke = width.toPx()
         val out = if (inside) -stroke / 2 else 2.dp.toPx() + stroke / 2
         val ringSize = Size(size.width + out * 2, size.height + out * 2)
         // The ring shares the control's corner centres (§3): each corner changes by as much as the ring is
@@ -138,6 +158,17 @@ fun Modifier.focusRing(focused: Boolean, shape: Shape, color: Color = MqColor.fo
         val outline = ring.createOutline(ringSize, layoutDirection, this)
         translate(-out, -out) { drawOutline(outline, color, style = Stroke(stroke)) }
     }
+}
+
+/** How large a control is at rest: on a TV the one with the focus is a little larger. */
+@Composable
+fun grown(focused: Boolean): Float = if (focused && LocalMqLayout.current.tv) MqMotion.tvScale else 1f
+
+/** Draws it [scale] as large. One that's as wide as what it's in grows 4 dp at either side, not a twentieth of all that. */
+private fun GraphicsLayerScope.sized(scale: Float) {
+    val s = if (scale > 1f && size.width > 0f) minOf(scale, 1f + 8.dp.toPx() / size.width) else scale
+    scaleX = s
+    scaleY = s
 }
 
 /** What's pressed gives way at once, and comes back with a little spring (§2.6), to [rest]. Still with reduced motion. */
@@ -198,7 +229,7 @@ fun MqButton(
     val focused by source.collectIsFocusedAsState()
     val hovered by source.collectIsHoveredAsState()
     val lit = pressed || hovered
-    val scale = pressScale(pressed)
+    val scale = pressScale(pressed, rest = grown(focused))
     val fill by animateColorAsState(
         when (kind) {
             ButtonKind.Primary -> if (danger) MqColor.danger else if (lit) MqColor.primaryPressed else MqColor.primary
@@ -217,11 +248,13 @@ fun MqButton(
     Box(
         modifier
             .keepsFocus(text)
-            .graphicsLayer { scaleX = scale; scaleY = scale; alpha = dim }
+            .graphicsLayer { sized(scale); alpha = dim }
             .focusRing(focused, MqShape.full)
             .clip(MqShape.full)
             .background(fill)
-            .clickable(interactionSource = source, indication = null, enabled = enabled && !busy, role = Role.Button, onClick = onClick)
+            // Busy, it does nothing, but whoever got there with a remote is still there.
+            .clickable(interactionSource = source, indication = null, enabled = enabled, role = Role.Button) { if (!busy) onClick() }
+            .semantics { if (busy) disabled() }
             .height(height)
             .padding(horizontal = if (kind == ButtonKind.Link) 0.dp else if (small) MqSpace.sp4 else MqSpace.sp6),
         contentAlignment = Alignment.Center,
@@ -296,7 +329,7 @@ fun MqIconButton(
     val focused by source.collectIsFocusedAsState()
     val hovered by source.collectIsHoveredAsState()
     val lit = pressed || hovered && active == null
-    val scale = pressScale(pressed, if (round || glass) MqMotion.pressScale else 0.9f)
+    val scale = pressScale(pressed, if (round || glass) MqMotion.pressScale else 0.9f, rest = grown(focused))
     val tint by animateColorAsState(
         when {
             on == true -> onColor
@@ -398,7 +431,7 @@ fun MqChip(text: String, on: Boolean?, onClick: () -> Unit, modifier: Modifier =
     val pressed by source.collectIsHeldAsState()
     val focused by source.collectIsFocusedAsState()
     val hovered by source.collectIsHoveredAsState()
-    val scale = pressScale(pressed)
+    val scale = pressScale(pressed, rest = grown(focused))
     val fill by animateColorAsState(if (on == true) MqColor.accentSoft else if (pressed || hovered) MqColor.fill3 else MqColor.fill2, MqMotion.fading(), label = "fill")
     val fg by animateColorAsState(if (on == true) MqColor.accent else MqColor.text, MqMotion.fading(), label = "text")
     Row(
@@ -463,9 +496,13 @@ fun MqTextField(
     /** Shown before the text, such as Search's magnifier. */
     leading: (@Composable () -> Unit)? = null,
     trailing: (@Composable () -> Unit)? = null,
+    /** Given one, it takes the focus without opening the keyboard: OK or a click does that, and then this is true until the focus leaves. */
+    typing: MutableState<Boolean>? = null,
 ) {
     val source = remember { MutableInteractionSource() }
     val focused by source.collectIsFocusedAsState()
+    val here = remember { FocusRequester() }
+    if (typing != null) LaunchedEffect(source, typing) { source.interactions.collect { if (it is PressInteraction.Press) typing.value = true } }
     // The cursor starts after what's there already, and goes there when that's changed from outside (a recent search).
     var typed by remember { mutableStateOf(TextFieldValue(value, TextRange(value.length))) }
     val field = if (typed.text == value) typed else TextFieldValue(value, TextRange(value.length))
@@ -477,6 +514,7 @@ fun MqTextField(
             if (next.text != value) onValueChange(next.text)
         },
         enabled = enabled,
+        readOnly = typing?.value == false,
         singleLine = true,
         interactionSource = source,
         textStyle = LocalTextStyle.current.merge(color = MqColor.text, fontSize = MqType.md),
@@ -486,6 +524,7 @@ fun MqTextField(
         keyboardActions = if (onIme != null) KeyboardActions(onAny = { onIme() }) else KeyboardActions.Default,
         modifier = modifier
             .alpha(if (enabled) 1f else 0.5f)
+            .then(if (typing != null) Modifier.typedInOnOk(typing, here).focusRequester(here) else Modifier)
             .semantics {
                 contentDescription = label
                 if (autofill != null) contentType = autofill
@@ -512,6 +551,22 @@ fun MqTextField(
     )
 }
 
+/** For a field that can't be typed in before OK is pressed on it ([MqTextField]'s typing). */
+private fun Modifier.typedInOnOk(typing: MutableState<Boolean>, here: FocusRequester) = this
+    .onFocusChanged { if (!it.hasFocus) typing.value = false }
+    .onPreviewKeyEvent { e ->
+        val ok = !typing.value && (e.key == Key.DirectionCenter || e.key == Key.Enter || e.key == Key.NumPadEnter)
+        if (ok && e.type == KeyEventType.KeyDown) typing.value = true
+        ok
+    }
+    // How a screen reader presses it.
+    .semantics {
+        onClick {
+            typing.value = true
+            here.requestFocus()
+        }
+    }
+
 /** A switch, amber when it's on. The row it's in is what's tapped ([MqSwitchRow]). */
 @Composable
 fun MqSwitch(checked: Boolean, pressed: Boolean, modifier: Modifier = Modifier) {
@@ -527,6 +582,9 @@ fun MqSwitch(checked: Boolean, pressed: Boolean, modifier: Modifier = Modifier) 
         drawRoundRect(Color.White, Offset(start.dp.toPx(), inset), Size((end - start).dp.toPx(), size.height - inset * 2), CornerRadius(size.height / 2 - inset))
     }
 }
+
+/** Where the focus is drawn: around a thing, or inside of its edge, for one that reaches the edge of what holds it. */
+enum class Ring { Around, Inside }
 
 /**
  * Anything tappable that isn't one of the controls above (tiles, rows): press scale, focus ring, a
@@ -553,21 +611,25 @@ fun Pressable(
     /** What it's found again by when its page is come back to. */
     name: String? = label,
     onPlay: (() -> Unit)? = null,
+    /** Where the ring is that says it has the focus. Null when something in it has one of its own, by the same [source]. */
+    ring: Ring? = Ring.Around,
+    source: MutableInteractionSource = remember { MutableInteractionSource() },
     content: @Composable () -> Unit,
 ) {
-    val source = remember { MutableInteractionSource() }
     val pressed by source.collectIsHeldAsState()
     val focused by source.collectIsFocusedAsState()
     val hovered by source.collectIsHoveredAsState()
     val s = pressScale(pressed, scale, rest = if (hovered || focused) grows else 1f)
     val light by animateFloatAsState(if (pressed) 1f else if (hovered) 0.6f else 0f, MqMotion.fading(if (pressed) MqMotion.press else MqMotion.fast), label = "lit")
     val stays by animateFloatAsState(if (checked == true) 1f else 0f, MqMotion.fading(), label = "chosen")
+    val held = remember { Held() }
     Box(
         modifier
             .keepsFocus(name)
             .then(if (onLongClick != null || onPlay != null) Modifier.titleKeys(onLongClick, onPlay) else Modifier)
+            .then(if (onLongClick != null) Modifier.holds(held, onClick, onLongClick) else Modifier)
             .graphicsLayer { scaleX = s; scaleY = s }
-            .focusRing(focused, shape)
+            .then(if (ring != null) Modifier.focusRing(focused, shape, inside = ring == Ring.Inside) else Modifier)
             .then(if (clips) Modifier.clip(shape) else Modifier)
             .drawWithContent {
                 if (stays > 0f) drawRect(MqColor.panel, alpha = stays)
@@ -580,7 +642,7 @@ fun Pressable(
                 enabled = enabled,
                 role = if (checked != null) Role.Checkbox else Role.Button,
                 onClick = onClick,
-                onLongClick = onLongClick,
+                onLongClick = onLongClick?.let { menu -> { held.long(menu) } },
                 onLongClickLabel = longClickLabel,
             )
             .then(

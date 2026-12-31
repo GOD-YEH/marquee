@@ -6,6 +6,41 @@ Releases are on [GitHub Releases](https://github.com/GOD-YEH/marquee/releases): 
 
 ## [Unreleased]
 
+## [0.11.0] - 2026-12-31
+
+Marquee on your TV: the Android app is laid out for the couch and a remote, signs in without typing, and is on the TV's own home screen with what you're watching.
+
+### Added
+
+- **Sign in on a TV without typing.** Marquee finds the Jellyfin server on your network. Choose it with OK, then enter the code on the screen in Jellyfin on your phone. The password is still there for those who'd rather use it, and so is typing the address.
+- **Continue Watching on the TV's own home screen.** What you're in the middle of is in the row that Android TV calls Play Next, among what other apps have there. OK on it plays on at once, and Back leads to Marquee. It keeps up with what you watch on your other devices. Take something out there and it's out of Continue Watching everywhere, until you play it again. Home videos stay inside Marquee.
+- **Phones and tablets find your server too:** it's listed over the address field when you sign in.
+- **One address for the Android app,** easy to type on a TV: `github.com/GOD-YEH/marquee/releases/latest/download/Marquee-Android.apk` is always the newest. [How to get it on a TV](android/README.md#on-a-tv).
+
+### Changed
+
+- **On a TV, the Android app is laid out for the couch.** Buttons, cards and words have the size that suits a 55" or 65" TV across the room, so four and a half cards or seven and a half posters fit in a row. Everything keeps clear of the TV's edges, and what has the focus has a wide ring and grows a little. On Home the title you're on shows its picture, its facts and what it's about above the rows, and the rows stay on one line while you go through them. OK on an episode plays it; hold OK for its page and the rest. What a TV has no use for (links to websites, mobile data, choosing episodes to download) isn't there.
+- **Back on a TV leads up first:** from further down a page it goes to the header, and from there out.
+- **A long library's alphabet works with a remote:** Right from the last card, up or down to a letter, and Left to go on from there.
+- **A player for a remote.** Left and Right go 10 seconds at a time; press several times and they add up on the timeline, with a picture of where you'll land, or hold one down to run through the film. OK pauses, and holding it opens subtitles, sound and picture. Up and Down lead to the controls and the timeline, and Back puts those away before it closes the video. Skip and Up Next have a ring when OK takes them. On a TV the player shows only what a remote needs. The arrows work like this on phones and tablets with a controller, a remote or a keyboard too.
+- **Films at their own pace on a TV.** With "Match content frame rate" set to Always in the TV's settings (Android 12 or newer), the TV changes to the film's frame rate, so slow movement doesn't judder, and the film waits until the picture is back.
+- **Dolby and DTS reach your receiver or soundbar as they are.** On a TV with one, Dolby Digital, Dolby Digital Plus, Atmos, TrueHD, DTS and DTS-HD go out untouched when it plays them. Until now the server converted what the TV itself couldn't decode. At another speed the sound is converted, and back at 1× it's untouched again. Statistics says which it is.
+- **Leaving Marquee on a TV pauses the video,** and it's still there when you come back. Meanwhile the TV's video decoder and memory are free for other apps.
+- **Updates on a TV go in by themselves** once you've left Marquee (Android 12 or newer), after you've allowed the first one. A dot on the gear says when one waits for you, and it's at the top of Settings.
+- **Made for boxes with little memory:** Marquee keeps less of a video ready on them, so the TV stays quick.
+- **The arrows turn the picks on Home,** on any Android device with a remote, a controller or a keyboard: past the last button is the next pick, before the first the one before.
+
+### Fixed
+
+- **Search on the keyboard leads a remote to what was found.** The focus used to jump to the header.
+- **Opened after some time in the background, Marquee no longer says for a moment that it can't reach your server.** Android keeps apps in the background from the network, and Marquee took that for the server being away.
+- **When the button you're on goes away,** as Try Again does once the server is back, a remote goes on from Play and no longer from the header.
+- **A library opens with a remote on its first title** also when your server takes a moment. It used to be on the filters then.
+- **A short press on OK opens the page,** also when the TV is busy. It could open the title's menu then, as if you had held the button.
+- **After a film ends, a remote goes on from the next card** in Continue Watching. The film's own card was gone by then, and the focus landed in the header.
+- **The note about a new version no longer covers what you type into** on a phone held sideways.
+- **Only a finger pulls the page down** on Android. A mouse's wheel, turned past the top of a page, left the ring for reloading hanging there, and so could a remote.
+
 ## [0.10.0] - 2026-12-31
 
 Less to look through: a short Settings page and a small panel in the player, in all four apps. And the top of Home is something else every time.
@@ -498,7 +533,8 @@ The first public release: a Jellyfin player for Windows 10 and 11 that plays vid
 - Skip Intro (Enter), Up Next (N) and the next episode playing on its own.
 - Subtitle styling: any installed font (including Chinese, Japanese and Korean), colour, outline, position and delay.
 
-[Unreleased]: https://github.com/GOD-YEH/marquee/compare/v0.10.0...HEAD
+[Unreleased]: https://github.com/GOD-YEH/marquee/compare/v0.11.0...HEAD
+[0.11.0]: https://github.com/GOD-YEH/marquee/compare/v0.10.0...v0.11.0
 [0.10.0]: https://github.com/GOD-YEH/marquee/compare/v0.9.0...v0.10.0
 [0.9.0]: https://github.com/GOD-YEH/marquee/compare/v0.8.2...v0.9.0
 [0.8.2]: https://github.com/GOD-YEH/marquee/compare/v0.8.1...v0.8.2

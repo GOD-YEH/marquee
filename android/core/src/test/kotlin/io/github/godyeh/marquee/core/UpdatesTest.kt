@@ -34,6 +34,8 @@ class UpdatesTest {
             release(
                 "v0.3.2",
                 asset("Marquee-Setup-0.3.2.exe", 90_000_000),
+                // The one with a name that stays is for downloading by hand.
+                asset("Marquee-Android.apk", 15_600_000),
                 asset("Marquee-Android-0.3.2.aab", 12_000_000),
                 asset("Marquee-Android-0.3.2.apk", 15_600_000, "sha256:ABCDEF0123"),
             ),

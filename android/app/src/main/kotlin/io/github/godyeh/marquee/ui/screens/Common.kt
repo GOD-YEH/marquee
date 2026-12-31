@@ -71,7 +71,8 @@ fun bottomInset(): Dp = WindowInsets.bottom.asPaddingValues().calculateBottomPad
 fun rememberInView(): BringIntoViewSpec {
     val floats = !LocalMqLayout.current.compact && viewModel<ScreenStore>().selection.on
     val top = headerTop() + MqSpace.sp2
-    val bottom = bottomInset() + if (floats) selectBarRoom() + MqSpace.sp8 else MqSpace.sp3
+    // On a TV some of what comes next is always in sight.
+    val bottom = if (LocalMqLayout.current.tv) 64.dp else bottomInset() + if (floats) selectBarRoom() + MqSpace.sp8 else MqSpace.sp3
     val height = LocalWindowInfo.current.containerSize.height
     val density = LocalDensity.current
     return remember(top, bottom, height, density) {

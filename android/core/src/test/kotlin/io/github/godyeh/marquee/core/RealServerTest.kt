@@ -3,6 +3,7 @@ package io.github.godyeh.marquee.core
 import java.io.File
 import java.nio.file.Files
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.toList
 import kotlinx.coroutines.runBlocking
 import kotlinx.serialization.Serializable
 import okhttp3.OkHttpClient
@@ -69,6 +70,15 @@ class RealServerTest {
         assertTrue(jf.report(PlaybackEvent.Start, said.copy(positionTicks = 0)))
         assertTrue(jf.report(PlaybackEvent.Progress, said.copy(eventName = "timeupdate")))
         assertTrue(jf.report(PlaybackEvent.Stopped, said))
+    }
+
+    /** Asked as an app asks: everyone on the network, which the server's container is on as well. */
+    @Test fun answersWhoeverLooksForIt() = runBlocking {
+        val found = nearbyServers().toList()
+        assertEquals("$found", 1, found.size)
+        assertEquals(auth.findServer(real.url).info.serverName, found.single().name)
+        // What it says is where it is.
+        assertEquals(found.single().id, auth.findServer(found.single().address).info.id)
     }
 
     @Test fun findingItAndSigningIn() = runBlocking {
@@ -144,6 +154,9 @@ class RealServerTest {
         assertEquals("Low Water", jf.nextEpisode(show.id)?.name)
         jf.setPlayed(first.id, true)
         assertEquals("Second Light", jf.nextEpisode(show.id)?.name)
+        // When the show was watched last, for the row on a TV's home.
+        val seen = jf.watchedLast()
+        assertTrue(names(seen).toString(), "Fog Bank" in names(seen) && seen.all { it.userData?.lastPlayedDate != null && it.seriesId == show.id })
         assertEquals("Low Water", jf.episodeAfter(episodes[0])?.name)
         assertEquals("Second Light", jf.episodeAfter(episodes[2])?.name)
         assertNull(jf.episodeAfter(named("The Making Of")))
@@ -157,11 +170,16 @@ class RealServerTest {
         watch(film, 200)
         assertEquals(200 * TICKS_PER_SECOND, jf.item(film.id).resumeTicks)
         assertTrue(PLAIN in names(row()))
+        val now = System.currentTimeMillis()
+        jf.onTv(emptyList(), now).first().let { assertEquals(listOf(film.id, 200_000L), listOf(it.card, it.positionMs)) }
         jf.takeOut(removal(film, jf.resume().items, jf.nextUp().items))
         assertFalse(PLAIN in names(row()))
         delay(1_100)
         watch(film, 100)
         assertTrue(PLAIN in names(row()))
+        // Taken out on the TV's home, it's out here too.
+        assertFalse(film.id in jf.onTv(listOf(film.id), now).map { it.card })
+        assertFalse(PLAIN in names(row()))
         jf.setPlayed(film.id, false)
     }
 
@@ -177,8 +195,8 @@ class RealServerTest {
         return main to bytes(first(playlist, pieces))
     }
 
-    private suspend fun ask(it: Item, audio: Int? = null, limit: Limit? = null, start: Int = 0) =
-        jf.playbackInfo(it.id, playbackInfoRequest(jf.session.userId, phone, it.id, start * TICKS_PER_SECOND, audio, -1, limit = limit))
+    private suspend fun ask(it: Item, audio: Int? = null, limit: Limit? = null, start: Int = 0, caps: DeviceCaps = phone) =
+        jf.playbackInfo(it.id, playbackInfoRequest(jf.session.userId, caps, it.id, start * TICKS_PER_SECOND, audio, -1, limit = limit))
 
     @Test fun whatPlays() = runBlocking {
         val film = named("Northbound")
@@ -205,6 +223,24 @@ class RealServerTest {
         val other = ask(lanterns)
         assertTrue(firstPiece(streamPlan(jf, lanterns.id, other.mediaSources.single(), other.playSessionId)).second.size > 10_000)
         jf.stopConverting(other.playSessionId!!)
+    }
+
+    /** What a TV's receiver takes comes as it is, and what it takes with fewer channels only is converted. */
+    @Test fun soundForAReceiver() = runBlocking {
+        val film = named("Northbound")
+        val lanterns = named("Paper Lanterns")
+        suspend fun plays(it: Item, kind: Sound, most: Int, caps: DeviceCaps = phone, pick: (MediaStream) -> Boolean = { true }): PlayMethod {
+            val sound = jf.item(it.id).mediaSources.single().mediaStreams.first { s -> s.type == "Audio" && pick(s) }
+            assertEquals(kind to 6, Sound.of(sound) to sound.channels)
+            val info = ask(it, audio = sound.index, caps = caps.withReceiver { k, channels -> Sent.Whole.takeIf { k == kind && channels <= most } })
+            return streamPlan(jf, it.id, info.mediaSources.single(), info.playSessionId).method
+        }
+        val french = { s: MediaStream -> langKey(s.language) == "fre" }
+        assertEquals(PlayMethod.DirectPlay, plays(film, Sound.Ac3, 6, pick = french))
+        assertEquals(PlayMethod.Transcode, plays(film, Sound.Ac3, 2, pick = french))
+        val tv = phone.copy(tenBit = setOf("hevc"))
+        assertEquals(PlayMethod.DirectPlay, plays(lanterns, Sound.Eac3, 8, tv))
+        assertEquals(PlayMethod.Transcode, plays(lanterns, Sound.Eac3, 2, tv))
     }
 
     @Test fun subtitles() = runBlocking {

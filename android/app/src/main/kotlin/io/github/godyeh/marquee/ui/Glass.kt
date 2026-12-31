@@ -43,6 +43,7 @@ import androidx.compose.ui.unit.DpOffset
 import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
+import io.github.godyeh.marquee.ui.theme.LocalMqLayout
 import io.github.godyeh.marquee.ui.theme.MqColor
 import kotlin.math.ceil
 
@@ -64,10 +65,10 @@ class Backdrop internal constructor(internal val layer: GraphicsLayer) {
 /** What the glass here has behind it ([BehindGlass]); null where that's nothing it could show. */
 val LocalBackdrop = staticCompositionLocalOf<Backdrop?> { null }
 
-/** Null where Android can't blur. */
+/** Null where Android can't blur, and on a TV: the chips in most of them are too weak to do it in every frame. */
 @Composable
 fun rememberBackdrop(): Backdrop? {
-    if (!CAN_BLUR) return null
+    if (!CAN_BLUR || LocalMqLayout.current.tv) return null
     val layer = rememberGraphicsLayer()
     return remember(layer) { Backdrop(layer) }
 }

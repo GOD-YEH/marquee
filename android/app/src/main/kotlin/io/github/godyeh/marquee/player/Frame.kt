@@ -16,9 +16,9 @@ data class Edges(val left: Dp = 0.dp, val top: Dp = 0.dp, val right: Dp = 0.dp, 
 /**
  * Where the player's controls go in a window of this size (§8), by the web player's rules for a finger
  * (src/overlay/overlay.css): a line at the top, a bar at the bottom, and between them what comes and goes.
- * [text] is how much larger than usual the phone's text size makes the words.
+ * [text] is how much larger than usual the phone's text size makes the words. On a [tv] the [edges] are all it keeps to.
  */
-data class Frame(val width: Dp, val height: Dp, val edges: Edges = Edges(), val text: Float = 1f) {
+data class Frame(val width: Dp, val height: Dp, val edges: Edges = Edges(), val text: Float = 1f, val tv: Boolean = false) {
     /** A phone on its side: the sheet stands beside the picture. */
     val short = height <= 480.dp
 
@@ -29,7 +29,7 @@ data class Frame(val width: Dp, val height: Dp, val edges: Edges = Edges(), val 
     val phone = short || width < 600.dp
 
     /** From the controls to the window's edges. Upright, a phone has the bar where its pages have the tab bar. */
-    val edge = if (short) 12.dp else if (phone) 8.dp else (min(width, height) * 0.032f).coerceIn(20.dp, 40.dp)
+    val edge = if (tv) 0.dp else if (short) 12.dp else if (phone) 8.dp else (min(width, height) * 0.032f).coerceIn(20.dp, 40.dp)
 
     /** The top line: Close where the pages have Back, the title, and what's about the screen. */
     private val headSide = if (phone && upright) 16.dp else edge
@@ -47,9 +47,14 @@ data class Frame(val width: Dp, val height: Dp, val edges: Edges = Edges(), val 
     /** How far up from the window's bottom the bar reaches. */
     val barTop = barBottom + BAR
 
-    /** How large a button looks (Play is [MORE] larger), and the space between two. */
-    val button = ((barWidth - 2 * BAR_SIDE - MORE) / 7).coerceIn(20.dp, MqSize.ctlH)
-    val gap = ((barWidth - 2 * BAR_SIDE - MORE - 7 * button) / 6).coerceAtMost((width * 0.012f).coerceIn(0.dp, 12.dp)).coerceAtLeast(0.dp)
+    /** From the bar's end to its outer button. The ring of a TV's focus has to fit in, all the way round. */
+    val barSide = if (tv) 10.dp else BAR_SIDE
+
+    /** How large a button looks, how much larger Play is, and the space between two. */
+    private val more = if (tv) 8.dp else MORE
+    val button = ((barWidth - 2 * barSide - more) / 7).coerceIn(20.dp, if (tv) 40.dp else MqSize.ctlH)
+    val play = button + more
+    val gap = ((barWidth - 2 * barSide - more - 7 * button) / 6).coerceAtMost((width * 0.012f).coerceIn(0.dp, 12.dp)).coerceAtLeast(0.dp)
 
     /** In a sliver of a window the icons get smaller with their buttons. */
     val icons = (button / 38.dp).coerceAtMost(1f)

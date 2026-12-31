@@ -43,6 +43,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
 import androidx.compose.runtime.remember
@@ -154,6 +155,7 @@ private fun Signed() {
     val jf = LocalJf.current
     val nav = remember(controller, jf) { Navigator(context, controller, jf) }
     val compact = LocalMqLayout.current.compact
+    val tv = LocalMqLayout.current.tv
     val slide = with(LocalDensity.current) { 28.dp.toPx().roundToInt() }
     val reduced = LocalReducedMotion.current
     val motion = remember(slide, reduced, nav) { ScreenMotion(slide, reduced, nav.carries) }
@@ -164,13 +166,15 @@ private fun Signed() {
     // The whole window takes on the page's colour, and goes over to the next page's with it.
     val page = animateColorAsState(header?.tone ?: MqColor.bg, MqMotion.settling(), label = "page")
     val toPage = remember { FocusRequester() }
+    val toPlace = remember { FocusRequester() }
     val pull = rememberPullToRefreshState()
     CompositionLocalProvider(LocalNav provides nav, LocalPage provides page, LocalTabBarSpace provides if (compact) TabBarSpace else 0.dp) {
         // What the glass over it shows: the page, and how it fades out under the header and the tab bar.
         val route = top?.destination?.route
         BehindGlass(
             Modifier.fillMaxSize().drawBehind { drawRect(page.value) }
-                .pullToRefresh(app.reloading, pull, enabled = Routes.reloads(route) && !choosing) { app.reloadPage(says = route == Routes.HOME) },
+                .pullToRefresh(app.reloading, pull, enabled = Routes.reloads(route) && !choosing) { app.reloadPage(says = route == Routes.HOME) }
+                .pulledByHand(),
         ) {
             NavHost(
                 controller,
@@ -201,12 +205,21 @@ private fun Signed() {
         }
         Box(Modifier.fillMaxSize().onFocusChanged { nav.inBars = it.hasFocus }) {
             Reloading(pull, app.reloading, Modifier.align(Alignment.TopCenter))
-            Header(Modifier.align(Alignment.TopCenter).leadsTo(toPage, Key.DirectionDown, FocusDirection.Down))
+            Header(Modifier.align(Alignment.TopCenter).leadsTo(toPage, Key.DirectionDown, FocusDirection.Down), toPlace)
             // Phones: the places you switch between, at the bottom (§7).
             if (compact) TabBar(selection, Modifier.align(Alignment.BottomCenter).leadsTo(toPage, Key.DirectionUp, FocusDirection.Up))
             else SelectBar(selection, Modifier.align(Alignment.BottomCenter))
         }
         PageKeys(nav, top)
+        // From further down in one of its places, Back on a TV leads up to them first: with a remote that's a long way.
+        val focus = top?.let { viewModel<ScreenStore>(viewModelStoreOwner = it).focus }
+        val down by remember(focus) { derivedStateOf { focus?.scroll?.canScrollBackward == true } }
+        val place = Routes.place(Navigator.targetOf(top))
+        BackHandler(tv && down && place in nav.places) {
+            app.pages?.up()
+            nav.scrollTop.tryEmit(place)
+            toPlace.requestFocus()
+        }
         // Back ends that first, and doesn't leave the page as well.
         BackHandler(choosing) { selection?.back() }
         DisposableEffect(choosing) {
@@ -248,8 +261,10 @@ private fun NavGraphBuilder.screen(route: String, arguments: List<NamedNavArgume
         val focus = viewModel<ScreenStore>().focus
         val nav = LocalNav.current
         val group = remember { FocusRequester() }
+        val tv = LocalMqLayout.current.tv
         CompositionLocalProvider(LocalScreen provides screen, LocalPlace provides entry.id, LocalPageFocus provides focus, LocalBringIntoViewSpec provides rememberInView()) {
-            FocusComes(focus, group) { nav.inBars && nav.steered }
+            // On a TV a place that's chosen is the one that's meant.
+            FocusComes(focus, group) { nav.inBars && nav.steered && !tv }
             Box(Modifier.fillMaxSize().goesWhole(screen).onFocusChanged { focus.here = it.hasFocus }.focusRequester(group).focusGroup()) {
                 content(entry)
                 if (transition.targetState == EnterExitState.PostExit) Box(Modifier.matchParentSize().pointerInput(Unit) { swallowTouches() })
@@ -272,8 +287,12 @@ private fun PageKeys(nav: Navigator, top: NavBackStackEntry?) {
 
             override fun arrow(code: Int): Boolean {
                 nav.steered = true
-                on?.goingDown = code == KeyEvent.KEYCODE_DPAD_DOWN
+                on?.steered(down = code == KeyEvent.KEYCODE_DPAD_DOWN)
                 return !nav.inBars && on?.catchUp() == true
+            }
+
+            override fun up() {
+                on?.steered(down = false)
             }
 
             override fun pressed(key: PageKey) {
@@ -356,7 +375,8 @@ private fun BoxScope.Notes(signedIn: Boolean) {
         horizontalAlignment = Alignment.CenterHorizontally,
     ) {
         ToastHost()
-        UpdateNote(quiet = signedIn && LocalApp.current.inSettings)
+        // Nor while something is being typed: there's little room over the keyboard, and what's typed into is there.
+        UpdateNote(quiet = signedIn && LocalApp.current.inSettings || LocalMqLayout.current.tv || WindowInsets.isImeVisible)
     }
 }
 

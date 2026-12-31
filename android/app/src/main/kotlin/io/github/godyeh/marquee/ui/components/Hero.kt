@@ -10,8 +10,6 @@ import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.gestures.awaitEachGesture
 import androidx.compose.foundation.gestures.awaitFirstDown
 import androidx.compose.foundation.gestures.detectHorizontalDragGestures
-import androidx.compose.foundation.interaction.MutableInteractionSource
-import androidx.compose.foundation.interaction.collectIsFocusedAsState
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxScope
@@ -51,6 +49,9 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.clipToBounds
 import androidx.compose.ui.draw.drawBehind
+import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.focus.focusProperties
+import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
@@ -59,6 +60,11 @@ import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.drawscope.scale
 import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.input.key.Key
+import androidx.compose.ui.input.key.KeyEventType
+import androidx.compose.ui.input.key.key
+import androidx.compose.ui.input.key.onKeyEvent
+import androidx.compose.ui.input.key.type
 import androidx.compose.ui.input.pointer.PointerEventPass
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalDensity
@@ -86,6 +92,7 @@ import io.github.godyeh.marquee.ui.LocalNav
 import io.github.godyeh.marquee.ui.LocalPage
 import io.github.godyeh.marquee.ui.LocalPageFocus
 import io.github.godyeh.marquee.ui.LocalScreen
+import io.github.godyeh.marquee.ui.MainFocusComes
 import io.github.godyeh.marquee.ui.Says
 import io.github.godyeh.marquee.ui.Telling
 import io.github.godyeh.marquee.ui.artSpot
@@ -105,6 +112,7 @@ import io.github.godyeh.marquee.ui.theme.MqMotion
 import io.github.godyeh.marquee.ui.theme.MqShape
 import io.github.godyeh.marquee.ui.theme.MqSize
 import io.github.godyeh.marquee.ui.theme.MqSpace
+import io.github.godyeh.marquee.ui.theme.kept
 import kotlin.math.abs
 import kotlin.math.roundToInt
 import kotlinx.coroutines.CoroutineScope
@@ -154,9 +162,12 @@ val BannerCrop = BiasAlignment(0f, -0.6f)
 fun Modifier.topShade(): Modifier {
     val page = LocalPage.current
     val compact = LocalMqLayout.current.compact
+    val tv = LocalMqLayout.current.tv
     val window = LocalMqLayout.current.width
     return drawBehind {
         val c = page.value
+        // From across the room the words need more of it behind them, up to where they begin.
+        if (tv) drawRect(besideWords(c, size.width))
         if (size.width < window.toPx() - 1f) {
             drawRect(Brush.horizontalGradient(0f to c, 0.05f to c.copy(alpha = 0.95f), 0.18f to c.copy(alpha = 0.55f), 0.32f to c.copy(alpha = 0.16f), 0.42f to c.copy(alpha = 0f)))
         }
@@ -175,6 +186,9 @@ fun Modifier.topShade(): Modifier {
         drawRect(fade(c, 0.48f to 0f, 0.68f to 0.32f, 0.88f to 0.82f, 1f to 1f, endY = size.height))
     }
 }
+
+/** The page's colour from the left, behind words on a TV. */
+internal fun besideWords(c: Color, width: Float): Brush = Brush.horizontalGradient(0f to c.copy(alpha = 0.8f), 0.3f to c.copy(alpha = 0.62f), 0.62f to c.copy(alpha = 0f), startX = 0f, endX = width)
 
 /**
  * Where the large picture is in a place that's [height] high: all of it, but in a window much wider than any picture
@@ -217,16 +231,29 @@ private class Picks(private val scope: CoroutineScope, up: List<Item>, showing: 
     /** It was, and a reload has taken that one away. */
     var passes by mutableStateOf(false)
 
-    fun to(i: Int, among: List<Item> = items) {
+    /** Which button of the one that's coming takes the focus over: -1 the first, 1 the last. */
+    var takes by mutableIntStateOf(0)
+
+    /** The one that's on its way, until it's here. */
+    private var next: Int? = null
+
+    /** Turned with an arrow: the focus stays at the same end, so the next press turns on. */
+    fun turn(by: Int) = to((next ?: at) + by, takes = by)
+
+    fun to(i: Int, among: List<Item> = items, takes: Int = 0) {
         turning?.cancel()
         val next = Math.floorMod(i, among.size)
+        this.next = null
         if (among[next].id == now.id) return
+        this.next = next
         turning = scope.launch {
             withTimeoutOrNull(LOAD_MS) { load(among[next]) }
+            this@Picks.next = null
             time = 0f
             turned = true
             old = now
             passes = pressing && among !== items
+            this@Picks.takes = if (pressing) takes else 0
             items = among
             at = next
         }
@@ -250,6 +277,7 @@ private class Picks(private val scope: CoroutineScope, up: List<Item>, showing: 
     /** Leaves the one that's showing where it is, also when the next is being loaded. */
     fun stay() {
         turning?.cancel()
+        next = null
     }
 }
 
@@ -266,17 +294,23 @@ fun heroHeight(): Dp {
 @Composable
 fun heroOverlap(): Dp = heroHeight() * heroFoot()
 
+/** A TV is low for its width: there the picture goes on behind the first row, so that more of it shows. */
 @Composable
-private fun heroFoot() = if (LocalMqLayout.current.compact) 0.05f else 0.09f
+private fun heroFoot() = LocalMqLayout.current.run { if (compact) 0.05f else if (tv) 0.24f else 0.09f }
+
+/** How far up in a wide window's picks, [height] high, their buttons and dots are. */
+@Composable
+private fun wordsFoot(height: Dp): Dp = if (LocalMqLayout.current.tv) height * heroFoot() + MqSpace.sp6 else height * 0.14f
 
 /**
  * The picks at the top of Home (components/Hero.tsx), each for 9 seconds. The lit dot fills up as the
  * time runs, and waits while a finger or a remote's focus is on the pick, or when it's out of sight. A swipe or a dot turns
- * to another; with reduced motion only those do. [showing] is the one that's up, by its id, and [onShow] hears when it's
- * another. [scrolled] is how far the page has gone, in pixels.
+ * to another, and so do the arrows past the ends of its buttons; with reduced motion only those do. [showing] is the one
+ * that's up, by its id, and [onShow] hears when it's another. [scrolled] is how far the page has gone, in pixels. On a TV
+ * the picture stays and what's said goes up with the page; while it's [quiet] only the picture is there.
  */
 @Composable
-fun Hero(items: List<Item>, showing: String?, onShow: (String) -> Unit, height: Dp, scrolled: () -> Float, modifier: Modifier = Modifier) {
+fun Hero(items: List<Item>, showing: String?, onShow: (String) -> Unit, height: Dp, scrolled: () -> Float, modifier: Modifier = Modifier, quiet: Boolean = false) {
     val nav = LocalNav.current
     val compact = LocalMqLayout.current.compact
     val pad = LocalMqLayout.current.pad
@@ -300,7 +334,7 @@ fun Hero(items: List<Item>, showing: String?, onShow: (String) -> Unit, height: 
     val leaving = LocalScreen.current?.transition?.targetState == EnterExitState.PostExit
 
     LaunchedEffect(leaving) { if (leaving) picks.stay() }
-    val waits = touched || steered || !front || away || leaving
+    val waits = touched || steered || !front || away || leaving || quiet
     LaunchedEffect(now.id, waits, reduced, n) {
         if (n < 2 || reduced || waits) return@LaunchedEffect
         drift(picks.time, 1f, ((1f - picks.time) * STAY_MS).roundToInt()) { picks.time = it }
@@ -321,6 +355,8 @@ fun Hero(items: List<Item>, showing: String?, onShow: (String) -> Unit, height: 
         focus?.toMain()
         picks.passes = false
     }
+    val tv = LocalMqLayout.current.tv
+    val said by animateFloatAsState(if (quiet) 0f else 1f, if (quiet) MqMotion.leaving() else MqMotion.arriving(), label = "said")
     LaunchedEffect(picks.old) {
         if (picks.old != null) {
             delay(FADE_MS.toLong())
@@ -328,6 +364,10 @@ fun Hero(items: List<Item>, showing: String?, onShow: (String) -> Unit, height: 
         }
     }
 
+    val words = if (!tv) Modifier else Modifier.graphicsLayer {
+        alpha = said
+        translationY = -scrolled()
+    }
     val shown = listOfNotNull(picks.old, now)
     val spots = remember { HashMap<String, ArtSpot>() }
     val far = with(density) { windowHeight().toPx() } * 0.9f
@@ -364,7 +404,7 @@ fun Hero(items: List<Item>, showing: String?, onShow: (String) -> Unit, height: 
         Box(
             Modifier.matchParentSize().graphicsLayer {
                 // Goes a little slower than the page, and dims.
-                val s = scrolled()
+                val s = if (tv) 0f else scrolled()
                 if (!reduced) translationY = 0.24f * s
                 alpha = 1f - 0.65f * (s / far).coerceIn(0f, 1f)
             },
@@ -376,9 +416,10 @@ fun Hero(items: List<Item>, showing: String?, onShow: (String) -> Unit, height: 
             key(x.id) {
                 HeroWords(
                     x, on = x.id == now.id, first = !picks.turned, spot = { spots[x.id] }, onFocus = { picks.pressing = it },
-                    modifier = Modifier
+                    onTurn = if (n > 1) ({ by -> picks.turn(by) }) else null, takes = picks.takes, onTaken = { picks.takes = 0 },
+                    modifier = words
                         .align(Alignment.BottomStart)
-                        .padding(start = pad, end = pad, bottom = if (compact) height * 0.09f + (if (n > 1) MqSpace.sp10 else 0.dp) else height * 0.14f)
+                        .padding(start = pad, end = pad, bottom = if (compact) height * 0.09f + (if (n > 1) MqSpace.sp10 else 0.dp) else wordsFoot(height))
                         .widthIn(max = if (compact) Dp.Infinity else minOf(WordsWidth, layoutWidth * 0.5f)),
                 )
             }
@@ -387,14 +428,14 @@ fun Hero(items: List<Item>, showing: String?, onShow: (String) -> Unit, height: 
             Dots(
                 picks, reduced,
                 (if (compact) Modifier.align(Alignment.BottomStart).padding(start = pad - DOT_PAD, bottom = height * 0.09f).height(MqSpace.sp8)
-                else Modifier.align(Alignment.BottomEnd).padding(end = pad - DOT_PAD, bottom = height * 0.14f).height(MqSize.ctlH)).onBanner(nav.carries),
+                else Modifier.align(Alignment.BottomEnd).padding(end = pad - DOT_PAD, bottom = wordsFoot(height)).height(MqSize.ctlH)).then(words).onBanner(nav.carries),
             )
         }
     }
 }
 
 @Composable
-private fun rememberPickLoader(): suspend (Item) -> Unit {
+internal fun rememberPickLoader(): suspend (Item) -> Unit {
     val jf = LocalJf.current
     val context = LocalPlatformContext.current
     return remember(jf, context) {
@@ -405,9 +446,10 @@ private fun rememberPickLoader(): suspend (Item) -> Unit {
     }
 }
 
+/** [still]: it doesn't move while it's there. [foot] is how much of it, from below, the page's rows start over. */
 @Composable
-private fun HeroPicture(it: Item, first: Boolean, away: Boolean, onSpot: (ArtSpot) -> Unit, modifier: Modifier) {
-    val reduced = LocalReducedMotion.current
+internal fun HeroPicture(it: Item, first: Boolean, away: Boolean, onSpot: (ArtSpot) -> Unit, modifier: Modifier, still: Boolean = false, foot: Float = heroFoot()) {
+    val reduced = LocalReducedMotion.current || still
     val shown = remember { Animatable(if (first) 1f else 0f) }
     LaunchedEffect(Unit) { shown.animateTo(1f, MqMotion.fading(FADE_MS)) }
     var zoom by remember { mutableFloatStateOf(if (reduced) 1f else ENLARGED) }
@@ -416,7 +458,7 @@ private fun HeroPicture(it: Item, first: Boolean, away: Boolean, onSpot: (ArtSpo
     }
     val jf = LocalJf.current
     val art = remember(jf, it) { jf.backdrop(it) }
-    val spot = rememberArtSpot(it.id, art, corner = 0.dp, banner = true, foot = heroFoot()) { zoom }
+    val spot = rememberArtSpot(it.id, art, corner = 0.dp, banner = true, foot = foot) { zoom }
     SideEffect { onSpot(spot) }
     Box(modifier.artSpot(spot, LocalNav.current.carries).graphicsLayer { alpha = shown.value; clip = true }) {
         Artwork(
@@ -427,12 +469,14 @@ private fun HeroPicture(it: Item, first: Boolean, away: Boolean, onSpot: (ArtSpo
 }
 
 @Composable
-private fun HeroWords(it: Item, on: Boolean, first: Boolean, spot: () -> ArtSpot?, onFocus: (Boolean) -> Unit, modifier: Modifier) {
+private fun HeroWords(
+    it: Item, on: Boolean, first: Boolean, spot: () -> ArtSpot?, onFocus: (Boolean) -> Unit, onTurn: ((Int) -> Unit)?, takes: Int, onTaken: () -> Unit, modifier: Modifier,
+) {
     val nav = LocalNav.current
     val jf = LocalJf.current
     val layout = LocalMqLayout.current
     // Its name stays clear of the header on a low screen.
-    val lines = if (heroHeight() < 440.dp) PICK_LINES - 1 else PICK_LINES
+    val lines = if (heroHeight() - heroOverlap() < 400.dp) PICK_LINES - 1 else PICK_LINES
     val clock = remember { Animatable(if (first) WORDS_MS.toFloat() else 0f) }
     LaunchedEffect(Unit) { clock.animateTo(WORDS_MS.toFloat(), tween(WORDS_MS, easing = LinearEasing)) }
     val here by animateFloatAsState(if (on) 1f else 0f, MqMotion.leaving(), label = "words")
@@ -441,6 +485,13 @@ private fun HeroWords(it: Item, on: Boolean, first: Boolean, spot: () -> ArtSpot
         alpha = p
         translationY = (1f - p) * 12.dp.toPx()
     }
+    val ends = remember { listOf(FocusRequester(), FocusRequester()) }
+    LaunchedEffect(on, takes) {
+        if (!on || takes == 0) return@LaunchedEffect
+        withFrameNanos { }
+        ends[if (takes < 0) 0 else 1].requestFocus()
+        onTaken()
+    }
     // Its page says the same, so all but More Info goes along there.
     val telling = remember(nav, it.id) { Telling(nav.carries, spot) }
     Column(modifier.graphicsLayer { alpha = here }.then(if (on) Modifier else Modifier.clearAndSetSemantics {})) {
@@ -448,20 +499,27 @@ private fun HeroWords(it: Item, on: Boolean, first: Boolean, spot: () -> ArtSpot
         Facts(bannerFacts(it), Modifier.line(1).tells(telling, Says.FACTS), telling = telling)
         it.overview?.let { o -> PickOverview(o, Modifier.padding(top = MqSpace.sp3).line(2).tells(telling, Says.ABOUT), lines) }
         Row(
-            Modifier.padding(top = if (layout.compact) MqSpace.sp5 else MqSpace.sp6).line(3).onFocusChanged { if (on) onFocus(it.hasFocus) },
+            Modifier.padding(top = if (layout.compact) MqSpace.sp5 else MqSpace.sp6).line(3).onFocusChanged { if (on) onFocus(it.hasFocus) }.focusProperties { canFocus = on },
             horizontalArrangement = Arrangement.spacedBy(MqSpace.sp3),
         ) {
-            MqButton("Play", { nav.play(it) }, (if (on) Modifier.mainFocus() else Modifier).tells(telling, Says.PLAY).onWay { nav.ready(it) }, kind = ButtonKind.Primary, icon = R.drawable.ic_play)
-            MqButton("More Info", { nav.open(it, spot()) }, Modifier.onBanner(nav.carries))
+            MqButton("Play", { nav.play(it) }, (if (on) Modifier.mainFocus() else Modifier).focusRequester(ends[0]).turns(Key.DirectionLeft, -1, onTurn).tells(telling, Says.PLAY).onWay { nav.ready(it) }, kind = ButtonKind.Primary, icon = R.drawable.ic_play)
+            MqButton("More Info", { nav.open(it, spot()) }, Modifier.focusRequester(ends[1]).turns(Key.DirectionRight, 1, onTurn).onBanner(nav.carries))
         }
     }
+}
+
+/** Where the buttons end, the arrow [key] goes on to the pick beside this one. */
+private fun Modifier.turns(key: Key, by: Int, onTurn: ((Int) -> Unit)?): Modifier = if (onTurn == null) this else onKeyEvent {
+    if (it.key != key) return@onKeyEvent false
+    if (it.type == KeyEventType.KeyDown && it.nativeKeyEvent.repeatCount == 0) onTurn(by)
+    true
 }
 
 /** What a pick is about, as wide as there's room for: its page has it as wide. */
 @Composable
 internal fun PickOverview(text: String, modifier: Modifier = Modifier, lines: Int = PICK_LINES) {
     Text(
-        text, color = MqColor.text2, style = MaterialTheme.typography.bodyLarge.copy(lineHeight = 1.55.em),
+        text.kept(), color = MqColor.text2, style = MaterialTheme.typography.bodyLarge.copy(lineHeight = 1.55.em),
         maxLines = lines, overflow = TextOverflow.Ellipsis, modifier = modifier.fillMaxWidth(),
     )
 }
@@ -475,14 +533,13 @@ private fun Dots(picks: Picks, reduced: Boolean, modifier: Modifier) = RealTarge
         picks.items.forEachIndexed { i, x ->
             val on = i == picks.at
             val width by animateDpAsState(if (on) 32.dp else 8.dp, MqMotion.spring(), label = "dot")
-            val source = remember { MutableInteractionSource() }
-            val focused by source.collectIsFocusedAsState()
             Box(
                 Modifier
                     .fillMaxHeight()
-                    .focusRing(focused, MqShape.full)
+                    // The arrows turn to the next one by themselves.
+                    .focusProperties { canFocus = false }
                     .clip(MqShape.full)
-                    .selectable(on, interactionSource = source, indication = null, role = Role.Tab) { picks.to(i) }
+                    .selectable(on, interactionSource = null, indication = null, role = Role.Tab) { picks.to(i) }
                     .semantics { contentDescription = "Show ${x.name}" }
                     .padding(horizontal = DOT_PAD),
                 contentAlignment = Alignment.Center,
@@ -515,10 +572,11 @@ private fun RealTargets(content: @Composable () -> Unit) {
 @Composable
 fun SkeletonHero(height: Dp) {
     val layout = LocalMqLayout.current
+    MainFocusComes()
     Box(Modifier.fillMaxWidth().height(height).clearAndSetSemantics {}) {
         Column(
             Modifier.align(Alignment.BottomStart).padding(horizontal = layout.pad)
-                .padding(bottom = if (layout.compact) height * 0.09f + MqSpace.sp10 else height * 0.14f)
+                .padding(bottom = if (layout.compact) height * 0.09f + MqSpace.sp10 else wordsFoot(height))
                 .widthIn(max = if (layout.compact) Dp.Infinity else minOf(WordsWidth, layout.width * 0.5f)),
             verticalArrangement = Arrangement.spacedBy(MqSpace.sp3),
         ) {

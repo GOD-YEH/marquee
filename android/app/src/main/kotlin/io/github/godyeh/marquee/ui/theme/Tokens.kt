@@ -93,8 +93,13 @@ object MqColor {
 
 /** Type scale: every size of text in the app comes from here. */
 object MqType {
-    val xs2 = 12.sp
-    val xs = 13.sp
+    /** On a TV no words are smaller than this: 23 px of 1080, what Apple asks of a TV's app too. */
+    private val tvLeast = 13.5.sp
+
+    /** Set before anything is drawn (`forTv`). */
+    internal var tv = false
+    val xs2 get() = if (tv) tvLeast else 12.sp
+    val xs get() = if (tv) tvLeast else 13.sp
     val sm = 14.sp
     val md = 15.sp
     val lg = 17.sp
@@ -105,6 +110,9 @@ object MqType {
     val phoneTitle = 28.sp
     val xl3 = 34.sp
     val xl4 = 44.sp
+
+    /** A Quick Connect code on a TV, read from the couch while it's typed into a phone. */
+    val tvCode = 72.sp
 }
 
 object MqSpace {
@@ -146,13 +154,18 @@ object MqSize {
     val lowMin = 560.dp
     val lowMax = 440.dp
 
-    /** A TV may cut off its picture's edges, so nothing to read is nearer to them than this. */
-    val tvSide = 48.dp
-    val tvTop = 12.dp
+    /** How many dp a TV's screen is wide, whatever its size and resolution. The system says 960. */
+    const val tvWidth = 1130
 
-    /** `poster-w`: clamp(100, 27vw, 150) on a phone, else clamp(140, 11.5vw, 200). */
-    fun posterW(screenWidth: Dp, compact: Boolean = screenWidth < compactMax): Dp =
-        if (compact) (screenWidth * 0.27f).coerceIn(100.dp, 150.dp) else (screenWidth * 0.115f).coerceIn(140.dp, 200.dp)
+    /** A TV may cut off its picture's edges, so nothing to read is nearer to them than this part of the screen. */
+    const val tvEdge = 0.05f
+
+    /** A TV's header: it already has the edge over it. */
+    val tvHeader = 52.dp
+
+    /** `poster-w`: clamp(100, 27vw, 150) on a phone, 10.7vw on a TV, else clamp(140, 11.5vw, 200). */
+    fun posterW(screenWidth: Dp, compact: Boolean = screenWidth < compactMax, tv: Boolean = false): Dp =
+        if (compact) (screenWidth * 0.27f).coerceIn(100.dp, 150.dp) else if (tv) screenWidth * 0.107f else (screenWidth * 0.115f).coerceIn(140.dp, 200.dp)
 
     /** `land-w`: clamp(220, 72vw, 300) on a phone, else clamp(240, 19vw, 340). */
     fun landW(screenWidth: Dp, compact: Boolean = screenWidth < compactMax): Dp =
@@ -245,8 +258,12 @@ object MqMotion {
 
     const val pressScale = 0.97f
 
-    /** A card under a pointer, or with the focus. */
+    /** A card under a pointer, or with the focus; across a room it takes more to see which one that is. */
     const val cardScale = 1.04f
+    const val tvCardScale = 1.08f
+
+    /** Any other control with the focus, on a TV. */
+    const val tvScale = 1.05f
     const val shimmer = 1600
 
     /** Player controls hide after this long without input while playing (§8). */

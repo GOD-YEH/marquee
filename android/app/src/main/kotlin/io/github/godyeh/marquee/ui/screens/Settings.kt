@@ -44,6 +44,7 @@ import io.github.godyeh.marquee.ui.components.MqSwitchRow
 import io.github.godyeh.marquee.ui.components.PageRow
 import io.github.godyeh.marquee.ui.components.PickerRow
 import io.github.godyeh.marquee.ui.components.rememberVisit
+import io.github.godyeh.marquee.ui.mainFocus
 import io.github.godyeh.marquee.ui.rememberLoad
 import io.github.godyeh.marquee.ui.theme.LocalMqLayout
 import io.github.godyeh.marquee.ui.theme.MqColor
@@ -51,13 +52,46 @@ import io.github.godyeh.marquee.ui.theme.MqSize
 import io.github.godyeh.marquee.ui.theme.MqSpace
 import io.github.godyeh.marquee.ui.theme.thisDevice
 import io.github.godyeh.marquee.update.UpdateState
+import io.github.godyeh.marquee.update.Updater
 import io.github.godyeh.marquee.update.updateText
+import io.github.godyeh.marquee.update.waits
 
 private const val RELEASES = "https://github.com/GOD-YEH/marquee/releases"
 private const val LICENSES = "https://github.com/GOD-YEH/marquee/blob/main/notices/THIRD_PARTY_NOTICES.md"
 
+/** A TV leaves out what isn't about one: a browser, mobile data, and what goes on once Marquee is left. Its downloads are in the header, once there are some. */
 @Composable
-fun SettingsScreen() = SettingsPage(Routes.SETTINGS, "Settings") { Account(); Playback(); StreamingQuality(); Downloads(); Controls(); About() }
+fun SettingsScreen() = SettingsPage(Routes.SETTINGS, "Settings") {
+    val tv = LocalMqLayout.current.tv
+    // What the gear's dot was about comes first. Not once the page is open: everything under it would move.
+    val updater = LocalApp.current.graph.updater
+    val news = remember { tv && updater.state.waits }
+    if (news) NewVersion()
+    Account(tv)
+    Playback(tv)
+    StreamingQuality(tv)
+    if (!tv) Downloads()
+    Controls()
+    About(tv, said = news)
+}
+
+/** A new version, on a TV: nothing lies over the pages about it there. */
+@Composable
+private fun NewVersion() = MqGroup(null) {
+    val updater = LocalApp.current.graph.updater
+    val update = updater.state
+    val version = when (update) {
+        is UpdateState.Ready -> update.version
+        is UpdateState.Available -> update.version
+        is UpdateState.Installing -> update.version
+        else -> null
+    }
+    GroupRow(
+        if (version != null) "Marquee $version" else "Update",
+        sub = if (update is UpdateState.Ready) "Ready to install. When Marquee closes, open it again." else updateText(update),
+        subColor = if (update is UpdateState.Error) MqColor.warn else MqColor.muted,
+    ) { UpdateButton(updater, Modifier.mainFocus()) }
+}
 
 /** What the player does with intros, recaps and the like. */
 @Composable
@@ -93,7 +127,7 @@ private fun SettingsPage(route: String, title: String, groups: @Composable () ->
 
 /** Who's signed in, and to which server. */
 @Composable
-private fun Account() {
+private fun Account(tv: Boolean) {
     val app = LocalApp.current
     val jf = LocalJf.current
     val s = jf.session
@@ -102,12 +136,12 @@ private fun Account() {
         GroupRow(s.userName, facts = listOf(s.serverName, s.server), before = { Avatar(s.server, me, size = MqSize.ctlH) }) {
             MqButton("Sign Out", { app.signOut() }, small = true)
         }
-        LinkRow("Open Jellyfin in Your Browser", s.server)
+        if (!tv) LinkRow("Open Jellyfin in Your Browser", s.server)
     }
 }
 
 @Composable
-private fun Playback() {
+private fun Playback(tv: Boolean) {
     val nav = LocalNav.current
     val prefs = LocalApp.current.graph.prefs
     var next by remember { mutableStateOf(prefs.autoplayNext) }
@@ -115,16 +149,16 @@ private fun Playback() {
     MqGroup("Playback", note = "Videos play in Marquee’s built-in player. When it can’t play a file as it is, your server converts it, which can take a moment to start.") {
         MqSwitchRow("Play the Next Episode", next, { next = it; prefs.autoplayNext = it }, sub = "When one ends, after a short countdown")
         PageRow("Skipping", "Intros, credits and more", skipSummary(prefs.skip)) { nav.go(Routes.SKIPPING) }
-        MqSwitchRow("Keep the Sound Playing", background, { background = it; prefs.backgroundAudio = it }, sub = "When you leave Marquee during a video")
+        if (!tv) MqSwitchRow("Keep the Sound Playing", background, { background = it; prefs.backgroundAudio = it }, sub = "When you leave Marquee during a video")
     }
 }
 
 /** What videos start with (core/Quality.kt); in the player it's chosen for that time. */
 @Composable
-private fun StreamingQuality() {
+private fun StreamingQuality(tv: Boolean) {
     val prefs = LocalApp.current.graph.prefs
     MqGroup("Streaming Quality", note = "Auto plays the original, or something smaller when your connection can’t keep up. Your server converts it as you watch.") {
-        for ((label, metered) in listOf("On Wi-Fi" to false, "On Mobile Data" to true)) {
+        for ((label, metered) in if (tv) listOf("Quality" to false) else listOf("On Wi-Fi" to false, "On Mobile Data" to true)) {
             var chosen by remember { mutableStateOf(prefs.quality(metered)) }
             PickerRow(label, Quality.all.map { it.name }, Quality.all.indexOf(chosen), { i -> Quality.all[i].let { chosen = it; prefs.setQuality(metered, it) } }, height = 56.dp)
         }
@@ -148,26 +182,47 @@ private fun Downloads() {
     }
 }
 
-/** Which version this is, whether there's a newer one, and where to read more. */
+/** Which version this is, whether there's a newer one unless that's [said] already, and where to read more. */
 @Composable
-private fun About() {
+private fun About(tv: Boolean, said: Boolean) {
     val updater = LocalApp.current.graph.updater
     val update = updater.state
     MqGroup("About") {
-        GroupRow("Marquee ${BuildConfig.VERSION_NAME}", sub = updateText(update), subColor = if (update is UpdateState.Error) MqColor.warn else MqColor.muted) {
-            when (update) {
-                is UpdateState.Ready -> MqButton("Install ${update.version}", { updater.install() }, kind = ButtonKind.Primary, small = true)
-                is UpdateState.Available -> MqButton("Download ${update.version}", { updater.downloadNow() }, kind = ButtonKind.Primary, small = true)
-                is UpdateState.Off -> Unit
-                else -> MqButton(
-                    "Check for Updates", { updater.checkNow() }, small = true,
-                    enabled = update !is UpdateState.Downloading && update !is UpdateState.Installing, busy = update is UpdateState.Checking,
-                )
-            }
+        if (said) GroupRow("Marquee ${BuildConfig.VERSION_NAME}")
+        else GroupRow("Marquee ${BuildConfig.VERSION_NAME}", sub = updateText(update), subColor = if (update is UpdateState.Error) MqColor.warn else MqColor.muted) { UpdateButton(updater) }
+        if (tv) {
+            GroupRow("Release Notes and Open-Source Licenses", sub = "github.com/GOD-YEH/marquee")
+        } else {
+            LinkRow("Release Notes", RELEASES)
+            LinkRow("Open-Source Licenses", LICENSES)
         }
-        LinkRow("Release Notes", RELEASES)
-        LinkRow("Open-Source Licenses", LICENSES)
     }
+}
+
+/** What there is to do about a newer version now. It's the same button all the time, so it keeps the focus. */
+@Composable
+private fun UpdateButton(updater: Updater, modifier: Modifier = Modifier) {
+    val update = updater.state
+    if (update is UpdateState.Off) return
+    val says = when (update) {
+        is UpdateState.Ready -> "Install ${update.version}"
+        is UpdateState.Installing -> "Install ${update.version}"
+        is UpdateState.Available -> "Download ${update.version}"
+        else -> "Check for Updates"
+    }
+    MqButton(
+        says,
+        {
+            when (update) {
+                is UpdateState.Ready -> updater.install()
+                is UpdateState.Available -> updater.downloadNow()
+                else -> updater.checkNow()
+            }
+        },
+        modifier,
+        kind = if (update.waits || update is UpdateState.Installing) ButtonKind.Primary else ButtonKind.Plain, small = true,
+        busy = update is UpdateState.Installing || update is UpdateState.Checking || update is UpdateState.Downloading,
+    )
 }
 
 /** A row that opens a page in the browser. */

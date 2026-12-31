@@ -9,6 +9,10 @@
 // Quick Connect: the console prints each code with the command that approves
 // it, standing in for another signed-in Jellyfin app.
 //
+// It answers apps on this computer and in its emulators that look for a server (UDP port 7359). With MOCK_ADDRESS=http://…
+// it gives that address, and answers the whole network. The emulator needs http://10.0.2.2:8097; a real phone or TV
+// gets to http://127.0.0.1:8097 after: adb reverse tcp:8097 tcp:8097
+//
 // While it runs, answers can be slowed or made to fail, to see loading and error states:
 //   curl "http://127.0.0.1:8097/mock?latency=800&fail=/Shows/NextUp,/Items/Latest"
 //   curl "http://127.0.0.1:8097/mock?junk=m-4"   (m-4's own file can't be read; converted, it plays)
@@ -39,6 +43,7 @@
 //
 // Requests to /Sessions/* are logged to .mock-media/requests.log.
 import http from 'node:http';
+import dgram from 'node:dgram';
 import fs from 'node:fs';
 import path from 'node:path';
 import { randomBytes } from 'node:crypto';
@@ -47,6 +52,7 @@ import { artwork, colourAt } from './mock-art.mjs';
 import { artPng, trickplayPng } from './mock-pictures.mjs';
 
 const PORT = Number(process.env.MOCK_PORT || 8097);
+const SERVER = { Id: 'mock-server', Name: 'Mock Jellyfin' };
 const ROOT = path.resolve('.mock-media');
 const TICKS = 10_000_000;
 const DURATION = 180; // seconds of the sample video
@@ -288,7 +294,7 @@ const cast = (i) => [
 ];
 
 const streams = (hdr = true) => [
-  { Index: 0, Type: 'Video', Codec: hdr ? 'hevc' : 'h264', Width: hdr ? 3840 : 1920, Height: hdr ? 2160 : 1080, VideoRange: hdr ? 'HDR' : 'SDR', VideoRangeType: hdr ? 'HDR10' : 'SDR', IsDefault: true },
+  { Index: 0, Type: 'Video', Codec: hdr ? 'hevc' : 'h264', Width: hdr ? 3840 : 1920, Height: hdr ? 2160 : 1080, VideoRange: hdr ? 'HDR' : 'SDR', VideoRangeType: hdr ? 'HDR10' : 'SDR', IsDefault: true, RealFrameRate: 24, AverageFrameRate: 24 },
   { Index: 1, Type: 'Audio', Codec: hdr ? 'truehd' : 'aac', Language: 'eng', DisplayTitle: hdr ? 'English - Dolby TrueHD Atmos 7.1' : 'English - AAC - 5.1', Profile: hdr ? 'Dolby TrueHD + Dolby Atmos' : 'LC', Channels: hdr ? 8 : 6, IsDefault: true },
   { Index: 2, Type: 'Subtitle', Codec: 'subrip', Language: 'eng', DisplayTitle: 'English - SRT - External', IsExternal: true },
   { Index: 3, Type: 'Subtitle', Codec: 'subrip', Language: 'chi', DisplayTitle: 'Chinese - SRT - External', IsExternal: true },
@@ -351,6 +357,11 @@ const probe = (file) => {
     format: { duration: 90, size, bit_rate: Math.round((size * 8) / 90) },
   };
 };
+/** "24000/1001" as Jellyfin gives it. */
+const rateOf = (said) => {
+  const [n, of = 1] = String(said ?? '').split('/').map(Number);
+  return n / of || undefined;
+};
 /** That in Jellyfin's words. */
 const describe = (id, file) => {
   const found = probe(file);
@@ -365,7 +376,7 @@ const describe = (id, file) => {
     DisplayTitle: [s.tags?.language, s.codec_name.toUpperCase(), s.channel_layout].filter(Boolean).join(' - '),
     Channels: s.channels,
     IsDefault: !!s.disposition?.default,
-    ...(s.codec_type === 'video' && { Width: s.width, Height: s.height, BitDepth: /1[02]/.test(s.pix_fmt) ? 10 : 8, VideoRange: 'SDR', VideoRangeType: 'SDR' }),
+    ...(s.codec_type === 'video' && { Width: s.width, Height: s.height, BitDepth: /1[02]/.test(s.pix_fmt) ? 10 : 8, RealFrameRate: rateOf(s.r_frame_rate), AverageFrameRate: rateOf(s.avg_frame_rate), VideoRange: 'SDR', VideoRangeType: 'SDR' }),
   }));
   return {
     RunTimeTicks: Math.round(found.format.duration * TICKS),
@@ -399,7 +410,7 @@ const limitIn = (ask, m) => {
 /** Whether a profile's conditions for a codec hold, by Jellyfin's own rule: what isn't known counts as fine. */
 const meets = (conditions, s) =>
   conditions.every(({ Condition, Property, Value }) => {
-    const is = { VideoBitDepth: s.BitDepth, Width: s.Width, Height: s.Height, VideoProfile: s.Profile, VideoRangeType: s.VideoRangeType }[Property];
+    const is = { VideoBitDepth: s.BitDepth, Width: s.Width, Height: s.Height, VideoProfile: s.Profile, VideoRangeType: s.VideoRangeType, AudioChannels: s.Channels, AudioProfile: s.Profile }[Property];
     if (is == null || is === 'Unknown') return true;
     const any = Value.toLowerCase().split('|').includes(String(is).toLowerCase());
     return Condition === 'LessThanEqual' ? is <= Number(Value) : Condition === 'NotEquals' ? !any : Condition === 'Equals' || Condition === 'EqualsAny' ? any : true;
@@ -410,7 +421,8 @@ const playsAsIs = (profile, m, audio) => {
   const picture = m.MediaStreams.find((s) => s.Type === 'Video');
   const has = (list, x) => !list || !x || list.split(',').includes(x);
   if (!profile) return true;
-  const fits = (profile.CodecProfiles || []).filter((p) => p.Type === 'Video' && p.Codec === picture?.Codec).every((p) => meets(p.Conditions, picture));
+  const keeps = (type, s) => (profile.CodecProfiles || []).filter((p) => p.Type === type && p.Codec === s?.Codec).every((p) => meets(p.Conditions, s));
+  const fits = keeps('Video', picture) && keeps('VideoAudio', sound);
   return fits && (profile.DirectPlayProfiles || []).some((p) => p.Type === 'Video' && has(p.Container, m.Container) && has(p.VideoCodec, picture?.Codec) && has(p.AudioCodec, sound?.Codec));
 };
 const source = (id, name = 'Default', hdr = true) => ({
@@ -824,7 +836,7 @@ const readBody = (req) =>
 function sortItems(list, sortBy = 'SortName', order = 'Ascending') {
   const key = sortBy.split(',')[0];
   const val = (x) =>
-    key === 'DateCreated' ? x.DateCreated : key === 'DateLastContentAdded' ? x.DateLastMediaAdded || '' : key === 'PremiereDate' ? x.PremiereDate || '' : key === 'CommunityRating' ? x.CommunityRating || 0 : key === 'Random' ? Math.random() : (x.SortName || x.Name).toLowerCase();
+    key === 'DateCreated' ? x.DateCreated : key === 'DatePlayed' ? ud(x.Id).LastPlayedDate || '' : key === 'DateLastContentAdded' ? x.DateLastMediaAdded || '' : key === 'PremiereDate' ? x.PremiereDate || '' : key === 'CommunityRating' ? x.CommunityRating || 0 : key === 'Random' ? Math.random() : (x.SortName || x.Name).toLowerCase();
   // Asked for each once: a random one would be another every time it's compared.
   const by = new Map(list.map((x) => [x, val(x)]));
   const out = [...list].sort((a, b) => (by.get(a) < by.get(b) ? -1 : by.get(a) > by.get(b) ? 1 : 0));
@@ -851,7 +863,7 @@ function queryItems(q) {
   if (person) list = list.filter((x) => (x.People || []).some((p) => p.Id === person));
   const genres = q.get('genres');
   if (genres) list = list.filter((x) => (x.Genres || []).includes(genres));
-  if (q.get('isPlayed') === 'false') list = list.filter((x) => !withUserData(x).UserData?.Played);
+  if (q.get('isPlayed')) list = list.filter((x) => !!withUserData(x).UserData?.Played === (q.get('isPlayed') === 'true'));
   if (q.get('isFavorite') === 'true' || (q.get('filters') || '').split(',').includes('IsFavorite')) list = list.filter((x) => ud(x.Id).IsFavorite);
   if (q.get('imageTypes') === 'Backdrop') list = list.filter((x) => x.BackdropImageTags?.length);
   const before = q.get('nameLessThan')?.toLowerCase();
@@ -964,7 +976,7 @@ const server = http.createServer(async (req, res) => {
   if (slow.fail.some((x) => p.includes(x))) return send(res, 500, { error: 'made to fail' });
 
   // ---- public
-  if (p === '/System/Info/Public') return send(res, 200, { ServerName: 'Mock Jellyfin', Version: '10.10.3', Id: 'mock-server', ProductName: 'Jellyfin Server' });
+  if (p === '/System/Info/Public') return send(res, 200, { ServerName: SERVER.Name, Version: '10.10.3', Id: SERVER.Id, ProductName: 'Jellyfin Server' });
   if (p === '/Users/Public') return send(res, 200, [USER, KID]);
   if (p === '/UserImage') return sendArt(req, res, { Name: USER.Name, Type: 'User' }, 'Primary', Number(q.get('maxWidth')));
   if (p === '/Users/AuthenticateByName' && req.method === 'POST') {
@@ -1135,7 +1147,7 @@ const server = http.createServer(async (req, res) => {
       const of = items.get(parts[1]);
       const targets =
         of?.Type === 'Series' ? episodesOf(of.Id).map((e) => e.Id) : of?.Type === 'Season' ? episodesOf(of.SeriesId).filter((e) => e.SeasonId === of.Id).map((e) => e.Id) : [parts[1]];
-      for (const id of targets) Object.assign(ud(id), { Played: on, PlaybackPositionTicks: 0 });
+      for (const id of targets) Object.assign(ud(id), { Played: on, PlaybackPositionTicks: 0 }, on ? { LastPlayedDate: iso(Date.now()) } : {});
     } else u.IsFavorite = on;
     return send(res, 200, u);
   }
@@ -1278,3 +1290,19 @@ if (REDIRECT_PORT)
 
 server.on('connection', (s) => (sockets.add(s), s.on('close', () => sockets.delete(s))));
 server.listen(PORT, '127.0.0.1', () => console.log(`Mock Jellyfin on http://127.0.0.1:${PORT}  (user "${USER.Name}", password "${PASSWORD}")`));
+
+// "Who is JellyfinServer?", asked of everyone on the network. As a real server does, it answers whoever asked, and only that.
+const SEARCH_PORT = 7359;
+const search = dgram.createSocket('udp4');
+search.on('message', (msg, from) => {
+  if (slow.away || !msg.toString().toLowerCase().includes('who is jellyfinserver?')) return;
+  log(`search from ${from.address}`);
+  search.send(JSON.stringify({ Address: process.env.MOCK_ADDRESS || `http://127.0.0.1:${PORT}`, ...SERVER, EndpointAddress: null }), from.port, from.address);
+});
+// Another one on this computer, a real server too, may have the port.
+search.on('error', (e) => {
+  console.log(`Apps won't find it by themselves: port ${SEARCH_PORT} can't be used (${e.code}).`);
+  search.close();
+});
+// Listening to the network has Windows and macOS ask about their firewall, so only when it's wanted.
+search.bind(SEARCH_PORT, process.env.MOCK_ADDRESS ? undefined : '127.0.0.1');

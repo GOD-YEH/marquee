@@ -28,6 +28,7 @@ import io.github.godyeh.marquee.core.countLabel
 import io.github.godyeh.marquee.core.fromLastTime
 import io.github.godyeh.marquee.core.fromServer
 import io.github.godyeh.marquee.player.PlaybackBus
+import io.github.godyeh.marquee.ui.components.Stage
 import java.util.concurrent.ConcurrentHashMap
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
@@ -105,6 +106,9 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
     /** Set by the downloads notification: the signed-in app opens its Downloads screen. */
     var openDownloads by mutableStateOf(false)
 
+    /** Set by the TV's own home screen: the title to play. */
+    var toPlay by mutableStateOf<String?>(null)
+
     /** The pages, once signed in, for a controller's, a remote's and a keyboard's buttons. */
     internal var pages: Pages? = null
     val sticks = Sticks { key -> pageKey(key.keyCode)?.let { pages?.pressed(it) } }
@@ -167,6 +171,9 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
         viewModelScope.launch {
             graph.connection.back.collect { jf?.let(::loadViews) }
         }
+        viewModelScope.launch {
+            graph.tvHome.tookOut.collect { refreshKey++ }
+        }
         // Nor for downloads that wait for the server.
         viewModelScope.launch {
             snapshotFlow { graph.connection.offline }.collect { if (!it && jf != null) graph.downloads.resume() }
@@ -192,6 +199,7 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
         client = graph.jellyfin(session, titles.store) { expire(client) }
         jf = client
         graph.downloads.signedIn(client)
+        graph.tvHome.signedIn(client)
         viewModelScope.launch {
             graph.downloads.ready()
             if (jf === client) learnDownloads(graph.downloads.entries)
@@ -316,6 +324,7 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
         viewsJob?.cancel()
         graph.sessions.clear()
         graph.downloads.signedOut()
+        graph.tvHome.signedOut()
         jf = null
         toast = null
         searched = ""
@@ -367,6 +376,7 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
             try {
                 block(client)
                 refreshKey++
+                graph.tvHome.soon()
             } catch (e: CancellationException) {
                 throw e
             } catch (e: Exception) {
@@ -494,6 +504,7 @@ class ScreenStore : ViewModel() {
     val header = HeaderInfo()
     val selection = Selection()
     val focus = PageFocus()
+    val stage = Stage()
 }
 
 /**

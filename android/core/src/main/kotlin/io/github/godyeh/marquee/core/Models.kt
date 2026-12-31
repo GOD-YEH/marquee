@@ -56,7 +56,12 @@ data class MediaStream(
     @SerialName("Channels") val channels: Int? = null,
     @SerialName("ChannelLayout") val channelLayout: String? = null,
     @SerialName("Profile") val profile: String? = null,
-)
+    @SerialName("AverageFrameRate") val averageFrameRate: Float? = null,
+    @SerialName("RealFrameRate") val realFrameRate: Float? = null,
+) {
+    /** Pictures a second, if the server knows and it can be true. */
+    val rate: Float? get() = listOfNotNull(realFrameRate, averageFrameRate).firstOrNull { it in 10f..120f }
+}
 
 @Serializable
 data class MediaSource(

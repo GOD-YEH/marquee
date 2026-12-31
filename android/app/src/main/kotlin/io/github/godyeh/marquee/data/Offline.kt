@@ -58,12 +58,18 @@ class Connection(context: Context) {
     val back = MutableSharedFlow<Unit>(extraBufferCapacity = 1)
 
     private val main = Handler(Looper.getMainLooper())
+    private val cm = context.getSystemService(ConnectivityManager::class.java)
+
+    /** One of the app's windows is there. */
+    private var open = false
+
+    /** It went offline while none was. */
+    private var unseen = true
 
     init {
         runCatching {
-            val cm = context.getSystemService(ConnectivityManager::class.java)
             // Without one there's no need to ask the server first.
-            network = cm.activeNetwork != null
+            network = there()
             offline = !network
             metered = cm.getNetworkCapabilities(cm.activeNetwork)?.let { !unmetered(it) } ?: false
             cm.registerDefaultNetworkCallback(object : ConnectivityManager.NetworkCallback() {
@@ -78,6 +84,11 @@ class Connection(context: Context) {
                     main.post { this@Connection.network = false }
                 }
 
+                /** In the background Android keeps an app from the network, and lets it back a moment after it's opened. */
+                override fun onBlockedStatusChanged(network: Network, blocked: Boolean) {
+                    if (!blocked) main.post { if (offline) back.tryEmit(Unit) }
+                }
+
                 override fun onCapabilitiesChanged(network: Network, caps: NetworkCapabilities) {
                     val paid = !unmetered(caps)
                     main.post { metered = paid }
@@ -86,10 +97,28 @@ class Connection(context: Context) {
         }
     }
 
+    /** Also when the app is kept from it just now: then there's no active network, but there's this. */
+    @Suppress("DEPRECATION")
+    private fun there(): Boolean = cm.activeNetworkInfo != null
+
+    /**
+     * The first of the app's windows comes, or the last has gone. Without one the app may be kept from the network, as when
+     * a TV's home asks for the pictures of its row (tv/TvPictures.kt). So what it found out by then says nothing about the server.
+     */
+    @Synchronized
+    fun open(open: Boolean) {
+        this.open = open
+        if (!open || !unseen) return
+        unseen = false
+        runCatching { network = there() }
+        if (network) offline = false
+    }
+
     /** Known before the answer (or the lack of one) is handed on, so whoever asked can go by it. */
     @Synchronized
     internal fun reached(server: Boolean) {
         if (server && offline) returns++
+        if (server) unseen = false else if (!offline && !open) unseen = true
         offline = !server
         if (server) return
         missed.set(true)

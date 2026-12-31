@@ -35,11 +35,27 @@ enum class From {
 }
 
 /**
- * Minutes of a video from the server, as far as the phone's memory goes: Media3 by itself keeps 50 seconds. A file on the
+ * How many bytes of a video are kept, on a [device] with so much memory where the app itself may have up to [heap]: half of
+ * that (the pictures on its pages aren't part of it), and a sixteenth of what everybody shares. For a phone that changes
+ * nothing. A TV's box with 1 GB keeps 60 MB and one with 2 GB 120, which is what Google asks of them.
+ */
+fun reserveBytes(device: Long, heap: Long): Int = minOf(heap / 2, device / 16, 400L shl 20).toInt()
+
+/** How much of what has played is kept, in µs, when it's [bytes] in all, of a video with so many [bits] a second. It takes from what can be kept ahead. */
+fun behindUs(bytes: Int, bits: Double?): Long = (min(BACK_S, bytes / 5 * 8 / (bits ?: UNKNOWN_BITS)) * 1e6).toLong()
+
+private const val BACK_S = 30.0
+
+/** A file whose size nobody says is taken for a large one. */
+private const val UNKNOWN_BITS = 40e6
+
+/**
+ * Minutes of a video from the server, as far as there's room for [bytes]: Media3 by itself keeps 50 seconds. A file on the
  * phone needs no more than it gives that anyway. While something is [awaited] that shows with it, a few seconds will do.
+ * It doesn't begin while it's [held].
  */
 @OptIn(UnstableApi::class)
-class Reserve(private val awaited: () -> Boolean) : DefaultLoadControl(
+class Reserve(private val bytes: Int, private val held: () -> Boolean = { false }, private val awaited: () -> Boolean) : DefaultLoadControl(
     DefaultAllocator(/* trimOnReset = */ true, C.DEFAULT_BUFFER_SEGMENT_SIZE),
     /* minBufferMs = */ AHEAD_MS - 60_000, DEFAULT_MIN_BUFFER_FOR_LOCAL_PLAYBACK_MS,
     /* maxBufferMs = */ AHEAD_MS, DEFAULT_MAX_BUFFER_FOR_LOCAL_PLAYBACK_MS,
@@ -57,6 +73,8 @@ class Reserve(private val awaited: () -> Boolean) : DefaultLoadControl(
         !(from == From.Converted && parameters.bufferedDurationUs > CONVERTED_MS * 1000) &&
             !(parameters.bufferedDurationUs > ENOUGH_MS * 1000 && awaited()) && super.shouldContinueLoading(parameters)
 
+    override fun shouldStartPlayback(parameters: LoadControl.Parameters): Boolean = !held() && super.shouldStartPlayback(parameters)
+
     companion object {
         private const val AHEAD_MS = 300_000
         private const val CONVERTED_MS = 60_000L
@@ -64,16 +82,6 @@ class Reserve(private val awaited: () -> Boolean) : DefaultLoadControl(
 
         /** So much has to be here before it plays. What follows is on its way by then. */
         private const val START_MS = 500
-        private const val BACK_S = 30.0
-
-        /** Half of what the app may have. The pictures on its pages aren't part of that. */
-        private val bytes = (Runtime.getRuntime().maxMemory() / 2).coerceAtMost(400L shl 20).toInt()
-
-        /** How much of what has played is kept, in µs, of a video with so many [bits] a second. It takes from what can be kept ahead. */
-        fun behindUs(bits: Double?): Long = (min(BACK_S, bytes / 5 * 8 / (bits ?: UNKNOWN_BITS)) * 1e6).toLong()
-
-        /** A file whose size nobody says is taken for a large one. */
-        private const val UNKNOWN_BITS = 40e6
     }
 }
 

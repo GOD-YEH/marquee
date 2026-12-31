@@ -104,6 +104,8 @@ Google is bringing in a rule for certified Android phones and tablets: they inst
 - From January 2027 [it spreads](https://developer.android.com/blog/posts/android-developer-verification-2027), over several months, to every country and every way of installing. That includes the APK from GitHub and the copies that update themselves from there.
 - After that, an app that isn't registered [installs and updates](https://developer.android.com/developer-verification/guides/faq) only on phones whose owner has turned on Google's "advanced flow", which has a waiting time of a day.
 
+Google [says](https://developer.android.com/developer-verification/guides/faq) that outside Google Play it's about phones and tablets, so TVs seem to be left out for now. What's installed with `adb` isn't checked anywhere.
+
 So Marquee has to be registered before then. Its owner does it, because it takes their Google account and their legal name. There are three ways:
 
 | Account | Cost | What it covers |
@@ -114,4 +116,4 @@ So Marquee has to be registered before then. Its owner does it, because it takes
 
 Then [register](https://developer.android.com/developer-verification/guides/android-developer-console) the package, `io.github.godyeh.marquee`, with the fingerprint of Marquee's key. Google asks for a small APK signed with that key as proof, so the key and its password have to be at hand.
 
-Looked up on 30 December 2026.
+Looked up on 30 and 31 December 2026.

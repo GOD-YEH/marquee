@@ -83,6 +83,9 @@ jobs:
             ./gradlew --no-daemon assembleRelease bundleRelease
             # app-release.apk exists only when it was signed (unsigned builds get "-unsigned").
             cp app/build/outputs/apk/release/app-release.apk "../Marquee-Android-$V.apk"
+            # The same under a name that stays, so there's one address to type on a TV:
+            # github.com/GOD-YEH/marquee/releases/latest/download/Marquee-Android.apk. Installed copies look for the other.
+            cp app/build/outputs/apk/release/app-release.apk "../Marquee-Android.apk"
             cp app/build/outputs/bundle/release/app-release.aab "../Marquee-Android-$V.aab"
             rm -f "$RUNNER_TEMP/release.jks"
           else
@@ -96,7 +99,7 @@ jobs:
         shell: bash
         run: |
           gh release view "$TAG" >/dev/null 2>&1 || gh release create "$TAG" --title "Marquee $TAG" --generate-notes || gh release view "$TAG" >/dev/null
-          gh release upload "$TAG" Marquee-Android-*.apk Marquee-Android-*.aab --clobber
+          gh release upload "$TAG" Marquee-Android.apk Marquee-Android-*.apk Marquee-Android-*.aab --clobber
 
   # The web version, ready to serve from any static host.
   web:

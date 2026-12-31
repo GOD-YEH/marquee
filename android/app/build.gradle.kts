@@ -25,12 +25,14 @@ android {
         targetSdk = 36
         // libass is native code: phones (64- and 32-bit ARM) and the x86_64 emulator. 32-bit x86 is left out.
         ndk { abiFilters += listOf("arm64-v8a", "armeabi-v7a", "x86_64") }
-        versionCode = 18
-        versionName = "0.10.0"
+        versionCode = 19
+        versionName = "0.11.0"
         // Where the updater looks for new versions. A test can point it at its own copy of GitHub's answer
         // with -PmarqueeUpdateFeed=<url> (HANDOVER, Testing tricks).
-        val feed = providers.gradleProperty("marqueeUpdateFeed").getOrElse("https://api.github.com/repos/GOD-YEH/marquee/releases/latest")
-        buildConfigField("String", "UPDATE_FEED", "\"$feed\"")
+        val feed = providers.gradleProperty("marqueeUpdateFeed")
+        buildConfigField("String", "UPDATE_FEED", "\"${feed.getOrElse("https://api.github.com/repos/GOD-YEH/marquee/releases/latest")}\"")
+        // Every release does. A development build isn't signed like them, and does only when it's given such a copy.
+        buildConfigField("boolean", "UPDATES", feed.isPresent.toString())
     }
 
     // What's inside and under which licenses goes along with the app, as with the others.
@@ -49,6 +51,7 @@ android {
 
     buildTypes {
         release {
+            buildConfigField("boolean", "UPDATES", "true")
             signingConfig = signingConfigs.findByName("release")
             isMinifyEnabled = true
             isShrinkResources = true

@@ -4,15 +4,18 @@ import android.os.SystemClock
 import android.view.InputDevice
 import android.view.KeyEvent
 import android.view.MotionEvent
+import android.view.ViewConfiguration
 import androidx.compose.runtime.Stable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.input.key.KeyEventType
-import androidx.compose.ui.input.key.nativeKeyCode
 import androidx.compose.ui.input.key.key
+import androidx.compose.ui.input.key.nativeKeyCode
 import androidx.compose.ui.input.key.onKeyEvent
+import androidx.compose.ui.input.key.onPreviewKeyEvent
 import androidx.compose.ui.input.key.type
 import androidx.compose.ui.input.pointer.PointerEventPass
 import androidx.compose.ui.input.pointer.PointerEventType
@@ -56,6 +59,9 @@ interface Pages {
     /** An arrow is about to be pressed. True when that brings the focus back into sight instead of moving it. */
     fun arrow(code: Int): Boolean
 
+    /** The focus is about to go up to the header, and not because what had it goes. */
+    fun up()
+
     fun pressed(key: PageKey)
 }
 
@@ -82,6 +88,63 @@ fun Modifier.titleKeys(onMenu: (() -> Unit)?, onPlay: (() -> Unit)? = null): Mod
                 onMenu()
             }
         }
+    }
+
+/**
+ * Whether OK is held down, which opens a title's menu, or was only pressed. Compose goes by when it hears of the key: on a
+ * TV that's busy just then, a short press was a long one. The key knows better: held down it comes again and again, and
+ * let go it says when that was.
+ */
+internal class Held {
+    private var down = false
+
+    /** Compose takes the key for held, and doesn't press anything any more when it's let go. */
+    private var asks = false
+
+    /** Compose's long press. A finger's is one. */
+    fun long(menu: () -> Unit) {
+        if (down) asks = true else menu()
+    }
+
+    /** The key went down, for the [again]th time while it's held. */
+    fun down(again: Int, menu: () -> Unit) {
+        if (again == 0) {
+            down = true
+            asks = false
+        } else if (asks) {
+            left()
+            menu()
+        }
+    }
+
+    /** The key was let go, [after] so many milliseconds. */
+    fun up(after: Long, long: Long, press: () -> Unit, menu: () -> Unit) {
+        val asked = asks
+        left()
+        if (asked) if (after < long) press() else menu()
+    }
+
+    /** What had the focus has it no longer, so it won't hear the rest of the key. */
+    fun left() {
+        down = false
+        asks = false
+    }
+}
+
+/** The keys that press what has the focus. */
+private val PRESSING = setOf(KeyEvent.KEYCODE_DPAD_CENTER, KeyEvent.KEYCODE_ENTER, KeyEvent.KEYCODE_NUMPAD_ENTER, KeyEvent.KEYCODE_SPACE)
+
+/** Over something that can be pressed and held, whose long press goes to [held]. */
+internal fun Modifier.holds(held: Held, press: () -> Unit, menu: () -> Unit): Modifier =
+    onFocusChanged { if (!it.hasFocus) held.left() }.onPreviewKeyEvent {
+        val e = it.nativeKeyEvent
+        when {
+            e.keyCode !in PRESSING -> Unit
+            e.action == KeyEvent.ACTION_DOWN -> held.down(e.repeatCount, menu)
+            e.isCanceled -> held.left()
+            e.action == KeyEvent.ACTION_UP -> held.up(e.eventTime - e.downTime, ViewConfiguration.getLongPressTimeout().toLong(), press, menu)
+        }
+        false
     }
 
 /**

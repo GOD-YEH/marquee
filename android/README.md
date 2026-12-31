@@ -4,13 +4,34 @@
   <img src="../docs/images/phones.webp" alt="Marquee on Android: Home, a film's page, choosing episodes to download, and choosing downloads to remove">
 </p>
 
-The same library, player and design as on the computer, for phones and tablets with Android 8 or newer. It's built with Kotlin, Jetpack Compose and Media3, and follows the [design rules](../docs/STANDARDS.md) that all the apps share.
+The same library, player and design as on the computer, for phones, tablets and TVs with Android 8 or newer. It's built with Kotlin, Jetpack Compose and Media3, and follows the [design rules](../docs/STANDARDS.md) that all the apps share.
 
 ## Install it
 
-Download `Marquee-Android-<version>.apk` from [Releases](https://github.com/GOD-YEH/marquee/releases/latest) and open it. Android asks once to allow *Install unknown apps* for your browser or file manager. From then on Marquee looks for new versions itself, downloads them on Wi-Fi and asks before it installs one.
+Download [`Marquee-Android.apk`](https://github.com/GOD-YEH/marquee/releases/latest/download/Marquee-Android.apk) and open it. Android asks once to allow *Install unknown apps* for your browser or file manager. From then on Marquee looks for new versions itself, downloads them on Wi-Fi and asks before it installs one.
 
 Coming from 0.3.0? Uninstall that one first. It was signed with another key, so Android won't replace it.
+
+## On a TV
+
+For Android TV and Google TV, whether it's built in or a box or stick.
+
+1. On the TV, get [Downloader](https://www.aftvnews.com/downloader/) from Google Play and open it.
+2. Enter this address. The Google TV app on your phone has a keyboard for it, so you can paste.
+
+   ```
+   github.com/GOD-YEH/marquee/releases/latest/download/Marquee-Android.apk
+   ```
+
+3. Android asks once to allow Downloader to install apps. Allow it, go back and choose Install.
+
+With a computer on the same network, `adb install Marquee-Android.apk` does it too.
+
+Open Marquee and it finds your Jellyfin server. Choose it, and enter the code on the screen in Jellyfin on your phone, under Settings, then Quick Connect. That's all the signing in there is.
+
+What you're in the middle of is also on the TV's own home screen, in the row called Play Next or Continue Watching.
+
+New versions download by themselves. The first has to be allowed: a dot on the gear says it's there, and it's at the top of Settings. From Android 12 on, those after it go in by themselves once you've left Marquee.
 
 ## Build it
 
@@ -63,4 +84,3 @@ app/
 ## Not done yet
 
 - Sound decoders of its own: what the phone can't decode, the server converts ([why](../docs/STANDARDS.md#11-platforms)).
-- Android TV and remote controls.
