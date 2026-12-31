@@ -32,16 +32,20 @@ const LAYOUTS: Record<string, string> = {
 };
 const floats = (b: Buffer) => new Float32Array(b.buffer.slice(b.byteOffset, b.byteOffset + (b.length & ~3)));
 
-async function check(file: string, again = 0): Promise<string> {
+async function check(file: string, again = false): Promise<string> {
   const film = path.join(work, 'film.mkv');
-  run('ffmpeg', '-y', '-f', 'lavfi', '-i', 'color=gray:s=64x64:r=25:d=30', ...(again ? ['-stream_loop', `${again}`] : []), '-i', file, '-map', '0:v', '-map', '1:a:0', '-c:v', 'libx264', '-preset', 'ultrafast', '-g', '25', '-pix_fmt', 'yuv420p', '-c:a', 'copy', '-t', '30', '-shortest', film);
+  run('ffmpeg', '-y', '-f', 'lavfi', '-i', 'color=gray:s=64x64:r=25:d=30', '-i', file, '-map', '0:v', '-map', '1:a:0', '-c:v', 'libx264', '-preset', 'ultrafast', '-g', '25', '-pix_fmt', 'yuv420p', '-c:a', 'copy', '-t', '30', '-shortest', film);
   const about = JSON.parse(run('ffprobe', '-select_streams', 'a', '-show_streams', '-of', 'json', film).toString()).streams[0];
   const data = fs.readFileSync(film);
   const read = async (from: number, to: number) => new Uint8Array(data.subarray(from, to));
   const its = floats(run(FFMPEG, '-i', film, '-map', '0:a', '-f', 'f32le', '-c:a', 'pcm_f32le', '-'));
   const frames = framesOf(await indexOf(read), 0, about.codec_name);
   // A few hundredths of a second make no film.
-  if (!frames && !again) return check(file, 50);
+  if (!frames && !again) {
+    const longer = path.join(work, `longer${path.extname(file)}`);
+    fs.writeFileSync(longer, Buffer.concat(Array(50).fill(fs.readFileSync(file))));
+    return check(longer, true);
+  }
   if (!frames) return `${about.codec_name} ${about.channel_layout}, ${its.length / about.channels} samples: can’t be read`;
   const decoder = new Decoder(await decoders(wasm), frames.codec, frames.channels);
   const splice = new Splice(frames, decoder, read);

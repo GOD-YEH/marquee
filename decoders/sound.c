@@ -91,10 +91,12 @@ static void mixed(Sound *s, const AVChannelLayout *l) {
     enum { L, R, C, B, BL, BR, SL, SR };
     const double part = M_SQRT1_2;
     const int n = s->channels;
-    // DTS has speakers far out in front, "wide", where others have them beside the listener, who has the others behind then.
-    const int wide = s->in->codec_id == AV_CODEC_ID_DTS && !av_channel_layout_compare(l, &(AVChannelLayout)AV_CHANNEL_LAYOUT_7POINT1_WIDE);
-    const int sides = wide || av_channel_layout_index_from_channel(l, AV_CHAN_SIDE_LEFT) >= 0 || av_channel_layout_index_from_channel(l, AV_CHAN_SIDE_SURROUND_LEFT) >= 0;
     const int backs = av_channel_layout_index_from_channel(l, AV_CHAN_BACK_LEFT) >= 0;
+    int sides = av_channel_layout_index_from_channel(l, AV_CHAN_SIDE_LEFT) >= 0 || av_channel_layout_index_from_channel(l, AV_CHAN_SIDE_SURROUND_LEFT) >= 0;
+    // DTS may have speakers far out in front, "wide", instead of those beside the listener. FFmpeg says left and right of the
+    // center for them, and has the surrounds behind then, which it doesn't otherwise.
+    const int wide = s->in->codec_id == AV_CODEC_ID_DTS && backs && !sides && av_channel_layout_index_from_channel(l, AV_CHAN_FRONT_LEFT_OF_CENTER) >= 0;
+    sides |= wide;
     memset(s->mix, 0, sizeof s->mix);
     for (int i = 0; i < l->nb_channels && i < MOST_IN; i++) {
 #define INTO(to, much) s->mix[to][i] += (much)
