@@ -15,6 +15,7 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.interaction.MutableInteractionSource
+import androidx.compose.foundation.interaction.PressInteraction
 import androidx.compose.foundation.interaction.collectIsFocusedAsState
 import androidx.compose.foundation.interaction.collectIsHoveredAsState
 import androidx.compose.foundation.layout.Arrangement
@@ -45,6 +46,7 @@ import androidx.compose.material3.TooltipScope
 import androidx.compose.material3.rememberTooltipState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.MutableState
 import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -57,6 +59,9 @@ import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.draw.drawWithContent
+import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.focus.focusRequester
+import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
@@ -69,12 +74,18 @@ import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.drawscope.clipRect
 import androidx.compose.ui.graphics.drawscope.translate
 import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.input.key.Key
+import androidx.compose.ui.input.key.KeyEventType
+import androidx.compose.ui.input.key.key
+import androidx.compose.ui.input.key.onPreviewKeyEvent
+import androidx.compose.ui.input.key.type
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.contentType
+import androidx.compose.ui.semantics.onClick
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.ui.semantics.toggleableState
@@ -472,9 +483,13 @@ fun MqTextField(
     /** Shown before the text, such as Search's magnifier. */
     leading: (@Composable () -> Unit)? = null,
     trailing: (@Composable () -> Unit)? = null,
+    /** Given one, it takes the focus without opening the keyboard: OK or a click does that, and then this is true until the focus leaves. */
+    typing: MutableState<Boolean>? = null,
 ) {
     val source = remember { MutableInteractionSource() }
     val focused by source.collectIsFocusedAsState()
+    val here = remember { FocusRequester() }
+    if (typing != null) LaunchedEffect(source, typing) { source.interactions.collect { if (it is PressInteraction.Press) typing.value = true } }
     // The cursor starts after what's there already, and goes there when that's changed from outside (a recent search).
     var typed by remember { mutableStateOf(TextFieldValue(value, TextRange(value.length))) }
     val field = if (typed.text == value) typed else TextFieldValue(value, TextRange(value.length))
@@ -486,6 +501,7 @@ fun MqTextField(
             if (next.text != value) onValueChange(next.text)
         },
         enabled = enabled,
+        readOnly = typing?.value == false,
         singleLine = true,
         interactionSource = source,
         textStyle = LocalTextStyle.current.merge(color = MqColor.text, fontSize = MqType.md),
@@ -495,6 +511,7 @@ fun MqTextField(
         keyboardActions = if (onIme != null) KeyboardActions(onAny = { onIme() }) else KeyboardActions.Default,
         modifier = modifier
             .alpha(if (enabled) 1f else 0.5f)
+            .then(if (typing != null) Modifier.typedInOnOk(typing, here).focusRequester(here) else Modifier)
             .semantics {
                 contentDescription = label
                 if (autofill != null) contentType = autofill
@@ -520,6 +537,22 @@ fun MqTextField(
         },
     )
 }
+
+/** For a field that can't be typed in before OK is pressed on it ([MqTextField]'s typing). */
+private fun Modifier.typedInOnOk(typing: MutableState<Boolean>, here: FocusRequester) = this
+    .onFocusChanged { if (!it.hasFocus) typing.value = false }
+    .onPreviewKeyEvent { e ->
+        val ok = !typing.value && (e.key == Key.DirectionCenter || e.key == Key.Enter || e.key == Key.NumPadEnter)
+        if (ok && e.type == KeyEventType.KeyDown) typing.value = true
+        ok
+    }
+    // How a screen reader presses it.
+    .semantics {
+        onClick {
+            typing.value = true
+            here.requestFocus()
+        }
+    }
 
 /** A switch, amber when it's on. The row it's in is what's tapped ([MqSwitchRow]). */
 @Composable

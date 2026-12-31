@@ -92,20 +92,24 @@ import androidx.compose.ui.unit.em
 import androidx.compose.ui.unit.offset
 import io.github.godyeh.marquee.R
 import io.github.godyeh.marquee.core.ApiException
+import io.github.godyeh.marquee.core.NearbyServer
 import io.github.godyeh.marquee.core.PublicUser
 import io.github.godyeh.marquee.core.QuickConnectStart
 import io.github.godyeh.marquee.core.Session
+import io.github.godyeh.marquee.core.nearbyServers
 import io.github.godyeh.marquee.ui.BehindGlass
 import io.github.godyeh.marquee.ui.Brand
 import io.github.godyeh.marquee.ui.LocalApp
 import io.github.godyeh.marquee.ui.Relogin
 import io.github.godyeh.marquee.ui.components.Avatar
 import io.github.godyeh.marquee.ui.components.ButtonKind
+import io.github.godyeh.marquee.ui.components.GroupRow
 import io.github.godyeh.marquee.ui.components.MqButton
 import io.github.godyeh.marquee.ui.components.MqIconButton
 import io.github.godyeh.marquee.ui.components.MqSpinner
 import io.github.godyeh.marquee.ui.components.MqTextField
 import io.github.godyeh.marquee.ui.components.Pressable
+import io.github.godyeh.marquee.ui.components.Rows
 import io.github.godyeh.marquee.ui.components.SkeletonBox
 import io.github.godyeh.marquee.ui.drift
 import io.github.godyeh.marquee.ui.glassy
@@ -133,9 +137,10 @@ private const val USER = "user"
 private const val QUICK = "quick"
 
 /**
- * Sign-in (§7): the server's address, then who's watching, then their password or Quick Connect. The
- * same steps and words as on the desktop. After signing out it starts with who's watching, on the
- * same server; when the server ended the session, with that person's password.
+ * Sign-in (§7): the server, found on the network or by its address, then who's watching, then their
+ * password or Quick Connect. The same steps and words as on the desktop. On a TV nobody has to type:
+ * Quick Connect comes right after the server, where that has it turned on. After signing out it starts
+ * with who's watching, on the same server; when the server ended the session, with that person's password.
  */
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
@@ -144,6 +149,7 @@ fun LoginScreen(given: Relogin?) {
     val auth = app.graph.auth
     val sessions = app.graph.sessions
     val device = thisDevice()
+    val tv = LocalMqLayout.current.tv
     val scope = rememberCoroutineScope()
     // Kept as it was: it's gone the moment signing in works, while this page is still on its way out.
     val relogin = remember { given }
@@ -153,6 +159,8 @@ fun LoginScreen(given: Relogin?) {
     var server by rememberSaveable { mutableStateOf(relogin?.server ?: sessions.lastServer.orEmpty()) }
     var serverName by rememberSaveable { mutableStateOf((if (relogin != null) relogin.serverName else sessions.lastServerName).orEmpty()) }
     var user by rememberSaveable { mutableStateOf(relogin?.userName ?: sessions.lastUser.orEmpty()) }
+    /** The servers that answered on this network, in the order they did. */
+    var nearby by remember { mutableStateOf<List<NearbyServer>>(emptyList()) }
     /** Who the server shows on its sign-in page (null: not here yet), and the one picked. */
     var people by remember { mutableStateOf<List<PublicUser>?>(null) }
     var who by remember { mutableStateOf<PublicUser?>(null) }
@@ -194,17 +202,18 @@ fun LoginScreen(given: Relogin?) {
         }
     }
 
-    fun connect() {
-        val typed = server.trim()
-        if (typed.isEmpty()) return
-        work(SERVER, "") {
+    /** To the server at [address], typed or picked; [what] is where that shows. */
+    fun connect(address: String, what: String = SERVER) {
+        val asked = address.trim()
+        if (asked.isEmpty()) return
+        work(what, "") {
             val found = try {
-                auth.findServer(typed)
+                auth.findServer(asked)
             } catch (e: ApiException) {
                 throw ApiException(
                     e.status,
                     if (e.status != 0) "${e.message} Check the address and port."
-                    else "Couldn’t reach a Jellyfin server at $typed. Check the address, and that $device is on the same network.",
+                    else "Couldn’t reach a Jellyfin server at $asked. Check the address, and that $device is on the same network.",
                 )
             }
             val users = runCatching { auth.publicUsers(found.server) }.getOrDefault(emptyList())
@@ -214,7 +223,14 @@ fun LoginScreen(given: Relogin?) {
             who = null
             user = ""
             pw = ""
-            show(if (users.isEmpty()) Step.User else Step.Who)
+            // On a TV a code comes before any typing. When there's none to be had, it goes on as everywhere else.
+            val code = if (!tv || !auth.quickConnectEnabled(found.server)) null else try {
+                auth.quickConnectStart(found.server)
+            } catch (e: ApiException) {
+                null
+            }
+            quick = code
+            show(if (code != null) Step.Quick else if (users.isEmpty()) Step.User else Step.Who)
         }
     }
 
@@ -227,6 +243,14 @@ fun LoginScreen(given: Relogin?) {
             throw if (e.status == 401) ApiException(401, "Quick Connect is turned off on this server.") else e
         }
         if (step != Step.Quick) show(Step.Quick)
+    }
+
+    // Who is there is only looked for while a server is asked for, and picking one is up to the person.
+    LaunchedEffect(step == Step.Server) {
+        if (step != Step.Server) return@LaunchedEffect
+        nearbyServers().collect { s ->
+            nearby = if (nearby.any { it.id == s.id }) nearby.map { if (it.id == s.id) s else it } else nearby + s
+        }
     }
 
     // Signed out: the server stays, for whoever watches next. Asked again when Android had to start the app over.
@@ -304,7 +328,7 @@ fun LoginScreen(given: Relogin?) {
             Column(
                 Modifier
                     .offset { IntOffset((shake.value * density).toInt(), 0) }
-                    .widthIn(max = 420.dp)
+                    .widthIn(max = if (tv) 560.dp else 420.dp)
                     .fillMaxWidth()
                     .glassy(MqShape.sheet, thick = true)
                     .padding(horizontal = if (compact) MqSpace.sp6 else MqSpace.sp10, vertical = if (compact) MqSpace.sp8 else MqSpace.sp10),
@@ -312,7 +336,7 @@ fun LoginScreen(given: Relogin?) {
             ) {
                 Box(Modifier.fillMaxWidth(), contentAlignment = Alignment.Center) {
                     Brand(Modifier.semantics { contentDescription = "Marquee" }, large = true)
-                    if (before != null) MqIconButton(R.drawable.ic_back, before.second, ::back, Modifier.align(Alignment.CenterStart).offset(x = (-8).dp), iconSize = 22.dp)
+                    if (before != null && !(tv && step == Step.Quick)) MqIconButton(R.drawable.ic_back, before.second, ::back, Modifier.align(Alignment.CenterStart).offset(x = (-8).dp), iconSize = 22.dp)
                 }
                 Spacer(Modifier.height(MqSpace.sp6))
                 AnimatedContent(step, Modifier.fillMaxWidth(), transitionSpec = stepping(), contentAlignment = Alignment.TopCenter, label = "sign-in step") { at ->
@@ -324,15 +348,31 @@ fun LoginScreen(given: Relogin?) {
                         when (at) {
                             Step.Server -> {
                                 val focus = remember { FocusRequester() }
+                                val firstServer = remember { FocusRequester() }
+                                // A TV's keyboard would cover half of the screen, so it waits until the field is pressed.
+                                val typing = remember { mutableStateOf(false) }
                                 LaunchedEffect(Unit) { runCatching { focus.requestFocus() } }
-                                Title("Connect to Jellyfin", "Enter your server’s address.")
+                                LaunchedEffect(nearby.isNotEmpty()) { if (tv && nearby.isNotEmpty() && !typing.value) runCatching { firstServer.requestFocus() } }
+                                Title("Connect to Jellyfin", if (nearby.isEmpty()) "Enter your server’s address." else "Choose your server, or enter its address.")
+                                if (nearby.isNotEmpty()) Rows {
+                                    nearby.forEachIndexed { i, s ->
+                                        GroupRow(
+                                            s.name, if (i == 0) Modifier.focusRequester(firstServer) else Modifier,
+                                            sub = s.address.replace(Regex("^https?://"), ""), onClick = { connect(s.address, s.id) },
+                                        ) {
+                                            if (busy == s.id) MqSpinner(size = 18.dp)
+                                            else Icon(painterResource(R.drawable.ic_chevron_right), contentDescription = null, tint = MqColor.muted, modifier = Modifier.size(18.dp))
+                                        }
+                                    }
+                                }
                                 MqTextField(
                                     server, { server = it }, "Server address", placeholder = "192.168.1.10 or jellyfin.example.com",
-                                    keyboardType = KeyboardType.Uri, imeAction = ImeAction.Go, onIme = ::connect,
+                                    keyboardType = KeyboardType.Uri, imeAction = ImeAction.Go, onIme = { connect(server) },
                                     modifier = Modifier.fillMaxWidth().focusRequester(focus),
+                                    typing = if (tv) typing else null,
                                 )
                                 FormError(err)
-                                MqButton("Continue", ::connect, Modifier.fillMaxWidth(), kind = ButtonKind.Primary, enabled = server.isNotBlank(), busy = busy == SERVER)
+                                MqButton("Continue", { connect(server) }, Modifier.fillMaxWidth(), kind = ButtonKind.Primary, enabled = server.isNotBlank() && (busy == null || busy == SERVER), busy = busy == SERVER)
                             }
                             Step.Who -> {
                                 // With a keyboard or a remote, the first person is ready to be chosen.
@@ -400,10 +440,20 @@ fun LoginScreen(given: Relogin?) {
                                 if (quickOn) MqButton("Use Quick Connect", ::startQuick, Modifier.fillMaxWidth(), enabled = busy == null, busy = busy == QUICK)
                             }
                             Step.Quick -> {
+                                val c = quick
                                 val focus = LocalFocusManager.current
-                                LaunchedEffect(Unit) { focus.clearFocus() }
+                                val button = remember { FocusRequester() }
+                                LaunchedEffect(tv && c == null) {
+                                    if (!tv) focus.clearFocus()
+                                    // On its way out it has no code either, and the focus belongs to the next step.
+                                    else if (step == Step.Quick) runCatching { button.requestFocus() }
+                                }
                                 Title("Quick Connect", where)
-                                Text(
+                                if (tv) Text(
+                                    "In Jellyfin on your phone, open Settings, then Quick Connect.",
+                                    color = MqColor.text2, style = MaterialTheme.typography.titleLarge.copy(fontWeight = FontWeight.Normal).even(), textAlign = TextAlign.Center,
+                                    modifier = Modifier.padding(bottom = MqSpace.sp2),
+                                ) else Text(
                                     buildAnnotatedString {
                                         append("On a phone or computer where you’re signed in to Jellyfin, open your user settings, choose ")
                                         withStyle(SpanStyle(color = MqColor.text, fontWeight = FontWeight.SemiBold)) { append("Quick Connect") }
@@ -411,7 +461,6 @@ fun LoginScreen(given: Relogin?) {
                                     },
                                     color = MqColor.text2, style = MaterialTheme.typography.bodyLarge.even(), textAlign = TextAlign.Center, modifier = Modifier.padding(bottom = MqSpace.sp2),
                                 )
-                                val c = quick
                                 if (c != null) {
                                     Code(c.code)
                                     Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(MqSpace.sp3)) {
@@ -419,9 +468,11 @@ fun LoginScreen(given: Relogin?) {
                                         Text("Waiting for approval…", color = MqColor.muted, style = MaterialTheme.typography.bodySmall)
                                     }
                                 } else {
-                                    MqButton("Get a New Code", ::startQuick, Modifier.fillMaxWidth(), kind = ButtonKind.Primary, busy = busy == QUICK)
+                                    MqButton("Get a New Code", ::startQuick, Modifier.fillMaxWidth().focusRequester(button), kind = ButtonKind.Primary, busy = busy == QUICK)
                                 }
                                 FormError(err)
+                                // A remote finds a button sooner than the arrow, which only says this once it's reached.
+                                if (tv) MqButton("Use a Password", ::back, Modifier.fillMaxWidth().then(if (c != null) Modifier.focusRequester(button) else Modifier))
                             }
                         }
                     }
@@ -555,7 +606,7 @@ private fun FormError(err: String) {
 @Composable
 private fun Code(code: String) = Text(
     if (code.length == 6) "${code.take(3)} ${code.drop(3)}" else code,
-    color = MqColor.text, fontSize = MqType.xl4, fontWeight = FontWeight.Bold, letterSpacing = 0.1.em, textAlign = TextAlign.Center, maxLines = 1,
+    color = MqColor.text, fontSize = if (LocalMqLayout.current.tv) MqType.tvCode else MqType.xl4, fontWeight = FontWeight.Bold, letterSpacing = 0.1.em, textAlign = TextAlign.Center, maxLines = 1,
     // As much before the first figure as after the last.
     style = LocalTextStyle.current.merge(textIndent = TextIndent(firstLine = 0.1.em), fontFeatureSettings = "tnum"),
     modifier = Modifier

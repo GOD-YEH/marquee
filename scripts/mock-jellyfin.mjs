@@ -9,6 +9,9 @@
 // Quick Connect: the console prints each code with the command that approves
 // it, standing in for another signed-in Jellyfin app.
 //
+// It answers apps that look for servers on the network (UDP port 7359) with its address on this computer. A phone or
+// a TV gets there with: adb reverse tcp:8097 tcp:8097. MOCK_ADDRESS=http://… has it say another.
+//
 // While it runs, answers can be slowed or made to fail, to see loading and error states:
 //   curl "http://127.0.0.1:8097/mock?latency=800&fail=/Shows/NextUp,/Items/Latest"
 //   curl "http://127.0.0.1:8097/mock?junk=m-4"   (m-4's own file can't be read; converted, it plays)
@@ -39,6 +42,7 @@
 //
 // Requests to /Sessions/* are logged to .mock-media/requests.log.
 import http from 'node:http';
+import dgram from 'node:dgram';
 import fs from 'node:fs';
 import path from 'node:path';
 import { randomBytes } from 'node:crypto';
@@ -47,6 +51,7 @@ import { artwork, colourAt } from './mock-art.mjs';
 import { artPng, trickplayPng } from './mock-pictures.mjs';
 
 const PORT = Number(process.env.MOCK_PORT || 8097);
+const SERVER = { Id: 'mock-server', Name: 'Mock Jellyfin' };
 const ROOT = path.resolve('.mock-media');
 const TICKS = 10_000_000;
 const DURATION = 180; // seconds of the sample video
@@ -969,7 +974,7 @@ const server = http.createServer(async (req, res) => {
   if (slow.fail.some((x) => p.includes(x))) return send(res, 500, { error: 'made to fail' });
 
   // ---- public
-  if (p === '/System/Info/Public') return send(res, 200, { ServerName: 'Mock Jellyfin', Version: '10.10.3', Id: 'mock-server', ProductName: 'Jellyfin Server' });
+  if (p === '/System/Info/Public') return send(res, 200, { ServerName: SERVER.Name, Version: '10.10.3', Id: SERVER.Id, ProductName: 'Jellyfin Server' });
   if (p === '/Users/Public') return send(res, 200, [USER, KID]);
   if (p === '/UserImage') return sendArt(req, res, { Name: USER.Name, Type: 'User' }, 'Primary', Number(q.get('maxWidth')));
   if (p === '/Users/AuthenticateByName' && req.method === 'POST') {
@@ -1283,3 +1288,18 @@ if (REDIRECT_PORT)
 
 server.on('connection', (s) => (sockets.add(s), s.on('close', () => sockets.delete(s))));
 server.listen(PORT, '127.0.0.1', () => console.log(`Mock Jellyfin on http://127.0.0.1:${PORT}  (user "${USER.Name}", password "${PASSWORD}")`));
+
+// "Who is JellyfinServer?", asked of everyone on the network. As a real server does, it answers whoever asked, and only that.
+const SEARCH_PORT = 7359;
+const search = dgram.createSocket('udp4');
+search.on('message', (msg, from) => {
+  if (slow.away || !msg.toString().toLowerCase().includes('who is jellyfinserver?')) return;
+  log(`search from ${from.address}`);
+  search.send(JSON.stringify({ Address: process.env.MOCK_ADDRESS || `http://127.0.0.1:${PORT}`, ...SERVER, EndpointAddress: null }), from.port, from.address);
+});
+// Another one on this computer, a real server too, may have the port.
+search.on('error', (e) => {
+  console.log(`Apps won't find it by themselves: port ${SEARCH_PORT} can't be used (${e.code}).`);
+  search.close();
+});
+search.bind(SEARCH_PORT);
