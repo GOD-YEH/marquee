@@ -217,7 +217,8 @@ async function step(what, act, expected, right, front = APP) {
       last = e.message.split('\n')[0];
       return false;
     }
-    return right(page);
+    // On a slow machine something that opens may be there a moment before its focus is.
+    return right(page) && !!(page.focus || page.picks);
   }, WAIT, 250);
   const faults = wrong(page, front);
   if (!there) faults.unshift(`expected ${expected}; there: ${inWords(page)}${page ? '' : ` (${last})`}`);
@@ -245,7 +246,8 @@ const isCard = (page) => /, \S/.test(page.on);
 const onHome = (page) => onPick(page) || rowOf(page) === ROWS[0];
 const onPick = (page) => page.picks || (/^(Play|Resume)/.test(page.on) && page.has('More Info'));
 const TITLE = 'The Quiet Orchard';
-const onTitle = (page) => /^(Play|Resume)/.test(page.on) && !page.has('More Info') && page.has(TITLE);
+/** Its menu begins with Play too, and has Open under it. */
+const onTitle = (page) => /^(Play|Resume)/.test(page.on) && !page.has('More Info') && !page.has('Open') && page.has(TITLE);
 
 /** Home, at its top, whatever came before. */
 async function home() {
@@ -329,7 +331,10 @@ const checks = {
     await home();
     const card = await toMovies();
     await step('OK opens it', () => press('OK'), `the page of ${TITLE}, with the focus on Play`, onTitle);
-    await step('Back returns to its card', () => press('Back'), `the focus on ${card.on}, in ${ROWS[1]}`, (p) => p.on === card.on && rowOf(p) === ROWS[1]);
+    const back = (p) => p.on === card.on && rowOf(p) === ROWS[1];
+    await step('Back returns to its card', () => press('Back'), `the focus on ${card.on}, in ${ROWS[1]}`, back);
+    await step('OK held down opens its menu', () => hold('OK'), 'the menu, with the focus on Play', (p) => p.on === 'Play' && p.has('Open'));
+    await step('and Back closes that', () => press('Back'), `the focus on ${card.on}`, back);
   },
 
   async video() {

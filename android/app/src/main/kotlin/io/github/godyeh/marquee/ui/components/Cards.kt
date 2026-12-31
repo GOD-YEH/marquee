@@ -76,6 +76,7 @@ import io.github.godyeh.marquee.core.Item
 import io.github.godyeh.marquee.core.cardMeta
 import io.github.godyeh.marquee.core.cardTitle
 import io.github.godyeh.marquee.core.progressPct
+import io.github.godyeh.marquee.ui.Held
 import io.github.godyeh.marquee.ui.LocalApp
 import io.github.godyeh.marquee.ui.LocalJf
 import io.github.godyeh.marquee.ui.LocalNav
@@ -84,6 +85,7 @@ import io.github.godyeh.marquee.ui.LocalPlace
 import io.github.godyeh.marquee.ui.artSpot
 import io.github.godyeh.marquee.ui.away
 import io.github.godyeh.marquee.ui.collectIsHeldAsState
+import io.github.godyeh.marquee.ui.holds
 import io.github.godyeh.marquee.ui.keepsFocus
 import io.github.godyeh.marquee.ui.makesRoom
 import io.github.godyeh.marquee.ui.passedGoingDown
@@ -190,21 +192,24 @@ fun ItemCard(
     val open = { nav.open(now, stage?.spot(now.id) ?: spot) }
     val plays = playOnClick && item.isPlayable
     val actions = { nav.showActions(now, remove = onRemove) }
+    val press = {
+        opened()
+        if (plays) nav.play(now) else open()
+    }
+    val held = remember { Held() }
     Column(
         (if (plays) modifier.onWay { nav.ready(now) } else modifier)
             .keepsFocus(item.id)
             .titleKeys(actions, { if (now.isPlayable) nav.play(now) else open() })
+            .holds(held, press, actions)
             .combinedClickable(
                 interactionSource = source,
                 indication = null,
                 role = Role.Button,
                 onClickLabel = if (plays) "Play" else "Open",
                 onLongClickLabel = "Actions",
-                onLongClick = actions,
-                onClick = {
-                    opened()
-                    if (plays) nav.play(now) else open()
-                },
+                onLongClick = { held.long(actions) },
+                onClick = press,
             )
             .semantics(mergeDescendants = true) {
                 contentDescription = listOf(title, meta, if (now.played) "Watched" else "").filter { it.isNotEmpty() }.joinToString(", ")

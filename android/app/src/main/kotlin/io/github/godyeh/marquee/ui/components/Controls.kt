@@ -107,8 +107,10 @@ import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.window.PopupPositionProvider
+import io.github.godyeh.marquee.ui.Held
 import io.github.godyeh.marquee.ui.collectIsHeldAsState
 import io.github.godyeh.marquee.ui.glassy
+import io.github.godyeh.marquee.ui.holds
 import io.github.godyeh.marquee.ui.keepsFocus
 import io.github.godyeh.marquee.ui.theme.LocalMqLayout
 import io.github.godyeh.marquee.ui.theme.LocalReducedMotion
@@ -620,10 +622,12 @@ fun Pressable(
     val s = pressScale(pressed, scale, rest = if (hovered || focused) grows else 1f)
     val light by animateFloatAsState(if (pressed) 1f else if (hovered) 0.6f else 0f, MqMotion.fading(if (pressed) MqMotion.press else MqMotion.fast), label = "lit")
     val stays by animateFloatAsState(if (checked == true) 1f else 0f, MqMotion.fading(), label = "chosen")
+    val held = remember { Held() }
     Box(
         modifier
             .keepsFocus(name)
             .then(if (onLongClick != null || onPlay != null) Modifier.titleKeys(onLongClick, onPlay) else Modifier)
+            .then(if (onLongClick != null) Modifier.holds(held, onClick, onLongClick) else Modifier)
             .graphicsLayer { scaleX = s; scaleY = s }
             .then(if (ring != null) Modifier.focusRing(focused, shape, inside = ring == Ring.Inside) else Modifier)
             .then(if (clips) Modifier.clip(shape) else Modifier)
@@ -638,7 +642,7 @@ fun Pressable(
                 enabled = enabled,
                 role = if (checked != null) Role.Checkbox else Role.Button,
                 onClick = onClick,
-                onLongClick = onLongClick,
+                onLongClick = onLongClick?.let { menu -> { held.long(menu) } },
                 onLongClickLabel = longClickLabel,
             )
             .then(

@@ -36,6 +36,7 @@ Marquee on your TV: the Android app is laid out for the couch and a remote, sign
 - **Opened after some time in the background, Marquee no longer says for a moment that it can't reach your server.** Android keeps apps in the background from the network, and Marquee took that for the server being away.
 - **When the button you're on goes away,** as Try Again does once the server is back, a remote goes on from Play and no longer from the header.
 - **A library opens with a remote on its first title** also when your server takes a moment. It used to be on the filters then.
+- **A short press on OK opens the page,** also when the TV is busy. It could open the title's menu then, as if you had held the button.
 - **After a film ends, a remote goes on from the next card** in Continue Watching. The film's own card was gone by then, and the focus landed in the header.
 - **The note about a new version no longer covers what you type into** on a phone held sideways.
 - **Only a finger pulls the page down** on Android. A mouse's wheel, turned past the top of a page, left the ring for reloading hanging there, and so could a remote.
