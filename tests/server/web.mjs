@@ -16,6 +16,8 @@ const start = (what, ...args) => running.push(spawn(what, args, { cwd: ROOT, std
 let p;
 /** What went over the network and wasn't well, "404 /MediaSegments/…". */
 const refused = [];
+/** The lists of the pieces of videos that the server converts. */
+const converted = [];
 async function open() {
   start(process.execPath, 'node_modules/vite/bin/vite.js', 'preview', '--config', 'vite.web.config.ts', '--port', '4174', '--strictPort');
   if (!(await until(async () => (await fetch(WEB)).ok, 20_000))) throw new Error('The web version isn’t there: npm run web:build');
@@ -170,6 +172,10 @@ const checks = {
     await panel('Audio');
     await click('.sheet .opt', 'French');
     ok('it’s what plays, from the same place', (await until(async () => (await state()).tracks.some((x) => x.type === 'audio' && /^fr[ae]$/.test(x.lang) && x.selected))) && (await plays(at)), [at, await seconds()]);
+    // It's Dolby Digital, which Chrome has no decoder for.
+    const heard = () => p.eval(`${video}.webkitAudioDecodedByteCount`);
+    const before = await heard();
+    ok('Marquee decodes it, so the server has nothing to convert', (await until(async () => (await heard()) > before)) && !converted.length, converted);
     await shut();
   },
 
@@ -276,7 +282,11 @@ const checks = {
 try {
   await open();
   await p.send('Network.enable');
-  p.on('Network.responseReceived', ({ response }) => response.status >= 400 && refused.push(`${response.status} ${new URL(response.url).pathname}`));
+  p.on('Network.responseReceived', ({ response }) => {
+    const { pathname } = new URL(response.url);
+    if (response.status >= 400) refused.push(`${response.status} ${pathname}`);
+    if (pathname.endsWith('.m3u8')) converted.push(pathname);
+  });
   const only = process.argv[2];
   for (const [name, check] of Object.entries(checks)) {
     if (only && !name.includes(only) && name !== 'signing in') continue;

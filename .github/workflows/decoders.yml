@@ -52,15 +52,14 @@ jobs:
         env:
           ELECTRON_SKIP_BINARY_DOWNLOAD: '1'
         run: |
-          sudo apt-get update -qq && sudo apt-get install -qq ffmpeg > /dev/null
+          (sudo apt-get update -qq && sudo apt-get install -qq ffmpeg > /dev/null) & (npm ci --silent) & decoders/build.sh reference & wait
           mkdir -p "$RUNNER_TEMP/sounds"
           for of in ac3 eac3 truehd dts dts/dcadec-suite; do
-            rsync -dt --timeout=60 --max-size=40M --exclude='*.pcm' --exclude='*.md5' "rsync://fate-suite.ffmpeg.org/fate-suite/$of/" "$RUNNER_TEMP/sounds/"
+            rsync -dt --timeout=60 --max-size=40M --exclude='*.pcm' --exclude='*.md5' --exclude='*.f32' "rsync://fate-suite.ffmpeg.org/fate-suite/$of/" "$RUNNER_TEMP/sounds/"
           done
           find "$RUNNER_TEMP/sounds" -mindepth 1 -type d -empty -delete
-          npm ci --silent
           npx esbuild decoders/check.ts --bundle --platform=node --outfile="$RUNNER_TEMP/check.cjs" --log-level=warning
-          node "$RUNNER_TEMP/check.cjs" "$RUNNER_TEMP/sounds"
+          FFMPEG=decoders/.build/reference/ffmpeg node "$RUNNER_TEMP/check.cjs" "$RUNNER_TEMP/sounds"
 
       - name: On the branch
         run: |

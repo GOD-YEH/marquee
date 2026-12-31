@@ -13,6 +13,7 @@ One design, three players. What they share, down to the milliseconds, is in the 
 
 A `<video>` element plays the file as it is when it can. The server converts anything else to a stream, played with [hls.js](https://github.com/video-dev/hls.js). Marquee draws text subtitles itself, so they take your style. Styled ones are drawn by libass, with the fonts inside the video. The server puts picture subtitles (PGS, VobSub) into the video.
 
+- **Dolby and DTS.** No browser has decoders for all of it, so Marquee brings its own: a small part of [FFmpeg](https://ffmpeg.org) as WebAssembly. A worker reads the film, leaves the picture as it is, decodes the sound and packs it again as FLAC, which loses nothing. Both go to the same `<video>` through Media Source Extensions. It takes MKV and MP4 files with H.264, HEVC or AV1; for others the server converts the sound.
 - **Liquid Glass.** On macOS 26 and later the controls sit on the system's own glass.
 - **Upscaling.** Videos smaller than the screen are enlarged with AMD FidelityFX Super Resolution on the graphics chip.
 
@@ -20,4 +21,4 @@ mpv needs Windows' ways of putting one window above another, which is why the Ma
 
 ## Android
 
-Media3 (ExoPlayer) plays what the phone can decode and asks the server to convert the rest. Playback runs in a media session service, so it carries on in picture-in-picture and answers the notification, the lock screen and headset buttons. Styled subtitles are drawn by libass.
+Media3 (ExoPlayer) plays what the phone can decode and asks the server to convert the rest. Dolby and DTS sound that nothing on the phone decodes, and that no receiver takes as it is, goes through the same part of FFmpeg as on the Mac. Playback runs in a media session service, so it carries on in picture-in-picture and answers the notification, the lock screen and headset buttons. Styled subtitles are drawn by libass.

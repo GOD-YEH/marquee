@@ -11,7 +11,7 @@ The web version is a folder of plain files. Anything that serves files can host 
 
 - **It can't reach the server.** A page served over `https` can't talk to an `http` server. Serve both over `https`, or both over `http` on your own network.
 - **It signs in, but pictures or videos stay empty.** The browser talks to your Jellyfin server directly, which Jellyfin allows by default. A reverse proxy in front of it has to pass its CORS headers through, for video as well.
-- **Some videos don't play.** Browsers can't decode everything. Marquee has your server convert the rest (AC-3, DTS and TrueHD sound, HEVC in most browsers, picture subtitles), so transcoding has to work there.
+- **Some videos don't play.** Browsers can't decode everything. Marquee has your server convert the rest (HEVC in some browsers, picture subtitles, Dolby and DTS sound on an iPhone), so transcoding has to work there.
 
 ## Good to know
 

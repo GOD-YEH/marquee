@@ -47,6 +47,9 @@ Sound *sound_open(int codec, int channels) {
     s->packet = av_packet_alloc();
     s->frame = av_frame_alloc();
     if (!s->in || !s->packet || !s->frame || avcodec_open2(s->in, decoder, NULL) < 0) goto wrong;
+    // FFmpeg takes a new decoder of Dolby Digital for one that has mixed its channels together, and at the first sharp sound
+    // it copies a little from one to another. One that starts over doesn't.
+    avcodec_flush_buffers(s->in);
     s->channels = channels;
     // Dolby Digital has no more in it than that.
     s->bits = codec < 2 ? 16 : 24;
@@ -88,7 +91,9 @@ static void mixed(Sound *s, const AVChannelLayout *l) {
     enum { L, R, C, B, BL, BR, SL, SR };
     const double part = M_SQRT1_2;
     const int n = s->channels;
-    const int sides = av_channel_layout_index_from_channel(l, AV_CHAN_SIDE_LEFT) >= 0 || av_channel_layout_index_from_channel(l, AV_CHAN_SIDE_SURROUND_LEFT) >= 0;
+    // DTS has speakers far out in front, "wide", where others have them beside the listener, who has the others behind then.
+    const int wide = s->in->codec_id == AV_CODEC_ID_DTS && !av_channel_layout_compare(l, &(AVChannelLayout)AV_CHANNEL_LAYOUT_7POINT1_WIDE);
+    const int sides = wide || av_channel_layout_index_from_channel(l, AV_CHAN_SIDE_LEFT) >= 0 || av_channel_layout_index_from_channel(l, AV_CHAN_SIDE_SURROUND_LEFT) >= 0;
     const int backs = av_channel_layout_index_from_channel(l, AV_CHAN_BACK_LEFT) >= 0;
     memset(s->mix, 0, sizeof s->mix);
     for (int i = 0; i < l->nb_channels && i < MOST_IN; i++) {
@@ -114,8 +119,8 @@ static void mixed(Sound *s, const AVChannelLayout *l) {
         case AV_CHAN_SURROUND_DIRECT_LEFT: left = behind = beside = 1; break;
         case AV_CHAN_SURROUND_DIRECT_RIGHT: right = behind = beside = 1; break;
         case AV_CHAN_BACK_CENTER: left = right = behind = back = beside = 1; break;
-        case AV_CHAN_FRONT_LEFT_OF_CENTER: case AV_CHAN_WIDE_LEFT: case AV_CHAN_TOP_FRONT_LEFT: left = beside = 1; break;
-        case AV_CHAN_FRONT_RIGHT_OF_CENTER: case AV_CHAN_WIDE_RIGHT: case AV_CHAN_TOP_FRONT_RIGHT: right = beside = 1; break;
+        case AV_CHAN_FRONT_LEFT_OF_CENTER: case AV_CHAN_WIDE_LEFT: case AV_CHAN_TOP_FRONT_LEFT: left = 1, behind = wide, beside = !wide; break;
+        case AV_CHAN_FRONT_RIGHT_OF_CENTER: case AV_CHAN_WIDE_RIGHT: case AV_CHAN_TOP_FRONT_RIGHT: right = 1, behind = wide, beside = !wide; break;
         default: left = right = beside = 1;
         }
         double much = beside ? part : 1;

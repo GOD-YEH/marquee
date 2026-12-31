@@ -6,6 +6,14 @@ Releases are on [GitHub Releases](https://github.com/GOD-YEH/marquee/releases): 
 
 ## [Unreleased]
 
+### Added
+
+- **Dolby and DTS sound plays without your server's help,** in the Mac app, in the web version and on Android. Marquee now decodes Dolby Digital, Dolby Digital Plus, DTS, DTS-HD and TrueHD itself, in stereo or surround. Until now the server had to convert that sound to AAC, which costs quality and keeps it busy. The file plays as it is now, and starts and jumps like any other. Downloads with such sound play with it, offline too. A receiver or soundbar on a TV still gets the sound untouched when it takes it, and what it can't take is now decoded by Marquee. (Windows has always played these.)
+
+### Changed
+
+- Statistics say when Marquee decodes the sound.
+
 ## [0.11.2] - 2026-12-31
 
 ### Changed

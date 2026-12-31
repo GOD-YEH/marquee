@@ -1,7 +1,9 @@
 // Compares what the page makes of real Dolby and DTS sound with what FFmpeg itself does, sample by sample. The sounds are
 // FFmpeg's own test samples; GitHub fetches them (.github/workflows/decoders.yml). It needs ffmpeg and ffprobe.
 //
-//   npx esbuild decoders/check.ts --bundle --platform=node --outfile=<file>.cjs && node <file>.cjs <folder with sounds>
+//   decoders/build.sh reference
+//   npx esbuild decoders/check.ts --bundle --platform=node --outfile=<file>.cjs
+//   FFMPEG=decoders/.build/reference/ffmpeg node <file>.cjs <folder with sounds>
 import { execFileSync } from 'node:child_process';
 import fs from 'node:fs';
 import os from 'node:os';
@@ -12,6 +14,8 @@ import { framesOf } from '../src/web/sound/frames';
 import { Splice } from '../src/web/sound/splice';
 
 const run = (what: string, ...args: string[]) => execFileSync(what, ['-v', 'error', ...args], { maxBuffer: 2 ** 31 - 1, stdio: ['ignore', 'pipe', 'pipe'] });
+/** The FFmpeg to compare with, the same version: Dolby Digital has a little noise in it, and another may make it otherwise. */
+const FFMPEG = process.env.FFMPEG || 'ffmpeg';
 const work = fs.mkdtempSync(path.join(os.tmpdir(), 'marquee-sounds-'));
 const wasm = new WebAssembly.Module(fs.readFileSync('src/web/sound/sound.wasm'));
 
@@ -24,18 +28,21 @@ const PLACES: Record<number, Record<string, number>> = {
 };
 const LAYOUTS: Record<string, string> = {
   mono: 'FC', stereo: 'FL FR', '3.0': 'FL FR FC', '5.0': 'FL FR FC BL BR', '5.0(side)': 'FL FR FC SL SR', '5.1': 'FL FR FC LFE BL BR', '5.1(side)': 'FL FR FC LFE SL SR',
-  '7.1': 'FL FR FC LFE BL BR SL SR', '4.0': 'FL FR FC -', '6.1': 'FL FR FC LFE - SL SR', '7.0': 'FL FR FC BL BR SL SR', '2.1': 'FL FR LFE', quad: 'FL FR BL BR', '6.1(back)': 'FL FR FC LFE BL BR -',
+  '7.1': 'FL FR FC LFE BL BR SL SR', '7.1(wide)': 'FL FR FC LFE BL BR SL SR', '4.0': 'FL FR FC -', '6.1': 'FL FR FC LFE - SL SR', '7.0': 'FL FR FC BL BR SL SR', '2.1': 'FL FR LFE', quad: 'FL FR BL BR', '6.1(back)': 'FL FR FC LFE BL BR -',
 };
 const floats = (b: Buffer) => new Float32Array(b.buffer.slice(b.byteOffset, b.byteOffset + (b.length & ~3)));
 
-async function check(file: string) {
+async function check(file: string, again = 0): Promise<string> {
   const film = path.join(work, 'film.mkv');
-  run('ffmpeg', '-y', '-f', 'lavfi', '-i', 'color=gray:s=64x64:r=25:d=30', '-i', file, '-map', '0:v', '-map', '1:a:0', '-c:v', 'libx264', '-preset', 'ultrafast', '-g', '25', '-pix_fmt', 'yuv420p', '-c:a', 'copy', '-t', '30', '-shortest', film);
+  run('ffmpeg', '-y', '-f', 'lavfi', '-i', 'color=gray:s=64x64:r=25:d=30', ...(again ? ['-stream_loop', `${again}`] : []), '-i', file, '-map', '0:v', '-map', '1:a:0', '-c:v', 'libx264', '-preset', 'ultrafast', '-g', '25', '-pix_fmt', 'yuv420p', '-c:a', 'copy', '-t', '30', '-shortest', film);
   const about = JSON.parse(run('ffprobe', '-select_streams', 'a', '-show_streams', '-of', 'json', film).toString()).streams[0];
   const data = fs.readFileSync(film);
   const read = async (from: number, to: number) => new Uint8Array(data.subarray(from, to));
+  const its = floats(run(FFMPEG, '-i', film, '-map', '0:a', '-f', 'f32le', '-c:a', 'pcm_f32le', '-'));
   const frames = framesOf(await indexOf(read), 0, about.codec_name);
-  if (!frames) return `${about.codec_name}: can’t be read`;
+  // A few hundredths of a second make no film.
+  if (!frames && !again) return check(file, 50);
+  if (!frames) return `${about.codec_name} ${about.channel_layout}, ${its.length / about.channels} samples: can’t be read`;
   const decoder = new Decoder(await decoders(wasm), frames.codec, frames.channels);
   const splice = new Splice(frames, decoder, read);
   splice.from(0);
@@ -51,29 +58,35 @@ async function check(file: string) {
   const packed = path.join(work, 'sound.mp4');
   fs.writeFileSync(packed, Buffer.concat(out));
   const mine = floats(run('ffmpeg', '-i', packed, '-f', 'f32le', '-c:a', 'pcm_f32le', '-'));
-  const its = floats(run('ffmpeg', '-i', film, '-map', '0:a', '-f', 'f32le', '-c:a', 'pcm_f32le', '-'));
   const m = about.channels as number;
-  const names = (LAYOUTS[about.channel_layout] ?? '').split(' ');
+  const names = (LAYOUTS[about.channel_layout ?? (m === 2 ? 'stereo' : '')] ?? '').split(' ');
   const what = `${about.codec_name}${about.profile ? ` (${about.profile})` : ''} ${about.channel_layout} ${rate} Hz → ${n} channels, ${bits} bits`;
   const whole = about.codec_name === 'truehd' || /DTS-HD MA/.test(about.profile);
-  const apart = (c: number, p: number, count: number) => {
-    let most = 0;
-    for (let i = 0; i < count; i++) most = Math.max(most, Math.abs(mine[i * n + p]! - its[i * m + c]!));
-    return most;
+  /** What's wrong when so many samples more are left out at the start of one of them. */
+  const compared = (skip: number) => {
+    const [a, b] = [Math.max(0, skip), Math.max(0, -skip)];
+    const length = Math.min(mine.length / n - a, its.length / m - b) | 0;
+    let wrong = 0;
+    const steps = names.map((name, c) => {
+      const p = PLACES[n]![name];
+      if (p == null) return '';
+      // In steps of 16 bits. Sound that lost nothing when it was made is the same to the last bit, other sound is rounded.
+      let most = 0, many = 0, first = -1;
+      for (let i = 0; i < length; i++) {
+        const off = Math.abs(mine[(i + a) * n + p]! - Math.max(-1, Math.min(1, its[(i + b) * m + c]!))) * 2 ** 15;
+        most = Math.max(most, off);
+        if (off > (whole ? 0 : 1)) many++, first < 0 && (first = i);
+      }
+      // At the first sharp sound in Dolby Digital FFmpeg's command is wrong for a moment (sound.c, sound_open).
+      if (many > (/ac3/.test(about.codec_name) ? 256 : 0)) wrong += many;
+      return `${name} ${most.toFixed(3)}${many ? ` (${many} from ${(first / rate).toFixed(3)} s)` : ''}`;
+    });
+    return { wrong: names.length !== m || length < 256 ? Infinity : wrong, said: steps.filter(Boolean).join(', ') };
   };
-  const length = Math.min(mine.length / n, its.length / m) | 0;
-  if (length < rate / 4) return `${what}: too short (${mine.length / n} of ${its.length / m})`;
-  const steps: string[] = [];
-  let wrong = names.length !== m;
-  names.forEach((name, c) => {
-    const p = PLACES[n]![name];
-    if (p == null) return;
-    // In steps of 16 bits: the same to the last bit, or nearly, for sound that lost something when it was made.
-    const off = apart(c, p, length) * 2 ** 15;
-    steps.push(`${name} ${off.toFixed(3)}`);
-    if (!(off <= (whole ? 0 : 1))) wrong = true;
-  });
-  return `${what}, ${(length / rate).toFixed(1)} s, furthest off: ${steps.join(', ')}${wrong ? '  WRONG' : ''}`;
+  // A broken piece at the start is silence here and nothing there, and sound that starts before the picture is cut here.
+  const more = Math.round(mine.length / n - its.length / m);
+  const [best] = [0, more].map(compared).sort((a, b) => a.wrong - b.wrong);
+  return `${what}, ${mine.length / n} of ${its.length / m} samples, furthest off: ${best!.said}${best!.wrong || Math.abs(more) > rate / 20 ? '  WRONG' : ''}`;
 }
 
 async function main() {

@@ -3,6 +3,7 @@
 #
 #   decoders/build.sh wasm      src/web/sound/sound.wasm                     needs Emscripten
 #   decoders/build.sh android   android/app/src/main/jniLibs/<abi>/…         needs ANDROID_NDK
+#   decoders/build.sh reference decoders/.build/reference/ffmpeg             the command, for check.ts
 #
 # GitHub does it (.github/workflows/decoders.yml), and what comes of it is in the repo, so nobody needs these tools to
 # work on the apps. FFmpeg is under the LGPL this way: nothing that would make it GPL is switched on.
@@ -62,6 +63,13 @@ arm64-v8a aarch64-linux-android --arch=aarch64
 armeabi-v7a armv7a-linux-androideabi --arch=arm --cpu=armv7-a --extra-cflags=-mfpu=neon
 x86_64 x86_64-linux-android --arch=x86_64 --disable-x86asm
 ABIS
+}
+
+reference() {
+  mkdir -p "$work/reference"
+  (cd "$work/reference" && "$work/ffmpeg/configure" --disable-everything --disable-autodetect --disable-doc --disable-debug --disable-asm \
+    --enable-protocol=file,pipe --enable-demuxer=matroska --enable-parser=ac3,dca,mlp --enable-decoder=ac3,eac3,dca,truehd \
+    --enable-encoder=pcm_f32le --enable-muxer=pcm_f32le --enable-filter=aresample && make -j"$(nproc)" ffmpeg) > "$work/reference.log" 2>&1 || { tail -40 "$work/reference.log" >&2; exit 1; }
 }
 
 if [ $# = 0 ]; then set -- wasm android; fi
