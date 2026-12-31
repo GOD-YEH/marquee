@@ -7,6 +7,7 @@ import androidx.compose.animation.core.animateDpAsState
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.Canvas
+import androidx.compose.foundation.Image
 import androidx.compose.foundation.gestures.awaitEachGesture
 import androidx.compose.foundation.gestures.awaitFirstDown
 import androidx.compose.foundation.gestures.detectHorizontalDragGestures
@@ -58,6 +59,7 @@ import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.CompositingStrategy
 import androidx.compose.ui.graphics.drawscope.scale
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.input.key.Key
@@ -67,6 +69,7 @@ import androidx.compose.ui.input.key.onKeyEvent
 import androidx.compose.ui.input.key.type
 import androidx.compose.ui.input.pointer.PointerEventPass
 import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalViewConfiguration
 import androidx.compose.ui.platform.LocalWindowInfo
@@ -164,16 +167,17 @@ fun Modifier.topShade(): Modifier {
     val compact = LocalMqLayout.current.compact
     val tv = LocalMqLayout.current.tv
     val window = LocalMqLayout.current.width
-    return drawBehind {
-        val c = page.value
+    // One so wide that the picture begins beside its edge is no TV's screen.
+    val once = tv && window <= windowHeight() * 2.2f
+    return shades(once, page, stretch = true, color = { page.value }) { c ->
         // From across the room the words need more of it behind them, up to where they begin.
         if (tv) drawRect(besideWords(c, size.width))
-        if (size.width < window.toPx() - 1f) {
+        if (!once && size.width < window.toPx() - 1f) {
             drawRect(Brush.horizontalGradient(0f to c, 0.05f to c.copy(alpha = 0.95f), 0.18f to c.copy(alpha = 0.55f), 0.32f to c.copy(alpha = 0.16f), 0.42f to c.copy(alpha = 0f)))
         }
         if (compact) {
             drawRect(fade(c, 0.22f to 0f, 0.42f to 0.22f, 0.72f to 0.78f, 0.99f to 1f, 1f to 1f, endY = size.height))
-            return@drawBehind
+            return@shades
         }
         // An ellipse as wide and as high as the picture, round its lower left corner.
         scale(1f, size.height / size.width, Offset(0f, size.height)) {
@@ -201,7 +205,7 @@ internal fun Modifier.bannerPlace(within: BoxScope, height: Dp): Modifier {
 }
 
 /** How many times as wide as it's high. */
-private const val WIDEST = 2.9f
+internal const val WIDEST = 2.9f
 
 /** Which picks are up, which of them is [showing], and the turning from one to the next. */
 @Stable
@@ -446,12 +450,18 @@ internal fun rememberPickLoader(): suspend (Item) -> Unit {
     }
 }
 
-/** [still]: it doesn't move while it's there. [foot] is how much of it, from below, the page's rows start over. */
+/**
+ * [still]: it doesn't move while it's there. On a TV none does: it would be the whole screen again, twenty times a second.
+ * [foot] is how much of it, from below, the page's rows start over.
+ */
 @Composable
-internal fun HeroPicture(it: Item, first: Boolean, away: Boolean, onSpot: (ArtSpot) -> Unit, modifier: Modifier, still: Boolean = false, foot: Float = heroFoot()) {
+internal fun HeroPicture(
+    it: Item, first: Boolean, away: Boolean, onSpot: (ArtSpot) -> Unit, modifier: Modifier,
+    still: Boolean = LocalMqLayout.current.tv, foot: Float = heroFoot(),
+) {
     val reduced = LocalReducedMotion.current || still
     val shown = remember { Animatable(if (first) 1f else 0f) }
-    LaunchedEffect(Unit) { shown.animateTo(1f, MqMotion.fading(FADE_MS)) }
+    LaunchedEffect(Unit) { if (!first) shown.animateTo(1f, MqMotion.fading(FADE_MS)) }
     var zoom by remember { mutableFloatStateOf(if (reduced) 1f else ENLARGED) }
     LaunchedEffect(away) {
         if (!away) drift(zoom, 1f, ((zoom - 1f) / (ENLARGED - 1f) * SETTLE_MS).roundToInt()) { zoom = it }
@@ -460,11 +470,16 @@ internal fun HeroPicture(it: Item, first: Boolean, away: Boolean, onSpot: (ArtSp
     val art = remember(jf, it) { jf.backdrop(it) }
     val spot = rememberArtSpot(it.id, art, corner = 0.dp, banner = true, foot = foot) { zoom }
     SideEffect { onSpot(spot) }
-    Box(modifier.artSpot(spot, LocalNav.current.carries).graphicsLayer { alpha = shown.value; clip = true }) {
-        Artwork(
-            art, Modifier.fillMaxSize().graphicsLayer { scaleX = zoom; scaleY = zoom }.pagePicture(art?.url),
-            shape = null, wide = true, alignment = BannerCrop, whole = true,
-        )
+    // It has usually been loaded by now. Then it's the picture alone, which can fade without a layer of its own.
+    val seen = rememberSeen(art)
+    Box(modifier.artSpot(spot, LocalNav.current.carries).graphicsLayer {
+        alpha = shown.value
+        clip = true
+        if (seen != null) compositingStrategy = CompositingStrategy.ModulateAlpha
+    }) {
+        val all = Modifier.fillMaxSize().graphicsLayer { scaleX = zoom; scaleY = zoom }.pagePicture(art?.url)
+        if (seen != null) Image(seen, contentDescription = null, all, BannerCrop, ContentScale.Crop)
+        else Artwork(art, all, shape = null, wide = true, alignment = BannerCrop, whole = true)
     }
 }
 

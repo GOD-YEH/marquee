@@ -190,6 +190,11 @@ private fun About(tv: Boolean, said: Boolean) {
     MqGroup("About") {
         if (said) GroupRow("Marquee ${BuildConfig.VERSION_NAME}")
         else GroupRow("Marquee ${BuildConfig.VERSION_NAME}", sub = updateText(update), subColor = if (update is UpdateState.Error) MqColor.warn else MqColor.muted) { UpdateButton(updater) }
+        if (updater.slow) {
+            GroupRow("Make Marquee Smoother", sub = "Installs this version once more, so your TV can prepare it. When Marquee closes, open it again.") {
+                MqButton("Prepare", { updater.prepare() }, small = true, busy = updater.preparing)
+            }
+        }
         if (tv) {
             GroupRow("Release Notes and Open-Source Licenses", sub = "github.com/GOD-YEH/marquee")
         } else {

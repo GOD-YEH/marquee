@@ -13,9 +13,11 @@ import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.MutableState
+import androidx.compose.runtime.State
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -44,6 +46,7 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.unit.dp
+import coil3.BitmapImage
 import coil3.PlatformContext
 import coil3.SingletonImageLoader
 import coil3.compose.AsyncImage
@@ -56,9 +59,13 @@ import io.github.godyeh.marquee.core.Art
 import io.github.godyeh.marquee.core.Pictures
 import io.github.godyeh.marquee.core.blurPixels
 import io.github.godyeh.marquee.graph
+import io.github.godyeh.marquee.ui.theme.LocalMqLayout
 import io.github.godyeh.marquee.ui.theme.MqColor
+import io.github.godyeh.marquee.ui.theme.MqMotion
 import io.github.godyeh.marquee.ui.theme.MqShape
 import io.github.godyeh.marquee.ui.theme.MqSpace
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.launch
 
 /** Soft pictures made from BlurHashes, a couple of kilobytes each. */
 private val soft = LruCache<String, ImageBitmap>(256)
@@ -73,12 +80,14 @@ private fun softPicture(hash: String, wide: Boolean): ImageBitmap? {
     return Bitmap.createBitmap(pixels, w, h, Bitmap.Config.ARGB_8888).asImageBitmap().also { soft.put(key, it) }
 }
 
-/** Fills the frame with the soft version of [art]. */
+/** Fills the frame with the soft version of [art], until the picture has [covered] it. */
 @Composable
-private fun Modifier.softly(art: Art?, wide: Boolean): Modifier {
-    val picture = remember(art?.hash, wide) { art?.hash?.let { softPicture(it, wide) } } ?: return this
+private fun Modifier.softly(art: Art?, wide: Boolean, covered: State<Boolean>): Modifier {
+    val picture = remember(art?.hash, wide) { art?.hash?.let { softPicture(it, wide) } }
     return drawBehind {
-        drawImage(picture, dstSize = IntSize(size.width.toInt(), size.height.toInt()), filterQuality = FilterQuality.Low)
+        if (covered.value) return@drawBehind
+        drawRect(MqColor.panel)
+        if (picture != null) drawImage(picture, dstSize = IntSize(size.width.toInt(), size.height.toInt()), filterQuality = FilterQuality.Low)
     }
 }
 
@@ -133,8 +142,10 @@ fun Artwork(
     whole: Boolean = false,
 ) {
     var failed by rememberFailed(art?.url)
+    val covered = remember(art?.url) { mutableStateOf(false) }
+    val scope = rememberCoroutineScope()
     Box(
-        modifier.then(if (shape != null) Modifier.clip(shape).artEdge(shape) else Modifier).background(MqColor.panel).softly(art, wide),
+        modifier.then(if (shape != null) Modifier.clip(shape).artEdge(shape) else Modifier).softly(art, wide, covered),
         contentAlignment = Alignment.Center,
     ) {
         if (art == null || failed) {
@@ -157,6 +168,13 @@ fun Artwork(
             AsyncImage(
                 request, contentDescription = null, contentScale = ContentScale.Crop, alignment = alignment,
                 onError = { failed = true }, modifier = Modifier.matchParentSize(),
+                onSuccess = {
+                    // One that can be seen through stays on what's under it.
+                    if (it.result.image.let { i -> i is BitmapImage && !i.bitmap.hasAlpha() }) scope.launch {
+                        delay(MqMotion.slow + 100L) // it fades in
+                        covered.value = true
+                    }
+                },
             )
         }
     }
@@ -176,11 +194,11 @@ fun SeenPicture(art: Art?, modifier: Modifier = Modifier, alignment: Alignment =
     Image(picture, contentDescription = null, modifier = modifier, alignment = alignment, contentScale = ContentScale.Crop)
 }
 
-/** A picture out of focus. Before Android 12, which can't blur, only its few colours. */
+/** A picture out of focus. Before Android 12, which can't blur, and on a TV, which would be too slow at it, only its few colours. */
 @Composable
 fun SoftArtwork(art: Art, blur: Dp) {
     val m = Modifier.fillMaxSize().clipToBounds().graphicsLayer { alpha = 0.6f }
-    if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) Artwork(art, m.graphicsLayer { scaleX = 1.2f; scaleY = 1.2f }.blur(blur), shape = null, wide = true)
+    if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S && !LocalMqLayout.current.tv) Artwork(art, m.graphicsLayer { scaleX = 1.2f; scaleY = 1.2f }.blur(blur), shape = null, wide = true)
     else Artwork(art.copy(url = ""), m, shape = null, wide = true)
 }
 

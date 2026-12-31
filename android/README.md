@@ -25,7 +25,9 @@ For Android TV and Google TV, whether it's built in or a box or stick.
 
 3. Android asks once to allow Downloader to install apps. Allow it, go back and choose Install.
 
-With a computer on the same network, `adb install Marquee-Android.apk` does it too.
+A USB stick with the APK on it and a file manager on the TV do it as well, and so does `adb install Marquee-Android.apk` from a computer on the same network.
+
+If Marquee feels slow just after that, leave it once and wait a minute: it puts itself in again, prepared for your TV. Google may ask first whether it can scan the app. On Android 11 and older, or when it can't, press Prepare in Settings, under About.
 
 Open Marquee and it finds your Jellyfin server. Choose it, and enter the code on the screen in Jellyfin on your phone, under Settings, then Quick Connect. That's all the signing in there is.
 

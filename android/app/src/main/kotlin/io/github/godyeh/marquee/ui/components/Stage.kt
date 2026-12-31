@@ -1,11 +1,11 @@
 package io.github.godyeh.marquee.ui.components
 
 import androidx.compose.animation.AnimatedContent
+import androidx.compose.animation.EnterExitState
+import androidx.compose.animation.EnterTransition
 import androidx.compose.animation.ExitTransition
+import androidx.compose.animation.core.animateFloat
 import androidx.compose.animation.core.animateFloatAsState
-import androidx.compose.animation.fadeIn
-import androidx.compose.animation.fadeOut
-import androidx.compose.animation.slideInVertically
 import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.gestures.BringIntoViewSpec
 import androidx.compose.foundation.gestures.LocalBringIntoViewSpec
@@ -28,9 +28,11 @@ import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.Stable
+import androidx.compose.runtime.State
 import androidx.compose.runtime.compositionLocalOf
 import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberUpdatedState
@@ -39,6 +41,7 @@ import androidx.compose.runtime.snapshotFlow
 import androidx.compose.runtime.snapshots.Snapshot
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.drawWithContent
 import androidx.compose.ui.focus.FocusDirection
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusProperties
@@ -76,6 +79,7 @@ import io.github.godyeh.marquee.ui.LocalPlace
 import io.github.godyeh.marquee.ui.Routes
 import io.github.godyeh.marquee.ui.Says
 import io.github.godyeh.marquee.ui.Telling
+import io.github.godyeh.marquee.ui.fades
 import io.github.godyeh.marquee.ui.screens.bottomInset
 import io.github.godyeh.marquee.ui.screens.pageEnd
 import io.github.godyeh.marquee.ui.screens.windowHeight
@@ -117,6 +121,11 @@ class Stage {
     internal var shown by mutableStateOf<Item?>(null)
     internal val spots = HashMap<String, ArtSpot>()
 
+    /** How far the shades and the picture have come over the picks. Once both are all there nothing of those can be seen. */
+    internal var up: State<Float> = mutableFloatStateOf(0f)
+    internal var there: State<Float> = mutableFloatStateOf(0f)
+    internal val covers: Boolean get() = up.value == 1f && there.value == 1f
+
     /** The large picture of the title [id], if that's the one on the stage: it goes along to its page. */
     fun spot(id: String): ArtSpot? = spots[id]?.takeIf { shown?.id == id }
 }
@@ -130,7 +139,7 @@ private const val REST_MS = 110L
 /** The picture waits a little longer, and is shown when it's here. */
 private const val PICTURE_MS = 130L
 private const val LOAD_MS = 4_000L
-private const val FADE_MS = 400
+private const val FADE_MS = 320
 
 /** Where the rows come up to: under them there's room for the highest kind. */
 @Composable
@@ -179,7 +188,9 @@ internal fun StageHome(stage: Stage, list: LazyListState, height: Dp, start: Dp?
                 }
                 // The rows go on behind the picks, so by its place nothing of them is under those.
                 .onKeyEvent { it.key == Key.DirectionDown && it.type == KeyEventType.KeyDown && under.requestFocus(FocusDirection.Down) }
-                .focusGroup(),
+                .focusGroup()
+                // What's covered isn't drawn: it would be the whole screen once more in every frame.
+                .drawWithContent { if (!stage.covers) drawContent() },
         ) { hero(quiet) }
         About(stage, quiet, height, line)
         val spec = remember(line, head, density) {
@@ -249,7 +260,6 @@ private fun About(stage: Stage, on: Boolean, height: Dp, line: Dp) {
     val nav = LocalNav.current
     val page = LocalPage.current
     val layout = LocalMqLayout.current
-    val density = LocalDensity.current
     val load = rememberPickLoader()
     val live = stage.down || on && stage.pointed != null
     val about = if (stage.down) stage.about else stage.pointed.takeIf { live }
@@ -272,18 +282,23 @@ private fun About(stage: Stage, on: Boolean, height: Dp, line: Dp) {
             stage.about = null
         }
     }
-    val up by animateFloatAsState(if (on) 1f else 0f, MqMotion.fading(MqMotion.slow), label = "rows are up")
-    val there by animateFloatAsState(if (on && live && stage.shown != null) 1f else 0f, MqMotion.fading(FADE_MS), label = "picture")
+    val up = animateFloatAsState(if (on) 1f else 0f, MqMotion.fading(MqMotion.slow), label = "rows are up")
+    val there = animateFloatAsState(if (on && live && stage.shown != null) 1f else 0f, MqMotion.fading(FADE_MS), label = "picture")
+    stage.up = up
+    stage.there = there
     Box(Modifier.fillMaxSize()) {
         CompositionLocalProvider(LocalPlace provides "${LocalPlace.current}/stage") {
             AnimatedContent(
-                stage.shown, Modifier.fillMaxWidth().height(height).graphicsLayer { alpha = there }, contentKey = { it?.id },
-                transitionSpec = { fadeIn(MqMotion.fading(FADE_MS)).togetherWith(ExitTransition.KeepUntilTransitionsFinished).using(null) }, label = "stage",
+                stage.shown, Modifier.fillMaxWidth().height(height).fades { there.value }, contentKey = { it?.id },
+                transitionSpec = { EnterTransition.None.togetherWith(ExitTransition.KeepUntilTransitionsFinished).using(null) }, label = "stage",
             ) { x ->
                 if (x == null) return@AnimatedContent
                 val wide = remember(jf, x) { jf.backdrop(x) != null }
                 DisposableEffect(x.id) { onDispose { stage.spots -= x.id } }
-                Box(Modifier.fillMaxSize().drawBehind { drawRect(page.value) }) {
+                val comes = transition.animateFloat({ MqMotion.fading(FADE_MS) }, label = "next picture") { if (it == EnterExitState.PreEnter) 0f else 1f }
+                // Beside a picture that isn't as wide as the window there's the page. Under one that is it would only be painted for nothing.
+                val beside = !wide || layout.width > height * WIDEST
+                Box(Modifier.fillMaxSize().fades { comes.value }.drawBehind { if (beside) drawRect(page.value) }) {
                     // One without a wide picture of its own has the colours of the one it has, as on its page.
                     if (wide) HeroPicture(x, first = true, away = true, onSpot = { stage.spots[x.id] = it }, Modifier.bannerPlace(this, height), still = true, foot = 1f - line / height)
                     else jf.landscape(x)?.let { SoftArtwork(it, 48.dp) }
@@ -292,8 +307,7 @@ private fun About(stage: Stage, on: Boolean, height: Dp, line: Dp) {
         }
         // The page comes in from below, where the rows are, and a little from the left under the words.
         Spacer(
-            Modifier.fillMaxSize().graphicsLayer { alpha = up }.drawBehind {
-                val c = page.value
+            Modifier.fillMaxSize().shades(once = true, page, line, up, color = { page.value }, alpha = { up.value }) { c ->
                 val at = line.toPx()
                 drawRect(besideWords(c, size.width), size = Size(size.width, at + 48.dp.toPx()))
                 val from = at - 132.dp.toPx()
@@ -304,16 +318,23 @@ private fun About(stage: Stage, on: Boolean, height: Dp, line: Dp) {
         )
         AnimatedContent(
             stage.said, Modifier.fillMaxWidth().height((line - MqSpace.sp4).coerceAtLeast(0.dp)).padding(horizontal = layout.pad), contentKey = { it?.id }, contentAlignment = Alignment.BottomStart,
-            transitionSpec = {
-                val rise = with(density) { 10.dp.roundToPx() }
-                (fadeIn(MqMotion.arriving(delay = MqMotion.press)) + slideInVertically(MqMotion.arriving(delay = MqMotion.press)) { rise }).togetherWith(fadeOut(MqMotion.leaving(MqMotion.press))).using(null)
-            },
+            transitionSpec = { EnterTransition.None.togetherWith(ExitTransition.KeepUntilTransitionsFinished).using(null) },
             label = "words",
         ) { x ->
             if (x == null) return@AnimatedContent
             val it = app.titles.current(x)
             val telling = remember(nav, x.id) { Telling(nav.carries) { stage.spot(x.id) } }
-            Box(Modifier.fillMaxSize(), contentAlignment = Alignment.BottomStart) {
+            // They come and go without a layer of their own, which the transition's own fades would draw them into.
+            val there = transition.animateFloat({ if (targetState == EnterExitState.Visible) MqMotion.arriving(delay = MqMotion.press) else MqMotion.leaving(MqMotion.press) }, label = "words") { if (it == EnterExitState.Visible) 1f else 0f }
+            val going = transition.targetState == EnterExitState.PostExit
+            Box(
+                Modifier.fillMaxSize().graphicsLayer {
+                    compositingStrategy = CompositingStrategy.ModulateAlpha
+                    alpha = there.value
+                    translationY = if (going) 0f else (1f - there.value) * 10.dp.toPx()
+                },
+                contentAlignment = Alignment.BottomStart,
+            ) {
                 Column(Modifier.widthIn(max = minOf(WordsWidth, layout.width * 0.52f))) {
                     TitleLogo(cardTitle(it), remember(jf, x) { jf.logo(x) }, Modifier.tells(telling, Says.NAME))
                     Facts(stageFacts(it), Modifier.tells(telling, Says.FACTS), telling = telling)

@@ -111,6 +111,7 @@ import io.github.godyeh.marquee.ui.fades
 import io.github.godyeh.marquee.ui.rememberHeld
 import io.github.godyeh.marquee.ui.rememberLast
 import io.github.godyeh.marquee.ui.solidGlass
+import io.github.godyeh.marquee.ui.theme.LocalMqLayout
 import io.github.godyeh.marquee.ui.theme.LocalReducedMotion
 import io.github.godyeh.marquee.ui.theme.MqColor
 import io.github.godyeh.marquee.ui.theme.MqMotion
@@ -149,14 +150,16 @@ internal fun OpeningArt(backdrop: String?, card: String?, onPage: OnPage?, settl
     }
     if (there == 0f || art == null) return
     var grown by remember(art.second) { mutableFloatStateOf(1f) }
-    if (!reduced) LaunchedEffect(art.second) { drift(1f, 1.05f, 14_000, MqMotion.easeOut) { grown = it } }
+    // A TV has its hands full with the video that's about to start.
+    val tv = LocalMqLayout.current.tv
+    if (!reduced && !tv) LaunchedEffect(art.second) { drift(1f, 1.05f, 14_000, MqMotion.easeOut) { grown = it } }
     Box(modifier.fillMaxSize().graphicsLayer { alpha = there }.background(Color.Black).clearAndSetSemantics {}) {
         Box(Modifier.fillMaxSize().graphicsLayer { scaleX = grown * entered.value; scaleY = scaleX }) {
             if (seen != null && onPage != null) {
                 Image(seen, null, Modifier.fillMaxSize().comesFrom(onPage, seen.width.toFloat() / seen.height) { way.value }, contentScale = ContentScale.FillBounds)
                 return@Box
             }
-            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) SeenPicture(art.second?.let { Art(it) }, Modifier.fillMaxSize().blur(48.dp))
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S && !tv) SeenPicture(art.second?.let { Art(it) }, Modifier.fillMaxSize().blur(48.dp))
             art.first?.let { url ->
                 val context = LocalPlatformContext.current
                 AsyncImage(remember(url, context) { pictureRequest(context, url, whole = true) }, null, contentScale = ContentScale.Crop, modifier = Modifier.fillMaxSize())

@@ -58,6 +58,9 @@ sealed interface UpdateState {
  * From Android 12, once Marquee has installed itself, later updates need no confirmation. Android
  * installs an update only if it's signed with the same key as the installed app, so a download
  * can't replace Marquee with something else. On a TV it then goes in by itself, once Marquee is [left].
+ *
+ * Each goes in with the list of what to compile (Precompiled.kt). A TV's copy that came without one, from a file, is
+ * [slow]: it's installed once more with it, by itself where Android lets it, or else from Settings.
  */
 class Updater(private val context: Context, private val ok: OkHttpClient, private val scope: CoroutineScope) {
     var state by mutableStateOf(initialState())
@@ -75,6 +78,18 @@ class Updater(private val context: Context, private val ok: OkHttpClient, privat
     /** It's being installed by itself: nobody is there to answer a question. */
     private var unasked = false
     private val dir = File(context.cacheDir, "updates")
+    private val prepared = Prepared(context)
+
+    /** A TV's copy that Android hasn't compiled, and that won't put that right by itself. */
+    var slow by mutableStateOf(false)
+        private set
+
+    /** This version is going in once more, with its list. */
+    var preparing by mutableStateOf(false)
+        private set
+
+    /** What Android was last handed came with a list. */
+    private var withList = false
 
     private fun initialState(): UpdateState = when {
         !BuildConfig.UPDATES -> UpdateState.Off("Updates are off in development builds.")
@@ -84,6 +99,10 @@ class Updater(private val context: Context, private val ok: OkHttpClient, privat
 
     /** When the app comes to the front: checks if it's time. */
     fun checkIfDue() {
+        if (state !is UpdateState.Off && context.isTv) scope.launch {
+            delay(FIRST_CHECK_MS)
+            slow = withContext(Dispatchers.IO) { !prepared.now() && (prepared.tries >= TRIES || !preparesItself()) }
+        }
         if (job?.isActive == true) return
         val now = SystemClock.elapsedRealtime()
         when (val s = state) {
@@ -175,9 +194,37 @@ class Updater(private val context: Context, private val ok: OkHttpClient, privat
         if (Build.VERSION.SDK_INT < 31 || !context.isTv) return
         leaving = scope.launch {
             delay(LEFT_MS)
+            if (busy() || !preparesItself()) return@launch
+            // A new version comes with its list. Without one, this version gets its own.
+            if (state !is UpdateState.Ready) {
+                if (state !is UpdateState.Off && job?.isActive != true && withContext(Dispatchers.IO) { !prepared.now() && prepared.tries < TRIES }) prepare(byItself = true)
+                return@launch
+            }
             val r = release ?: return@launch
-            if (busy() || state !is UpdateState.Ready || !context.packageManager.canRequestPackageInstalls()) return@launch
             if (withContext(Dispatchers.IO) { runCatching { File(dir, "${file(r).name}.tried").createNewFile() }.getOrDefault(false) }) install(byItself = true)
+        }
+    }
+
+    /** Android lets Marquee install itself without asking, so it can do that once it's left. */
+    private fun preparesItself() = Build.VERSION.SDK_INT >= 31 && context.packageManager.canRequestPackageInstalls()
+
+    /** From Settings: installs this version once more, so that Android compiles it. */
+    fun prepare() = prepare(byItself = false)
+
+    private fun prepare(byItself: Boolean) {
+        if (preparing) return
+        preparing = true
+        unasked = byItself
+        if (byItself) prepared.tries++
+        scope.launch {
+            try {
+                withContext(Dispatchers.IO) { commit(File(context.applicationInfo.sourceDir), listOnly = true) }
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                Log.w("Updater", "Couldn't install this version once more", e)
+                preparing = false
+            }
         }
     }
 
@@ -216,18 +263,38 @@ class Updater(private val context: Context, private val ok: OkHttpClient, privat
         if (!unasked) return true
         unasked = false
         runCatching { context.packageManager.packageInstaller.abandonSession(session) }
+        if (preparing) {
+            preparing = false
+            prepared.undo()
+            return false
+        }
         release?.let { state = UpdateState.Ready(it.version) }
         return false
     }
 
     /** Android's answer to an install that didn't go through. */
     internal fun finished(status: Int, message: String?) {
+        prepared.undo()
+        if (preparing) {
+            Log.w("Updater", "Android didn't install this version once more: $status $message")
+            preparing = false
+            unasked = false
+            return
+        }
         val r = release ?: return
         Log.w("Updater", "Android didn't install the update: $status $message")
         // Cancelled in Android's dialog, or nobody was there: still ready for another try.
         if (status == PackageInstaller.STATUS_FAILURE_ABORTED || unasked) {
             unasked = false
             state = UpdateState.Ready(r.version)
+            return
+        }
+        // It may be the list that this Android doesn't take.
+        if (withList && (status == PackageInstaller.STATUS_FAILURE_INVALID || status == PackageInstaller.STATUS_FAILURE)) {
+            scope.launch {
+                runCatching { withContext(Dispatchers.IO) { commit(file(r), list = false) } }
+                    .onFailure { state = UpdateState.Error("Couldn’t install ${r.version}. Android didn’t take the file.") }
+            }
             return
         }
         val here = thisDevice(context.resources.configuration)
@@ -287,20 +354,28 @@ class Updater(private val context: Context, private val ok: OkHttpClient, privat
         if (!part.renameTo(file(r))) throw Refused("It couldn’t be saved.")
     }
 
-    private fun commit(apk: File) {
+    /** Hands [apk] to Android, with its [list] of what to compile if it has one; [listOnly]: not without. */
+    private fun commit(apk: File, list: Boolean = true, listOnly: Boolean = false) {
+        val dm = if (list) precompiled(context, apk) else null
+        check(dm != null || !listOnly) { "no list" }
+        withList = dm != null
         val installer = context.packageManager.packageInstaller
         val params = PackageInstaller.SessionParams(PackageInstaller.SessionParams.MODE_FULL_INSTALL).apply {
             setAppPackageName(context.packageName)
-            setSize(apk.length())
+            setSize(apk.length() + (dm?.length() ?: 0L))
             // No confirmation when Marquee installed the copy it's updating (Android 12 and later).
             if (Build.VERSION.SDK_INT >= 31) setRequireUserAction(PackageInstaller.SessionParams.USER_ACTION_NOT_REQUIRED)
         }
         val id = installer.createSession(params)
         installer.openSession(id).use { session ->
-            session.openWrite("marquee.apk", 0, apk.length()).use { out ->
-                apk.inputStream().use { it.copyTo(out) }
-                session.fsync(out)
+            // Android knows by its name which APK the list belongs to.
+            for ((name, file) in listOfNotNull("marquee.apk" to apk, dm?.let { "marquee.dm" to it })) {
+                session.openWrite(name, 0, file.length()).use { out ->
+                    file.inputStream().use { it.copyTo(out) }
+                    session.fsync(out)
+                }
             }
+            if (dm != null) prepared.goesIn()
             val result = Intent(context, InstallResult::class.java).setPackage(context.packageName)
             val pending = PendingIntent.getBroadcast(context, id, result, PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_MUTABLE)
             session.commit(pending.intentSender)
@@ -325,10 +400,12 @@ class Updater(private val context: Context, private val ok: OkHttpClient, privat
         const val CHECK_EVERY_MS = 6 * 60 * 60_000L
         /** After a check or a download that failed. */
         const val AGAIN_MS = 15 * 60_000L
-        /** How long Android has to answer an install before Update is offered again. */
-        const val ANSWER_MS = 60_000L
+        /** How long Android has to answer an install before Update is offered again. A TV takes a while to compile it. */
+        const val ANSWER_MS = 3 * 60_000L
         /** Whoever has only slipped is back by then. Much later Android would have put the app to sleep. */
         const val LEFT_MS = 3_000L
+        /** So often this version goes in once more by itself. Google may ask on the screen about a file it hasn't seen: a second time at most, then it's in Settings. */
+        const val TRIES = 2
         const val NO_SPACE = "There isn’t enough space."
     }
 }

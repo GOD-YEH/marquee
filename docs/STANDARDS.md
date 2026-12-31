@@ -204,7 +204,7 @@ The twelve principles of animation (Disney's, from *The Illusion of Life*) are w
 
 **Home's picks** are chosen by chance from every movie and show with a picture and a description, watched or not. What was up lately waits: of the 24 random titles the server sends, the six go up that never were, then those from the longest ago (`src/picks.ts`, core `Picks.kt`). There are others whenever Home is come back to, from another page, the player or a while away. The one that's showing keeps its place until its time is up, so nothing changes in sight and its picture can still travel back from its page; after a reload it makes way at once, and the focus goes with it.
 
-They stay 9 s each. The next picture fades in over 640 ms and settles from 106 % the whole time it's up; its words follow a line at a time. The time waits while the pointer, a finger or the keyboard is on the picks, when they're out of sight, and under the player.
+They stay 9 s each. The next picture fades in over 640 ms and settles from 106 % the whole time it's up (not on a TV, where it stands still); its words follow a line at a time. The time waits while the pointer, a finger or the keyboard is on the picks, when they're out of sight, and under the player.
 
 **Opening and closing the player:**
 
@@ -374,6 +374,7 @@ Plus:
 - **Search** runs 250 ms after the last key. The empty page lists the last 8 searches something was opened from (kept on the device, gone after Sign Out).
 - **Window title** follows the page: "Title · Marquee" (desktop and web document title).
 - **A button on something that can be clicked itself** (Play and ⋯ on a card, ⋯ in a row) takes clicks at least 10 px past its own edge. What it's on doesn't move while the button is pressed, letting go beside it does nothing, and a menu it opens never comes up over it.
+- **Light on a TV.** Its graphics chip fills the screen only a few times per frame, and its processor is several times slower than a phone's. So nothing covered is drawn, shades over a large picture are painted once and laid over it as one (`ui/components/Shade.kt`), what fades does so without a layer of its own (`fades`), nothing is blurred, and nothing moves while one only looks.
 - **Focus:** every interactive element is reachable by keyboard and shows a 2 px `focus` outline with 2 px offset on `:focus-visible` only. On a TV it's 3 wide.
 - **Actions menu items, in order:** Play/Resume · Play from Start · Open · Go to Show (episodes) · — · Mark as Watched/Unwatched · Add to/Remove from Favorites · Remove from Continue Watching (in that row) · — · Select (in a list where several can be chosen) · Download / Cancel Download / Remove Download (where the app downloads). Failures report through a toast.
 - **Resume** starts where the title was left, by the rule in §4 (Marks on a card); otherwise the button says Play.
