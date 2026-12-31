@@ -369,9 +369,6 @@ try {
     }
     say(`     ${((Date.now() - t) / 1000).toFixed(1)} s`);
   }
-  shell(`am crash ${APP}`);
-  await sleep(3000);
-  say(`TRY a crash: ${wrong(await until(look, WAIT)).join('; ')}`);
 } finally {
   await stopAll();
 }

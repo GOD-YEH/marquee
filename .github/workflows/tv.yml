@@ -6,7 +6,7 @@ on:
   pull_request:
     paths: ['android/app/**']
   push:
-    branches: ['check-tv/**', 'duet/check-tv']
+    branches: ['check-tv/**']
   workflow_dispatch:
 
 permissions:
