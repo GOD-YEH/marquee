@@ -1,9 +1,11 @@
 package io.github.godyeh.marquee
 
+import android.app.Activity
 import android.app.ActivityManager
 import android.app.Application
 import android.content.Context
 import android.os.Build
+import android.os.Bundle
 import android.os.SystemClock
 import coil3.ImageLoader
 import coil3.PlatformContext
@@ -25,6 +27,7 @@ import io.github.godyeh.marquee.data.offlineApiClient
 import io.github.godyeh.marquee.data.Prefs
 import io.github.godyeh.marquee.data.SessionStore
 import io.github.godyeh.marquee.download.Downloads
+import io.github.godyeh.marquee.player.PlayerActivity
 import io.github.godyeh.marquee.player.Ready
 import io.github.godyeh.marquee.ui.theme.MqMotion
 import io.github.godyeh.marquee.update.Updater
@@ -45,15 +48,43 @@ class MarqueeApp : Application(), SingletonImageLoader.Factory {
     override fun onCreate() {
         super.onCreate()
         graph = AppGraph(this)
+        registerActivityLifecycleCallbacks(Windows(graph))
     }
 
     override fun newImageLoader(context: PlatformContext): ImageLoader =
         ImageLoader.Builder(context)
             .components { add(OkHttpNetworkFetcherFactory(callFactory = { graph.ok })) }
-            // A fifth of what an app usually gets. The large heap is for the video that's kept ready (player/Reserve.kt).
-            .memoryCache { MemoryCache.Builder().maxSizeBytes(getSystemService(ActivityManager::class.java).memoryClass * (1L shl 20) / 5).build() }
+            // A fifth of what an app usually gets, or a tenth on a device with little. The large heap is for the video that's kept ready (player/Reserve.kt).
+            .memoryCache { MemoryCache.Builder().maxSizeBytes(getSystemService(ActivityManager::class.java).run { memoryClass * (1L shl 20) / if (isLowRamDevice) 10 else 5 }).build() }
             .crossfade(MqMotion.slow)
             .build()
+}
+
+/** Which of the app's windows there are, for the updater to know when it has been left. */
+private class Windows(private val graph: AppGraph) : Application.ActivityLifecycleCallbacks {
+    private var shown = 0
+    private var players = 0
+
+    override fun onActivityStarted(activity: Activity) {
+        if (shown++ == 0) graph.updater.back()
+    }
+
+    override fun onActivityStopped(activity: Activity) {
+        // A video that's paused in the player is something to come back to.
+        if (--shown == 0) graph.updater.left { players > 0 || graph.downloads.entries.any { it.active } }
+    }
+
+    override fun onActivityCreated(activity: Activity, savedInstanceState: Bundle?) {
+        if (activity is PlayerActivity) players++
+    }
+
+    override fun onActivityDestroyed(activity: Activity) {
+        if (activity is PlayerActivity) players--
+    }
+
+    override fun onActivityResumed(activity: Activity) = Unit
+    override fun onActivityPaused(activity: Activity) = Unit
+    override fun onActivitySaveInstanceState(activity: Activity, outState: Bundle) = Unit
 }
 
 /** The app's long-lived objects, built once. */

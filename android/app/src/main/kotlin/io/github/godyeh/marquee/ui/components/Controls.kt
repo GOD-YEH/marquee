@@ -86,6 +86,7 @@ import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.contentType
+import androidx.compose.ui.semantics.disabled
 import androidx.compose.ui.semantics.onClick
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.semantics.stateDescription
@@ -249,7 +250,9 @@ fun MqButton(
             .focusRing(focused, MqShape.full)
             .clip(MqShape.full)
             .background(fill)
-            .clickable(interactionSource = source, indication = null, enabled = enabled && !busy, role = Role.Button, onClick = onClick)
+            // Busy, it does nothing, but whoever got there with a remote is still there.
+            .clickable(interactionSource = source, indication = null, enabled = enabled, role = Role.Button) { if (!busy) onClick() }
+            .semantics { if (busy) disabled() }
             .height(height)
             .padding(horizontal = if (kind == ButtonKind.Link) 0.dp else if (small) MqSpace.sp4 else MqSpace.sp6),
         contentAlignment = Alignment.Center,

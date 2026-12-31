@@ -5,6 +5,7 @@ import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.animation.togetherWith
+import androidx.compose.foundation.background
 import androidx.compose.foundation.focusGroup
 import androidx.compose.foundation.hoverable
 import androidx.compose.foundation.interaction.MutableInteractionSource
@@ -18,6 +19,7 @@ import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
@@ -43,6 +45,7 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.layout.Layout
 import androidx.compose.ui.semantics.clearAndSetSemantics
+import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
@@ -68,6 +71,7 @@ import io.github.godyeh.marquee.ui.theme.MqSize
 import io.github.godyeh.marquee.ui.theme.MqSpace
 import io.github.godyeh.marquee.ui.theme.MqType
 import io.github.godyeh.marquee.ui.theme.top
+import io.github.godyeh.marquee.update.waits
 
 /**
  * The header (§5, §7), one for all screens: it stays where it is while they change under it. It's no bar,
@@ -225,7 +229,10 @@ private fun TabletHeader(entry: NavBackStackEntry, places: List<Choice>, tools: 
                 val choices = remember { Choices() }
                 Row(Modifier.padding(MqSize.inset).glides(choices, section), horizontalArrangement = Arrangement.spacedBy(MqSpace.sp2)) {
                     tools.forEach { (route, label, icon) ->
-                        MqIconButton(icon, label, { nav.go(route) }, Modifier.choice(choices, route).then(if (section == route) Modifier.focusRequester(lit) else Modifier), active = section == route)
+                        MqIconButton(
+                            icon, label, { nav.go(route) }, Modifier.choice(choices, route).then(if (section == route) Modifier.focusRequester(lit) else Modifier), active = section == route,
+                            over = if (tv && route == Routes.SETTINGS) ({ NewDot() }) else null,
+                        )
                     }
                 }
             }
@@ -247,6 +254,19 @@ private fun TabletHeader(entry: NavBackStackEntry, places: List<Choice>, tools: 
             right.place(space.maxWidth - pad.roundToPx() - right.width, mid(right.height))
         }
     }
+}
+
+/** On the gear, at its shoulder: a new version waits in Settings. */
+@Composable
+private fun NewDot() {
+    val there by animateFloatAsState(if (LocalApp.current.graph.updater.state.waits) 1f else 0f, MqMotion.arriving(MqMotion.base), label = "new version")
+    if (there == 0f) return
+    Spacer(
+        Modifier.offset(9.dp, (-9).dp).size(8.dp)
+            .graphicsLayer { alpha = there; scaleX = 0.4f + 0.6f * there; scaleY = scaleX }
+            .background(MqColor.accent, MqShape.full)
+            .semantics { contentDescription = "A new version is ready" },
+    )
 }
 
 /** The Marquee wordmark; tapping it goes Home. */

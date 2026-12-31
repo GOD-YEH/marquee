@@ -34,10 +34,21 @@ class SubtitleFileTest {
 
     @Test
     fun aLittleOfWhatHasPlayedIsKept() {
+        val bytes = 256 shl 20
         // Half a minute, and less of a film that takes a lot of memory.
-        assertEquals(30_000_000, Reserve.behindUs(1e6))
-        val heavy = Reserve.behindUs(200e6)
+        assertEquals(30_000_000, behindUs(bytes, 1e6))
+        val heavy = behindUs(bytes, 200e6)
         assertTrue("$heavy", heavy in 1..29_000_000)
-        assertEquals("nobody says how large it is", Reserve.behindUs(40e6), Reserve.behindUs(null))
+        assertEquals("nobody says how large it is", behindUs(bytes, 40e6), behindUs(bytes, null))
+    }
+
+    @Test
+    fun aSmallBoxKeepsLess() {
+        val mb = 1L shl 20
+        fun kept(device: Long, heap: Long) = reserveBytes(device * mb, heap * mb) / mb
+        assertTrue(kept(980, 256) in 40..61)
+        assertTrue(kept(1_950, 512) in 100..122)
+        assertEquals("half of the app's own", 256, kept(8_000, 512))
+        assertEquals("and no more than that", 400, kept(16_000, 1_024))
     }
 }

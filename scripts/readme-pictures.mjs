@@ -6,6 +6,7 @@
 //
 //   home, title, library, player, subtitles                   the Mac app's window, 1440 points wide, twice the pixels
 //   phone-home, phone-title, phone-episodes, phone-downloads  the Android app, 1080 × 2400
+//   tv-home, tv-row                                           the same on a TV, 1920 × 1080: Home, and further down
 import { app, BrowserWindow } from 'electron';
 import fs from 'node:fs';
 import path from 'node:path';
@@ -30,6 +31,8 @@ const pictures = {
   library: alone('library', 1400),
   player: alone('player', 2000),
   subtitles: alone('subtitles', 1400),
+  'tv-home': alone('tv-home', 1400),
+  'tv-row': alone('tv-row', 1400),
   phones: { width: 2240, height: 1200, things: phones.map((name, i) => ({ name, x: 60 + i * 552, y: 40, w: 464, phone: true, shadow: 40 })) },
 };
 

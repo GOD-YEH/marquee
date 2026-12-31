@@ -1,5 +1,6 @@
 package io.github.godyeh.marquee.player
 
+import android.app.ActivityManager
 import android.content.Context
 import android.os.Handler
 import android.os.Looper
@@ -80,7 +81,9 @@ class Engine internal constructor(context: Context, val effects: List<Effect>?, 
 
     @Volatile private var playing = false
 
-    private val reserve = Reserve(held = { screen.changing }) { subtitles.fonts?.coming == true }
+    private val bytes = ActivityManager.MemoryInfo().let { context.getSystemService(ActivityManager::class.java).getMemoryInfo(it); reserveBytes(it.totalMem, Runtime.getRuntime().maxMemory()) }
+
+    private val reserve = Reserve(bytes, held = { screen.changing }) { subtitles.fonts?.coming == true }
 
     val player: ExoPlayer = ExoPlayer.Builder(context, Renderers(context, ass, subtitles) { if (!playing) main.post(redraw) })
         .setLoadControl(reserve)
@@ -119,10 +122,13 @@ class Engine internal constructor(context: Context, val effects: List<Effect>?, 
             .createMediaSource(video.item)
         reserve.from = video.from
         // (On the phone it's a moment away.)
-        val kept = if (video.from == From.Phone) source else Kept(source, Reserve.behindUs(video.bits), begins && video.from == From.Server)
+        val kept = if (video.from == From.Phone) source else Kept(source, behindUs(video.bits), begins && video.from == From.Server)
         if (video.beside.isEmpty()) return kept
         return MergingMediaSource(kept, *video.beside.values.map { it.source(parsers) { subtitles.delayUs } }.toTypedArray())
     }
+
+    /** How much of what has played is still here, of a video with so many [bits] a second. */
+    fun behindUs(bits: Double?): Long = behindUs(bytes, bits)
 
     fun scaleSubtitles() {
         ass.render?.setFontScale(subtitles.scale)

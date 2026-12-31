@@ -19,6 +19,7 @@ import io.github.godyeh.marquee.core.parseAppRelease
 import io.github.godyeh.marquee.data.awaitWifi
 import io.github.godyeh.marquee.data.onWifi
 import io.github.godyeh.marquee.graph
+import io.github.godyeh.marquee.ui.theme.isTv
 import io.github.godyeh.marquee.ui.theme.thisDevice
 import java.io.File
 import java.security.MessageDigest
@@ -56,7 +57,7 @@ sealed interface UpdateState {
  * Android shows its own confirmation the first time, and asks once to allow installs from Marquee.
  * From Android 12, once Marquee has installed itself, later updates need no confirmation. Android
  * installs an update only if it's signed with the same key as the installed app, so a download
- * can't replace Marquee with something else.
+ * can't replace Marquee with something else. On a TV it then goes in by itself, once Marquee is [left].
  */
 class Updater(private val context: Context, private val ok: OkHttpClient, private val scope: CoroutineScope) {
     var state by mutableStateOf(initialState())
@@ -69,10 +70,14 @@ class Updater(private val context: Context, private val ok: OkHttpClient, privat
     private var job: Job? = null
     /** Until the phone is on Wi-Fi, for an update that's out. */
     private var waiting: Job? = null
+    /** Since the app was left. */
+    private var leaving: Job? = null
+    /** It's being installed by itself: nobody is there to answer a question. */
+    private var unasked = false
     private val dir = File(context.cacheDir, "updates")
 
     private fun initialState(): UpdateState = when {
-        BuildConfig.DEBUG -> UpdateState.Off("Updates are off in development builds.")
+        !BuildConfig.UPDATES -> UpdateState.Off("Updates are off in development builds.")
         installedByPlay() -> UpdateState.Off("Google Play keeps Marquee up to date.")
         else -> UpdateState.Idle
     }
@@ -161,10 +166,33 @@ class Updater(private val context: Context, private val ok: OkHttpClient, privat
         }
     }
 
+    /**
+     * None of the app's windows is there any more. On a TV that's what closing it is on a computer, where an update goes in
+     * at that moment as well: it does unless Marquee is [busy] with something, or Android would ask about it. A version is
+     * tried once like that. What comes in between, such as Google's scan of apps it doesn't know, would do so every evening.
+     */
+    fun left(busy: () -> Boolean) {
+        if (Build.VERSION.SDK_INT < 31 || !context.isTv) return
+        leaving = scope.launch {
+            delay(LEFT_MS)
+            val r = release ?: return@launch
+            if (busy() || state !is UpdateState.Ready || !context.packageManager.canRequestPackageInstalls()) return@launch
+            if (withContext(Dispatchers.IO) { runCatching { File(dir, "${file(r).name}.tried").createNewFile() }.getOrDefault(false) }) install(byItself = true)
+        }
+    }
+
+    /** One of them is there again. */
+    fun back() {
+        leaving?.cancel()
+    }
+
     /** Update in Settings or the note: hands the downloaded APK to Android to install. */
-    fun install() {
+    fun install() = install(byItself = false)
+
+    private fun install(byItself: Boolean) {
         val r = release ?: return
         if (state !is UpdateState.Ready || job?.isActive == true) return
+        unasked = byItself
         val apk = file(r)
         // Android clears the cache when space gets short.
         if (apk.length() != r.apkSize) return downloadNow()
@@ -183,12 +211,22 @@ class Updater(private val context: Context, private val ok: OkHttpClient, privat
         }
     }
 
+    /** Android wants to ask first. False when nobody is there: then it stays ready, for Settings. */
+    internal fun mayAsk(session: Int): Boolean {
+        if (!unasked) return true
+        unasked = false
+        runCatching { context.packageManager.packageInstaller.abandonSession(session) }
+        release?.let { state = UpdateState.Ready(it.version) }
+        return false
+    }
+
     /** Android's answer to an install that didn't go through. */
     internal fun finished(status: Int, message: String?) {
         val r = release ?: return
         Log.w("Updater", "Android didn't install the update: $status $message")
-        // Cancelled in Android's dialog: still ready for another try.
-        if (status == PackageInstaller.STATUS_FAILURE_ABORTED) {
+        // Cancelled in Android's dialog, or nobody was there: still ready for another try.
+        if (status == PackageInstaller.STATUS_FAILURE_ABORTED || unasked) {
+            unasked = false
             state = UpdateState.Ready(r.version)
             return
         }
@@ -289,6 +327,8 @@ class Updater(private val context: Context, private val ok: OkHttpClient, privat
         const val AGAIN_MS = 15 * 60_000L
         /** How long Android has to answer an install before Update is offered again. */
         const val ANSWER_MS = 60_000L
+        /** Whoever has only slipped is back by then. Much later Android would have put the app to sleep. */
+        const val LEFT_MS = 3_000L
         const val NO_SPACE = "There isn’t enough space."
     }
 }
@@ -298,6 +338,7 @@ class InstallResult : BroadcastReceiver() {
     override fun onReceive(context: Context, intent: Intent) {
         when (val status = intent.getIntExtra(PackageInstaller.EXTRA_STATUS, PackageInstaller.STATUS_FAILURE)) {
             PackageInstaller.STATUS_PENDING_USER_ACTION -> {
+                if (!context.graph.updater.mayAsk(intent.getIntExtra(PackageInstaller.EXTRA_SESSION_ID, -1))) return
                 val confirm = IntentCompat.getParcelableExtra(intent, Intent.EXTRA_INTENT, Intent::class.java) ?: return
                 context.startActivity(confirm.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
             }

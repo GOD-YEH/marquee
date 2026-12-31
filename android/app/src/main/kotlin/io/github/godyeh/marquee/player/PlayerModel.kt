@@ -773,6 +773,10 @@ class PlayerModel(app: Application) : AndroidViewModel(app) {
     /** Gives the player the video that's on, from [at]. */
     private fun load(at: Long) {
         val video = playing ?: return
+        if (resting) {
+            heldMs = at
+            return
+        }
         lost = false
         dryMs = 0
         keeper.opened()
@@ -1039,10 +1043,30 @@ class PlayerModel(app: Application) : AndroidViewModel(app) {
 
     // ---- A picture that stops moving while the player says it's playing
 
+    /** The video waits for the player to be on show again, without a decoder and with nothing loaded. */
+    private var resting = false
+
+    /**
+     * Pauses and lets go of everything it takes to play, on a TV that shows something else by now: many have a single
+     * decoder for all apps, and little memory. It's all fetched again, at the same place, once the player is back ([onScreen]).
+     */
+    fun rest() {
+        pause()
+        resting = true
+        if (error != null || playing == null) return
+        heldMs = now()
+        player.stop()
+    }
+
     /** Whether the player is on show (also in picture-in-picture); set by the activity. */
     var onScreen = false
         set(v) {
             field = v
+            if (v && resting) {
+                resting = false
+                if (error == null) load(now())
+                return
+            }
             // Its decoder was taken away while it was out of sight.
             if (v && player.playbackState == Player.STATE_IDLE && player.playerError?.errorCode == PlaybackException.ERROR_CODE_DECODING_RESOURCES_RECLAIMED) load(now())
         }
@@ -1608,7 +1632,7 @@ class PlayerModel(app: Application) : AndroidViewModel(app) {
             moved = true
         } else {
             // Where it has to load anyway it comes as good as it can be had by now.
-            val here = to in max(begunAt, player.currentPosition - Reserve.behindUs(playing?.bits) / 1000)..player.bufferedPosition
+            val here = to in max(begunAt, player.currentPosition - engine.behindUs(playing?.bits) / 1000)..player.bufferedPosition
             if (!here) begunAt = to
             val better = if (here) null else limit?.let { l -> source?.let { keeper.better(place, it, l) } }
             // What it waits for there says nothing about the connection yet.

@@ -370,7 +370,8 @@ private fun BoxScope.Notes(signedIn: Boolean) {
         horizontalAlignment = Alignment.CenterHorizontally,
     ) {
         ToastHost()
-        UpdateNote(quiet = signedIn && LocalApp.current.inSettings)
+        // Nor while something is being typed: there's little room over the keyboard, and what's typed into is there.
+        UpdateNote(quiet = signedIn && LocalApp.current.inSettings || LocalMqLayout.current.tv || WindowInsets.isImeVisible)
     }
 }
 

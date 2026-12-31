@@ -10,6 +10,7 @@ Releases are on [GitHub Releases](https://github.com/GOD-YEH/marquee/releases): 
 
 - **Sign in on a TV without typing.** Marquee finds the Jellyfin server on your network. Choose it with OK, then enter the code on the screen in Jellyfin on your phone. The password is still there for those who'd rather use it, and so is typing the address.
 - **Phones and tablets find your server too:** it's listed over the address field when you sign in.
+- **One address for the Android app,** easy to type on a TV: `github.com/GOD-YEH/marquee/releases/latest/download/Marquee-Android.apk` is always the newest. [How to get it on a TV](android/README.md#on-a-tv).
 
 ### Changed
 
@@ -18,12 +19,15 @@ Releases are on [GitHub Releases](https://github.com/GOD-YEH/marquee/releases): 
 - **A long library's alphabet works with a remote:** Right from the last card, up or down to a letter, and Left to go on from there.
 - **A player for a remote.** Left and Right go 10 seconds at a time; press several times and they add up on the timeline, with a picture of where you'll land, or hold one down to run through the film. OK pauses, and holding it opens subtitles, sound and picture. Up and Down lead to the controls and the timeline, and Back puts those away before it closes the video. Skip and Up Next have a ring when OK takes them. On a TV the player shows only what a remote needs. The arrows work like this on phones and tablets with a controller, a remote or a keyboard too.
 - **Films at their own pace on a TV.** With "Match content frame rate" set to Always in the TV's settings (Android 12 or newer), the TV changes to the film's frame rate, so slow movement doesn't judder, and the film waits until the picture is back.
-- **Leaving Marquee on a TV pauses the video,** and it's still there when you come back.
+- **Leaving Marquee on a TV pauses the video,** and it's still there when you come back. Meanwhile the TV's video decoder and memory are free for other apps.
+- **Updates on a TV go in by themselves** once you've left Marquee (Android 12 or newer), after you've allowed the first one. A dot on the gear says when one waits for you, and it's at the top of Settings.
+- **Made for boxes with little memory:** Marquee keeps less of a video ready on them, so the TV stays quick.
 - **The arrows turn the picks on Home,** on any Android device with a remote, a controller or a keyboard: past the last button is the next pick, before the first the one before.
 
 ### Fixed
 
 - **After a film ends, a remote goes on from the next card** in Continue Watching. The film's own card was gone by then, and the focus landed in the header.
+- **The note about a new version no longer covers what you type into** on a phone held sideways.
 - **A mouse's wheel no longer pulls the page down** on Android. Turned past the top of a page, it left the ring for reloading hanging there.
 
 ## [0.10.0] - 2026-12-31

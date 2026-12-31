@@ -257,7 +257,7 @@ class PlayerActivity : ComponentActivity() {
         if (isChangingConfigurations) return
         // Sound goes on in the background only when Settings says so (§11, Android). A TV that's left is about something
         // else: it pauses there, and its home screen doesn't go on about the video.
-        if (isTv || !graph.prefs.backgroundAudio) model.pause()
+        if (isTv) model.rest() else if (!graph.prefs.backgroundAudio) model.pause()
         if (isTv && !model.finished) {
             unbind()
             model.announced(false)

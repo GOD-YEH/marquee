@@ -43,6 +43,9 @@
         tools:ignore="DataExtractionRules"
         tools:targetApi="35">
 
+        <!-- A TV's remote that points is a pointer here, and isn't made into arrows. -->
+        <property android:name="android.software.leanback.supports_touch" android:value="true" />
+
         <!-- A controller that's connected, a window that's resized or a phone that's unfolded changes the page, and doesn't start it again. -->
         <activity
             android:name=".MainActivity"
