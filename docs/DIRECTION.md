@@ -14,7 +14,7 @@ Three questions for every idea:
 
 When something new goes on a screen, something there goes, or moves one step further in.
 
-## Five steps to 1.0
+## Four steps to 1.0
 
 One at a time. What's taken away first doesn't have to be carried along, tested and translated later.
 
@@ -32,23 +32,18 @@ One at a time. What's taken away first doesn't have to be carried along, tested 
 - **The best picture and sound the TV has:** films at their own pace, and Dolby and DTS untouched for a receiver.
 - **What you're in the middle of** is on the TV's own home screen.
 
-### 3. Knows you
-
-- **It finds your server,** on a computer too. Phones, tablets and TVs do that since 0.11.0.
-- **Your choices come with you.** How subtitles look, what's skipped, and each show's sound and subtitles stay on the device you chose them on. Kept with your account on your own server, you choose them once.
-
-### 4. Plays everything itself
+### 3. Plays everything itself
 
 Windows plays nearly every file as it is. Elsewhere your server has to convert some, which costs quality and time and keeps it busy. Marquee learns to play them itself.
 
 - **Dolby and DTS sound: done,** on the Mac, in browsers and on Android.
 - **The picture subtitles of a Blu-ray** are what's left.
 
-### 5. Speaks your language
+### 4. Speaks your language
 
 Everything it says is in English. It should follow the language of the device, without a setting: Chinese first, then others.
 
-**That's 1.0:** someone new installs Marquee, signs in and watches a film without typing an address, opening Settings or meeting a word they can't read, and the film plays as it is.
+**That's 1.0:** someone new installs Marquee, signs in and watches a film without opening Settings or meeting a word they can't read, and the film plays as it is.
 
 ## One thing has a date
 
@@ -66,8 +61,9 @@ If other people are to use it, it has to be easy to get: a download for the Mac,
 - Watching together
 - Trailers and extras
 - Themes, and statistics about what you watch
+- Choices that follow your account from one device to the next, and computers that look for the server by themselves
 
-Each is an app of its own. Most of it is on Jellyfin's own page, one press away: Settings, Open Jellyfin in Your Browser.
+Most are apps of their own, and much of it is on Jellyfin's own page, one press away: Settings, Open Jellyfin in Your Browser.
 
 ## How we work
 
