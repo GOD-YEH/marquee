@@ -143,6 +143,12 @@ class Carries {
     internal var held = false
     internal fun <T> travels(): FiniteAnimationSpec<T> = if (held) MqMotion.following() else MqMotion.settling()
 
+    /** Nothing goes along: on a TV one page makes way for the next ([givesWay]). */
+    internal var still = false
+
+    /** The change of pages that's going on is between a picture on Home and its title's page, which have it in the same place. */
+    internal var stays = false
+
     /** What's on its way: its card is empty meanwhile. */
     internal var inAir by mutableStateOf<Carried?>(null)
 
@@ -154,7 +160,7 @@ class Carries {
 
     /** [page] was opened from [spot] on [screen]; null when too little of the picture could be seen. */
     internal fun opened(page: String, screen: String?, spot: ArtSpot?, start: Rect?) {
-        if (spot == null || screen == null || start == null) return
+        if (spot == null || screen == null || start == null || still && !spot.banner) return
         opened[page] = Carried(spot, screen, start)
         // Pages closed long ago needn't be remembered.
         while (opened.size > MAX_OPENED) opened.remove(opened.keys.first())
@@ -318,13 +324,13 @@ fun rememberFlight(corner: Dp = 0.dp): Flight {
     val rounded = with(LocalDensity.current) { corner.toPx() }
     val carries = LocalNav.current.carries
     val screen = LocalScreen.current
-    val carried = remember(screen) { screen?.let { carries.of(it.entry.id) } }
-    if (screen == null) {
+    val carried = remember(screen) { screen?.takeIf { !carries.still }?.let { carries.of(it.entry.id) } }
+    if (screen == null || carried == null) {
         val one = remember { mutableFloatStateOf(1f) }
         return remember { Flight(carries, null, null, one, one, one, emptyList(), one, one, one, rounded) }
     }
     val t = screen.transition
-    val pick = carried?.banner == true
+    val pick = carried.banner
     val going = t.animateFloat({ carries.travels() }, label = "artwork") { if (it == EnterExitState.Visible) 1f else 0f }
     // One changes into the other while they're small: soon on the way here, late on the way back.
     val cover = t.animateFloat(
@@ -351,19 +357,17 @@ fun rememberFlight(corner: Dp = 0.dp): Flight {
         { if (targetState == EnterExitState.Visible) MqMotion.fading(delay = MqMotion.slow) else MqMotion.fading(MqMotion.press) },
         label = "last words",
     ) { if (it == EnterExitState.Visible) 1f else 0f }
-    if (carried != null) {
-        val moving = screen.moving
-        SideEffect {
-            val here = screen.entry.id
-            carried.progress = { going.value }
-            carried.covers = { over.value }
-            carries.inAir = if (moving && (carries.page == here || carries.whole == here)) carried else carries.inAir.takeIf { it !== carried }
-        }
-        DisposableEffect(carried) {
-            onDispose {
-                carried.says.clear()
-                if (carries.inAir === carried) carries.inAir = null
-            }
+    val moving = screen.moving
+    SideEffect {
+        val here = screen.entry.id
+        carried.progress = { going.value }
+        carried.covers = { over.value }
+        carries.inAir = if (moving && (carries.page == here || carries.whole == here)) carried else carries.inAir.takeIf { it !== carried }
+    }
+    DisposableEffect(carried) {
+        onDispose {
+            carried.says.clear()
+            if (carries.inAir === carried) carries.inAir = null
         }
     }
     return remember(screen, carried, rounded) { Flight(carries, screen, carried, going, cover, words, lines, over, turning, lasting, rounded) }

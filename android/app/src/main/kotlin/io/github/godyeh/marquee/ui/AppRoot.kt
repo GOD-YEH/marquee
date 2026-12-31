@@ -158,7 +158,8 @@ private fun Signed() {
     val tv = LocalMqLayout.current.tv
     val slide = with(LocalDensity.current) { 28.dp.toPx().roundToInt() }
     val reduced = LocalReducedMotion.current
-    val motion = remember(slide, reduced, nav) { ScreenMotion(slide, reduced, nav.carries) }
+    val motion = remember(slide, reduced, nav, tv) { ScreenMotion(slide, reduced, nav.carries, tv) }
+    nav.carries.still = tv
     val top by controller.currentBackStackEntryAsState()
     val header = top?.let { headerOf(it) }
     val selection = top?.let { viewModel<ScreenStore>(viewModelStoreOwner = it).selection }
@@ -265,7 +266,7 @@ private fun NavGraphBuilder.screen(route: String, arguments: List<NamedNavArgume
         CompositionLocalProvider(LocalScreen provides screen, LocalPlace provides entry.id, LocalPageFocus provides focus, LocalBringIntoViewSpec provides rememberInView()) {
             // On a TV a place that's chosen is the one that's meant.
             FocusComes(focus, group) { nav.inBars && nav.steered && !tv }
-            Box(Modifier.fillMaxSize().goesWhole(screen).onFocusChanged { focus.here = it.hasFocus }.focusRequester(group).focusGroup()) {
+            Box(Modifier.fillMaxSize().then(if (tv) Modifier.givesWay(transition, LocalPage.current, nav.carries) else Modifier.goesWhole(screen)).onFocusChanged { focus.here = it.hasFocus }.focusRequester(group).focusGroup()) {
                 content(entry)
                 if (transition.targetState == EnterExitState.PostExit) Box(Modifier.matchParentSize().pointerInput(Unit) { swallowTouches() })
             }

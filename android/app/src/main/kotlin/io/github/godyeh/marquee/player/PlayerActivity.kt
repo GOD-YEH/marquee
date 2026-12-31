@@ -51,6 +51,7 @@ import io.github.godyeh.marquee.graph
 import io.github.godyeh.marquee.ui.MouseAsFinger
 import io.github.godyeh.marquee.ui.Sticks
 import io.github.godyeh.marquee.ui.asOk
+import io.github.godyeh.marquee.ui.evenly
 import io.github.godyeh.marquee.ui.pass
 import io.github.godyeh.marquee.ui.theme.MarqueeTheme
 import io.github.godyeh.marquee.ui.theme.MqMotion
@@ -118,7 +119,7 @@ class PlayerActivity : ComponentActivity() {
             }
         }
 
-        setContent {
+        setContent(evenly()) {
             MarqueeTheme {
                 val dark by animateFloatAsState(if (behindBlack.value) 1f else 0f, MqMotion.arriving(LEAVE_MS), label = "leaving")
                 Box(Modifier.fillMaxSize()) {

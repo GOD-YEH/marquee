@@ -34,6 +34,7 @@ import io.github.godyeh.marquee.ui.LocalApp
 import io.github.godyeh.marquee.ui.MouseAsFinger
 import io.github.godyeh.marquee.ui.PageKey
 import io.github.godyeh.marquee.ui.asOk
+import io.github.godyeh.marquee.ui.evenly
 import io.github.godyeh.marquee.ui.isArrow
 import io.github.godyeh.marquee.ui.pageKey
 import io.github.godyeh.marquee.ui.pass
@@ -73,7 +74,7 @@ class MainActivity : ComponentActivity() {
                 app.toPlay = null
             }
         }
-        setContent {
+        setContent(evenly()) {
             MarqueeTheme {
                 CompositionLocalProvider(LocalApp provides app) { AppRoot() }
                 if (app.toPlay != null) Box(Modifier.fillMaxSize().background(MqColor.bg))

@@ -81,6 +81,7 @@ import io.github.godyeh.marquee.ui.Flight
 import io.github.godyeh.marquee.ui.LocalApp
 import io.github.godyeh.marquee.ui.LocalJf
 import io.github.godyeh.marquee.ui.LocalNav
+import io.github.godyeh.marquee.ui.LocalScreen
 import io.github.godyeh.marquee.ui.REST
 import io.github.godyeh.marquee.ui.Routes
 import io.github.godyeh.marquee.ui.Says
@@ -211,7 +212,10 @@ fun DetailScreen(id: String, seasonId: String?) {
     val flight = rememberFlight()
     val places = detailPlaces()
     val picturePx = with(LocalDensity.current) { places.picture.toPx() }
-    SideEffect { flight.carried?.inView = { list.gone() < 0.3f * picturePx } }
+    val opened = LocalNav.current.carries.of(LocalScreen.current?.entry?.id.orEmpty())
+    // On a TV it doesn't move, so it has to be where Home has it.
+    val near = if (LocalMqLayout.current.tv) 1f else 0.3f * picturePx
+    SideEffect { opened?.inView = { list.gone() < near } }
 
     Box(Modifier.fillMaxSize()) {
         if (it == null) {

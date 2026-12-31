@@ -6,6 +6,12 @@ Releases are on [GitHub Releases](https://github.com/GOD-YEH/marquee/releases): 
 
 ## [Unreleased]
 
+## [0.11.2] - 2026-12-31
+
+### Changed
+
+- **Pages change evenly on a TV.** Opening a title, going back and going to Movies or Shows used to skip ahead while the TV was still building the page. Now what moves waits for the TV instead, everywhere in Marquee. The old page goes, then the new one comes, so that only one has to be drawn at a time, and the picture of the title you open stays where it is on Home while the words around it change. Phones, tablets and computers move as before.
+
 ## [0.11.1] - 2026-12-31
 
 Marquee on a TV is smooth: 0.11.0 was slow on real ones.
@@ -543,7 +549,8 @@ The first public release: a Jellyfin player for Windows 10 and 11 that plays vid
 - Skip Intro (Enter), Up Next (N) and the next episode playing on its own.
 - Subtitle styling: any installed font (including Chinese, Japanese and Korean), colour, outline, position and delay.
 
-[Unreleased]: https://github.com/GOD-YEH/marquee/compare/v0.11.1...HEAD
+[Unreleased]: https://github.com/GOD-YEH/marquee/compare/v0.11.2...HEAD
+[0.11.2]: https://github.com/GOD-YEH/marquee/compare/v0.11.1...v0.11.2
 [0.11.1]: https://github.com/GOD-YEH/marquee/compare/v0.11.0...v0.11.1
 [0.11.0]: https://github.com/GOD-YEH/marquee/compare/v0.10.0...v0.11.0
 [0.10.0]: https://github.com/GOD-YEH/marquee/compare/v0.9.0...v0.10.0
