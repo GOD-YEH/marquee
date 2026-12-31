@@ -412,6 +412,14 @@ class Jellyfin(
         mapOf("userId" to uid, "limit" to limit, "fields" to LIST_FIELDS, "enableResumable" to false, "disableFirstEpisode" to true),
     )
 
+    /** The episodes that were watched to their end, the last one first. */
+    suspend fun watchedLast(limit: Int = 100): List<Item> = items(
+        mapOf(
+            "recursive" to true, "includeItemTypes" to "Episode", "isPlayed" to true, "sortBy" to "DatePlayed",
+            "sortOrder" to "Descending", "limit" to limit, "enableTotalRecordCount" to false, "enableImages" to false, "fields" to "",
+        ),
+    ).items
+
     /**
      * The episode a show's Play button plays: the one stopped halfway if that's the last thing watched,
      * else the next in line, else (all watched) the first. Specials only when there's nothing else.

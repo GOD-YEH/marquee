@@ -174,7 +174,7 @@ private fun Signed() {
         BehindGlass(
             Modifier.fillMaxSize().drawBehind { drawRect(page.value) }
                 .pullToRefresh(app.reloading, pull, enabled = Routes.reloads(route) && !choosing) { app.reloadPage(says = route == Routes.HOME) }
-                .wheelStops(),
+                .pulledByHand(),
         ) {
             NavHost(
                 controller,
@@ -216,6 +216,7 @@ private fun Signed() {
         val down by remember(focus) { derivedStateOf { focus?.scroll?.canScrollBackward == true } }
         val place = Routes.place(Navigator.targetOf(top))
         BackHandler(tv && down && place in nav.places) {
+            app.pages?.up()
             nav.scrollTop.tryEmit(place)
             toPlace.requestFocus()
         }
@@ -286,8 +287,12 @@ private fun PageKeys(nav: Navigator, top: NavBackStackEntry?) {
 
             override fun arrow(code: Int): Boolean {
                 nav.steered = true
-                on?.goingDown = code == KeyEvent.KEYCODE_DPAD_DOWN
+                on?.steered(down = code == KeyEvent.KEYCODE_DPAD_DOWN)
                 return !nav.inBars && on?.catchUp() == true
+            }
+
+            override fun up() {
+                on?.steered(down = false)
             }
 
             override fun pressed(key: PageKey) {

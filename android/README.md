@@ -29,6 +29,8 @@ With a computer on the same network, `adb install Marquee-Android.apk` does it t
 
 Open Marquee and it finds your Jellyfin server. Choose it, and enter the code on the screen in Jellyfin on your phone, under Settings, then Quick Connect. That's all the signing in there is.
 
+What you're in the middle of is also on the TV's own home screen, in the row called Play Next or Continue Watching.
+
 New versions download by themselves. The first has to be allowed: a dot on the gear says it's there, and it's at the top of Settings. From Android 12 on, those after it go in by themselves once you've left Marquee.
 
 ## Build it

@@ -4,7 +4,7 @@ name: TV
 # (tests/tv/check.mjs). Its pictures of the screen are in the run's "check-tv" files.
 on:
   pull_request:
-    paths: ['android/app/**']
+    paths: ['android/**', 'tests/tv/**']
   push:
     branches: ['check-tv/**']
   workflow_dispatch:
@@ -76,8 +76,8 @@ jobs:
 
       - run: node tests/tv/check.mjs
       - name: What the emulator said
-        if: failure()
-        run: tail -40 "$RUNNER_TEMP/emulator.log"; pgrep -a qemu | cut -c1-80; free -m
+        if: ${{ !success() }}
+        run: tail -60 "$RUNNER_TEMP/emulator.log"; pgrep -a qemu | cut -c1-80; free -m; sudo dmesg | tail -15
 
       - uses: actions/upload-artifact@v4
         if: always()

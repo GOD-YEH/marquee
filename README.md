@@ -45,7 +45,7 @@ The same library on your phone, made for your thumb. Download a movie, a season 
 
 ## On the big screen
 
-On Android TV and Google TV, everything is an arrow away. Marquee finds your server by itself, and a code on your phone signs you in. The title you're on is shown large above its row, and on Android 12 or newer the TV can switch to a film's own frame rate.
+On Android TV and Google TV, everything is an arrow away. Marquee finds your server by itself, and a code on your phone signs you in. What you're in the middle of is on the TV's own home screen too. The title you're on is shown large above its row, and on Android 12 or newer the TV can switch to a film's own frame rate.
 
 <p align="center">
   <img src="docs/images/tv-home.webp" width="49%" alt="Home on a TV: a film in the spotlight, and Continue Watching under it">

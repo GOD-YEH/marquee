@@ -92,6 +92,7 @@ import io.github.godyeh.marquee.ui.LocalNav
 import io.github.godyeh.marquee.ui.LocalPage
 import io.github.godyeh.marquee.ui.LocalPageFocus
 import io.github.godyeh.marquee.ui.LocalScreen
+import io.github.godyeh.marquee.ui.MainFocusComes
 import io.github.godyeh.marquee.ui.Says
 import io.github.godyeh.marquee.ui.Telling
 import io.github.godyeh.marquee.ui.artSpot
@@ -571,6 +572,7 @@ private fun RealTargets(content: @Composable () -> Unit) {
 @Composable
 fun SkeletonHero(height: Dp) {
     val layout = LocalMqLayout.current
+    MainFocusComes()
     Box(Modifier.fillMaxWidth().height(height).clearAndSetSemantics {}) {
         Column(
             Modifier.align(Alignment.BottomStart).padding(horizontal = layout.pad)

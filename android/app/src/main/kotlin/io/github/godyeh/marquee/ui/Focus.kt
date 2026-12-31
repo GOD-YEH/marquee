@@ -7,6 +7,7 @@ import androidx.compose.foundation.gestures.animateScrollBy
 import androidx.compose.foundation.gestures.scrollBy
 import androidx.compose.foundation.layout.Box
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.Stable
 import androidx.compose.runtime.compositionLocalOf
@@ -59,6 +60,26 @@ class PageFocus {
     /** The arrow that's being pressed is the one down. */
     internal var goingDown = false
 
+    /** When an arrow or Back was pressed last, which move the focus on purpose. */
+    internal var steeredAt = 0L
+        private set
+
+    /** How many things are on the page only until the main thing is there ([MainFocusComes]). */
+    internal var coming = 0
+
+    /** What had it last, and until when. */
+    private var left: Keeper? = null
+    private var leftAt = 0L
+
+    /** Goes up when the main thing goes while it has it, as Home's picks do when others take their place. */
+    internal var mainGone by mutableIntStateOf(0)
+        private set
+
+    internal fun steered(down: Boolean) {
+        goingDown = down
+        steeredAt = SystemClock.uptimeMillis()
+    }
+
     /** Goes up when what had it has gone from the page. */
     internal var gone by mutableIntStateOf(0)
         private set
@@ -72,17 +93,20 @@ class PageFocus {
 
     internal fun went(k: Keeper) {
         there -= k
-        if (now !== k) return
-        now = null
-        gone++
+        // Mostly it has lost the focus by then, a moment ago. If a key took it there's nothing to make up for.
+        val had = now === k || k === left && SystemClock.uptimeMillis() - leftAt < AT_ONCE_MS && leftAt - steeredAt > AT_ONCE_MS
+        if (now === k) now = null
+        if (had) if (k.main) mainGone++ else gone++
     }
 
     internal fun has(k: Keeper, focused: Boolean) {
         if (focused) {
             now = k
             if (!k.main) last = k.key
-        } else if (now === k) {
-            now = null
+        } else {
+            if (now === k) now = null
+            left = k
+            leftAt = SystemClock.uptimeMillis()
         }
     }
 
@@ -98,7 +122,7 @@ class PageFocus {
                 // Scrolled by hand before: it goes on from there, not from the top.
                 if (scroll?.canScrollBackward == true && catchUp()) return
                 if (there.any { it.main && it.take() }) return
-                if (waited > MAIN_MS && page.requestFocus()) return
+                if (waited > (if (coming > 0) COMING_MS else MAIN_MS) && page.requestFocus()) return
             }
             if (waited > GIVE_UP_MS) return
         }
@@ -149,6 +173,10 @@ class PageFocus {
 
         /** How long the main thing may take. */
         const val MAIN_MS = 1_200L
+
+        /** And how long when it's known to be on its way: going from a row back up to it would only be restless. */
+        const val COMING_MS = 5_000L
+        const val AT_ONCE_MS = 100L
         const val GIVE_UP_MS = 12_000L
     }
 }
@@ -169,11 +197,29 @@ internal fun FocusComes(page: PageFocus, group: FocusRequester, chosenInBars: ()
         // Chosen in the header or the tab bar, it stays there: the next place may be the one that's meant.
         if (keys && !leaving && front) page.comes(group) { page.fresh && chosenInBars() }
     }
+    LaunchedEffect(page.mainGone) {
+        if (page.mainGone == 0 || !keys || leaving) return@LaunchedEffect
+        val before = page.steeredAt
+        page.comes(group) { page.steeredAt != before }
+    }
     // What had it isn't there any more, and the system gives it to whatever comes first, up in the header.
     LaunchedEffect(page.gone) {
         if (page.gone == 0 || !keys || leaving) return@LaunchedEffect
+        val before = page.steeredAt
         repeat(2) { withFrameNanos { } }
-        if (!page.here) page.catchUp()
+        if (page.here || page.steeredAt != before) return@LaunchedEffect
+        // At the top of the page it's what the page opens with.
+        if (page.scroll?.canScrollBackward == true || !page.toMain()) page.catchUp()
+    }
+}
+
+/** Belongs to what's on a page while its main thing is loading: the focus waits for that then, even if there's something else already. */
+@Composable
+internal fun MainFocusComes() {
+    val page = LocalPageFocus.current ?: return
+    DisposableEffect(page) {
+        page.coming++
+        onDispose { page.coming-- }
     }
 }
 

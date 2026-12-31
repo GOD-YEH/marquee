@@ -26,6 +26,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.Stable
 import androidx.compose.runtime.compositionLocalOf
 import androidx.compose.runtime.derivedStateOf
@@ -35,6 +36,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.snapshotFlow
+import androidx.compose.runtime.snapshots.Snapshot
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.focus.FocusDirection
@@ -137,9 +139,10 @@ private fun stageLine(): Dp = (windowHeight() - bottomInset() - posterRowHeight(
 /**
  * [hero] is Home's top, [height] high; it's told to be quiet while the rows are up. Under it are the [rows], and [start]
  * is where the first one begins; without it there's nothing at the top, and the rows are at their line from the start.
+ * [note]: there's something to say about the server over the first row.
  */
 @Composable
-internal fun StageHome(stage: Stage, list: LazyListState, height: Dp, start: Dp?, hero: @Composable (quiet: Boolean) -> Unit, rows: LazyListScope.() -> Unit) {
+internal fun StageHome(stage: Stage, list: LazyListState, height: Dp, start: Dp?, note: Boolean, hero: @Composable (quiet: Boolean) -> Unit, rows: LazyListScope.() -> Unit) {
     val nav = LocalNav.current
     val reduced = LocalReducedMotion.current
     val density = LocalDensity.current
@@ -153,6 +156,13 @@ internal fun StageHome(stage: Stage, list: LazyListState, height: Dp, start: Dp?
     val quiet = stage.down || !atTop || start == null
 
     LaunchedEffect(stage.down) { if (!stage.down && list.canScrollBackward) if (reduced) list.scrollToItem(0) else list.animateScrollToItem(0) }
+    // What comes in over the first row, as the note about the server does, is part of the top. By itself the list would stay with that row.
+    val first = remember { mutableStateOf(note) }
+    SideEffect {
+        if (first.value == note) return@SideEffect
+        first.value = note
+        if (!stage.down && Snapshot.withoutReadObservation { atTop }) list.requestScrollToItem(0)
+    }
     // Without picks there's nothing to go up to: what's shown stays.
     val picks by rememberUpdatedState(start != null)
     LaunchedEffect(nav) { nav.scrollTop.collect { if (it == Routes.HOME && picks) stage.down = false } }

@@ -29,11 +29,15 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
+import androidx.compose.runtime.withFrameNanos
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.focus.FocusDirection
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
+import androidx.compose.ui.input.InputMode
 import androidx.compose.ui.platform.LocalFocusManager
+import androidx.compose.ui.platform.LocalInputModeManager
 import androidx.compose.ui.platform.LocalSoftwareKeyboardController
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.semantics.contentDescription
@@ -172,9 +176,13 @@ fun SearchScreen() {
     val focus = remember { FocusRequester() }
     val focused = LocalFocusManager.current
     val keyboard = LocalSoftwareKeyboardController.current
+    // The keyboard goes, and with a remote the next thing to choose is what was found, once it's there.
+    val keys = LocalInputModeManager.current
+    val firstRow = remember { FocusRequester() }
+    var toFound by remember { mutableStateOf(false) }
     val putAway = {
         keyboard?.hide()
-        focused.clearFocus()
+        if (keys.inputMode == InputMode.Keyboard) toFound = true else focused.clearFocus()
     }
     // Opens ready to type; not on coming back to it, and not over something that was found before.
     var opened by rememberSaveable { mutableStateOf(false) }
@@ -205,6 +213,12 @@ fun SearchScreen() {
     val searching = enoughToSearch(q) && failed == null && found?.q != q
     val busy = rememberHeld(searching, 150)
     val come = rememberArrival(found != null)
+    LaunchedEffect(toFound, searching) {
+        if (!toFound || searching) return@LaunchedEffect
+        withFrameNanos {}
+        if (found?.items?.isNotEmpty() == true) runCatching { firstRow.requestFocus(FocusDirection.Down) }
+        toFound = false
+    }
     LazyColumn(state = list, contentPadding = listPadding(), modifier = Modifier.fillMaxSize().imePadding()) {
         item("title") { PageTitle("Search") }
         item("box") {
@@ -260,10 +274,11 @@ fun SearchScreen() {
             }
         }
         if (found != null) {
+            val first = GROUPS.firstOrNull { g -> found.items.any { it.type == g.type } }
             items(GROUPS, key = { it.type }, contentType = { "row" }) { g ->
                 // Opening something is what makes a search worth remembering.
                 CompositionLocalProvider(LocalOnOpen provides { prefs.rememberSearch(jf.session.userId, found.q) }) {
-                    CardRow(g.title, remember(found) { found.items.filter { it.type == g.type } }, Modifier.arriving(come).waits(searching), landscape = g.landscape)
+                    CardRow(g.title, remember(found) { found.items.filter { it.type == g.type } }, (if (g == first) Modifier.focusRequester(firstRow) else Modifier).arriving(come).waits(searching), landscape = g.landscape)
                 }
             }
         }

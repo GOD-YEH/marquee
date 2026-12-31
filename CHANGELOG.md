@@ -9,6 +9,7 @@ Releases are on [GitHub Releases](https://github.com/GOD-YEH/marquee/releases): 
 ### Added
 
 - **Sign in on a TV without typing.** Marquee finds the Jellyfin server on your network. Choose it with OK, then enter the code on the screen in Jellyfin on your phone. The password is still there for those who'd rather use it, and so is typing the address.
+- **Continue Watching on the TV's own home screen.** What you're in the middle of is in the row that Android TV calls Play Next, among what other apps have there. OK on it plays on at once, and Back leads to Marquee. It keeps up with what you watch on your other devices. Take something out there and it's out of Continue Watching everywhere, until you play it again. Home videos stay inside Marquee.
 - **Phones and tablets find your server too:** it's listed over the address field when you sign in.
 - **One address for the Android app,** easy to type on a TV: `github.com/GOD-YEH/marquee/releases/latest/download/Marquee-Android.apk` is always the newest. [How to get it on a TV](android/README.md#on-a-tv).
 
@@ -27,9 +28,13 @@ Releases are on [GitHub Releases](https://github.com/GOD-YEH/marquee/releases): 
 
 ### Fixed
 
+- **Search on the keyboard leads a remote to what was found.** The focus used to jump to the header.
+- **Opened after some time in the background, Marquee no longer says for a moment that it can't reach your server.** Android keeps apps in the background from the network, and Marquee took that for the server being away.
+- **When the server drops out while you're at the top of a TV's Home,** the title and its buttons stay, with the note under them. They used to disappear.
+- **When the button you're on goes away,** as Try Again does once the server is back, a remote goes on from Play and no longer from the header.
 - **After a film ends, a remote goes on from the next card** in Continue Watching. The film's own card was gone by then, and the focus landed in the header.
 - **The note about a new version no longer covers what you type into** on a phone held sideways.
-- **A mouse's wheel no longer pulls the page down** on Android. Turned past the top of a page, it left the ring for reloading hanging there.
+- **Only a finger pulls the page down** on Android. A mouse's wheel, turned past the top of a page, left the ring for reloading hanging there, and so could a remote.
 
 ## [0.10.0] - 2026-12-31
 

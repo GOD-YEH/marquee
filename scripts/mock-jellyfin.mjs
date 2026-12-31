@@ -836,7 +836,7 @@ const readBody = (req) =>
 function sortItems(list, sortBy = 'SortName', order = 'Ascending') {
   const key = sortBy.split(',')[0];
   const val = (x) =>
-    key === 'DateCreated' ? x.DateCreated : key === 'DateLastContentAdded' ? x.DateLastMediaAdded || '' : key === 'PremiereDate' ? x.PremiereDate || '' : key === 'CommunityRating' ? x.CommunityRating || 0 : key === 'Random' ? Math.random() : (x.SortName || x.Name).toLowerCase();
+    key === 'DateCreated' ? x.DateCreated : key === 'DatePlayed' ? ud(x.Id).LastPlayedDate || '' : key === 'DateLastContentAdded' ? x.DateLastMediaAdded || '' : key === 'PremiereDate' ? x.PremiereDate || '' : key === 'CommunityRating' ? x.CommunityRating || 0 : key === 'Random' ? Math.random() : (x.SortName || x.Name).toLowerCase();
   // Asked for each once: a random one would be another every time it's compared.
   const by = new Map(list.map((x) => [x, val(x)]));
   const out = [...list].sort((a, b) => (by.get(a) < by.get(b) ? -1 : by.get(a) > by.get(b) ? 1 : 0));
@@ -863,7 +863,7 @@ function queryItems(q) {
   if (person) list = list.filter((x) => (x.People || []).some((p) => p.Id === person));
   const genres = q.get('genres');
   if (genres) list = list.filter((x) => (x.Genres || []).includes(genres));
-  if (q.get('isPlayed') === 'false') list = list.filter((x) => !withUserData(x).UserData?.Played);
+  if (q.get('isPlayed')) list = list.filter((x) => !!withUserData(x).UserData?.Played === (q.get('isPlayed') === 'true'));
   if (q.get('isFavorite') === 'true' || (q.get('filters') || '').split(',').includes('IsFavorite')) list = list.filter((x) => ud(x.Id).IsFavorite);
   if (q.get('imageTypes') === 'Backdrop') list = list.filter((x) => x.BackdropImageTags?.length);
   const before = q.get('nameLessThan')?.toLowerCase();
@@ -1147,7 +1147,7 @@ const server = http.createServer(async (req, res) => {
       const of = items.get(parts[1]);
       const targets =
         of?.Type === 'Series' ? episodesOf(of.Id).map((e) => e.Id) : of?.Type === 'Season' ? episodesOf(of.SeriesId).filter((e) => e.SeasonId === of.Id).map((e) => e.Id) : [parts[1]];
-      for (const id of targets) Object.assign(ud(id), { Played: on, PlaybackPositionTicks: 0 });
+      for (const id of targets) Object.assign(ud(id), { Played: on, PlaybackPositionTicks: 0 }, on ? { LastPlayedDate: iso(Date.now()) } : {});
     } else u.IsFavorite = on;
     return send(res, 200, u);
   }

@@ -166,7 +166,7 @@ fun HomeScreen() {
         }
     }
     if (stage != null) {
-        StageHome(stage, list, height, start = if (bare) null else height - heroOverlap(), hero = { quiet ->
+        StageHome(stage, list, height, start = if (bare) null else height - heroOverlap(), note = failed != null, hero = { quiet ->
             if (!bare) Arrives(featured.isNotEmpty(), waiting = { SkeletonHero(height) }) { Hero(featured, showing, onShow = { showing = it }, height, scrolled, quiet = quiet) }
         }, rows)
         return
@@ -262,7 +262,13 @@ private fun rememberPicks(showing: () -> String?): Load<List<Item>> {
         } else if (up.isNotEmpty()) {
             // Some may be gone from the server since last time.
             val still = jf.items(mapOf("ids" to up.joinToString(",") { it.id })).items.associateBy { it.id }
-            here.set(up.mapNotNull { still[it.id] })
+            val left = up.mapNotNull { still[it.id] }
+            // None at all: they're up until others are here, or there'd be nothing in between.
+            if (left.isEmpty()) {
+                jf.items(RANDOM)
+                return@rememberLoad change(all = true)
+            }
+            here.set(left)
         }
         jf.items(RANDOM)
         here.data?.ifEmpty { null } ?: change(all = true)

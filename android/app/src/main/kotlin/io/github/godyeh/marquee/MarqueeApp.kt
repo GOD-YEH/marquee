@@ -32,6 +32,7 @@ import io.github.godyeh.marquee.data.SoundOutput
 import io.github.godyeh.marquee.download.Downloads
 import io.github.godyeh.marquee.player.PlayerActivity
 import io.github.godyeh.marquee.player.Ready
+import io.github.godyeh.marquee.tv.TvHome
 import io.github.godyeh.marquee.ui.theme.MqMotion
 import io.github.godyeh.marquee.update.Updater
 import kotlinx.coroutines.CoroutineScope
@@ -69,12 +70,17 @@ private class Windows(private val graph: AppGraph) : Application.ActivityLifecyc
     private var players = 0
 
     override fun onActivityStarted(activity: Activity) {
-        if (shown++ == 0) graph.updater.back()
+        if (shown++ > 0) return
+        graph.connection.open(true)
+        graph.updater.back()
     }
 
     override fun onActivityStopped(activity: Activity) {
+        if (--shown > 0) return
+        graph.connection.open(false)
+        graph.tvHome.soon()
         // A video that's paused in the player is something to come back to.
-        if (--shown == 0) graph.updater.left { players > 0 || graph.downloads.entries.any { it.active } }
+        graph.updater.left { players > 0 || graph.downloads.entries.any { it.active } }
     }
 
     override fun onActivityCreated(activity: Activity, savedInstanceState: Bundle?) {
@@ -153,6 +159,9 @@ class AppGraph(context: Context) {
 
     /** What the server says about videos that are likely to be played next. */
     val ready = Ready(this)
+
+    /** Continue Watching on a TV's own home screen. */
+    val tvHome = TvHome(app, this)
 
     /** Updates from GitHub releases, for copies installed from the APK. */
     val updater = Updater(context.applicationContext, ok, appScope)

@@ -56,6 +56,9 @@ interface Pages {
     /** An arrow is about to be pressed. True when that brings the focus back into sight instead of moving it. */
     fun arrow(code: Int): Boolean
 
+    /** The focus is about to go up to the header, and not because what had it goes. */
+    fun up()
+
     fun pressed(key: PageKey)
 }
 
