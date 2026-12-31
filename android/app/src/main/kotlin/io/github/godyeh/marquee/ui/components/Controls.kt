@@ -66,6 +66,7 @@ import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.GraphicsLayerScope
 import androidx.compose.ui.graphics.Shape
 import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.graphics.StrokeCap
@@ -160,6 +161,13 @@ private fun Modifier.focusRing(focused: Boolean, shape: Shape, color: Color, ins
 @Composable
 fun grown(focused: Boolean): Float = if (focused && LocalMqLayout.current.tv) MqMotion.tvScale else 1f
 
+/** Draws it [scale] as large. One that's as wide as what it's in grows 4 dp at either side, not a twentieth of all that. */
+private fun GraphicsLayerScope.sized(scale: Float) {
+    val s = if (scale > 1f && size.width > 0f) minOf(scale, 1f + 8.dp.toPx() / size.width) else scale
+    scaleX = s
+    scaleY = s
+}
+
 /** What's pressed gives way at once, and comes back with a little spring (§2.6), to [rest]. Still with reduced motion. */
 @Composable
 fun pressScale(pressed: Boolean, to: Float = MqMotion.pressScale, rest: Float = 1f): Float {
@@ -237,7 +245,7 @@ fun MqButton(
     Box(
         modifier
             .keepsFocus(text)
-            .graphicsLayer { scaleX = scale; scaleY = scale; alpha = dim }
+            .graphicsLayer { sized(scale); alpha = dim }
             .focusRing(focused, MqShape.full)
             .clip(MqShape.full)
             .background(fill)

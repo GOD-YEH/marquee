@@ -19,6 +19,8 @@ Marquee talks to the Jellyfin server you sign in to, which you or someone you tr
 
 What the server does with that is up to whoever runs it. Jellyfin's own policies apply to the server, not this one.
 
+While its sign-in page is open, the Android app asks the devices on your network whether one of them is a Jellyfin server. The question says nothing about you, and nothing else is sent to a server before you choose it.
+
 The Windows app, and the Android app when installed from GitHub, also ask GitHub whether a newer version of Marquee is out, and download it from there. Those requests carry nothing about you beyond what any web request carries, such as your IP address.
 
 A title's page has links to its pages elsewhere, such as TMDB and IMDb. They come from your server, and nothing is asked of those sites until you choose one: then it opens in your browser.

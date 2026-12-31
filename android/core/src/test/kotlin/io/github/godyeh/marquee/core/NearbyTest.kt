@@ -74,6 +74,13 @@ class NearbyTest {
         assertEquals(listOf("Home"), search(at).map { it.name })
     }
 
+    @Test fun nobodyFillsThePage() {
+        val (at) = answering(*Array(40) { home.replace("abc", "id-$it").replace("Home", "x".repeat(4_000)) })
+        val found = search(at)
+        assertEquals(12, found.size)
+        assertEquals("x".repeat(59) + "…", found.first().name)
+    }
+
     @Test fun tidiesWhatItSays() {
         val (at) = answering("""{"Address":"https://jf.example.com/media/","Id":"x"}""")
         assertEquals(listOf(NearbyServer("x", "https://jf.example.com/media", "Jellyfin")), search(at))

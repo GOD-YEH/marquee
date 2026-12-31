@@ -6,6 +6,11 @@ Releases are on [GitHub Releases](https://github.com/GOD-YEH/marquee/releases): 
 
 ## [Unreleased]
 
+### Added
+
+- **Sign in on a TV without typing.** Marquee finds the Jellyfin server on your network. Choose it with OK, then enter the code on the screen in Jellyfin on your phone. The password is still there for those who'd rather use it, and so is typing the address.
+- **Phones and tablets find your server too:** it's listed over the address field when you sign in.
+
 ### Changed
 
 - **On a TV, the Android app is laid out for the couch.** Everything keeps clear of the TV's edges, and what has the focus has a wide ring and grows a little. On Home the title you're on shows its picture, its facts and what it's about above the rows, and the rows stay on one line while you go through them. OK on an episode plays it; hold OK for its page and the rest. What a TV has no use for (links to websites, mobile data, choosing episodes to download) isn't there.

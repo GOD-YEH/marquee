@@ -323,6 +323,8 @@ Episodes to download, downloads to pause or remove: wherever there's something t
   - *Home* (`ui/components/Stage.kt`) is the picks at its top. Going down, every row comes up to the same line and stops there, and over it is what the card with the focus is about: its picture, its logo or name, its facts and two lines of its overview. The words follow the focus after 110 ms and the picture 130 ms later, so going along a row doesn't flicker. A card under a pointer counts as well. A server with nothing to pick from begins with its first row, with the header over it. The note that the server can't be reached is the first thing on the page, with the header over it.
   - A row is one press up and down. It's entered at the card it had last, at first its first one. Its heading leads nowhere; See All is the last card.
   - A library's letters are at its side: Right from the last card of a line, Left goes on from the letter's first title.
+  - What has the focus grows: a card to 108 %, any other control to 105 %, but by 4 at either side at most.
+  - Signing in takes no typing: the first server that's found has the focus, and a Quick Connect code comes right after it, with Use a Password under it. The card is 560 wide. The keyboard covers half of a TV, so it opens only with OK on the address.
   - What takes a finger, a browser or a phone isn't there: links to websites, mobile data, choosing several. Downloads is in the header once there are some.
 - **A window much wider than a picture:** past 2.9 times its height, the picture at the top of Home and of a title's page is that wide at the right, and comes out of the page's colour at its left (`--beside` in `src/styles.css`, `bannerPlace` on Android). Only a strip of it would show otherwise.
 - **Nothing is ever wider than the window.** Long names wrap or end in "…"; a page that scrolls sideways is a bug.
@@ -372,6 +374,7 @@ Plus:
 - **Resume** starts where the title was left, by the rule in §4 (Marks on a card); otherwise the button says Play.
 - **Continue Watching** lets go of what's taken out of it, at once and on every device: a film until it's played again, a show until something of it is played or another of its episodes comes next. Nothing else about the title changes, so playing it from its page still resumes, and there's no Undo: the message says how it comes back. Jellyfin has no call for this, so the list is kept with the account's preferences there (`src/watching.ts`, core `Watching.kt`).
 - **What comes next** is the next episode by season and number. Nothing follows a show's last Special. A Special placed inside a season plays in its place, and the season's next episode follows it.
+- **Finding the server (Android).** While the sign-in page asks for one, it looks for Jellyfin servers on the network (UDP port 7359, core `Nearby.kt`): for 3 s, then again every 4 s as long as the page shows. Those that answer are listed over the address, each making room for itself as it comes. Nothing says that it's looking or that there's none, and nothing is asked of a server until it's chosen. Whoever is typing or has gone on to another button isn't interrupted.
 - **Signing out** forgets the saved sign-in, the recent searches and what was kept from last time, and lands on "Who’s Watching?" for the same server.
 
 ## 8. Player

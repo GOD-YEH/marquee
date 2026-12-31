@@ -3,6 +3,7 @@ package io.github.godyeh.marquee.core
 import java.io.File
 import java.nio.file.Files
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.toList
 import kotlinx.coroutines.runBlocking
 import kotlinx.serialization.Serializable
 import okhttp3.OkHttpClient
@@ -69,6 +70,15 @@ class RealServerTest {
         assertTrue(jf.report(PlaybackEvent.Start, said.copy(positionTicks = 0)))
         assertTrue(jf.report(PlaybackEvent.Progress, said.copy(eventName = "timeupdate")))
         assertTrue(jf.report(PlaybackEvent.Stopped, said))
+    }
+
+    /** Asked as an app asks: everyone on the network, which the server's container is on as well. */
+    @Test fun answersWhoeverLooksForIt() = runBlocking {
+        val found = nearbyServers().toList()
+        assertEquals("$found", 1, found.size)
+        assertEquals(auth.findServer(real.url).info.serverName, found.single().name)
+        // What it says is where it is.
+        assertEquals(found.single().id, auth.findServer(found.single().address).info.id)
     }
 
     @Test fun findingItAndSigningIn() = runBlocking {

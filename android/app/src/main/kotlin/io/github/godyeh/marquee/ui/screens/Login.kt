@@ -2,12 +2,16 @@ package io.github.godyeh.marquee.ui.screens
 
 import androidx.activity.compose.BackHandler
 import androidx.compose.animation.AnimatedContent
+import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.ContentTransform
 import androidx.compose.animation.SizeTransform
 import androidx.compose.animation.animateContentSize
 import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.EaseInOut
+import androidx.compose.animation.core.MutableTransitionState
 import androidx.compose.animation.core.keyframes
+import androidx.compose.animation.core.snap
+import androidx.compose.animation.expandVertically
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.animation.slideInHorizontally
@@ -42,8 +46,10 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.State
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.mutableStateMapOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
@@ -57,6 +63,7 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
+import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
@@ -90,6 +97,9 @@ import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.em
 import androidx.compose.ui.unit.offset
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.compose.LocalLifecycleOwner
+import androidx.lifecycle.repeatOnLifecycle
 import io.github.godyeh.marquee.R
 import io.github.godyeh.marquee.core.ApiException
 import io.github.godyeh.marquee.core.NearbyServer
@@ -136,6 +146,8 @@ private const val SERVER = "server"
 private const val USER = "user"
 private const val QUICK = "quick"
 
+private const val SEARCH_AGAIN_MS = 4_000L
+
 /**
  * Sign-in (§7): the server, found on the network or by its address, then who's watching, then their
  * password or Quick Connect. The same steps and words as on the desktop. On a TV nobody has to type:
@@ -150,6 +162,7 @@ fun LoginScreen(given: Relogin?) {
     val sessions = app.graph.sessions
     val device = thisDevice()
     val tv = LocalMqLayout.current.tv
+    val lifecycle = LocalLifecycleOwner.current
     val scope = rememberCoroutineScope()
     // Kept as it was: it's gone the moment signing in works, while this page is still on its way out.
     val relogin = remember { given }
@@ -248,8 +261,12 @@ fun LoginScreen(given: Relogin?) {
     // Who is there is only looked for while a server is asked for, and picking one is up to the person.
     LaunchedEffect(step == Step.Server) {
         if (step != Step.Server) return@LaunchedEffect
-        nearbyServers().collect { s ->
-            nearby = if (nearby.any { it.id == s.id }) nearby.map { if (it.id == s.id) s else it } else nearby + s
+        // Again and again: the server may be starting, or this device's network.
+        lifecycle.repeatOnLifecycle(Lifecycle.State.STARTED) {
+            while (true) {
+                nearbyServers().collect { s -> if (nearby.none { it.id == s.id }) nearby = nearby + s }
+                delay(SEARCH_AGAIN_MS)
+            }
         }
     }
 
@@ -340,8 +357,10 @@ fun LoginScreen(given: Relogin?) {
                 }
                 Spacer(Modifier.height(MqSpace.sp6))
                 AnimatedContent(step, Modifier.fillMaxWidth(), transitionSpec = stepping(), contentAlignment = Alignment.TopCenter, label = "sign-in step") { at ->
+                    // Each server that's found makes room for itself; those that are here already are simply there.
+                    val opening = remember { mutableStateMapOf<String, MutableTransitionState<Boolean>>().apply { nearby.forEach { put(it.id, MutableTransitionState(true)) } } }
                     Column(
-                        Modifier.fillMaxWidth().grows(),
+                        Modifier.fillMaxWidth().grows(byItself = opening.values.any { !it.isIdle }),
                         verticalArrangement = Arrangement.spacedBy(MqSpace.sp3), horizontalAlignment = Alignment.CenterHorizontally,
                     ) {
                         val where = listOf(serverName, server.replace(Regex("^https?://"), "")).filter { it.isNotEmpty() }.joinToString(" · ")
@@ -351,26 +370,36 @@ fun LoginScreen(given: Relogin?) {
                                 val firstServer = remember { FocusRequester() }
                                 // A TV's keyboard would cover half of the screen, so it waits until the field is pressed.
                                 val typing = remember { mutableStateOf(false) }
-                                LaunchedEffect(Unit) { runCatching { focus.requestFocus() } }
-                                LaunchedEffect(nearby.isNotEmpty()) { if (tv && nearby.isNotEmpty() && !typing.value) runCatching { firstServer.requestFocus() } }
+                                var onField by remember { mutableStateOf(false) }
+                                LaunchedEffect(Unit) { runCatching { (if (tv && nearby.isNotEmpty()) firstServer else focus).requestFocus() } }
+                                // Found while nobody has done anything yet: whoever has gone on to something else isn't interrupted.
+                                LaunchedEffect(nearby.isNotEmpty()) { if (tv && nearby.isNotEmpty() && onField && !typing.value) runCatching { firstServer.requestFocus() } }
                                 Title("Connect to Jellyfin", if (nearby.isEmpty()) "Enter your server’s address." else "Choose your server, or enter its address.")
-                                if (nearby.isNotEmpty()) Rows {
-                                    nearby.forEachIndexed { i, s ->
-                                        GroupRow(
-                                            s.name, if (i == 0) Modifier.focusRequester(firstServer) else Modifier,
-                                            sub = s.address.replace(Regex("^https?://"), ""), onClick = { connect(s.address, s.id) },
-                                        ) {
-                                            if (busy == s.id) MqSpinner(size = 18.dp)
-                                            else Icon(painterResource(R.drawable.ic_chevron_right), contentDescription = null, tint = MqColor.muted, modifier = Modifier.size(18.dp))
+                                Column {
+                                    val enter = fadeIn(MqMotion.arriving(MqMotion.base, MqMotion.gap)) + expandVertically(MqMotion.moving())
+                                    if (nearby.isNotEmpty()) Rows {
+                                        nearby.forEachIndexed { i, s ->
+                                            key(s.id) {
+                                                AnimatedVisibility(opening.getOrPut(s.id) { MutableTransitionState(false) }.apply { targetState = true }, enter = enter) {
+                                                    GroupRow(
+                                                        s.name, if (i == 0) Modifier.focusRequester(firstServer) else Modifier,
+                                                        sub = s.address.replace(Regex("^https?://"), ""), onClick = { connect(s.address, s.id) },
+                                                    ) {
+                                                        if (busy == s.id) MqSpinner(size = 18.dp)
+                                                        else Icon(painterResource(R.drawable.ic_chevron_right), contentDescription = null, tint = MqColor.muted, modifier = Modifier.size(18.dp))
+                                                    }
+                                                }
+                                            }
                                         }
                                     }
+                                    AnimatedVisibility(nearby.isNotEmpty(), enter = enter) { Spacer(Modifier.height(MqSpace.sp3)) }
+                                    MqTextField(
+                                        server, { server = it }, "Server address", placeholder = "192.168.1.10 or jellyfin.example.com",
+                                        keyboardType = KeyboardType.Uri, imeAction = ImeAction.Go, onIme = { connect(server) },
+                                        modifier = Modifier.fillMaxWidth().focusRequester(focus).onFocusChanged { onField = it.hasFocus },
+                                        typing = if (tv) typing else null,
+                                    )
                                 }
-                                MqTextField(
-                                    server, { server = it }, "Server address", placeholder = "192.168.1.10 or jellyfin.example.com",
-                                    keyboardType = KeyboardType.Uri, imeAction = ImeAction.Go, onIme = { connect(server) },
-                                    modifier = Modifier.fillMaxWidth().focusRequester(focus),
-                                    typing = if (tv) typing else null,
-                                )
                                 FormError(err)
                                 MqButton("Continue", { connect(server) }, Modifier.fillMaxWidth(), kind = ButtonKind.Primary, enabled = server.isNotBlank() && (busy == null || busy == SERVER), busy = busy == SERVER)
                             }
@@ -490,15 +519,17 @@ private fun tileWidth(): Dp = if (LocalMqLayout.current.compact) 100.dp else 108
 
 /**
  * What's in it changes its height smoothly. animateContentSize cuts off what's outside its content, so it
- * gets a little more room all round: the rings around the fields and buttons are there.
+ * gets a little more room all round: the rings around the fields and buttons are there. While what's in it
+ * moves [byItself] this only keeps up.
  */
-private fun Modifier.grows() = layout { inside, space ->
+private fun Modifier.grows(byItself: Boolean) = layout { inside, space ->
     val o = RING_ROOM.roundToPx()
     val p = inside.measure(space.offset(2 * o, 2 * o))
     layout(p.width - 2 * o, p.height - 2 * o) { p.place(-o, -o) }
-}.animateContentSize(MqMotion.arriving(MqMotion.base)).padding(RING_ROOM)
+}.animateContentSize(if (byItself) snap() else MqMotion.arriving(MqMotion.base)).padding(RING_ROOM)
 
-private val RING_ROOM = 5.dp
+/** A TV's ring is wide, and the button with it grows. */
+private val RING_ROOM = 12.dp
 
 /** From one step to the next, like screens: one goes out and the other comes in, while the card changes size around them. */
 @Composable

@@ -9,8 +9,9 @@
 // Quick Connect: the console prints each code with the command that approves
 // it, standing in for another signed-in Jellyfin app.
 //
-// It answers apps that look for servers on the network (UDP port 7359) with its address on this computer. A phone or
-// a TV gets there with: adb reverse tcp:8097 tcp:8097. MOCK_ADDRESS=http://… has it say another.
+// It answers apps on this computer and in its emulators that look for a server (UDP port 7359). With MOCK_ADDRESS=http://…
+// it gives that address, and answers the whole network. The emulator needs http://10.0.2.2:8097; a real phone or TV
+// gets to http://127.0.0.1:8097 after: adb reverse tcp:8097 tcp:8097
 //
 // While it runs, answers can be slowed or made to fail, to see loading and error states:
 //   curl "http://127.0.0.1:8097/mock?latency=800&fail=/Shows/NextUp,/Items/Latest"
@@ -1302,4 +1303,5 @@ search.on('error', (e) => {
   console.log(`Apps won't find it by themselves: port ${SEARCH_PORT} can't be used (${e.code}).`);
   search.close();
 });
-search.bind(SEARCH_PORT);
+// Listening to the network has Windows and macOS ask about their firewall, so only when it's wanted.
+search.bind(SEARCH_PORT, process.env.MOCK_ADDRESS ? undefined : '127.0.0.1');

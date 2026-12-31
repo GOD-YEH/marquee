@@ -37,6 +37,10 @@ private const val AGAIN_MS = 1_000L
 /** How long one wait for an answer lasts at most, so a search nobody needs any more ends soon. */
 private const val WAIT_MS = 200L
 
+/** Nobody has more servers than this at home, nor longer names: anything on the network can answer. */
+private const val MOST = 12
+private const val LONGEST_NAME = 60
+
 /**
  * The Jellyfin servers on this network, each once and as soon as it answers. Over after [forMs]; without
  * a network, or when nobody answers, there are none, and it never fails.
@@ -67,6 +71,7 @@ fun nearbyServers(forMs: Long = SEARCH_MS, to: () -> List<InetSocketAddress> = :
             }
             val server = nearbyServer(String(packet.data, packet.offset, packet.length)) ?: continue
             if (seen.add(server.id)) emit(server)
+            if (seen.size == MOST) break
         }
     }
 }.catch { e -> if (e !is IOException && e !is SecurityException) throw e }.flowOn(Dispatchers.IO)
@@ -76,7 +81,8 @@ private fun nearbyServer(text: String): NearbyServer? {
     val said = runCatching { MarqueeJson.decodeFromString(NearbyServer.serializer(), text) }.getOrNull() ?: return null
     val address = said.address.trim().trimEnd('/')
     if (said.id.isBlank() || address.toHttpUrlOrNull() == null) return null
-    return said.copy(address = address, name = said.name.trim().ifEmpty { "Jellyfin" })
+    val name = said.name.trim().ifEmpty { "Jellyfin" }
+    return said.copy(address = address, name = if (name.length > LONGEST_NAME) name.take(LONGEST_NAME - 1).trimEnd() + "…" else name)
 }
 
 /** Everyone on this network, and on each of them when there are several: the general address goes out on one only. */
