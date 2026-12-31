@@ -1,6 +1,7 @@
 // What the checks of the real app stand on, on Windows (tests/windows) and on a Mac (tests/mac): the fake server and a
 // line to it that can be cut, the built app with a profile of its own, and its pages over the debugging port. Those of
-// the web version with a real server (tests/server/web.mjs) use its pages and its words too.
+// the web version with a real server (tests/server/web.mjs) use its pages and its words too, and those on a TV (tests/tv) its
+// server and its words.
 import { spawn } from 'node:child_process';
 import fs from 'node:fs';
 import net from 'node:net';
@@ -11,8 +12,10 @@ import { fileURLToPath } from 'node:url';
 
 const require = createRequire(import.meta.url);
 export const ROOT = fileURLToPath(new URL('../../', import.meta.url));
+// The Android TV's checks (tests/tv) run on any computer.
+const onTv = process.argv[1]?.startsWith(path.join(ROOT, 'tests', 'tv'));
 /** Pictures of the screen and logs. */
-export const OUT = path.join(ROOT, { win32: 'check-windows', darwin: 'check-mac' }[process.platform] ?? 'check-server');
+export const OUT = path.join(ROOT, onTv ? 'check-tv' : ({ win32: 'check-windows', darwin: 'check-mac' }[process.platform] ?? 'check-server'));
 /** The app's settings, sign-in and downloads for this run. */
 export const PROFILE = fs.mkdtempSync(path.join(os.tmpdir(), 'marquee-check-'));
 const SERVER_PORT = 8097;
