@@ -63,6 +63,8 @@ async function jellyfin(t: TestContext) {
     beside: [] as object[],
     /** The address of a video that's kept on another server. */
     elsewhere: undefined as string | undefined,
+    /** How long it takes to say what it knows about a title. */
+    detailsWait: 0,
     /** What it was asked about videos: "details m", "file m". */
     asked: [] as string[],
     /** Who asked for the last video, and for the last subtitles. */
@@ -133,7 +135,11 @@ async function jellyfin(t: TestContext) {
       const TranscodingUrl = it.converts ? `/videos/${part[2]}/master.m3u8?deviceId=${deviceId}&bitrate=${ask.MaxStreamingBitrate}&PlaySessionId=${PlaySessionId}` : undefined;
       return json(res, { PlaySessionId, MediaSources: [{ ...source, TranscodingUrl }] });
     }
-    if (part[1] === 'Items') return it.asked.push(`details ${part[2]}`), json(res, item(part[2]));
+    if (part[1] === 'Items') {
+      it.asked.push(`details ${part[2]}`);
+      await moment(it.detailsWait);
+      return json(res, item(part[2]));
+    }
     json(res, {});
   });
   it.url = server.url;
@@ -163,7 +169,10 @@ const running = (pid: number) => {
 const moment = (ms = 60) => new Promise((r) => setTimeout(r, ms));
 
 // A script can't take mpv.exe's place on Windows. There the real one is tested (tests/windows).
-describe('the Windows player', { skip: process.platform === 'win32', concurrency: true }, () => {
+// Each test starts a player of its own. All of them at once are too much for a small machine, and what has to be there in time isn't.
+const AT_ONCE = Math.max(4, os.availableParallelism() * 2);
+
+describe('the Windows player', { skip: process.platform === 'win32', concurrency: AT_ONCE }, () => {
   test('a video plays from where it was left to its end, and the server hears of it', async (t) => {
     const server = await jellyfin(t);
     const p = player(t, server, 50);
@@ -455,6 +464,7 @@ describe('the Windows player', { skip: process.platform === 'win32', concurrency
 
   test('a downloaded title doesn’t wait for the server', async (t) => {
     const server = await jellyfin(t);
+    server.detailsWait = 300;
     // (The stand-in for mpv only reads from a server.)
     const file = `${server.url}/videos/saved?deviceId=1x0x0x0`;
     const item = { Id: 'm', Type: 'Movie', Name: 'As it was saved', RunTimeTicks: 100 * TICKS, MediaSources: [{ Id: 'm', Container: 'mkv', MediaStreams: STREAMS }] };

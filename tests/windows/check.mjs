@@ -278,8 +278,8 @@ const checks = {
       const before = await chosen();
       await cmd({ type: 'sid', id: 'no' });
       await cmd({ type: 'seek', to: 101 });
-      const away = () => controls.until(`!!document.querySelector('.ov.idle')`, 6000);
-      ok('left alone, the controls go', await away());
+      await wake(); // the mouse may still lie on the bar, which keeps the controls
+      ok('left alone, the controls go', await controls.until(`!!document.querySelector('.ov.idle')`, 6000));
       ok('without subtitles there are no words', (await chosen()) === 'no' && !(await words()), await words());
       const from = (await state()).position;
       await key('ArrowLeft');
