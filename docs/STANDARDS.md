@@ -541,7 +541,7 @@ Electron 45, React 18, TypeScript, Vite. On Windows mpv plays everything directl
 - Must work in current Chrome, Edge, Firefox and Safari; compact layout under 720 px.
 
 ### Android
-- **Kotlin + Jetpack Compose, Media3 ExoPlayer.** Audio the phone can't decode (TrueHD, DTS on most phones) is converted by the server; decoders of our own aren't bundled yet (the ready-made package is GPL). Material 3 components themed entirely with Marquee tokens — dark, capsule controls, no Material colour roles left at defaults.
+- **Kotlin + Jetpack Compose, Media3 ExoPlayer.** Audio the phone can't decode (TrueHD, DTS on most phones) is converted by the server; decoders of our own aren't bundled yet (the ready-made package is GPL). A TV whose sound goes to a receiver or soundbar gets what that plays as it is: Media3 is asked each time (`data/SoundOutput.kt`), and `withReceiver` in core says what the server is told. Material 3 components themed entirely with Marquee tokens — dark, capsule controls, no Material colour roles left at defaults.
 - Same screens and states; bottom-sheet actions menu on long-press; system back; edge-to-edge with insets; 48 dp targets.
 - Player follows §8 including touch gestures, picture-in-picture, background audio off by default (never on a TV), media notification. A phone turns sideways for a video and back again afterwards; a tablet, a TV, a second screen and a window stay as they are.
 - **Glass** (§2.4) blurs the page behind it from Android 12 on (`ui/Glass.kt`, drawn at a quarter of the size), and is solid before that and on a TV. Over video, which the app doesn't draw itself, it's nearly solid.

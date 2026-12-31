@@ -10,7 +10,7 @@ import kotlinx.serialization.json.putJsonArray
 import kotlinx.serialization.json.putJsonObject
 
 /**
- * What this phone can decode, found by the app from MediaCodecList. Kept as plain data so the
+ * What this phone can decode, found by the app from MediaCodecList, and what a TV's receiver plays. Kept as plain data so the
  * profile Jellyfin sees can be unit-tested.
  */
 data class DeviceCaps(
@@ -25,6 +25,8 @@ data class DeviceCaps(
     val tenBit: Set<String> = emptySet(),
     /** Profiles no decoder here takes, per codec, by the name the server gives them ("Advanced Simple Profile"). */
     val refuses: Map<String, Set<String>> = emptyMap(),
+    /** Sound that nothing here decodes and the receiver gets as it is ([withReceiver]): how many channels it may have, per codec. */
+    val untouched: Map<String, Set<Int>> = emptyMap(),
 ) {
     data class Size(val width: Int, val height: Int)
 
@@ -34,7 +36,7 @@ data class DeviceCaps(
      */
     fun plays(s: MediaStream): Boolean {
         val codec = s.codec ?: return true
-        if (s.type == "Audio") return codec in audioCodecs
+        if (s.type == "Audio") return codec in audioCodecs && s.profile !in refuses[codec].orEmpty() && untouched[codec]?.let { s.channels == null || s.channels in it } != false
         val most = maxSize[codec]
         val ranges = videoRanges(this)[codec]
         return codec in videoCodecs &&
@@ -44,6 +46,64 @@ data class DeviceCaps(
             (ranges == null || (s.videoRangeType ?: "Unknown") in ranges + "Unknown")
     }
 }
+
+/**
+ * The kinds of sound a receiver may take as they are. The server has one codec name for several of them and tells them
+ * apart by [profiles], FFmpeg's names; the kind without any is the codec's plain one.
+ */
+enum class Sound(val codec: String, val profiles: Set<String> = emptySet()) {
+    Ac3("ac3"),
+    Eac3("eac3"),
+    Eac3Atmos("eac3", setOf("Dolby Digital Plus + Dolby Atmos")),
+
+    /** With or without Atmos: it's the same to a receiver. */
+    TrueHd("truehd"),
+    Dts("dts"),
+    DtsHd("dts", setOf("DTS-HD MA", "DTS-HD HRA", "DTS-HD MA + DTS:X", "DTS-HD MA + DTS:X IMAX")),
+    DtsExpress("dts", setOf("DTS Express")),
+}
+
+/** How a kind of sound gets to a receiver. */
+enum class Sent {
+    Whole,
+
+    /** As plain DTS: the receiver plays the DTS inside it and leaves out what DTS-HD adds. */
+    Core,
+}
+
+/** Channels in plain DTS, at most. Before Android 13 Media3 takes an output for one that plays 7.1 as plain DTS too. */
+private const val CORE_CHANNELS = 6
+
+/**
+ * With what the receiver or soundbar plays besides, where nothing here decodes it. [sent] says how a kind of sound with
+ * so many channels would get there, null when it wouldn't. When nothing does, these are the same caps.
+ */
+fun DeviceCaps.withReceiver(sent: (Sound, Int) -> Sent?): DeviceCaps {
+    fun channels(kind: Sound): Set<Int> = (1..8).filterTo(mutableSetOf()) { n ->
+        when (sent(kind, n)) {
+            Sent.Whole -> kind != Sound.Dts || n <= CORE_CHANNELS
+            // DTS Express has no plain DTS inside.
+            Sent.Core -> kind != Sound.DtsExpress && n <= CORE_CHANNELS
+            null -> false
+        }
+    }
+    val more = mutableMapOf<String, Set<Int>>()
+    val not = mutableMapOf<String, Set<String>>()
+    for (plain in Sound.entries) {
+        if (plain.profiles.isNotEmpty() || plain.codec in audioCodecs) continue
+        val taken = channels(plain).ifEmpty { continue }
+        val others = Sound.entries.filter { it.codec == plain.codec && it != plain }.associateWith(::channels)
+        // Atmos counts as every number of channels to Media3, so it doesn't say how many the plain kind may have.
+        more[plain.codec] = taken + others.filterKeys { it != Sound.Eac3Atmos }.values.flatten()
+        val refused = others.filterValues { it.isEmpty() }.keys.flatMap { it.profiles }
+        if (refused.isNotEmpty()) not[plain.codec] = refused.toSet()
+    }
+    if (more.isEmpty()) return this
+    return copy(audioCodecs = audioCodecs + more.keys, refuses = refuses + not, untouched = more)
+}
+
+/** What Media3 doesn't find in an MPEG transport stream as Blu-rays have it: the video would play without a sound. */
+private val LOST_IN_TS = setOf("dts", "truehd")
 
 /**
  * Which kinds of HDR the server may send as they are, per codec (Jellyfin's VideoRangeType).
@@ -79,9 +139,14 @@ fun deviceProfile(caps: DeviceCaps, limit: Limit? = null): JsonObject = buildJso
     val video = caps.videoCodecs.joinToString(",")
     val audio = caps.audioCodecs.joinToString(",")
     putJsonArray("DirectPlayProfiles") {
+        val lost = caps.untouched.keys intersect LOST_IN_TS
         addJsonObject {
-            put("Type", "Video"); put("Container", "mp4,m4v,mkv,webm,mov,ts")
+            put("Type", "Video"); put("Container", if (lost.isEmpty()) "mp4,m4v,mkv,webm,mov,ts" else "mp4,m4v,mkv,webm,mov")
             put("VideoCodec", video); put("AudioCodec", audio)
+        }
+        if (lost.isNotEmpty()) addJsonObject {
+            put("Type", "Video"); put("Container", "ts")
+            put("VideoCodec", video); put("AudioCodec", (caps.audioCodecs - lost).joinToString(","))
         }
         addJsonObject { put("Type", "Audio"); put("AudioCodec", audio) }
     }
@@ -112,6 +177,13 @@ fun deviceProfile(caps: DeviceCaps, limit: Limit? = null): JsonObject = buildJso
                     caps.maxSize[codec]?.let { atMost(it.width, it.height) }
                     if (codec !in caps.tenBit) cond("LessThanEqual", "VideoBitDepth", "8")
                 }
+            }
+        }
+        for ((codec, channels) in caps.untouched) addJsonObject {
+            put("Type", "VideoAudio"); put("Codec", codec)
+            putJsonArray("Conditions") {
+                cond("EqualsAny", "AudioChannels", channels.sorted().joinToString("|"))
+                for (profile in caps.refuses[codec].orEmpty()) cond("NotEquals", "AudioProfile", profile)
             }
         }
         // Without a codec it's for all of them.
