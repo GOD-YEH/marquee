@@ -26,7 +26,19 @@ const WAIT = 20_000;
 
 // ---------------------------------------------------------------- the TV
 
-const adb = (...args) => execFileSync('adb', args, { encoding: 'utf8', timeout: 60_000, maxBuffer: 1 << 26, stdio: ['ignore', 'pipe', 'pipe'] });
+const run = (args, encoding = 'utf8') => execFileSync('adb', args, { encoding, timeout: 60_000, maxBuffer: 1 << 26, stdio: ['ignore', 'pipe', 'pipe'] });
+/** Asks adb for something; once more when it had lost the TV for a moment, as it does now and then. */
+const adb = (...args) => {
+  try {
+    return run(args);
+  } catch (e) {
+    if (!/device offline|no devices/.test(e.stderr)) throw e;
+    say('     (adb lost the TV)');
+    run(['reconnect', 'offline']);
+    run(['wait-for-device']);
+    return run(args);
+  }
+};
 /** What a command on the TV says. One that finds nothing says nothing. */
 const shell = (command) => {
   try {
@@ -36,10 +48,35 @@ const shell = (command) => {
   }
 };
 
-const KEYS = { Up: 'DPAD_UP', Down: 'DPAD_DOWN', Left: 'DPAD_LEFT', Right: 'DPAD_RIGHT', OK: 'DPAD_CENTER', Back: 'BACK', Enter: 'ENTER' };
-/** Presses keys one after the other, by the names above. */
-const press = (...names) => adb('shell', `input keyevent ${names.map((n) => `KEYCODE_${KEYS[n] ?? n}`).join(' ')}`);
-const type = (word) => press(...word.toUpperCase());
+/** What the keys of a remote are to Linux. */
+const KEYS = { Up: 103, Down: 108, Left: 105, Right: 106, OK: 353, Back: 158 };
+let remote;
+/**
+ * Connects a remote of our own: to Android it's a real one, over Bluetooth. (What `input keyevent` presses comes from no
+ * device at all, and Compose doesn't let the arrows of such a one out of a text field.)
+ */
+async function connectRemote() {
+  remote = spawn('adb', ['shell', 'uinput', '-'], { stdio: ['pipe', fs.openSync(path.join(OUT, 'remote.log'), 'a'), fs.openSync(path.join(OUT, 'remote.log'), 'a')] });
+  running.push(remote);
+  // 100 and 101 say which kinds of events it has, and which keys.
+  const configuration = [{ type: 100, data: [1] }, { type: 101, data: Object.values(KEYS) }];
+  tell({ command: 'register', name: 'Check Remote', vid: 0x18d1, pid: 0x9450, bus: 'bluetooth', configuration });
+  if (!(await until(() => shell('dumpsys input').includes('Check Remote'), 10_000, 500))) throw new Error('The TV doesn’t know the remote.');
+  await sleep(1000);
+}
+const tell = (what) => remote.stdin.write(`${JSON.stringify({ id: 1, ...what })}\n`);
+/** Presses the remote's keys one after the other, by the names above. */
+async function press(...names) {
+  for (const n of names) {
+    tell({ command: 'inject', events: [1, KEYS[n], 1, 0, 0, 0] });
+    await sleep(60);
+    tell({ command: 'inject', events: [1, KEYS[n], 0, 0, 0, 0] });
+    await sleep(200);
+  }
+}
+/** Types letters, as if on the TV's keyboard, and its Enter or Search. */
+const type = (word) => adb('shell', `input keyevent ${[...word.toUpperCase()].map((c) => `KEYCODE_${c}`).join(' ')}`);
+const enter = () => adb('shell', 'input keyevent KEYCODE_ENTER');
 
 const plain = (s) => s.replace(/&(?:#(\d+)|(\w+));/g, (_, n, name) => (n ? String.fromCodePoint(n) : ({ amp: '&', lt: '<', gt: '>', quot: '"', apos: "'" }[name] ?? ''))).replace(/\s+/g, ' ').trim();
 /** What's on the screen, as a screen reader would be told: everything with words, and what has the focus. */
@@ -82,8 +119,12 @@ const inWords = (page) => {
 let pictures = 0;
 /** A picture of the whole screen, as it is now. */
 function screen(name) {
-  const png = execFileSync('adb', ['exec-out', 'screencap', '-p'], { timeout: 60_000, maxBuffer: 1 << 26 });
-  fs.writeFileSync(path.join(OUT, `${String(++pictures).padStart(2, '0')}-${name.toLowerCase().replace(/[^a-z0-9]+/g, '-')}.png`), png);
+  try {
+    const png = run(['exec-out', 'screencap', '-p'], 'buffer');
+    fs.writeFileSync(path.join(OUT, `${String(++pictures).padStart(2, '0')}-${name.toLowerCase().replace(/[^a-z0-9]+/g, '-')}.png`), png);
+  } catch (e) {
+    say(`     (no picture of ${name}: ${String(e.stderr || e.message).trim()})`);
+  }
 }
 
 /**
@@ -162,7 +203,7 @@ async function step(what, act, expected, right, most = WAIT) {
 const walk = (what, key, most, expected, right) =>
   step(what, async () => {
     for (let i = 0; i < most; i++) {
-      press(key);
+      await press(key);
       const page = await until(look, WAIT);
       if (page && right(page)) return;
     }
@@ -207,14 +248,14 @@ const checks = {
   async explore() {
     await home();
     await toHeader('Search');
-    press('OK');
+    await press('OK');
     await sleep(3000);
     const now = (what) => { try { say(`${what}: keyboard ${typing()} · ${inWords(look())}`); } catch (e) { say(`${what}: ${e.message}`); } screen(what); };
     now('search');
     type('lantern');
     await sleep(2000);
     now('typed');
-    for (const k of ['Enter', 'Down', 'Down', 'Back', 'Down', 'Down']) { press(k); await sleep(2000); now(k); }
+    for (const k of ['Enter', 'Down', 'Down', 'Back', 'Down', 'Down']) { await (k === 'Enter' ? enter() : press(k)); await sleep(2000); now(k); }
   },
   async 'a code'() {
     shell(`pm clear ${APP}`);
@@ -231,7 +272,7 @@ const checks = {
     await signingIn();
     await step('Use a Password asks who’s watching', () => press('OK'), 'the focus on tester', (p) => p.on === 'tester');
     await step('OK on a person asks for the password', () => press('OK'), 'the focus on the password', (p) => p.on.startsWith('Password'));
-    await step('The password signs in', () => (type('test'), press('Enter')), 'Home, with the focus on its picks or the first row', onHome);
+    await step('The password signs in', () => (type('test'), enter()), 'Home, with the focus on its picks or the first row', onHome);
   },
 
   async rows() {
@@ -271,7 +312,11 @@ const checks = {
     await step('OK on Play plays on', () => press('OK'), 'the player, playing', plays);
     await sleep(3000);
     // In one go: the controls leave by themselves after a few seconds.
-    await step('Back leaves the controls first', () => shell('input keyevent KEYCODE_DPAD_DOWN; sleep 1; input keyevent KEYCODE_BACK'), 'the player, playing, without its controls', (p) => plays() && p.on === 'Video');
+    await step('Back leaves the controls first', async () => {
+      await press('Down');
+      await sleep(1000);
+      await press('Back');
+    }, 'the player, playing, without its controls', (p) => plays() && p.on === 'Video');
     await step('and then the video', () => press('Back'), `the page of ${TITLE}, with the focus on Play`, (p) => !inPlayer() && onTitle(p));
     const stopped = await until(() => heard(/Stopped/), 5000);
     ok('it had played on from there', stopped > paused + 1, `from ${paused} s to ${stopped} s`);
@@ -285,8 +330,8 @@ const checks = {
     await walk('Right leads to the alphabet', 'Right', 14, 'the focus on the alphabet', (p) => p.on.startsWith('Go to '));
     await walk('Down goes through the letters', 'Down', 14, 'the alphabet at M', (p) => p.on === 'Go to M');
     await step('and the titles follow', () => undefined, 'titles with M', (p) => p.on === 'Go to M' && p.has(/^Midnight /));
-    await step('OK goes to the titles there', () => press('OK'), 'the focus on a title with M', (p) => p.on.startsWith('Midnight '));
-    await step('and the arrows go on from there', () => press('Right'), 'the focus on another title with M', (p) => p.on.startsWith('Midnight '));
+    const at = await step('OK goes to the titles there', () => press('OK'), 'the focus on a title with M', (p) => p.on.startsWith('Midnight '));
+    await step('and the arrows go on from there', () => press('Down'), `another title with M than ${at.on}`, (p) => p.on.startsWith('Midnight ') && p.on !== at.on);
   },
 
   async search() {
@@ -317,6 +362,7 @@ try {
   // Another app of the TV's that fails, on a machine this slow, isn't to stand in front of this one. Marquee's own are in the log.
   shell('settings put global hide_error_dialogs 1');
   adb('logcat', '-c');
+  await connectRemote();
   running.push(spawn('adb', ['logcat', '-v', 'threadtime'], { stdio: ['ignore', fs.openSync(path.join(OUT, 'device.log'), 'a'), 'ignore'] }));
   say(`${shell('getprop ro.product.model')}, Android ${shell('getprop ro.build.version.release')}, ${shell('wm size')}, ${shell('wm density')}`);
   ok('it’s a TV by itself', shell('pm has-feature android.software.leanback') === 'true' && shell('settings get global marquee_tv') === 'null');
