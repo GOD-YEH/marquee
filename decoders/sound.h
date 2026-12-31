@@ -15,9 +15,11 @@ void sound_reset(Sound *s);
 
 /** Decodes a piece of the file's. How many samples came of it, for each channel: none for one that's broken. */
 int sound_decode(Sound *s, uint8_t *data, int size);
-/** Puts so many silent ones after what's there. */
-int sound_silence(Sound *s, int count);
+/** Puts so many silent ones in, before the last `before` of those that are waiting. */
+int sound_silence(Sound *s, int count, int before);
+/** Lets go of the first ones, or of the last. */
 void sound_drop(Sound *s, int count);
+void sound_undo(Sound *s, int count);
 
 /** Known once something has been decoded. */
 int sound_rate(const Sound *s);

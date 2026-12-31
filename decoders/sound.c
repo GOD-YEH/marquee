@@ -214,14 +214,17 @@ int sound_decode(Sound *s, uint8_t *data, int size) {
     }
 }
 
-int sound_silence(Sound *s, int count) {
-    if (!s->rate || !roomy(s, count)) return SOUND_WRONG;
-    memset(s->pcm + (size_t)s->count * s->channels, 0, (size_t)count * s->channels * sizeof *s->pcm);
+int sound_silence(Sound *s, int count, int before) {
+    if (!s->rate || before > s->count || !roomy(s, count)) return SOUND_WRONG;
+    int32_t *at = s->pcm + (size_t)(s->count - before) * s->channels;
+    memmove(at + (size_t)count * s->channels, at, (size_t)before * s->channels * sizeof *at);
+    memset(at, 0, (size_t)count * s->channels * sizeof *at);
     s->count += count;
     return count;
 }
 
-/** Lets go of the first ones. */
+void sound_undo(Sound *s, int count) { s->count -= count < s->count ? count : s->count; }
+
 void sound_drop(Sound *s, int count) {
     if (count > s->count) count = s->count;
     s->count -= count;

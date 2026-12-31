@@ -40,7 +40,7 @@ wasm() {
   local lib=$work/wasm out=$root/src/web/sound
   ffmpeg "$lib" --target-os=none --arch=x86_32 --disable-asm --disable-stripping --cc=emcc --ar=emar --ranlib=emranlib --nm=emnm --optflags=-O3 --extra-cflags=-msimd128
   mkdir -p "$out"
-  local names=_sound_open,_sound_close,_sound_reset,_sound_decode,_sound_silence,_sound_drop,_sound_rate,_sound_channels,_sound_bits,_sound_count,_sound_block,_sound_bytes,_sound_setup,_sound_memory,_sound_free
+  local names=_sound_open,_sound_close,_sound_reset,_sound_decode,_sound_silence,_sound_drop,_sound_undo,_sound_rate,_sound_channels,_sound_bits,_sound_count,_sound_block,_sound_bytes,_sound_setup,_sound_memory,_sound_free
   emcc -O3 -msimd128 -Wall -I"$work/ffmpeg" -I"$lib" "$here/sound.c" "$lib/libavcodec/libavcodec.a" "$lib/libavutil/libavutil.a" \
     -sSTANDALONE_WASM --no-entry -sALLOW_MEMORY_GROWTH -sINITIAL_MEMORY=16MB -sSTACK_SIZE=1MB -sFILESYSTEM=0 -sEXPORTED_FUNCTIONS=$names -o "$out/sound.wasm"
 }
