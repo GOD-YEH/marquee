@@ -1,0 +1,80 @@
+name: TV
+
+# Runs the real Android app on Android TV and on Google TV, against the fake server, with nothing but a remote's keys
+# (tests/tv/check.mjs). Its pictures of the screen are in the run's "check-tv" files.
+on:
+  pull_request:
+    paths: ['android/app/**']
+  push:
+    branches: ['check-tv/**', 'duet/check-tv']
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  app:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    strategy:
+      fail-fast: false
+      matrix:
+        tv: [android-tv, google-tv]
+    env:
+      IMAGE: system-images;android-36;${{ matrix.tv }};x86_64
+      ANDROID_AVD_HOME: ${{ github.workspace }}/.avd
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: 21
+
+      - uses: gradle/actions/setup-gradle@v4
+
+      # The emulator is as quick as a real TV only with the machine's own help, which is closed to us at first.
+      - name: Open KVM
+        run: |
+          echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm.rules
+          sudo udevadm control --reload-rules
+          sudo udevadm trigger --name-match=kvm
+
+      - name: Build
+        working-directory: android
+        run: ./gradlew --no-daemon assembleDebug
+
+      # For the fake server's sample video, and the streams it converts.
+      - name: ffmpeg
+        run: |
+          for i in 1 2 3; do
+            sudo timeout 90 apt-get update -qq && sudo timeout 90 apt-get install -y -qq --no-install-recommends ffmpeg && break
+          done
+          ffmpeg -version | head -1
+      - uses: actions/cache@v4
+        with:
+          path: .mock-media
+          key: media-tv-${{ hashFiles('scripts/mock-jellyfin.mjs') }}
+
+      - name: Start the TV
+        run: |
+          PATH="$ANDROID_HOME/cmdline-tools/latest/bin:$ANDROID_HOME/emulator:$ANDROID_HOME/platform-tools:$PATH"
+          (yes || true) | sdkmanager --licenses > /dev/null
+          sdkmanager emulator platform-tools "$IMAGE" > /dev/null
+          mkdir -p "$ANDROID_AVD_HOME" check-tv
+          echo no | avdmanager create avd --force --name tv --package "$IMAGE" --device tv_1080p
+          nohup emulator -avd tv -no-window -no-audio -no-boot-anim -no-snapshot -gpu swiftshader_indirect -memory 4096 -cores 4 > "$RUNNER_TEMP/emulator.log" 2>&1 &
+          timeout 300 adb wait-for-device shell 'until [ "$(getprop sys.boot_completed)" = 1 ]; do sleep 1; done' || { tail -50 "$RUNNER_TEMP/emulator.log"; exit 1; }
+
+      - run: node tests/tv/check.mjs
+
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: check-tv ${{ matrix.tv }}
+          path: check-tv/
+          retention-days: 7

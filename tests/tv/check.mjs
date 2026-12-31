@@ -1,0 +1,300 @@
+// Runs the real Android app on a TV against the fake server, and checks what a person on the couch would see and get. It
+// presses a remote's keys and nothing else, but for the letters of a password and a search. After every step the app has
+// to be running, without a crash, and something has to have the focus: without that a remote is lost.
+//
+// GitHub runs it on Android TV and on Google TV (.github/workflows/tv.yml). For an emulator that's running already, with
+// a debug build in android/app/build:
+//
+//   node tests/tv/check.mjs                 all of it
+//   node tests/tv/check.mjs video search    some of it
+//
+// It clears Marquee's data on that device. Pictures of the screen, the report and the device's log end up in check-tv/.
+import { execFileSync, spawn } from 'node:child_process';
+import fs from 'node:fs';
+import path from 'node:path';
+import { begin, finish, ok, OUT, ROOT, running, say, sleep, startServer, stopAll, told, until } from '../support/run.mjs';
+
+const APP = 'io.github.godyeh.marquee';
+const APK = path.join(ROOT, 'android/app/build/outputs/apk/debug/app-debug.apk');
+const SERVER = 'http://127.0.0.1:8097';
+/** The fake server's own sign-in, for the phone that lets the TV in. */
+const TOKEN = 'mock-token-0123456789';
+/** An emulator draws without a graphics card, so what's quick on a TV may take a few seconds there. */
+const WAIT = 20_000;
+
+// ---------------------------------------------------------------- the TV
+
+const adb = (...args) => execFileSync('adb', args, { encoding: 'utf8', timeout: 60_000, maxBuffer: 1 << 26, stdio: ['ignore', 'pipe', 'pipe'] });
+/** What a command on the TV says. One that finds nothing says nothing. */
+const shell = (command) => {
+  try {
+    return adb('shell', command).trim();
+  } catch (e) {
+    return String(e.stdout ?? '').trim();
+  }
+};
+
+const KEYS = { Up: 'DPAD_UP', Down: 'DPAD_DOWN', Left: 'DPAD_LEFT', Right: 'DPAD_RIGHT', OK: 'DPAD_CENTER', Back: 'BACK', Enter: 'ENTER' };
+/** Presses keys one after the other, by the names above. */
+const press = (...names) => adb('shell', `input keyevent ${names.map((n) => `KEYCODE_${KEYS[n] ?? n}`).join(' ')}`);
+const type = (word) => press(...word.toUpperCase());
+
+const plain = (s) => s.replace(/&(?:#(\d+)|(\w+));/g, (_, n, name) => (n ? String.fromCodePoint(n) : ({ amp: '&', lt: '<', gt: '>', quot: '"', apos: "'" }[name] ?? ''))).replace(/\s+/g, ' ').trim();
+/** What's on the screen, as a screen reader would be told: everything with words, and what has the focus. */
+function look() {
+  const xml = adb('exec-out', 'uiautomator', 'dump', '/dev/tty');
+  if (!xml.includes('<hierarchy')) throw new Error(`Android doesn’t say what’s on the screen: ${xml.trim()}`);
+  const all = [];
+  const inside = [];
+  for (const [, end, said, alone] of xml.matchAll(/<(\/?)node\b([^>]*?)(\/?)>/g)) {
+    if (end) {
+      inside.pop();
+      continue;
+    }
+    const is = (name) => plain(new RegExp(` ${name}="([^"]*)"`).exec(said)?.[1] ?? '');
+    const [left, top, right, bottom] = is('bounds').match(/-?\d+/g).map(Number);
+    const node = { own: is('content-desc') || is('text'), app: is('package'), focused: is('focused') === 'true', left, top, right, bottom, parts: [] };
+    inside.at(-1)?.parts.push(node);
+    all.push(node);
+    if (!alone) inside.push(node);
+  }
+  const name = (n) => n.own || n.parts.map(name).filter(Boolean).join(' ');
+  const nodes = all.map((n) => ({ ...n, name: name(n) }));
+  // The alphabet says where it is instead of saying that it has the focus, and only while it has it.
+  const focus = nodes.findLast((n) => n.focused) ?? nodes.find((n) => /^Go to .$/.test(n.own));
+  const words = [...new Set(nodes.map((n) => n.own).filter(Boolean))];
+  return { app: nodes.at(-1)?.app, nodes, focus, on: focus?.name ?? '', words, has: (what) => words.some((w) => (what instanceof RegExp ? what.test(w) : w === what)) };
+}
+const inWords = (page) => {
+  if (!page) return 'nothing that Android could read';
+  const { focus, on, words, app } = page;
+  const where = !focus ? 'nothing has the focus' : `the focus is on ${on ? `“${on}”` : `something without a name, ${focus.right - focus.left} × ${focus.bottom - focus.top}`}`;
+  return `${app === APP ? '' : `${app} is in front, `}${where}, and the screen says ${words.length ? words.slice(0, 30).map((w) => `“${w.slice(0, 60)}”`).join(', ') : 'nothing'}`;
+};
+
+let pictures = 0;
+/** A picture of the whole screen, as it is now. */
+function screen(name) {
+  const png = execFileSync('adb', ['exec-out', 'screencap', '-p'], { timeout: 60_000, maxBuffer: 1 << 26 });
+  fs.writeFileSync(path.join(OUT, `${String(++pictures).padStart(2, '0')}-${name.toLowerCase().replace(/[^a-z0-9]+/g, '-')}.png`), png);
+}
+
+// ---------------------------------------------------------------- the app
+
+let pid = '';
+/** Which of the app's crashes in the log have been told already. */
+let crashes = 0;
+/** Everything that's wrong with the app itself, whatever page it's on. */
+function wrong(page) {
+  const faults = [];
+  const now = shell(`pidof ${APP}`);
+  if (!now) faults.push('Marquee isn’t running');
+  else if (now !== pid) faults.push('Marquee was started again by itself');
+  const log = fs.readFileSync(path.join(OUT, 'device.log'), 'utf8');
+  const all = [...log.matchAll(new RegExp(`Process: ${APP.replaceAll('.', '\\.')}, PID.*\\n.*|ANR in ${APP.replaceAll('.', '\\.')}.*|>>> ${APP.replaceAll('.', '\\.')} <<<.*`, 'g'))].map(([m]) => m.replace(/\s+/g, ' '));
+  if (all.length > crashes) faults.push(`the log has a crash: ${all.slice(crashes).join(' | ')}`);
+  crashes = all.length;
+  if (!inFront().includes(`${APP}/`)) faults.push(`something else is in front: ${inFront() || 'nothing'}`);
+  if (!page?.focus) faults.push('nothing has the focus');
+  return faults;
+}
+const inFront = () => /topResumedActivity=.*? (\S+\/\S+)/.exec(shell('dumpsys activity activities'))?.[1] ?? '';
+const inPlayer = () => inFront().includes('PlayerActivity');
+/** What Android hears of the video: PLAYING, PAUSED, or nothing once there's none. */
+const video = () => {
+  const said = shell('dumpsys media_session');
+  const mine = said.slice(said.indexOf(`package=${APP}`));
+  return said.includes(`package=${APP}`) ? (/state=PlaybackState \{state=(\w+)/.exec(mine)?.[1] ?? '') : '';
+};
+
+/** As the TV's launcher does it. */
+async function start() {
+  adb('shell', `am start -W -a android.intent.action.MAIN -c android.intent.category.LEANBACK_LAUNCHER -n ${APP}/.MainActivity`);
+  pid = (await until(() => shell(`pidof ${APP}`), WAIT)) ?? '';
+}
+
+/**
+ * One step: does something, waits until the screen is as it should be, and looks after the app. `expected` says in words
+ * what `right` asks of the page. What comes after a step that failed would only fail too, so that ends the part.
+ */
+async function step(what, act, expected, right) {
+  await act();
+  let page;
+  let last;
+  const there = await until(async () => {
+    try {
+      page = look();
+    } catch (e) {
+      last = e.message.split('\n')[0];
+      return false;
+    }
+    return right(page);
+  }, WAIT, 250);
+  const faults = wrong(page);
+  if (!there) faults.unshift(`expected ${expected}; there: ${inWords(page)}${page ? '' : ` (${last})`}`);
+  screen(what);
+  if (!ok(what, !faults.length, faults.length ? faults.join('; ') : page.on && `“${page.on}”`)) throw new Error('stop');
+  return page;
+}
+/** Presses a key again and again, looking after each, until the screen is as it should be. */
+const walk = (what, key, most, expected, right) =>
+  step(what, async () => {
+    for (let i = 0; i < most; i++) {
+      press(key);
+      const page = await until(look, WAIT);
+      if (page && right(page)) return;
+    }
+  }, `${expected} after pressing ${key} up to ${most} times`, right);
+
+// ---------------------------------------------------------------- its pages
+
+const ROWS = ['Continue Watching', 'Recently Added in Movies', 'Recently Added in Shows', 'Recently Added in Archive'];
+/** The heading of the row that has the focus. */
+const rowOf = (page) => page.nodes.filter((n) => ROWS.includes(n.own) && n.top < (page.focus?.top ?? 0)).sort((a, b) => b.top - a.top)[0]?.own;
+const isCard = (page) => /, \S/.test(page.on);
+const onPick = (page) => /^(Play|Resume)/.test(page.on) && page.has('More Info');
+const TITLE = 'The Quiet Orchard';
+const onTitle = (page) => /^(Play|Resume)/.test(page.on) && !page.has('More Info') && page.has(TITLE);
+
+/** Home, at its top, whatever came before. */
+async function home() {
+  if (inFront().includes(`${APP}/`)) shell(`am force-stop ${APP}`);
+  await start();
+  await step('Home opens', () => undefined, 'the focus on Play, on one of Home’s picks', onPick);
+}
+const toMovies = async () => {
+  await walk('Down leads to the newest movies', 'Down', 3, 'a card in Recently Added in Movies', (p) => rowOf(p) === ROWS[1] && isCard(p));
+  return walk(`Right leads to ${TITLE}`, 'Right', 3, `the focus on ${TITLE}`, (p) => p.on.startsWith(TITLE));
+};
+/** From Home's top to one of the places in its header. */
+async function toHeader(place) {
+  await walk('Up leads to the header', 'Up', 2, 'the focus on Home in the header', (p) => p.on === 'Home');
+  await walk(`Right leads to ${place}`, 'Right', 9, `the focus on ${place}`, (p) => p.on === place);
+}
+
+const signingIn = async () => {
+  await start();
+  await step('It finds the server by itself', () => undefined, 'the focus on Mock Jellyfin', (p) => p.on.startsWith('Mock Jellyfin'));
+  // Only a TV goes on to a code from there: anything else asks who's watching.
+  return step('OK on it brings a code', () => press('OK'), 'a code of six figures, and the focus on Use a Password', (p) => p.on === 'Use a Password' && p.has(/^Code( \d){6}$/));
+};
+
+const checks = {
+  async 'a code'() {
+    const page = await signingIn();
+    const code = page.words.find((w) => /^Code( \d){6}$/.test(w)).replace(/\D/g, '');
+    await step('A phone that approves the code signs the TV in', async () => {
+      const said = await fetch(`${SERVER}/QuickConnect/Authorize?code=${code}`, { method: 'POST', headers: { Authorization: `MediaBrowser Token="${TOKEN}"` } });
+      if (!said.ok) throw new Error(`The server doesn’t know the code ${code}: ${said.status}`);
+    }, 'Home, with the focus on Play', onPick);
+  },
+
+  async 'a password'() {
+    shell(`pm clear ${APP}`);
+    await signingIn();
+    await step('Use a Password asks who’s watching', () => press('OK'), 'the focus on tester', (p) => p.on === 'tester');
+    await step('OK on a person asks for the password', () => press('OK'), 'the focus on the password', (p) => p.on.startsWith('Password'));
+    await step('The password signs in', () => (type('test'), press('Enter')), 'Home, with the focus on Play', onPick);
+  },
+
+  async rows() {
+    await home();
+    for (const row of ROWS) await step(`Down leads to ${row}`, () => press('Down'), `a card in ${row}`, (p) => rowOf(p) === row && isCard(p));
+    let page = await step('Up leads back a row', () => press('Up'), `a card in ${ROWS[2]}`, (p) => rowOf(p) === ROWS[2] && isCard(p));
+    page = await step('and another', () => press('Up'), `a card in ${ROWS[1]}`, (p) => rowOf(p) === ROWS[1] && isCard(p));
+    const first = page.on;
+    const second = await step('Right goes along the row', () => press('Right'), `another card than ${first} in ${ROWS[1]}`, (p) => rowOf(p) === ROWS[1] && isCard(p) && p.on !== first);
+    await step('and on', () => press('Right'), `another card than ${second.on} in ${ROWS[1]}`, (p) => rowOf(p) === ROWS[1] && isCard(p) && ![first, second.on].includes(p.on));
+    await step('Left goes back', () => press('Left', 'Left'), `the focus on ${first}`, (p) => p.on === first);
+    await step('Back leads up to the header', () => press('Back'), 'the focus on Home in the header', (p) => p.on === 'Home');
+    await step('and Down from there to the picks', () => press('Down'), 'the focus on Play, on one of Home’s picks', onPick);
+  },
+
+  async title() {
+    await home();
+    const card = await toMovies();
+    await step('OK opens it', () => press('OK'), `the page of ${TITLE}, with the focus on Play`, onTitle);
+    await step('Back returns to its card', () => press('Back'), `the focus on ${card.on}, in ${ROWS[1]}`, (p) => p.on === card.on && rowOf(p) === ROWS[1]);
+  },
+
+  async video() {
+    await home();
+    await toMovies();
+    await step('OK opens it', () => press('OK'), `the page of ${TITLE}, with the focus on Play`, onTitle);
+    const before = told(/./).length;
+    /** Where the app last told the server it was, in seconds. */
+    const heard = (kind) => Number(/pos=([\d.]+)/.exec(told(/./).slice(before).findLast((l) => kind.test(l)))?.[1] ?? NaN);
+    const plays = () => inPlayer() && video() === 'PLAYING';
+    await step('Play plays it', () => press('OK'), 'the player, playing', plays);
+    await sleep(3000);
+    await step('OK pauses', () => press('OK'), 'the player, paused', () => inPlayer() && video() === 'PAUSED');
+    const paused = await until(() => heard(/paused=true/), 5000);
+    ok('the video had moved on by then', paused > 1, `${paused} s`);
+    await step('Down leads to the controls', () => press('Down'), 'the focus on Play', (p) => p.on.startsWith('Play'));
+    await step('OK on Play plays on', () => press('OK'), 'the player, playing', plays);
+    await sleep(3000);
+    await step('Back leaves the controls first', () => press('Back'), 'the player, playing', plays);
+    await step('and then the video', () => press('Back'), `the page of ${TITLE}, with the focus on Play`, (p) => !inPlayer() && onTitle(p));
+    const stopped = await until(() => heard(/Stopped/), 5000);
+    ok('it had played on from there', stopped > paused + 1, `from ${paused} s to ${stopped} s`);
+    ok('nothing plays any more', await until(() => video() !== 'PLAYING', 3000), video());
+  },
+
+  async alphabet() {
+    await home();
+    await toHeader('Archive');
+    await step('OK opens the long library', () => press('OK'), '600 items', (p) => p.has('600 items') && p.has(/^Amber /));
+    await walk('Down leads to its first title', 'Down', 3, 'the focus on the first title', (p) => p.on.startsWith('Amber '));
+    await walk('Right leads to the alphabet', 'Right', 14, 'the focus on the alphabet', (p) => p.on.startsWith('Go to '));
+    await walk('Down goes through the letters', 'Down', 14, 'the alphabet at M, and titles with M', (p) => p.on === 'Go to M' && p.has(/^Midnight /));
+    await step('OK goes to the titles there', () => press('OK'), 'the focus on a title with M', (p) => p.on.startsWith('Midnight '));
+    await step('and the arrows go on from there', () => press('Right'), 'the focus on another title with M', (p) => p.on.startsWith('Midnight '));
+  },
+
+  async search() {
+    await home();
+    await toHeader('Search');
+    await step('OK opens Search', () => press('OK'), 'the focus on the field', (p) => p.on.startsWith('Search your library'));
+    await step('Letters find titles', () => type('lantern'), 'Paper Lanterns', (p) => p.has(/^Paper Lanterns, /));
+    await step('The keyboard’s own Search puts it away', () => press('Enter'), 'Paper Lanterns', (p) => p.has(/^Paper Lanterns, /));
+    await walk('Down leads to what was found', 'Down', 3, 'the focus on Paper Lanterns', (p) => p.on.startsWith('Paper Lanterns, '));
+    await step('OK opens it', () => press('OK'), 'its page, with the focus on Play or Resume', (p) => /^(Play|Resume)/.test(p.on) && p.has('Paper Lanterns'));
+    await step('Back returns to what was found', () => press('Back'), 'the focus on Paper Lanterns', (p) => p.on.startsWith('Paper Lanterns, '));
+  },
+};
+
+// ---------------------------------------------------------------- running them
+
+const only = process.argv.slice(2);
+const names = only.length ? ['a password', ...only] : Object.keys(checks);
+begin();
+try {
+  process.env.MOCK_BIG = '600';
+  await startServer();
+  adb('reverse', 'tcp:8097', 'tcp:8097');
+  adb('install', '-r', APK);
+  shell(`pm clear ${APP}`);
+  // Another app of the TV's that fails, on a machine this slow, isn't to stand in front of this one. Marquee's own are in the log.
+  shell('settings put global hide_error_dialogs 1');
+  adb('logcat', '-c');
+  running.push(spawn('adb', ['logcat', '-v', 'threadtime'], { stdio: ['ignore', fs.openSync(path.join(OUT, 'device.log'), 'a'), 'ignore'] }));
+  say(`${shell('getprop ro.product.model')}, Android ${shell('getprop ro.build.version.release')}, ${shell('wm size')}, ${shell('wm density')}`);
+  ok('it’s a TV by itself', shell('pm has-feature android.software.leanback') === 'true' && shell('settings get global marquee_tv') === 'null');
+  for (const name of names) {
+    say(`\n${name}`);
+    const t = Date.now();
+    try {
+      await checks[name]();
+    } catch (e) {
+      // A step that failed has said so.
+      if (e.message !== 'stop') {
+        ok('it went to the end', false, e.stack);
+        screen(`${name}-failed`);
+      }
+    }
+    say(`     ${((Date.now() - t) / 1000).toFixed(1)} s`);
+  }
+} finally {
+  await stopAll();
+}
+finish();
