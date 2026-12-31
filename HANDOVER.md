@@ -328,7 +328,7 @@ npm run dev         # second terminal: the desktop app with hot reload
 **Looked into on 2027-01-01, not begun** (the user: "tell me what other improvements could be done, search and learn about interactions and all, and also better optimisations"):
 
 - *Home at rest costs more than a film.* The pick's slow zoom (`hero-settle` in `src/styles.css`) keeps the Mac app at 24 % of a core for as long as Home is open, against 22 % for a 1080p film. Half of that is the header's blur, drawn again over a picture that moves; with the animations paused it's 1 %. Android on a phone: 14 %. On a TV nothing moves by itself, and it's 0.
-- *A skip of 10 s brings all the controls* (`poke` in `PlayerOverlay.tsx`'s `handleKey`, `Taps.seek` in `Touch.kt`, `PlayerModel.steer`), though its own note already says it. It's the commonest complaint about other players.
+- *A skip of 10 s brings all the controls* (`poke` in `PlayerOverlay.tsx`'s `handleKey`, `Taps.seek` in `Touch.kt`, `PlayerModel.steer`), though its own note already says it. People complain about just this in other players' forums.
 - *Not there:* subtitles for the seconds one went back over (tvOS has it), a way back after a jump by mistake, a few seconds earlier when resuming after a long break, double speed while holding.
 - *Not worth work:* pages. With the processor slowed to a quarter every press shows within 40 ms in the web version, and what's in memory doesn't grow. On the emulator a phone opens in 0.15 s and no frame is late. After films the Mac app keeps about 200 MB more, which stops growing after the second.
 
