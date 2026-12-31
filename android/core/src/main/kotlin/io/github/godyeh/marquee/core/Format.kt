@@ -33,6 +33,17 @@ fun carryOn(at: Long, length: Long?): Long {
     return if (at > 30 * TICKS_PER_SECOND && at < end - 10 * TICKS_PER_SECOND) at else 0
 }
 
+/** After a break this long a title goes on so much before where it was left. The server only keeps when it was last started, so it's longer than a film. */
+private const val BREAK_MS = 3 * 3_600_000L
+private const val BEFORE_S = 10
+
+/** Where playing it begins, in ticks: where it carries on or, after a long break, a little before that, so one is back in the scene. (electron/playerInfo.ts; tests/examples/resuming.json) */
+fun goesOnFrom(it: Item, now: Long = System.currentTimeMillis()): Long {
+    val at = carryOn(it.resumeTicks, it.runTimeTicks)
+    val last = isoMillis(it.userData?.lastPlayedDate)
+    return if (at > 0 && last != null && now - last > BREAK_MS) at - BEFORE_S * TICKS_PER_SECOND else at
+}
+
 /** Playing it carries on where it was left, so its button says Resume. */
 val Item.inProgress: Boolean get() = carryOn(resumeTicks, runTimeTicks) > 0
 

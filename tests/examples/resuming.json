@@ -1,0 +1,10 @@
+[
+  { "what": "Soon after, it goes on right where it was left", "at": 600, "length": 6000, "lastPlayed": "2026-12-30T20:00:00.1234567Z", "now": "2026-12-30T20:40:00Z", "from": 600 },
+  { "what": "The server only knows when it was last started, and a long film takes a while", "at": 9000, "length": 11000, "lastPlayed": "2026-12-30T20:00:00.1234567Z", "now": "2026-12-30T22:50:00Z", "from": 9000 },
+  { "what": "The next evening it goes on ten seconds before", "at": 600, "length": 6000, "lastPlayed": "2026-12-30T20:00:00.1234567Z", "now": "2026-12-31T20:00:00Z", "from": 590 },
+  { "what": "Three hours are a long break", "at": 600, "length": 6000, "lastPlayed": "2026-12-30T20:00:00Z", "now": "2026-12-30T23:00:01Z", "from": 590 },
+  { "what": "What was left in its first half minute starts at its start, however long ago", "at": 25, "length": 6000, "lastPlayed": "2026-12-30T20:00:00Z", "now": "2026-12-31T20:00:00Z", "from": 0 },
+  { "what": "Nothing left to see", "at": 5995, "length": 6000, "lastPlayed": "2026-12-30T20:00:00Z", "now": "2026-12-31T20:00:00Z", "from": 0 },
+  { "what": "The server doesn't say when", "at": 600, "length": 6000, "now": "2026-12-31T20:00:00Z", "from": 600 },
+  { "what": "This device's clock is behind the server's", "at": 600, "length": 6000, "lastPlayed": "2026-12-31T20:00:00Z", "now": "2026-12-30T20:00:00Z", "from": 600 }
+]

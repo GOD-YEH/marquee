@@ -74,7 +74,7 @@ export const followsOn = (episode: any, next: any): boolean =>
 export const following = (c: { req: PlayRequest; next?: any }): PlayRequest => ({
   session: c.req.session,
   itemId: c.next.Id,
-  startTicks: carryOn(c.next),
+  startTicks: goesOnFrom(c.next),
   preview: previewOf(c.req.session.server, c.next),
 });
 
@@ -93,6 +93,16 @@ export function carryOn(item: any): number | undefined {
   const at = item?.UserData?.PlaybackPositionTicks || 0;
   const end = item?.RunTimeTicks || Infinity;
   return at > 30 * TICKS && at < end - 10 * TICKS ? at : undefined;
+}
+
+/** After a break this long a title goes on so many seconds before where it was left. The server only keeps when it was last started, so it's longer than a film. */
+const BREAK_MS = 3 * 3_600_000;
+const BEFORE_S = 10;
+
+/** Where playing it begins, in ticks: where it carries on or, after a long break, a little before that, so one is back in the scene. (core, Format.kt; tests/examples/resuming.json) */
+export function goesOnFrom(item: any, now = Date.now()): number | undefined {
+  const at = carryOn(item);
+  return at && now - Date.parse(item.UserData.LastPlayedDate || '') > BREAK_MS ? at - BEFORE_S * TICKS : at;
 }
 
 /** Where Next (1) and Previous chapter (-1) go from `at` seconds; undefined in the last one. */

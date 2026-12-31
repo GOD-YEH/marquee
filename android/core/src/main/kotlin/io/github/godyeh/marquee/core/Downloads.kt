@@ -66,8 +66,12 @@ data class DownloadEntry(
     val active: Boolean get() = !done && state != DownloadState.Failed && state != DownloadState.Paused
     val source: MediaSource? get() = item.mediaSources.firstOrNull { it.id == sourceId } ?: item.mediaSources.firstOrNull()
 
-    /** The title as it was left on this phone. */
-    val asLeft: Item get() = item.copy(userData = (item.userData ?: UserData()).copy(playbackPositionTicks = positionTicks, played = played))
+    /** The title as it was left on this phone, and when. */
+    val asLeft: Item get() {
+        val data = item.userData ?: UserData()
+        val last = if (positionAt > (isoMillis(data.lastPlayedDate) ?: 0)) java.time.Instant.ofEpochMilli(positionAt).toString() else data.lastPlayedDate
+        return item.copy(userData = data.copy(playbackPositionTicks = positionTicks, played = played, lastPlayedDate = last))
+    }
 
     /** How much of the phone it takes. */
     val here: Long get() = if (done) total else bytes

@@ -65,7 +65,7 @@ import io.github.godyeh.marquee.core.SubtitleStyle
 import io.github.godyeh.marquee.core.Thumbs
 import io.github.godyeh.marquee.core.TrackMemory
 import io.github.godyeh.marquee.core.bitrateOf
-import io.github.godyeh.marquee.core.carryOn
+import io.github.godyeh.marquee.core.goesOnFrom
 import io.github.godyeh.marquee.core.channelsName
 import io.github.godyeh.marquee.core.chapterAt
 import io.github.godyeh.marquee.core.chapterStarts
@@ -580,7 +580,7 @@ class PlayerModel(app: Application) : AndroidViewModel(app) {
                 chapters = it.chapters
                 // The page a download was opened from knows where it was left, by the server and on this phone.
                 if (!moved && !(here != null && req.preview != null && req.itemId == it.id)) {
-                    heldMs = if (req.fromStart) 0 else carryOn(here?.first?.positionTicks ?: it.resumeTicks, it.runTimeTicks) / 10_000
+                    heldMs = if (req.fromStart) 0 else goesOnFrom(here?.first?.asLeft ?: it) / 10_000
                 }
 
                 val choice = ready.choose(jf, it, req, here?.first?.source)

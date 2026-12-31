@@ -137,6 +137,10 @@ class DownloadsTest {
         assertEquals(1_766_131_215_758L, isoMillis("2025-12-19T08:00:15.7580000Z"))
         assertNull(isoMillis("not a date"))
         assertEquals(600L, e.copy(item = there(5, null)).asLeft.resumeTicks)
+        // When it was left here counts, unless it was played later than that.
+        assertEquals(at, isoMillis(e.copy(item = there(5, before)).asLeft.userData?.lastPlayedDate))
+        assertEquals(after, e.copy(item = there(5, after)).asLeft.userData?.lastPlayedDate)
+        assertNull(e.copy(item = there(5, null), positionAt = 0).asLeft.userData?.lastPlayedDate)
     }
 
     @Test

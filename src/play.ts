@@ -1,7 +1,7 @@
 // Starting a video, having it ready before that, and offering to try again when one fails.
 import { useCallback, useEffect, useRef, type PointerEvent } from 'react';
 import { Early } from '../electron/early';
-import { carryOn, previewOf } from '../electron/playerInfo';
+import { goesOnFrom, previewOf } from '../electron/playerInfo';
 import type { PlayRequest } from '../electron/types';
 import type { Item, Jellyfin, Session } from './api/jellyfin';
 import type { AppCtx, PlayOptions } from './ctx';
@@ -45,7 +45,7 @@ export function usePlay(jf: Jellyfin, session: Session, onExpired: () => void): 
       preview: { ...previewOf(session.server, item), backdrop: jf.backdrop(item)?.src },
       // Track and version choices only apply to the exact title they were made for.
       ...(!isGroup(asked) && { mediaSourceId: opts.mediaSourceId, audioIndex: opts.audioIndex, subtitleIndex: opts.subtitleIndex, remember: opts.remember }),
-      startTicks: opts.startTicks ?? (opts.fromStart ? undefined : carryOn(item)),
+      startTicks: opts.startTicks ?? (opts.fromStart ? undefined : goesOnFrom(item)),
     }),
     [jf, session],
   );
