@@ -12,14 +12,10 @@ import androidx.media3.common.MimeTypes
 import androidx.media3.common.util.UnstableApi
 import androidx.media3.exoplayer.audio.AudioCapabilities
 import io.github.godyeh.marquee.core.MediaStream
-import io.github.godyeh.marquee.core.Sent
 import io.github.godyeh.marquee.core.Sound
 import io.github.godyeh.marquee.ui.theme.isTv
 
-/**
- * What a TV's sound goes to: a receiver or soundbar can play Dolby and DTS that nothing on the TV decodes. Media3 is
- * asked, because it's what sends the sound there: what it says no to here it wouldn't play.
- */
+/** What a TV's sound goes to: a receiver or soundbar gets Dolby and DTS as they are. Media3 is asked what it takes, because it's what sends the sound there. */
 @OptIn(UnstableApi::class)
 object SoundOutput {
     /** What the player says its sound is: Android answers for a kind of sound. */
@@ -35,28 +31,29 @@ object SoundOutput {
         Sound.DtsExpress to MimeTypes.AUDIO_DTS_EXPRESS,
     )
 
+    private val DTS = setOf(MimeTypes.AUDIO_DTS, MimeTypes.AUDIO_DTS_HD)
+    private const val CORE_CHANNELS = 6
+
     /** AudioDeviceInfo's types of a way out that carries such sound: optical, HDMI, ARC and eARC (literals: eARC is newer than minSdk). */
     private val DIGITAL = setOf(6, 9, 10, 29)
 
-    /** How each kind of sound would get out right now, for withReceiver in core. Null when it's only the decoders' answer that counts. */
-    fun sent(context: Context): ((Sound, Int) -> Sent?)? {
-        if (!context.isTv) return null
-        val output = runCatching {
-            if (devices(context).none { it.type in DIGITAL }) return null
-            AudioCapabilities.getCapabilities(context, FILM, null, emptyList())
-        }.getOrNull() ?: return null
-        return { kind, channels -> sent(output, kind, channels) }
-    }
-
     /** Whether a TV's output gets this track as it is, right now. */
-    fun takes(context: Context, s: MediaStream?): Boolean = s?.let(Sound::of)?.let { sent(context)?.invoke(it, s.channels ?: 2) } != null
-
-    private fun sent(output: AudioCapabilities, kind: Sound, channels: Int): Sent? {
-        val format = Format.Builder().setSampleMimeType(MIME.getValue(kind)).setChannelCount(channels).build()
-        val encoding = output.getEncodingAndChannelConfigForPassthrough(format, FILM)?.first ?: return null
-        // Media3 sends DTS-HD as plain DTS to an output that takes no more than that.
-        return if (encoding == C.ENCODING_DTS && kind != Sound.Dts) Sent.Core else Sent.Whole
+    fun takes(context: Context, s: MediaStream?): Boolean {
+        val kind = s?.let(Sound::of) ?: return false
+        if (!context.isTv) return false
+        val format = Format.Builder().setSampleMimeType(MIME.getValue(kind)).setChannelCount(s.channels ?: 2).build()
+        return runCatching { devices(context).any { it.type in DIGITAL } && sentAs(context, format) != null && !cutsShort(context, format) }.getOrDefault(false)
     }
+
+    /**
+     * Whether an output would get this as plain DTS, which has six channels at most, though it has more. Media3 does that to
+     * one that takes no DTS-HD, before Android 13 also when it takes no more than six. Decoded, all of them are heard.
+     */
+    fun cutsShort(context: Context, format: Format): Boolean =
+        format.sampleMimeType in DTS && format.channelCount > CORE_CHANNELS && sentAs(context, format) == C.ENCODING_DTS
+
+    private fun sentAs(context: Context, format: Format): Int? =
+        AudioCapabilities.getCapabilities(context, FILM, null, emptyList()).getEncodingAndChannelConfigForPassthrough(format, FILM)?.first
 
     /** Where a film's sound goes. Before Android 13 nobody says, so it's everything that's connected. */
     private fun devices(context: Context): List<AudioDeviceInfo> {

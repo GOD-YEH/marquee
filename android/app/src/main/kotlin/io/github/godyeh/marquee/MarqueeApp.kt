@@ -23,13 +23,11 @@ import io.github.godyeh.marquee.core.JellyfinHttp
 import io.github.godyeh.marquee.core.QualityKeeper
 import io.github.godyeh.marquee.core.Session
 import io.github.godyeh.marquee.core.Titles
-import io.github.godyeh.marquee.core.withReceiver
 import io.github.godyeh.marquee.data.Connection
 import io.github.godyeh.marquee.data.DeviceCapsProbe
 import io.github.godyeh.marquee.data.offlineApiClient
 import io.github.godyeh.marquee.data.Prefs
 import io.github.godyeh.marquee.data.SessionStore
-import io.github.godyeh.marquee.data.SoundOutput
 import io.github.godyeh.marquee.download.Downloads
 import io.github.godyeh.marquee.player.PlayerActivity
 import io.github.godyeh.marquee.player.Ready
@@ -151,11 +149,8 @@ class AppGraph(context: Context) {
     /** Signing in asks any address that's typed, so it doesn't go through the client that keeps answers and says whether the server is there. */
     val auth = JellyfinAuth(JellyfinHttp(ok, client))
 
-    /** What's decoded here, whatever the sound goes to. */
-    val decoders by lazy { DeviceCapsProbe.probe() }
-
-    /** What plays here right now: a receiver can be switched on or off, or headphones connected. */
-    val caps: DeviceCaps get() = SoundOutput.sent(app)?.let(decoders::withReceiver) ?: decoders
+    /** What plays here. */
+    val caps: DeviceCaps by lazy { DeviceCapsProbe.probe() }
 
     /** For work that must finish even when the screen that started it closes (e.g. the stop report). */
     val appScope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)

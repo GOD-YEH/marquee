@@ -42,6 +42,26 @@ jobs:
             ! readelf -dW "$so" | grep -q TEXTREL
           done
 
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+          cache: npm
+
+      # Real sound of every kind, from FFmpeg's own tests: what comes out has to be what FFmpeg makes of it.
+      - name: As FFmpeg decodes it
+        env:
+          ELECTRON_SKIP_BINARY_DOWNLOAD: '1'
+        run: |
+          sudo apt-get update -qq && sudo apt-get install -qq ffmpeg > /dev/null
+          mkdir -p "$RUNNER_TEMP/sounds"
+          for of in ac3 eac3 truehd dts dts/dcadec-suite; do
+            rsync -dt --timeout=60 --max-size=40M --exclude='*.pcm' --exclude='*.md5' "rsync://fate-suite.ffmpeg.org/fate-suite/$of/" "$RUNNER_TEMP/sounds/"
+          done
+          find "$RUNNER_TEMP/sounds" -mindepth 1 -type d -empty -delete
+          npm ci --silent
+          npx esbuild decoders/check.ts --bundle --platform=node --outfile="$RUNNER_TEMP/check.cjs" --log-level=warning
+          node "$RUNNER_TEMP/check.cjs" "$RUNNER_TEMP/sounds"
+
       - name: On the branch
         run: |
           git config user.name 'github-actions[bot]'

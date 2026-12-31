@@ -47,6 +47,7 @@ import { keyFrames, quickly, readStart } from '../keyframes';
 import { indexAt, partsOf } from '../parts';
 import { Subtitles, STYLED, type AssTrack, type Wanted } from './subtitles';
 import { segmentAt, segmentKey, segmentsFrom, skipLabel, skippedLabel, type Segment, type SkipPrefs } from '../../electron/segments';
+import { OwnSound, ownCodecs, ownsSound } from './sound/own';
 import { Upscaler, type UpscaleStatus, type UpscaleView } from './upscaler';
 
 /** mpv settings a browser can't do; the settings sheet hides them. */
@@ -111,6 +112,8 @@ interface Current {
   playsAsIs?: boolean;
   /** The file's sound tracks can't be told apart here, so the server has to send a chosen one. */
   mixedUp?: boolean;
+  /** Its sound couldn't be decoded here, so that's for the server. */
+  notOwn?: boolean;
   /** How fast the pieces of a converted stream come, in bits a second. */
   pieces?: number;
   /** Whether the playing stream has a subtitle burned into the picture. */
@@ -132,7 +135,7 @@ interface Keys {
   found?: Promise<void>;
 }
 /** What the server is asked about. */
-type Asked = Pick<Current, 'req' | 'source' | 'audioIndex' | 'subtitleIndex' | 'limit' | 'forceTranscode'>;
+type Asked = Pick<Current, 'req' | 'source' | 'audioIndex' | 'subtitleIndex' | 'limit' | 'forceTranscode' | 'notOwn'>;
 const plainly = (req: PlayRequest): Asked => ({ req, source: undefined, forceTranscode: false });
 /** Whose title it is. */
 const titleOf = (req: PlayRequest) => `${req.session.userId} ${req.itemId}`;
@@ -205,6 +208,8 @@ export class WebPlayer {
   private video?: HTMLVideoElement;
   private host?: HTMLElement;
   private hls?: HlsLike;
+  /** The file's sound is decoded here (web/sound). */
+  private own?: OwnSound;
   private waiters: ((v: HTMLVideoElement) => void)[] = [];
   private stateListeners = new Set<(s: OverlayState) => void>();
   private eventListeners = new Set<(e: PlayerEvent) => void>();
@@ -594,12 +599,14 @@ export class WebPlayer {
     // The app serves its files to the page with CORS allowed, so upscaling can read the frames.
     if (this.wantsCanvas() && !this.canvasBlocked) video.crossOrigin = 'anonymous';
     else video.removeAttribute('crossorigin');
-    video.src = local.url;
+    if (ownIn(c)) this.playOwn(c, video, local.url, at, opening.fail);
+    else video.src = local.url;
     try {
       await withTimeout(opening.done, 20_000, 'The downloaded file didn’t open.');
       if (lacksPicture(c, video)) throw new Error('Its picture can’t be shown here.');
     } catch {
       if (seq !== this.loadSeq) return;
+      if (this.own) return this.withoutOwn(c);
       c.playingLocal = false;
       // Stream it from the server instead, the way it plays when it isn't downloaded.
       c.local = { ...local, url: '' };
@@ -693,7 +700,8 @@ export class WebPlayer {
     // take from the file, for a file it couldn't open, or after a failure mid-video.
     const local = !!c.local?.url && !c.forceTranscode;
     // Sound it can't decode is often in the file in another form too. (Not in place of a track picked by hand.)
-    if (local && !c.plays && c.req.audioIndex == null && !hears(soundOf(c))) c.audioIndex = standIn(soundsIn(c.source), c.audioIndex, hears) ?? c.audioIndex;
+    const plays = (x: any) => hears(x) || (!c.notOwn && ownsSound(c.source, x));
+    if (local && !c.plays && c.req.audioIndex == null && !plays(soundOf(c))) c.audioIndex = standIn(soundsIn(c.source), c.audioIndex, plays) ?? c.audioIndex;
     const otherAudio = this.needsServer(c);
     if (local && !otherAudio) return this.loadLocal(c, at, seq);
     let info: any;
@@ -705,7 +713,7 @@ export class WebPlayer {
       // It's only being opened, and there's no server: it plays with the sound this player can take from the file.
       const sounds = soundsIn(c.source).filter(hears);
       const chosen = hears(soundOf(c));
-      c.audioIndex = (chosen ? sounds[0]?.Index : standIn(soundsIn(c.source), c.audioIndex, hears)) ?? NO_SOUND;
+      c.audioIndex = (chosen ? sounds[0]?.Index : standIn(soundsIn(c.source), c.audioIndex, plays)) ?? NO_SOUND;
       if (seq !== this.loadSeq || this.cur !== c) return;
       if (chosen) this.notice('Without a connection, only the main audio track plays');
       else if (c.audioIndex === NO_SOUND) this.notice('Marquee can’t play this sound without the server');
@@ -718,7 +726,7 @@ export class WebPlayer {
 
   /** Whether the chosen sound can't be had from the file as it is, so the server has to repackage or convert it. */
   private needsServer(c: Current): boolean {
-    if (c.audioIndex == null || c.audioIndex === NO_SOUND) return false;
+    if (c.audioIndex == null || c.audioIndex === NO_SOUND || ownIn(c)) return false;
     // By itself a browser takes the first sound track it can decode, whichever the server or the file calls the default.
     const place = soundsIn(c.source).filter(hears).findIndex((x) => x.Index === c.audioIndex);
     return place < 0 || (place > 0 && (!PICKS_SOUND || !!c.mixedUp));
@@ -727,7 +735,7 @@ export class WebPlayer {
   /** Has the file that's open play the chosen one of its sound tracks, where the page can choose. False when it can't tell which that is. */
   private takeSound(c: Current, video: Video): boolean {
     const found = Array.from(video.audioTracks ?? []);
-    if (!found.length || c.audioIndex == null) return true;
+    if (!found.length || c.audioIndex == null || this.own) return true;
     const sounds = soundsIn(c.source).filter(hears);
     const place = placeInFile(found, sounds, c.audioIndex);
     if (place < 0 && c.audioIndex !== NO_SOUND) return sounds[0]?.Index === c.audioIndex;
@@ -752,7 +760,7 @@ export class WebPlayer {
       AllowVideoStreamCopy: !c.forceTranscode,
       AllowAudioStreamCopy: !c.forceTranscode,
       MaxStreamingBitrate: c.limit?.bitrate ?? MAX_BITRATE,
-      DeviceProfile: within(browserProfile(), c.limit),
+      DeviceProfile: within(browserProfile(!c.notOwn), c.limit),
     });
     const ask = () => this.api(s, `/Items/${itemId}/PlaybackInfo?userId=${s.userId}`, { method: 'POST', body });
     return early ? this.early.get(itemId + body, ask) : this.early.take(itemId + body, ask);
@@ -828,7 +836,8 @@ export class WebPlayer {
     // Upscaling and picture modes read the video's frames, which a browser allows for another site's
     // file only when that server permits it (CORS). Jellyfin does by default, so the file is asked for
     // that way, and once more without when it doesn't open.
-    const readable = !hls && this.wantsCanvas() && !this.canvasBlocked;
+    const own = !hls && ownIn(c);
+    const readable = !hls && !own && this.wantsCanvas() && !this.canvasBlocked;
     if (readable && (c.unread || this.closedServers.has(s.server))) this.canvasBlocked = 'unavailable';
     if (readable && !this.canvasBlocked) video.crossOrigin = 'anonymous';
     else video.removeAttribute('crossorigin');
@@ -888,15 +897,15 @@ export class WebPlayer {
       } else {
         throw new Error('This browser can’t play streamed video.');
       }
-    } else {
-      video.src = url;
-    }
+    } else if (own) this.playOwn(c, video, url, at, opening.fail);
+    else video.src = url;
 
     try {
       await withTimeout(opening.done, 60_000, 'The server took too long to start the video.');
       if (!hls && lacksPicture(c, video)) throw new Error(`This ${this.where()} can’t show this video’s format.`);
     } catch (e) {
       if (seq !== this.loadSeq) return;
+      if (this.own) return this.withoutOwn(c);
       // (What the Mac app reads ahead it hands on with that allowed.)
       if (video.crossOrigin && !this.opts.readAhead && !(await corsOk(url))) {
         if (seq !== this.loadSeq) return;
@@ -916,6 +925,26 @@ export class WebPlayer {
     if (seq !== this.loadSeq) return;
     if (c.unread) this.closedServers.add(s.server);
     return this.begin(c, video, at, seq);
+  }
+
+  /** Plays a file whose sound the browser can't decode: that's done here (web/sound). `fail`: ends the wait for it to open. */
+  private playOwn(c: Current, video: HTMLVideoElement, url: string, at: number, fail: (e: Error) => void) {
+    const sound = soundOf(c);
+    const own = (this.own = new OwnSound(
+      video,
+      { url, sound: soundsIn(c.source).indexOf(sound), codec: String(sound.Codec).toLowerCase(), length: (c.item.RunTimeTicks ?? 0) / TICKS, at },
+      (e) => {
+        if (this.own !== own) return;
+        if (this.state.loading) fail(e);
+        else void this.withoutOwn(c, this.state.position, true);
+      },
+    ));
+  }
+
+  /** It can't be decoded here after all: the server converts the sound. */
+  private withoutOwn(c: Current, at = c.at, playing = false): Promise<void> {
+    c.notOwn = true;
+    return playing ? this.reload(at) : this.load(c, at);
   }
 
   /** The server can't make a smaller one of it: the file as it is, then. */
@@ -1069,6 +1098,7 @@ export class WebPlayer {
       if (!mine() || this.state.loading || this.hls) return;
       const c = this.cur!;
       const at = this.state.position;
+      if (this.own) return void this.withoutOwn(c, at, true);
       const error = mediaError(v, this.where());
       if (c.playingLocal && c.local) {
         // The downloaded file stopped playing: carry on from the server.
@@ -1285,6 +1315,8 @@ export class WebPlayer {
     this.disposeUpscaler();
     this.hls?.destroy();
     this.hls = undefined;
+    this.own?.destroy();
+    this.own = undefined;
     v.removeAttribute('src');
     v.load();
   }
@@ -1546,7 +1578,7 @@ export class WebPlayer {
         if (c.type === 'upscaling') this.opts.saveUpscaling?.(c.on);
         else this.opts.savePictureMode?.(c.mode);
         // A file opened while neither was on wasn't asked for in the way that lets its frames be read.
-        if (this.wantsCanvas() && cur.method === 'DirectPlay' && !this.hls && !v.crossOrigin && !this.canvasBlocked) {
+        if (this.wantsCanvas() && cur.method === 'DirectPlay' && !this.own && !v.crossOrigin && !this.canvasBlocked) {
           this.pushState({ upscaling: this.upscalingState(), pictureMode: this.pictureModeState() });
           void this.reload(v.currentTime);
         } else this.syncUpscaler();
@@ -1714,7 +1746,7 @@ export class WebPlayer {
     this.pushState({ tracks: tracksOf(c) });
     this.trackChanged(c, 'audio');
     // Another track of the file that's playing: at once, with nothing to open again.
-    if (c.method === 'DirectPlay' && !this.opening() && this.video && !this.needsServer(c) && this.takeSound(c, this.video)) {
+    if (c.method === 'DirectPlay' && !this.own && !ownIn(c) && !this.opening() && this.video && !this.needsServer(c) && this.takeSound(c, this.video)) {
       c.plays = this.playsNow(c);
       return;
     }
@@ -1882,7 +1914,7 @@ export class WebPlayer {
   }
 
   private howLine(c: Current): string {
-    if (c.method === 'DirectPlay') return c.playingLocal ? 'The downloaded file' : 'Direct (the original file)';
+    if (c.method === 'DirectPlay') return `${c.playingLocal ? 'The downloaded file' : 'Direct (the original file)'}${this.own ? ', its sound decoded by Marquee' : ''}`;
     if (c.limit) return convertedTo(c.limit);
     // The server says in the stream's address what this player couldn't take as it is.
     const why = new URLSearchParams(String(c.source?.TranscodingUrl || '').split('?')[1]).get('TranscodeReasons') || '';
@@ -1970,7 +2002,9 @@ const soundsIn = (source: any): any[] => (source?.MediaStreams || []).filter((x:
 /** The chosen one, when it's inside the file. */
 const soundOf = (c: Current) => soundsIn(c.source).find((x) => x.Index === c.audioIndex);
 /** Whether this player can decode a sound track of a file. */
-const hears = (x: any) => !x?.Codec || browserProfile().DirectPlayProfiles.some((p) => p.AudioCodec.split(',').includes(String(x.Codec).toLowerCase()));
+const hears = (x: any) => !x?.Codec || browserProfile(false).DirectPlayProfiles.some((p) => p.AudioCodec.split(',').includes(String(x.Codec).toLowerCase()));
+/** Whether the chosen one is decoded here, not by the browser. */
+const ownIn = (c: Current) => !c.notOwn && !hears(soundOf(c)) && ownsSound(c.source, soundOf(c));
 /** The file opened, but its picture isn't one this player can show: it would play as sound over black. */
 const lacksPicture = (c: Current, v: HTMLVideoElement) => !v.videoWidth && (c.source?.MediaStreams || []).some((x: any) => x.Type === 'Video');
 
@@ -2037,7 +2071,7 @@ interface Profile {
   DirectPlayProfiles: { Container: string; Type: 'Video'; VideoCodec: string; AudioCodec: string }[];
   [part: string]: unknown;
 }
-let profileCache: Profile | undefined;
+const profiles = new Map<boolean, Profile>();
 
 /** Sound Chromium takes from MKV files (and PCM from MOV) though it has no name for canPlayType to say so. */
 const PCM = ['pcm_s16le', 'pcm_s24le', 'pcm_f32le'];
@@ -2070,9 +2104,11 @@ export function videoRanges(can: (type: string) => boolean, ua: string, chromium
 /**
  * What this browser can play, in Jellyfin's DeviceProfile shape, so the server
  * sends files as they are when it can and converts them (HLS, H.264 + AAC) when it can't.
+ * `own`: with the sound that's decoded here (web/sound).
  */
-export function browserProfile(): Profile {
-  if (profileCache) return profileCache;
+export function browserProfile(own = true): Profile {
+  const known = profiles.get(own);
+  if (known) return known;
   const v = document.createElement('video');
   const can = (type: string) => v.canPlayType(type) !== '';
   const ua = navigator.userAgent;
@@ -2101,16 +2137,18 @@ export function browserProfile(): Profile {
   // Chromium browsers (and newer Firefox) open Matroska files with the codecs above.
   const mkv = can('video/x-matroska') || chromium;
 
+  const more = own ? ownCodecs.filter((a) => !audio.includes(a)) : [];
+
   const direct: Profile['DirectPlayProfiles'] = [];
   if (mp4Video.length)
-    direct.push({ Container: 'mp4,m4v,mov', Type: 'Video', VideoCodec: mp4Video.join(','), AudioCodec: [...audio, ...(chromium ? PCM : [])].join(',') });
+    direct.push({ Container: 'mp4,m4v,mov', Type: 'Video', VideoCodec: mp4Video.join(','), AudioCodec: [...audio, ...(chromium ? PCM : []), ...more].join(',') });
   if (webmVideo.length) direct.push({ Container: 'webm', Type: 'Video', VideoCodec: webmVideo.join(','), AudioCodec: webmAudio.join(',') });
   if (mkv && mp4Video.length)
     direct.push({
       Container: 'mkv',
       Type: 'Video',
       VideoCodec: mp4Video.join(','),
-      AudioCodec: [...audio.filter((a) => a !== 'alac'), ...(chromium ? ['vorbis', ...PCM] : [])].join(','),
+      AudioCodec: [...audio.filter((a) => a !== 'alac'), ...(chromium ? ['vorbis', ...PCM] : []), ...more].join(','),
     });
 
   // What the converted stream may carry as it is. MPEG-TS only takes H.264; fragmented MP4 also takes
@@ -2136,7 +2174,7 @@ export function browserProfile(): Profile {
   const textSubs = ['srt', 'subrip', 'ass', 'ssa', 'vtt', 'webvtt', 'smi', 'ttml', 'mov_text', 'sub'];
   const ranges = videoRanges(can, ua, chromium);
   const rangeIs = (types: string[]) => ({ Condition: 'EqualsAny', Property: 'VideoRangeType', Value: types.join('|'), IsRequired: false });
-  profileCache = {
+  const profile: Profile = {
     Name: 'Marquee (browser)',
     MaxStreamingBitrate: MAX_BITRATE,
     MaxStaticBitrate: MAX_BITRATE,
@@ -2164,5 +2202,6 @@ export function browserProfile(): Profile {
     SubtitleProfiles: textSubs.map((Format) => ({ Format, Method: 'External' })),
     ResponseProfiles: [],
   };
-  return profileCache;
+  profiles.set(own, profile);
+  return profile;
 }

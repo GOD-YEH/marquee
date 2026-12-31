@@ -9,6 +9,7 @@ import android.security.keystore.KeyProperties
 import android.util.Base64
 import androidx.core.content.edit
 import io.github.godyeh.marquee.core.DeviceCaps
+import io.github.godyeh.marquee.player.Decoders
 import io.github.godyeh.marquee.core.MarqueeJson
 import io.github.godyeh.marquee.core.Quality
 import io.github.godyeh.marquee.core.SegmentType
@@ -261,7 +262,8 @@ object DeviceCapsProbe {
 
     fun probe(): DeviceCaps {
         val video = linkedSetOf("h264")
-        val audio = linkedSetOf("aac", "mp3", "flac", "opus", "vorbis") // ExoPlayer decodes these in software
+        // Android itself has the first ones everywhere.
+        val audio = (linkedSetOf("aac", "mp3", "flac", "opus", "vorbis") + Decoders.codecs).toMutableSet()
         val dolbyVision = mutableSetOf<Int>()
         val tenBit = mutableSetOf<String>()
         val refuses = UNUSUAL.mapValues { it.value.keys.toMutableSet() }
