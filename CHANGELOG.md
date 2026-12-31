@@ -6,6 +6,24 @@ Releases are on [GitHub Releases](https://github.com/GOD-YEH/marquee/releases): 
 
 ## [Unreleased]
 
+## [0.13.0] - 2027-01-01
+
+Less in the way of the film.
+
+### Added
+
+- **Skip back, and see what they said.** Going back 10 seconds shows the subtitles for just that part, in the language that's being spoken, and then they go again. Your subtitles stay off, or as you had them. It needs subtitles in that language, in the file or beside it.
+
+### Changed
+
+- **Skipping doesn't cover the film any more.** Back and forward 10 seconds, the volume, mute and going through the tracks with a key, the mouse wheel, a remote or a double tap only show their small note. The title, buttons and timeline stay away unless you ask for them.
+- **After a long break, a title goes on 10 seconds before where you stopped,** so you're back in the scene. After a short one (up to three hours) it goes on exactly where it was.
+- **Home rests.** The big picture settles for a moment and then stands still, instead of moving for as long as Home is open. That takes a third of the work it did, and on a computer nothing at all once you've been away for two minutes: less battery, less heat.
+
+### Fixed
+
+- Android: a subtitle file didn't show any more after its last line had come, or after a styled one had been on, until the title was opened anew.
+
 ## [0.12.0] - 2027-01-01
 
 ### Added
@@ -559,7 +577,8 @@ The first public release: a Jellyfin player for Windows 10 and 11 that plays vid
 - Skip Intro (Enter), Up Next (N) and the next episode playing on its own.
 - Subtitle styling: any installed font (including Chinese, Japanese and Korean), colour, outline, position and delay.
 
-[Unreleased]: https://github.com/GOD-YEH/marquee/compare/v0.12.0...HEAD
+[Unreleased]: https://github.com/GOD-YEH/marquee/compare/v0.13.0...HEAD
+[0.13.0]: https://github.com/GOD-YEH/marquee/compare/v0.12.0...v0.13.0
 [0.12.0]: https://github.com/GOD-YEH/marquee/compare/v0.11.2...v0.12.0
 [0.11.2]: https://github.com/GOD-YEH/marquee/compare/v0.11.1...v0.11.2
 [0.11.1]: https://github.com/GOD-YEH/marquee/compare/v0.11.0...v0.11.1

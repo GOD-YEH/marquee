@@ -270,6 +270,27 @@ const checks = {
     await jump('Shift+ArrowLeft', -60);
     await jump('ArrowRight', 10);
     await jump('ArrowLeft', -10);
+    // "What did they say?": a skip back shows the words, up to where one came from. Nobody has chosen them.
+    {
+      const m = await mpv();
+      const words = () => m.get('sub-text').catch(() => '');
+      const chosen = async () => (await state()).tracks.find((x) => x.type === 'sub' && x.selected)?.id ?? 'no';
+      const before = await chosen();
+      await cmd({ type: 'sid', id: 'no' });
+      await cmd({ type: 'seek', to: 101 });
+      const away = () => controls.until(`!!document.querySelector('.ov.idle')`, 6000);
+      ok('left alone, the controls go', await away());
+      ok('without subtitles there are no words', (await chosen()) === 'no' && !(await words()), await words());
+      const from = (await state()).position;
+      await key('ArrowLeft');
+      ok('a skip back shows what’s said', await until(words, 3000), await words());
+      ok('without the controls', await controls.eval(`!!document.querySelector('.ov.idle')`));
+      await screen('what-did-they-say');
+      ok('the sheet still says Off', (await chosen()) === 'no');
+      ok('and the words go again', await until(async () => (await state()).position > from + 2 && !(await words()) && !Number(await m.get('sid')), 15_000), [from, (await state()).position, await words()]);
+      await cmd({ type: 'sid', id: before });
+      m.close();
+    }
     await key('ArrowDown');
     ok('Down turns the sound down', await when((s) => s.volume === s0.volume - 5), (await state()).volume);
     await key('m');

@@ -308,7 +308,7 @@ export class WebPlayer {
   }
   /** Nothing here can draw what a styled track says: its words, in the page's own fonts. */
   plainSubtitles(track: AssTrack) {
-    if (this.subtitles.plain(track)) this.notice(`Plain subtitles: this ${this.where()} has no font for the styled ones`);
+    if (this.subtitles.plain(track) && !this.cur?.said) this.notice(`Plain subtitles: this ${this.where()} has no font for the styled ones`);
   }
   private emit(e: PlayerEvent) {
     for (const cb of this.eventListeners) cb(e);

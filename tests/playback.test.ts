@@ -506,6 +506,18 @@ describe('the Windows player', { skip: process.platform === 'win32', concurrency
     assert.deepEqual([chosen(server), p.remembered, p.notes], [[], [], []]);
   });
 
+  test('a skip right after a jump goes on from there', async (t) => {
+    const server = await jellyfin(t);
+    const p = player(t, server);
+    await p.play('e1');
+    for (const [to, by] of [[50, -10], [80, 10]]) {
+      p.playback.command({ type: 'seek', to });
+      p.playback.command({ type: 'seek-rel', by });
+      await moment(300);
+      assert.ok(Math.abs(p.state.position - to - by) < 3, `${to} and ${by}: ${p.state.position}`);
+    }
+  });
+
   test('a skip ahead shows nothing, nor does a long way back', async (t) => {
     const server = await jellyfin(t);
     const p = player(t, server);

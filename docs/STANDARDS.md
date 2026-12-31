@@ -204,7 +204,7 @@ The twelve principles of animation (Disney's, from *The Illusion of Life*) are w
 
 **Home's picks** are chosen by chance from every movie and show with a picture and a description, watched or not. What was up lately waits: of the 24 random titles the server sends, the six go up that never were, then those from the longest ago (`src/picks.ts`, core `Picks.kt`). There are others whenever Home is come back to, from another page, the player or a while away. The one that's showing keeps its place until its time is up, so nothing changes in sight and its picture can still travel back from its page; after a reload it makes way at once, and the focus goes with it.
 
-They stay 9 s each. The next picture fades in over 640 ms and settles from 106 % the whole time it's up (not on a TV, where it stands still); its words follow a line at a time. The time waits while the pointer, a finger or the keyboard is on the picks, when they're out of sight, and under the player.
+They stay 9 s each. The next picture fades in over 640 ms and settles from 106 % for 1.8 s, then stands still (on a TV from the start); its words follow a line at a time. The dot of the pick that's up fills in 32 steps by a clock, not as an animation: while one runs, the whole page is drawn 60 times a second, glass and all. The time waits while the pointer, a finger or the keyboard is on the picks, when they're out of sight, under the player, and, on a computer, once nobody has touched anything for 2 minutes.
 
 **Opening and closing the player:**
 
@@ -378,7 +378,7 @@ Plus:
 - **Light on a TV.** Its graphics chip fills the screen only a few times per frame, and its processor is several times slower than a phone's. So nothing covered is drawn, shades over a large picture are painted once and laid over it as one (`ui/components/Shade.kt`), what fades does so without a layer of its own (`fades`), nothing is blurred, and nothing moves while one only looks.
 - **Focus:** every interactive element is reachable by keyboard and shows a 2 px `focus` outline with 2 px offset on `:focus-visible` only. On a TV it's 3 wide.
 - **Actions menu items, in order:** Play/Resume · Play from Start · Open · Go to Show (episodes) · — · Mark as Watched/Unwatched · Add to/Remove from Favorites · Remove from Continue Watching (in that row) · — · Select (in a list where several can be chosen) · Download / Cancel Download / Remove Download (where the app downloads). Failures report through a toast.
-- **Resume** starts where the title was left, by the rule in §4 (Marks on a card); otherwise the button says Play.
+- **Resume** starts where the title was left, by the rule in §4 (Marks on a card); otherwise the button says Play. After a long break it starts 10 s before that, to be back in the scene (`goesOnFrom` in `electron/playerInfo.ts`, core `Format.kt`): when the title was last started more than 3 hours ago, which is all the server knows. What a card or a button says stays exact.
 - **Continue Watching** lets go of what's taken out of it, at once and on every device: a film until it's played again, a show until something of it is played or another of its episodes comes next. Nothing else about the title changes, so playing it from its page still resumes, and there's no Undo: the message says how it comes back. Jellyfin has no call for this, so the list is kept with the account's preferences there (`src/watching.ts`, core `Watching.kt`).
 - **What comes next** is the next episode by season and number. Nothing follows a show's last Special. A Special placed inside a season plays in its place, and the season's next episode follows it.
 - **Finding the server (Android).** While the sign-in page asks for one, it looks for Jellyfin servers on the network (UDP port 7359, core `Nearby.kt`): for 3 s, then again every 4 s as long as the page shows. Those that answer are listed over the address, each making room for itself as it comes. Nothing says that it's looking or that there's none, and nothing is asked of a server until it's chosen. Whoever is typing or has gone on to another button isn't interrupted.
@@ -415,6 +415,7 @@ Same controls and behaviour on every client; only the engine differs (mpv on Win
 - From the window's edge it stays clamp(20, 3.2vmin, 40); on a phone 8 held upright, where the pages have the tab bar, and 12 held sideways. On a TV it's the 5 % of its pages.
 - **Full screen, one thing at a time** (`src/overlay/turn.ts`): the controls step aside (`t-fast`), the picture goes alone, and they come back once they're where they belong. Every way there goes through this: the key, the button, a double click, Esc, and on a Mac the window's own green button. Moved while they show they'd jump, since a window has its new size at once and the system then moves a picture of it.
 - **Into full screen the picture is scaled to fit,** in one movement with the video playing in it, and it shrinks back into its window the same way (`electron/macFullScreen.ts`, `t-screen`, `ease-screen`, inside the half second macOS takes). A page without a video isn't scaled: its edges move the same way, and it's laid out for them on the way, never a step behind them. macOS on its own fades a picture of the window into one of the screen and stretches both, so a film doubles and bends. On Windows mpv's window goes there at once, as players do on Windows, and in a browser it's the browser's own way.
+- Skips, volume, mute, delay and going through the tracks by key, wheel or double tap don't bring it: their note says it all, and the film is what someone looks at (`NOTED` in `electron/keys.ts`). If it's there already it stays for them. Arrows that move along the timeline bring it.
 - It hides after 2.8 s without input while playing, never while paused, loading, scrubbing, with the sheet open or with a **mouse** resting on it (a finger leaves things "hovered" where it last was). The top line shows whenever it does. On Android it stays 5 s once a remote's focus is on it, and the picture has the focus again when it goes.
 
 **Subtitles**
@@ -425,6 +426,13 @@ Same controls and behaviour on every client; only the engine differs (mpv on Win
 - Lines at the same time and place never overlap: they're stacked into one block (two languages from one file, for example), the larger text on top.
 - Styled ones (ASS, SSA) are drawn by libass everywhere, with their own colours, positions and fonts: those in the file first, then this device's (the web may not ask for them), then Marquee's stand-in. Letters no font has turn the track into plain subtitles rather than boxes. Size and delay apply to them; the other style settings don't, unless "Styled subtitles too" is on (Windows, Mac, web); the page they're on says so.
 - The style (size, bold, italic, colour, background, outline, shadow, position) is one set of choices for every video.
+
+**"What did they say?"** (`electron/said.ts`, core `Said.kt`): skipping back 10 s shows the subtitles for what's played again, up to where one came from and 2 s more; then they go.
+
+- Only on a skip back by key, button, remote or double tap, when subtitles are off or only the forced ones are on. More presses add up, to half a minute; a minute back is for seeing it again. A skip ahead leaves them, a jump past the part or anywhere else ends them.
+- They're in the language of the sound that's playing: the plain ones before the ones for the hard of hearing, never signs, songs or commentary. If the file doesn't say what language is spoken, there are none.
+- Nobody has chosen them. The sheet still says Off, the server and the show's own choice don't hear of it, and nothing is said when they can't be had. Ones the server would have to read a whole film for, or convert the video for, aren't asked for. Choosing any subtitles meanwhile counts as always.
+- It has no setting and isn't pointed out.
 
 **Sound and picture that can't be played.** What's marked in the sheet is what's heard, always. Each engine picks tracks by the server's index, never by "the default one". A sound track the device can't decode is converted by the server; without the server, another track in the same language stands in, and if there's none the picture plays without sound and a note says why. A picture the device can't show counts as not opened: the server converts it, and a downloaded file says "It plays from the server when you’re connected."
 
@@ -458,7 +466,7 @@ Same controls and behaviour on every client; only the engine differs (mpv on Win
 
 **Touch** (`src/overlay/touch.ts`, `player/Touch.kt`):
 
-- A tap shows the controls or hides them. A double tap on the left or right third goes 10 s back or ahead, and each further tap 10 s more; in the middle it's full screen on the web, play/pause on Android.
+- A tap shows the controls or hides them. A double tap on the left or right third goes 10 s back or ahead, and each further tap 10 s more, without the controls: so a single tap there waits 300 ms for a second one before it shows them. In the middle a double tap is full screen on the web, play/pause on Android.
 - Dragging sideways moves through the video: across the whole picture is ten minutes, or all of something shorter. The bar shows where it leads, and the video goes there when the finger is up.
 - Two fingers make the picture fill the screen or fit it back in (on a trackpad in the desktop apps too).
 - Android: dragging up or down on the right half is the volume, on the left half the brightness. Browsers can't do either.

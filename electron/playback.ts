@@ -176,6 +176,8 @@ export class Playback {
   private jumped = false;
   /** How often it was moved to another place. */
   private moves = 0;
+  /** Jumps that wait for mpv to say what's loaded before they begin. */
+  private asking = 0;
   private state: OverlayState = blankState();
   /** Where the picture sits inside mpv's window (letterbox margins), from osd-dimensions. */
   private osd = { w: 0, h: 0, ml: 0, mt: 0 };
@@ -958,10 +960,10 @@ export class Playback {
       case 'seek-rel':
         // mpv adds up the presses of a held key by itself.
         this.moves++;
-        if (this.ready) {
-          this.skipped(this.state.position, this.state.position + c.by);
-          mpv!.command('seek', c.by, 'relative+exact').catch(ignore);
-        } else this.seekTo(this.state.position + c.by);
+        if (this.ready) this.skipped(this.state.position, this.state.position + c.by);
+        // From a jump that isn't under way yet, mpv doesn't know where to count.
+        if (this.ready && !this.asking) mpv!.command('seek', c.by, 'relative+exact').catch(ignore);
+        else this.seekTo(this.state.position + c.by);
         return;
       case 'grab':
       case 'window':
@@ -1160,8 +1162,11 @@ export class Playback {
     const better = c?.limit && this.quality.better(c.req.session.server, c.source, c.limit);
     const quick = picked && c && this.quick(c) && (at < position || at > position + NEAR);
     if (better || quick) {
+      this.asking++;
       const cache = await mpv!.get<any>('demuxer-cache-state').catch(() => undefined);
-      if (this.cur !== c || this.mpv !== mpv || !this.ready) return;
+      this.asking--;
+      // Meanwhile it was sent somewhere else.
+      if (this.cur !== c || this.mpv !== mpv || !this.ready || this.moves !== moves) return;
       const here = cache?.['seekable-ranges']?.some((r: any) => at >= r.start && at <= r.end);
       if (!here && better) return void this.setLimit(c, better.limit, at);
       if (!here && quick) return mpv!.near(at, OPEN_MS).then(() => this.landed(c, mpv!, at, moves), () => undefined);
@@ -1182,12 +1187,14 @@ export class Playback {
     if (index !== undefined) c.said = { index, until };
   }
 
-  /** mpv is where it skipped to. (Asked before that, it would look for the lines from where it was.) */
+  /** mpv has got somewhere: where it skipped to, unless there was another jump before that. (Asked too early, it would look for the lines from there.) */
   private async showSaid() {
     const [{ cur: c, mpv }, said] = [this, this.cur?.said];
     if (!c || !mpv || !said || said.id !== undefined) return;
     const { converted } = c.stream ?? {};
-    const mine = () => this.cur === c && c.said === said && !said.over;
+    const mine = () => this.cur === c && c.said === said && !said.over && said.id === undefined;
+    const at = await mpv.get<number>('time-pos').catch(() => undefined);
+    if (!mine() || at === undefined || isOver(at, said.until)) return;
     if (converted && (await this.subtitleTrack(mpv, said.index)) === undefined) await this.addSubtitle(mpv, c, streamAt(c, said.index));
     const id = converted ? await this.subtitleTrack(mpv, said.index) : this.state.tracks.find((t) => t.type === 'sub' && this.streamIndex(c, t) === said.index)?.id;
     if (!mine()) return;

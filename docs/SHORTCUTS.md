@@ -5,7 +5,7 @@ These work in the player of every app, on Android with a keyboard connected (the
 | Key | What it does |
 |:---:|---|
 | <kbd>Space</kbd> <kbd>K</kbd> | Play or pause |
-| <kbd>←</kbd> <kbd>→</kbd> | Back or forward 10 seconds, with <kbd>Shift</kbd> a minute |
+| <kbd>←</kbd> <kbd>→</kbd> | Back or forward 10 seconds, with <kbd>Shift</kbd> a minute. Back shows the subtitles for that part |
 | <kbd>↑</kbd> <kbd>↓</kbd> | Volume |
 | <kbd>M</kbd> | Mute |
 | <kbd>F</kbd> | Full screen, on Android fill the screen |
