@@ -10,7 +10,9 @@
 //
 // It clears Marquee's data on that device. Pictures of the screen, the report and the device's log end up in check-tv/.
 import { execFileSync, spawn } from 'node:child_process';
+import dgram from 'node:dgram';
 import fs from 'node:fs';
+import os from 'node:os';
 import path from 'node:path';
 import { begin, finish, ok, OUT, ROOT, running, say, sleep, startServer, stopAll, told, until } from '../support/run.mjs';
 
@@ -63,12 +65,17 @@ function look() {
   // The alphabet says where it is instead of saying that it has the focus, and only while it has it.
   const focus = nodes.findLast((n) => n.focused) ?? nodes.find((n) => /^Go to .$/.test(n.own));
   const words = [...new Set(nodes.map((n) => n.own).filter(Boolean))];
-  return { app: nodes.at(-1)?.app, nodes, focus, on: focus?.name ?? '', words, has: (what) => words.some((w) => (what instanceof RegExp ? what.test(w) : w === what)) };
+  // At the top of a TV's Home the rows lie over the picks, and Compose leaves out what's under something else. So nobody
+  // hears of the picks there; only that something of Marquee's has the focus, and nothing in the rows or the header.
+  const picks = !focus && words.includes('Continue Watching') && words.includes('Settings') && holdsFocus();
+  return { app: nodes.at(-1)?.app, nodes, focus, picks, on: picks ? 'Home’s picks' : (focus?.name ?? ''), words, has: (what) => words.some((w) => (what instanceof RegExp ? what.test(w) : w === what)) };
 }
+/** Whether anything in Marquee's window has the focus, whatever it is. */
+const holdsFocus = () => /ComposeView\{\w+ \S+ .F/.test(shell('dumpsys activity top'));
 const inWords = (page) => {
   if (!page) return 'nothing that Android could read';
   const { focus, on, words, app } = page;
-  const where = !focus ? 'nothing has the focus' : `the focus is on ${on ? `“${on}”` : `something without a name, ${focus.right - focus.left} × ${focus.bottom - focus.top}`}`;
+  const where = page.picks ? 'the focus is on one of Home’s picks' : !focus ? 'nothing has the focus' : `the focus is on ${on ? `“${on}”` : `something without a name, ${focus.right - focus.left} × ${focus.bottom - focus.top}`}`;
   return `${app === APP ? '' : `${app} is in front, `}${where}, and the screen says ${words.length ? words.slice(0, 30).map((w) => `“${w.slice(0, 60)}”`).join(', ') : 'nothing'}`;
 };
 
@@ -77,6 +84,19 @@ let pictures = 0;
 function screen(name) {
   const png = execFileSync('adb', ['exec-out', 'screencap', '-p'], { timeout: 60_000, maxBuffer: 1 << 26 });
   fs.writeFileSync(path.join(OUT, `${String(++pictures).padStart(2, '0')}-${name.toLowerCase().replace(/[^a-z0-9]+/g, '-')}.png`), png);
+}
+
+/**
+ * Answers a TV that looks for a server, in the fake server's place. That one answers from 127.0.0.1, and the emulator's
+ * network hands such an answer on as it is, unless it's quick enough; Android then drops it, since nobody else can be
+ * 127.0.0.1. So this answers from the computer's own address, as a server at home does.
+ */
+async function answerSearches() {
+  const own = Object.values(os.networkInterfaces()).flat().find((a) => a.family === 'IPv4' && !a.internal)?.address;
+  const [ears, mouth] = [dgram.createSocket('udp4'), dgram.createSocket('udp4')];
+  await new Promise((r) => mouth.bind(0, own, r));
+  await new Promise((r) => ears.bind(7359, '127.0.0.1', r));
+  ears.on('message', (m, from) => /who is jellyfinserver/i.test(m) && mouth.send(JSON.stringify({ Address: SERVER, Id: 'mock-server', Name: 'Mock Jellyfin' }), from.port, from.address));
 }
 
 // ---------------------------------------------------------------- the app
@@ -95,7 +115,7 @@ function wrong(page) {
   if (all.length > crashes) faults.push(`the log has a crash: ${all.slice(crashes).join(' | ')}`);
   crashes = all.length;
   if (!inFront().includes(`${APP}/`)) faults.push(`something else is in front: ${inFront() || 'nothing'}`);
-  if (!page?.focus) faults.push('nothing has the focus');
+  if (!page?.focus && !page?.picks) faults.push('nothing has the focus');
   return faults;
 }
 const inFront = () => /topResumedActivity=.*? (\S+\/\S+)/.exec(shell('dumpsys activity activities'))?.[1] ?? '';
@@ -133,7 +153,6 @@ async function step(what, act, expected, right, most = WAIT) {
   const faults = wrong(page);
   if (faults.length || !there) {
     say(`     views: ${(shell('dumpsys activity top').match(/ComposeView\{[^}]*\}/g) ?? []).join(' ')}`);
-    say(`     asked for servers: ${told(/^.*search from/).length}; ${shell('ip -4 -o addr').replace(/\s+/g, ' ')}`);
   }
   if (!there) faults.unshift(`expected ${expected}; there: ${inWords(page)}${page ? '' : ` (${last})`}`);
   screen(what);
@@ -156,7 +175,7 @@ const ROWS = ['Continue Watching', 'Recently Added in Movies', 'Recently Added i
 /** The heading of the row that has the focus. */
 const rowOf = (page) => page.nodes.filter((n) => ROWS.includes(n.own) && n.top < (page.focus?.top ?? 0)).sort((a, b) => b.top - a.top)[0]?.own;
 const isCard = (page) => /, \S/.test(page.on);
-const onPick = (page) => /^(Play|Resume)/.test(page.on) && page.has('More Info');
+const onPick = (page) => page.picks || (/^(Play|Resume)/.test(page.on) && page.has('More Info'));
 const TITLE = 'The Quiet Orchard';
 const onTitle = (page) => /^(Play|Resume)/.test(page.on) && !page.has('More Info') && page.has(TITLE);
 
@@ -178,7 +197,7 @@ async function toHeader(place) {
 
 const signingIn = async () => {
   await start();
-  await step('It finds the server by itself', () => undefined, 'the focus on Mock Jellyfin', (p) => p.on.startsWith('Mock Jellyfin'), 90_000);
+  await step('It finds the server by itself', () => undefined, 'the focus on Mock Jellyfin', (p) => p.on.startsWith('Mock Jellyfin'), 40_000);
   // Only a TV goes on to a code from there: anything else asks who's watching.
   return step('OK on it brings a code', () => press('OK'), 'a code of six figures, and the focus on Use a Password', (p) => p.on === 'Use a Password' && p.has(/^Code( \d){6}$/));
 };
@@ -197,7 +216,7 @@ const checks = {
     const now = (what) => say(`${what}: ${inWords(look())} · ${views()}`);
     now('home');
     screen('home');
-    for (const k of ['Right', 'OK', 'Back', 'Down', 'Up', 'Up', 'Down', 'OK', 'Back']) {
+    for (const k of ['Right', 'OK', 'Back']) {
       press(k);
       await sleep(4000);
       try { now(k); } catch (e) { say(`${k}: ${e.message} ${video()} ${inFront()}`); }
@@ -205,6 +224,7 @@ const checks = {
     }
   },
   async 'a code'() {
+    shell(`pm clear ${APP}`);
     const page = await signingIn();
     const code = page.words.find((w) => /^Code( \d){6}$/.test(w)).replace(/\D/g, '');
     await step('A phone that approves the code signs the TV in', async () => {
@@ -290,11 +310,12 @@ const checks = {
 // ---------------------------------------------------------------- running them
 
 const only = process.argv.slice(2);
-if (!only.length) only.push('explore');
-const names = only.length ? [...only] : Object.keys(checks);
+const names = only.length ? ['a password', ...only] : Object.keys(checks);
 begin();
+names.unshift('explore');
 try {
   process.env.MOCK_BIG = '600';
+  await answerSearches();
   await startServer();
   adb('reverse', 'tcp:8097', 'tcp:8097');
   adb('install', '-r', APK);
