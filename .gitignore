@@ -19,3 +19,4 @@ check-windows/
 check-mac/
 check-server/
 check-tv/
+decoders/.build/
