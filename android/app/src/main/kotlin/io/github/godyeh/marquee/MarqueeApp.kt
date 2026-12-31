@@ -15,17 +15,20 @@ import coil3.network.okhttp.OkHttpNetworkFetcherFactory
 import coil3.request.crossfade
 import io.github.godyeh.marquee.core.BreakOff
 import io.github.godyeh.marquee.core.ClientInfo
+import io.github.godyeh.marquee.core.DeviceCaps
 import io.github.godyeh.marquee.core.Jellyfin
 import io.github.godyeh.marquee.core.JellyfinAuth
 import io.github.godyeh.marquee.core.JellyfinHttp
 import io.github.godyeh.marquee.core.QualityKeeper
 import io.github.godyeh.marquee.core.Session
 import io.github.godyeh.marquee.core.Titles
+import io.github.godyeh.marquee.core.withReceiver
 import io.github.godyeh.marquee.data.Connection
 import io.github.godyeh.marquee.data.DeviceCapsProbe
 import io.github.godyeh.marquee.data.offlineApiClient
 import io.github.godyeh.marquee.data.Prefs
 import io.github.godyeh.marquee.data.SessionStore
+import io.github.godyeh.marquee.data.SoundOutput
 import io.github.godyeh.marquee.download.Downloads
 import io.github.godyeh.marquee.player.PlayerActivity
 import io.github.godyeh.marquee.player.Ready
@@ -89,6 +92,7 @@ private class Windows(private val graph: AppGraph) : Application.ActivityLifecyc
 
 /** The app's long-lived objects, built once. */
 class AppGraph(context: Context) {
+    private val app = context.applicationContext
     val prefs = Prefs(context)
     val sessions = SessionStore(context)
 
@@ -131,7 +135,10 @@ class AppGraph(context: Context) {
 
     /** Signing in asks any address that's typed, so it doesn't go through the client that keeps answers and says whether the server is there. */
     val auth = JellyfinAuth(JellyfinHttp(ok, client))
-    val caps by lazy { DeviceCapsProbe.probe() }
+    private val decoders by lazy { DeviceCapsProbe.probe() }
+
+    /** What plays here right now: a receiver can be switched on or off, or headphones connected. The decoders stay as they are. */
+    val caps: DeviceCaps get() = SoundOutput.sent(app)?.let(decoders::withReceiver) ?: decoders
 
     /** For work that must finish even when the screen that started it closes (e.g. the stop report). */
     val appScope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
