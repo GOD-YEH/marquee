@@ -24,7 +24,7 @@ import Clamp from '../components/Clamp';
 import Either from '../components/Either';
 import ErrorBox from '../components/ErrorBox';
 import Facts, { Marks, seasonsLabel, stars } from '../components/Facts';
-import { FavoriteButton, Mark, WatchedButton } from '../components/MarkButtons';
+import { FavoriteButton, Mark, WatchedButton, WatchlistButton } from '../components/MarkButtons';
 import Picker from '../components/Picker';
 import { SkeletonDetail, SkeletonEpisodes, SkeletonPeople, SkeletonRow } from '../components/Skeleton';
 import Row, { RowHead, Scroller } from '../components/Row';
@@ -39,6 +39,7 @@ import type { DownloadEntry, DownloadState } from '../../electron/types';
 import { AHEAD } from '../../electron/following';
 import { bytesOf, copyName, downloadSize } from '../../electron/smaller';
 import { findDownload, followShow, HAS_DOWNLOADS, HERE, mediaUrl, savedItem, startDownloads, useDownload, useDownloads, useFollowing } from '../downloads';
+import { canSave } from '../marks';
 import { act, useSwap } from '../motion';
 import { onWay, useReady } from '../play';
 import { useSettings } from '../settings';
@@ -198,6 +199,7 @@ function Header({ item, waits: more }: { item: Saved; waits: boolean }) {
             <RestartIcon size={18} />
           </button>
         )}
+        {canSave(it) && <WatchlistButton item={it} />}
         <WatchedButton item={it} />
         <FavoriteButton item={it} />
         {video && <DownloadButton item={it} sourceId={source?.Id} tracks={opts} />}

@@ -1,0 +1,66 @@
+[
+  {
+    "what": "The last one saved is first, and what another app saved comes after, as the server has it",
+    "items": [
+      { "Id": "liked", "UserData": { "Rating": 10 } },
+      { "Id": "first", "UserData": { "Rating": 7.179876161 } },
+      { "Id": "also liked", "UserData": { "Rating": 10 } },
+      { "Id": "last", "UserData": { "Rating": 7.1798761612 } },
+      { "Id": "never saved" }
+    ],
+    "row": ["last", "first", "liked", "also liked"]
+  },
+  {
+    "what": "What has been watched is off it",
+    "items": [
+      { "Id": "film", "UserData": { "Rating": 7.179876161, "Played": true, "LastPlayedDate": "2027-01-02T20:00:00.1234567Z" } },
+      { "Id": "marked as watched, and played before it was saved", "UserData": { "Rating": 7.179876161, "Played": true, "LastPlayedDate": "2026-11-02T20:00:00.1234567Z" } },
+      { "Id": "show", "Type": "Series", "UserData": { "Rating": 7.179876161, "Played": true, "UnplayedItemCount": 0 } },
+      { "Id": "liked", "UserData": { "Rating": 10, "Played": true } },
+      { "Id": "show with episodes left", "Type": "Series", "UserData": { "Rating": 7.179876161, "Played": false, "UnplayedItemCount": 3 } }
+    ],
+    "row": ["show with episodes left"]
+  },
+  {
+    "what": "Saved though it had been watched, to be watched again",
+    "items": [
+      { "Id": "not yet", "UserData": { "Rating": 8.179876163, "Played": true, "LastPlayedDate": "2026-11-02T20:00:00.1234567Z" } },
+      { "Id": "halfway", "UserData": { "Rating": 8.179876162, "Played": false, "LastPlayedDate": "2027-01-02T20:00:00.1234567Z" } },
+      { "Id": "again", "UserData": { "Rating": 8.179876161, "Played": true, "LastPlayedDate": "2027-01-02T20:00:00.1234567Z" } },
+      { "Id": "a show, which doesn't say when", "Type": "Series", "UserData": { "Rating": 8.179876161, "Played": true } }
+    ],
+    "row": ["not yet", "halfway", "a show, which doesn't say when"]
+  },
+  {
+    "what": "What's in Continue Watching isn't here too",
+    "items": [
+      { "Id": "film", "UserData": { "Rating": 7.179876163 } },
+      { "Id": "begun", "UserData": { "Rating": 7.179876162 } },
+      { "Id": "show", "Type": "Series", "UserData": { "Rating": 7.179876161 } }
+    ],
+    "watching": [{ "Id": "begun" }, { "Id": "e4", "SeriesId": "show" }],
+    "row": ["film"]
+  },
+  {
+    "what": "A film that's in two libraries is there once, and two of the same name are two",
+    "items": [
+      { "Id": "in HD", "Name": "Dune", "UserData": { "Rating": 7.179876161 } },
+      { "Id": "in 4K", "Name": "Dune", "UserData": { "Rating": 7.179876161 } },
+      { "Id": "the old one", "Name": "Dune", "UserData": { "Rating": 7.17987615 } },
+      { "Id": "liked", "Name": "Dune", "UserData": { "Rating": 10 } }
+    ],
+    "row": ["in HD", "the old one", "liked"]
+  },
+  {
+    "what": "Someone's own rating isn't a watchlist",
+    "items": [
+      { "Id": "7.5", "UserData": { "Rating": 7.5 } },
+      { "Id": "7.2", "UserData": { "Rating": 7.2 } },
+      { "Id": "8.35", "UserData": { "Rating": 8.35, "Played": true } },
+      { "Id": "9", "UserData": { "Rating": 9 } },
+      { "Id": "3", "UserData": { "Rating": 3 } },
+      { "Id": "none", "UserData": { "Rating": null } }
+    ],
+    "row": []
+  }
+]

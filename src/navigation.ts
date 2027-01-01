@@ -3,6 +3,7 @@
 // history too, so its Back and Forward buttons do the same.
 import { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { flushSync } from 'react-dom';
+import { stillThere, topScreen } from './beside';
 import type { Route } from './ctx';
 import { reducedMotion } from './motion';
 import { IS_WEB } from './platform';
@@ -30,7 +31,8 @@ export const tabAt = (stack: Route[]) => Math.max(0, stack.map(isTab).lastIndexO
 export const isPhone = () => matchMedia('(max-width: 719px)').matches;
 
 /** The screen on top, and the artwork on it that a card can turn into. */
-const topScreen = () => document.querySelector<HTMLElement>('main.screen:not([hidden])');
+/** How far down its page something is. */
+const topOf = (el: Element) => el.getBoundingClientRect().top + window.scrollY;
 const artOnTop = () => topScreen()?.querySelector('[data-art-target]');
 
 /** How long to wait for a screen that was put away to be tall enough to scroll back to where it was. */
@@ -40,8 +42,9 @@ export function useNavigation() {
   const [stack, setStack] = useState<Route[]>(() => (IS_WEB ? initialStack() : [{ name: 'home' }]));
   /** The stack as it is about to be: a second click builds on the first even before it's drawn. */
   const now = useRef(stack);
-  /** Per screen: how far down it was, the artwork on it that the next one was opened from, what had the focus then, and how it was opened itself. */
+  /** Per screen: how far down it was, and where on it the row was that the next one was opened from; the artwork on it that the next one was opened from, what had the focus then, and how it was opened itself. */
   const scrolls = useRef<number[]>([]);
+  const rows = useRef<({ row: WeakRef<Element>; at: number } | undefined)[]>([]);
   const openers = useRef<(WeakRef<Element> | undefined)[]>([]);
   const focused = useRef<(WeakRef<Element> | undefined)[]>([]);
   const steps = useRef<Step[]>([]);
@@ -60,6 +63,8 @@ export function useNavigation() {
       openers.current[cur.length - 1] = from ? new WeakRef(from) : undefined;
       focused.current[cur.length - 1] = document.activeElement ? new WeakRef(document.activeElement) : undefined;
       steps.current[next.length - 1] = step;
+      const row = (from ?? document.activeElement)?.closest('main section');
+      rows.current[cur.length - 1] = row ? { row: new WeakRef(row), at: topOf(row) } : undefined;
     }
     const opener = back ? openers.current[next.length - 1]?.deref() : undefined;
     returning.current = back;
@@ -69,7 +74,8 @@ export function useNavigation() {
       // The keyboard starts from the new screen, or from what was opened when coming back to it.
       const top = topScreen();
       if (top && !top.contains(document.activeElement)) {
-        const el = (opener ?? (back ? focused.current[next.length - 1]?.deref() : undefined))?.closest<HTMLElement>('[tabindex], button');
+        const was = back ? [opener, focused.current[next.length - 1]?.deref()] : [];
+        const el = was.map((el) => stillThere(el as HTMLElement | undefined)).find(Boolean)?.closest<HTMLElement>('[tabindex], button');
         (el && top.contains(el) ? el : top).focus({ preventScroll: true });
       }
     };
@@ -166,7 +172,11 @@ export function useNavigation() {
   // New screens open at the top; going back returns to where that screen was scrolled. One that was
   // put away for a while loads again first, and gets there once it's tall enough.
   useLayoutEffect(() => {
-    const y = returning.current ? (scrolls.current[stack.length - 1] ?? 0) : 0;
+    let y = returning.current ? (scrolls.current[stack.length - 1] ?? 0) : 0;
+    // The row it was opened from is where it was, also when another has come or gone above it meanwhile.
+    const from = returning.current ? rows.current[stack.length - 1] : undefined;
+    const row = from?.row.deref();
+    if (from && row?.isConnected) y += topOf(row) - from.at;
     window.scrollTo({ top: y });
     if (y < 1 || Math.abs(window.scrollY - y) < 2) return;
     const top = topScreen();

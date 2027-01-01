@@ -1,5 +1,6 @@
 import { useEffect, useLayoutEffect, useRef, useState, type CSSProperties, type ReactNode } from 'react';
 import { useBackCloses } from '../back';
+import { stillThere, topScreen } from '../beside';
 import { useScrollBar } from '../scrollbars';
 
 /** Room between a menu and the window's edge, and between it and the button it's under. */
@@ -65,7 +66,7 @@ export default function Menu({
   useBackCloses(!leaving, onClose);
   useEffect(() => {
     if (leaving) {
-      if (ref.current?.contains(document.activeElement)) opener.current?.focus?.({ preventScroll: true });
+      if (ref.current?.contains(document.activeElement)) (stillThere(opener.current) ?? topScreen())?.focus?.({ preventScroll: true });
       return;
     }
     const close = () => onClose();

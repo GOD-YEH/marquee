@@ -6,6 +6,19 @@ Releases are on [GitHub Releases](https://github.com/GOD-YEH/marquee/releases): 
 
 ## [Unreleased]
 
+## [0.16.0] - 2027-01-01
+
+A watchlist.
+
+### Added
+
+- **Save films and shows for later.** The bookmark beside Play puts one on your watchlist, and so does the menu of any card. The list is a row on Home, right under Continue Watching, with what you saved last at the front. It's the same on your computer, phone and TV, because your Jellyfin server keeps it. A title leaves the list once you've watched it, and while you're in the middle of it it's in Continue Watching instead. With nothing saved there's no row.
+
+### Changed
+
+- **With a remote or a keyboard:** when a title has left its row by the time you come back to it, because you watched it or took it off, the focus is on the one beside it, not somewhere else on the page.
+- **Home stays where it was** when you come back to it, also when a row has appeared or gone above the one you were at.
+
 ## [0.15.0] - 2027-01-01
 
 Downloads that look after themselves, and take less room.

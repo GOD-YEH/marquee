@@ -19,6 +19,8 @@ export interface UserData {
   IsFavorite?: boolean;
   UnplayedItemCount?: number;
   LastPlayedDate?: string;
+  /** Whether it's on the watchlist, and since when (src/watchlist.ts). */
+  Rating?: number | null;
 }
 
 export interface MediaStream {
@@ -582,6 +584,11 @@ export class Jellyfin {
     }).then((r) => r.Items);
   }
 
+  /** The films and shows that are saved for later, and some that have been watched since (src/watchlist.ts). The newest in the library first. */
+  saved() {
+    return this.items({ recursive: true, filters: 'Likes', includeItemTypes: 'Movie,Series', sortBy: 'DateCreated,SortName', sortOrder: 'Descending', limit: 500 }).then((r) => r.Items);
+  }
+
   favoritePeople() {
     return this.get<ItemsResult>('/Persons', { userId: this.s.userId, isFavorite: true, limit: 100 }).then((r) =>
       r.Items.map((p) => ({ ...p, Type: 'Person' })),
@@ -600,6 +607,12 @@ export class Jellyfin {
   setFavorite(id: string, fav: boolean) {
     const p = `/UserFavoriteItems/${id}?userId=${this.s.userId}`;
     return fav ? this.post(p) : this.del(p);
+  }
+
+  /** What's kept with a title that's on the watchlist (src/watchlist.ts), or nothing any more. */
+  setSaved(id: string, rating: number | undefined) {
+    const u = `userId=${this.s.userId}`;
+    return rating === undefined ? this.del(`/UserItems/${id}/Rating?${u}`) : this.post(`/UserItems/${id}/UserData?${u}`, { Rating: rating });
   }
 
   // ---- Artwork: undefined when there's none. Episodes and seasons fall back to their show's.

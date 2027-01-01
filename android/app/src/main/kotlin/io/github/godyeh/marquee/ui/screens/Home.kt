@@ -33,11 +33,14 @@ import io.github.godyeh.marquee.core.RANDOM
 import io.github.godyeh.marquee.core.choosePicks
 import io.github.godyeh.marquee.core.continueWatching
 import io.github.godyeh.marquee.core.fromLastTime
+import io.github.godyeh.marquee.core.isDone
 import io.github.godyeh.marquee.core.picksAround
 import io.github.godyeh.marquee.core.rememberPicks
 import io.github.godyeh.marquee.core.removal
 import io.github.godyeh.marquee.core.toAsk
+import io.github.godyeh.marquee.core.watchlist
 import io.github.godyeh.marquee.ui.Arrives
+import io.github.godyeh.marquee.ui.KeepsPlace
 import io.github.godyeh.marquee.ui.Load
 import io.github.godyeh.marquee.ui.LocalApp
 import io.github.godyeh.marquee.ui.LocalJf
@@ -93,6 +96,8 @@ fun HomeScreen() {
     val libs = app.views?.filter { it.collectionType in SUPPORTED_LIBRARIES }
 
     val watching = rememberWatching()
+    val cards = watching.data?.let { l -> remember(l, app.takenOut.toList()) { continueWatching(l.halfway, l.next, l.removed + app.takenOut) } }
+    val later = rememberWatchlist(cards.orEmpty())
     /** The pick that's up, by its id. */
     var showing by rememberSaveable { mutableStateOf<String?>(null) }
     val picks = rememberPicks { showing }
@@ -121,6 +126,9 @@ fun HomeScreen() {
 
     val height = heroHeight()
     val heightPx = with(LocalDensity.current) { height.toPx() }
+    val ready = cards != null || !watching.loading
+    val saves = later.isNotEmpty() && ready
+    KeepsPlace(list, listOfNotNull("hero".takeIf { stage == null }, "failed".takeIf { failed != null }, "continue", "watchlist".takeIf { saves }) + latest.map { (v) -> "latest-" + v.id } + "tiles")
     val scrolled = { if (list.firstVisibleItemIndex == 0) list.firstVisibleItemScrollOffset.toFloat() else heightPx }
     // Content types let a row scrolling in reuse the composition of one that scrolled out.
     val rows: LazyListScope.() -> Unit = {
@@ -138,9 +146,11 @@ fun HomeScreen() {
         item("continue", contentType = "landscape-row") {
             Arrives(watching.data != null || !watching.loading, Modifier.makesRoom(this, fades = false).leavesOver(list, "continue"), waiting = { SkeletonRow("Continue Watching", landscape = true) }) {
                 val lists = watching.data ?: return@Arrives
-                val cards = remember(lists, app.takenOut.toList()) { continueWatching(lists.halfway, lists.next, lists.removed + app.takenOut) }
-                CardRow("Continue Watching", cards, landscape = true, playOnClick = true, onRemove = { app.takeOut(removal(it, lists.halfway, lists.next)) })
+                CardRow("Continue Watching", cards.orEmpty(), landscape = true, playOnClick = true, onRemove = { app.takeOut(removal(it, lists.halfway, lists.next)) })
             }
+        }
+        if (saves) {
+            item("watchlist", contentType = "poster-row") { CardRow("Watchlist", later, Modifier.makesRoom(this).leavesOver(list, "watchlist")) }
         }
         items(latest, key = { (v) -> "latest-" + v.id }, contentType = { "poster-row" }) { (v, load) ->
             Latest(v, load, quiet = failed != null, Modifier.makesRoom(this, fades = false).leavesOver(list, "latest-" + v.id))
@@ -222,6 +232,21 @@ private fun rememberWatching(): Load<Watching> {
         lists(runCatching { jf.removed() }.getOrElse { load?.data?.removed.orEmpty() })
     }
     return load
+}
+
+/** What's saved for later (core, Watchlist.kt), without what's in Continue Watching. What changes here shows at once. */
+@Composable
+private fun rememberWatchlist(watching: List<Item>): List<Item> {
+    val app = LocalApp.current
+    val jf = LocalJf.current
+    val load = rememberLoad("home.watchlist", kept = true) { jf.saved() }
+    val all = app.titles.current((app.savedHere + load.data.orEmpty()).distinctBy { it.id })
+    // What was watched a while ago is off the list, and the server needn't say it again each time. What it said last time may have changed since.
+    LaunchedEffect(load.data, load.lastTime) {
+        if (load.lastTime) return@LaunchedEffect
+        for (it in load.data.orEmpty()) if (it.userData?.isDone(System.currentTimeMillis()) == true) runCatching { jf.setSaved(it.id, null) }
+    }
+    return remember(all, watching) { watchlist(all, watching) }
 }
 
 /**

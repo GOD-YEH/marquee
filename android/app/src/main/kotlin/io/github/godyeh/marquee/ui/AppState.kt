@@ -6,6 +6,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.MutableState
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateListOf
 import androidx.compose.runtime.mutableStateOf
@@ -63,6 +64,10 @@ class TitleStates {
         val data = cell.value
         return if (data == null || data == item.userData) item else remember(item, data) { item.copy(userData = data) }
     }
+
+    /** All of [items] as they stand now. */
+    @Composable
+    fun current(items: List<Item>): List<Item> = items.map { key(it.id) { current(it) } }
 }
 
 /** App-wide state: the session, the libraries, toasts, and the refresh counter screens watch. */
@@ -196,6 +201,7 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
         lateinit var client: Jellyfin
         titles = TitleStates()
         takenOut.clear()
+        savedHere.clear()
         client = graph.jellyfin(session, titles.store) { expire(client) }
         jf = client
         graph.downloads.signedIn(client)
@@ -365,6 +371,16 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
 
     fun setFavorite(item: Item, on: Boolean) = change("Favorites") { titles.store.setFavorite(it, item, on) }
 
+    /** What was saved for later here, the last one first: the server's own list is older. */
+    val savedHere = mutableStateListOf<Item>()
+
+    /** Saves a film or show for later, or takes it off the watchlist (core, Watchlist.kt). */
+    fun setSaved(item: Item, on: Boolean) {
+        savedHere.removeAll { it.id == item.id }
+        if (on) savedHere.add(0, item)
+        change("your watchlist") { titles.store.setSaved(it, item, on) }
+    }
+
     /** What was taken out of Continue Watching just now: the server may not know yet. */
     val takenOut = mutableStateListOf<String>()
 
@@ -517,6 +533,7 @@ class ScreenStore : ViewModel() {
     val selection = Selection()
     val focus = PageFocus()
     val stage = Stage()
+    var place: RowPlace? = null
 }
 
 /**

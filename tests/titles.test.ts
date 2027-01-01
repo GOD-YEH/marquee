@@ -2,7 +2,8 @@
 import assert from 'node:assert/strict';
 import { beforeEach, test } from 'node:test';
 import type { Item, Jellyfin, UserData } from '../src/api/jellyfin';
-import { forget, known, learn, learnDownload, refreshTitles, setFavorite, setPlayed, userData } from '../src/titles';
+import { forget, known, learn, learnDownload, refreshTitles, setFavorite, setPlayed, setSaved, userData } from '../src/titles';
+import { isSaved } from '../src/watchlist';
 
 beforeEach(forget);
 
@@ -17,7 +18,7 @@ const server = (no = false) => {
   const answer = async () => {
     if (no) throw new Error('no');
   };
-  return { asked, jf: { setPlayed: answer, setFavorite: answer, byIds: async (ids: string[]) => void asked.push(ids) } as unknown as Jellyfin };
+  return { asked, jf: { setPlayed: answer, setFavorite: answer, setSaved: answer, byIds: async (ids: string[]) => void asked.push(ids) } as unknown as Jellyfin };
 };
 
 test('older answers never replace newer ones', () => {
@@ -86,4 +87,16 @@ test('after playing, the season and the show are asked too', async () => {
   await refreshTitles(jf, ['e1']);
   await refreshTitles(jf, []);
   assert.deepEqual(asked, [['e1', 's1', 's']]);
+});
+
+test('saved for later at once, and off again when the server says no', async () => {
+  learn([film({ PlaybackPositionTicks: 700 })], now());
+  const done = setSaved(server().jf, film(), true);
+  assert.ok(isSaved(userData(film())), 'before the server has said anything');
+  await done;
+  assert.equal(userData(film()).PlaybackPositionTicks, 700);
+  await assert.rejects(setSaved(server(true).jf, film(), false));
+  assert.ok(isSaved(userData(film())), 'it’s still there');
+  await setSaved(server().jf, film(), false);
+  assert.ok(!isSaved(userData(film())));
 });

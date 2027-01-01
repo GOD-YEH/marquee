@@ -738,7 +738,7 @@ function withUserData(it) {
   } else if (it.Type === 'Series' || it.Type === 'Season') {
     const eps = it.Type === 'Series' ? episodesOf(it.Id) : episodesOf(it.SeriesId).filter((e) => e.SeasonId === it.Id);
     const unplayed = eps.filter((e) => !ud(e.Id).Played).length;
-    out.UserData = { Played: unplayed === 0, UnplayedItemCount: unplayed, IsFavorite: ud(it.Id).IsFavorite };
+    out.UserData = { Played: unplayed === 0, UnplayedItemCount: unplayed, IsFavorite: ud(it.Id).IsFavorite, Rating: ud(it.Id).Rating };
   } else if (it.Type === 'Person') out.UserData = { IsFavorite: ud(it.Id).IsFavorite };
   return out;
 }
@@ -865,6 +865,7 @@ function queryItems(q) {
   if (genres) list = list.filter((x) => (x.Genres || []).includes(genres));
   if (q.get('isPlayed')) list = list.filter((x) => !!withUserData(x).UserData?.Played === (q.get('isPlayed') === 'true'));
   if (q.get('isFavorite') === 'true' || (q.get('filters') || '').split(',').includes('IsFavorite')) list = list.filter((x) => ud(x.Id).IsFavorite);
+  if ((q.get('filters') || '').split(',').includes('Likes')) list = list.filter((x) => ud(x.Id).Rating >= 6.5);
   if (q.get('imageTypes') === 'Backdrop') list = list.filter((x) => x.BackdropImageTags?.length);
   const before = q.get('nameLessThan')?.toLowerCase();
   if (before) list = list.filter((x) => (x.SortName || x.Name).toLowerCase() < before);
@@ -1150,6 +1151,13 @@ const server = http.createServer(async (req, res) => {
       for (const id of targets) Object.assign(ud(id), { Played: on, PlaybackPositionTicks: 0 }, on ? { LastPlayedDate: iso(Date.now()) } : {});
     } else u.IsFavorite = on;
     return send(res, 200, u);
+  }
+  // What someone thinks of a title, which Marquee keeps its watchlist in.
+  if (parts[0] === 'UserItems' && ['Rating', 'UserData'].includes(parts[2])) {
+    const { Rating } = parts[2] === 'UserData' ? await readBody(req) : { Rating: { true: 10, false: 1 }[q.get('likes')] };
+    if (Rating < 0 || Rating > 10) return send(res, 400, { error: 'A 0 to 10 rating is required.' });
+    ud(parts[1]).Rating = req.method === 'DELETE' ? undefined : Rating;
+    return send(res, 200, ud(parts[1]));
   }
   // What an app keeps with an account. Like Jellyfin, it wants all of it back, and answers with more than was put in.
   if (parts[0] === 'DisplayPreferences' && parts[1]) {

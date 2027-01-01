@@ -166,6 +166,23 @@ class RealServerTest {
         assertEquals("Fog Bank", jf.nextInSeason(first)?.name)
     }
 
+    @Test fun theWatchlist() = runBlocking {
+        val film = named("Northbound")
+        val show = named("Harbor Lights")
+        suspend fun list() = names(watchlist(jf.saved(), emptyList()))
+        assertEquals(emptyList<String>(), list())
+        val now = System.currentTimeMillis()
+        jf.setSaved(show.id, savedAs(now - 5000, false))
+        jf.setSaved(film.id, savedAs(now, false))
+        assertEquals(listOf("Northbound", "Harbor Lights"), list())
+        assertEquals(now / 1000, savedAt(jf.item(film.id).userData?.rating))
+        jf.setPlayed(film.id, true)
+        assertEquals(listOf("Harbor Lights"), list())
+        jf.setPlayed(film.id, false)
+        for (it in listOf(film, show)) jf.setSaved(it.id, null)
+        assertEquals(emptyList<Item>(), jf.saved())
+    }
+
     @Test fun continueWatchingLetsGo() = runBlocking {
         val film = named(PLAIN)
         suspend fun row(): List<Item> = jf.removed().let { gone -> continueWatching(jf.resume(toAsk(gone)).items, jf.nextUp(toAsk(gone)).items, gone) }

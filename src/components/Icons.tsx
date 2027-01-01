@@ -71,6 +71,11 @@ export const HeartIcon = ({ size, filled }: P & { filled?: boolean }) => (
     <path d="M12 20.2 4.6 12.9a4.9 4.9 0 0 1 0-6.9 4.9 4.9 0 0 1 6.9 0l.5.5.5-.5a4.9 4.9 0 0 1 6.9 6.9z" />
   </svg>
 );
+export const BookmarkIcon = ({ size, filled }: P & { filled?: boolean }) => (
+  <svg {...base(size)} fill={filled ? 'currentColor' : 'none'}>
+    <path d="M7.5 3.8h9A1.5 1.5 0 0 1 18 5.3v14.9l-6-4.4-6 4.4V5.3a1.5 1.5 0 0 1 1.5-1.5z" />
+  </svg>
+);
 export const RestartIcon = ({ size }: P) => (
   <svg {...base(size)}>
     <path d="M3 12a9 9 0 1 0 3-6.7L3 8" />

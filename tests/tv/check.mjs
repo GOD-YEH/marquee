@@ -240,7 +240,7 @@ const walk = (what, key, most, expected, right, front) =>
 
 const ROWS = ['Continue Watching', 'Recently Added in Movies', 'Recently Added in Shows', 'Recently Added in Archive'];
 /** The heading of the row that has the focus. */
-const rowOf = (page) => page.nodes.filter((n) => ROWS.includes(n.own) && n.top < (page.focus?.top ?? 0)).sort((a, b) => b.top - a.top)[0]?.own;
+const rowOf = (page) => page.nodes.filter((n) => [...ROWS, 'Watchlist'].includes(n.own) && n.top < (page.focus?.top ?? 0)).sort((a, b) => b.top - a.top)[0]?.own;
 const isCard = (page) => /, \S/.test(page.on);
 /** Just signed in, before anything is known: the focus is on the picks, or on the first card if that was here sooner. */
 const onHome = (page) => onPick(page) || rowOf(page) === ROWS[0];
@@ -335,6 +335,19 @@ const checks = {
     await step('Back returns to its card', () => press('Back'), `the focus on ${card.on}, in ${ROWS[1]}`, back);
     await step('OK held down opens its menu', () => hold('OK'), 'the menu, with the focus on Play', (p) => p.on === 'Play' && p.has('Open'));
     await step('and Back closes that', () => press('Back'), `the focus on ${card.on}`, back);
+  },
+
+  async watchlist() {
+    await home();
+    const card = await toMovies();
+    await step('OK opens it', () => press('OK'), `the page of ${TITLE}, with the focus on Play`, onTitle);
+    await walk('Right leads to its bookmark', 'Right', 2, 'the focus on Add to Watchlist', (p) => p.on === 'Add to Watchlist');
+    await step('which OK switches on', () => press('OK'), 'the focus on Remove from Watchlist', (p) => p.on === 'Remove from Watchlist');
+    await step('Back returns to its card', () => press('Back'), `the focus on ${card.on}, in ${ROWS[1]}`, (p) => p.on === card.on && rowOf(p) === ROWS[1]);
+    await step('and it’s in a row of its own above', () => press('Up'), `the focus on ${TITLE}, in Watchlist`, (p) => p.on.startsWith(TITLE) && rowOf(p) === 'Watchlist');
+    await step('OK held down opens its menu', () => hold('OK'), 'the menu, with the focus on Play', (p) => p.on === 'Play' && p.has('Open'));
+    await walk('Down leads to what takes it off', 'Down', 4, 'the focus on Remove from Watchlist', (p) => p.on === 'Remove from Watchlist');
+    await step('and the row goes with the last one in it', () => press('OK'), `a card in ${ROWS[0]}, and no Watchlist`, (p) => rowOf(p) === ROWS[0] && isCard(p) && !p.has('Watchlist'));
   },
 
   async video() {

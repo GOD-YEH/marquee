@@ -457,6 +457,11 @@ private fun ActionsSheet(of: Actions, onDismiss: () -> Unit) {
         if (it.isPlayable || it.type == "BoxSet") {
             SheetItem(if (it.played) "Mark as Unwatched" else "Mark as Watched", R.drawable.ic_check) { sheet.close { app.setPlayed(it, !it.played) } }
         }
+        if (it.canSave) {
+            SheetItem(if (it.isSaved) "Remove from Watchlist" else "Add to Watchlist", if (it.isSaved) R.drawable.ic_bookmark_filled else R.drawable.ic_bookmark) {
+                sheet.close { app.setSaved(it, !it.isSaved) }
+            }
+        }
         if (it.type != "Folder") {
             SheetItem(if (it.isFavorite) "Remove from Favorites" else "Add to Favorites", if (it.isFavorite) R.drawable.ic_heart_filled else R.drawable.ic_heart) {
                 sheet.close { app.setFavorite(it, !it.isFavorite) }

@@ -105,8 +105,8 @@ class Navigator(private val context: Context, val controller: NavHostController,
     /** The tab the screen on top belongs to; the tab bar lights it. */
     fun currentTab(): Tab = Tab.of(controller.currentBackStackEntry)
 
-    /** Opens [target] over the screen you're on. [from] is the picture that was tapped, to take along. */
-    fun go(target: String, from: ArtSpot? = null) {
+    /** Opens [target] over the screen you're on. [from] is the picture to take along, [card] the one that was pressed if that's another. */
+    fun go(target: String, from: ArtSpot? = null, card: ArtSpot? = from) {
         if (currentTarget() == target || Routes.place(currentTarget()) == target) {
             scrollTop.tryEmit(target)
             return
@@ -121,6 +121,7 @@ class Navigator(private val context: Context, val controller: NavHostController,
         val tab = Tab.of(target) ?: currentTab()
         val section = Routes.place(target).takeIf { it in places } ?: sectionOf(here)
         val start = from?.takeIf { it.inView() }?.rect()
+        here?.savedStateHandle?.set(OPENED_AT, card?.rect()?.center?.y)
         controller.navigate(target)
         val page = controller.currentBackStackEntry ?: return
         page.savedStateHandle["target"] = target
@@ -176,13 +177,13 @@ class Navigator(private val context: Context, val controller: NavHostController,
     }
 
     /** Where a card goes when opened (same rules as desktop's useOpen). [from] is its picture. */
-    fun open(it: Item, from: ArtSpot? = null) {
+    fun open(it: Item, from: ArtSpot? = null, card: ArtSpot? = from) {
         when {
             it.isFolderLike -> go(Routes.library(it.id, it.name, it.collectionType))
             it.type == "BoxSet" -> go(Routes.library(it.id, it.name, "boxset-items"))
-            it.type == "Person" -> go(Routes.person(it.id, it.name), from)
-            it.type == "Season" && it.seriesId != null -> go(Routes.detail(it.seriesId!!, it.id), from)
-            else -> go(Routes.detail(it.id), from)
+            it.type == "Person" -> go(Routes.person(it.id, it.name), from, card)
+            it.type == "Season" && it.seriesId != null -> go(Routes.detail(it.seriesId!!, it.id), from, card)
+            else -> go(Routes.detail(it.id), from, card)
         }
     }
 
