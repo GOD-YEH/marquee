@@ -1,15 +1,15 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { nearest, slips } from '../src/near';
+import { named, nearest, slips } from '../src/near';
 import examples from './examples/near.json';
 
 test('what was probably meant, when nothing has what was typed in it', () => {
-  const titles = examples.titles.map((name) => ({ id: name, names: [name] }));
+  const titles = examples.titles.map((name) => named(name, [name]));
   for (const { typed, finds } of examples.searches) assert.deepEqual(nearest(typed, titles), finds, typed);
 });
 
 test('a title is found by its original name too', () => {
-  assert.deepEqual(nearest('sen to chihro', [{ id: 'a', names: ['Spirited Away', 'Sen to Chihiro no Kamikakushi'] }]), ['a']);
+  assert.deepEqual(nearest('sen to chihro', [named('a', ['Spirited Away', 'Sen to Chihiro no Kamikakushi'])]), ['a']);
 });
 
 test('slips are counted against the beginning', () => {

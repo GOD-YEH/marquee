@@ -6,6 +6,26 @@ Releases are on [GitHub Releases](https://github.com/GOD-YEH/marquee/releases): 
 
 ## [Unreleased]
 
+## [0.14.0] - 2027-01-01
+
+Quicker, above all from Play to the film.
+
+### Added
+
+- **Search forgives mistakes.** "spiderman" finds Spider-Man, "godfahter" finds The Godfather, "two towers lord" finds The Lord of the Rings: The Two Towers, and a title is found by its original name too. What's typed right is found as before.
+- **Android and TV: styled subtitles in your own look.** Anime subtitles (ASS) bring their own colors and letters. Appearance has the switch the computers have, "Styled subtitles too": with it on they take your color, outline, background and position.
+
+### Changed
+
+- **Videos open sooner.** A title's page gets its video ready by itself, so it's usually there when you press Play. On the Mac and in the browser a film with Dolby or DTS sound that goes on in the middle took up to five seconds on a fast network; it takes a quarter of a second now.
+- **Play leads straight to the film.** The artwork that used to stand there while a video loads is gone: it's black for a moment, and then the film.
+- **The desktop app opens with everything in its window,** pictures included, instead of an empty one that fills up.
+- **Pages open with their details and picture there already** when the pointer was on the card, and turn a fifth faster in all the apps.
+
+### Fixed
+
+- Android: with the subtitle panel open, lines at the bottom could run into others at the top of the picture.
+
 ## [0.13.0] - 2027-01-01
 
 Less in the way of the film.
@@ -579,7 +599,8 @@ The first public release: a Jellyfin player for Windows 10 and 11 that plays vid
 - Skip Intro (Enter), Up Next (N) and the next episode playing on its own.
 - Subtitle styling: any installed font (including Chinese, Japanese and Korean), colour, outline, position and delay.
 
-[Unreleased]: https://github.com/GOD-YEH/marquee/compare/v0.13.0...HEAD
+[Unreleased]: https://github.com/GOD-YEH/marquee/compare/v0.14.0...HEAD
+[0.14.0]: https://github.com/GOD-YEH/marquee/compare/v0.13.0...v0.14.0
 [0.13.0]: https://github.com/GOD-YEH/marquee/compare/v0.12.0...v0.13.0
 [0.12.0]: https://github.com/GOD-YEH/marquee/compare/v0.11.2...v0.12.0
 [0.11.2]: https://github.com/GOD-YEH/marquee/compare/v0.11.1...v0.11.2

@@ -27,6 +27,8 @@
     { "typed": "shogun", "finds": ["Shōgun"] },
     { "typed": "arival", "finds": ["Arrival"] },
     { "typed": "two towers lord", "finds": ["The Lord of the Rings: The Two Towers"] },
+    { "typed": "lord of teh rings two towres", "finds": ["The Lord of the Rings: The Two Towers"] },
+    { "typed": "flash of teh gordon", "finds": [] },
     { "typed": "流浪 地球", "finds": ["流浪地球"] },
     { "typed": "zebra crossing", "finds": [] },
     { "typed": "!", "finds": [] }

@@ -4,7 +4,7 @@ import { channelsName, codecName, sizeName } from '../../electron/names';
 import { carryOn } from '../../electron/playerInfo';
 import type { Session } from '../../electron/types';
 import { fetchJson, isUnreachable, readableError } from '../../electron/http';
-import { nearest } from '../near';
+import { named, nearest } from '../near';
 import { reached } from '../reach';
 import { learn } from '../titles';
 import { withRemoval } from '../watching';
@@ -561,7 +561,7 @@ export class Jellyfin {
         enableImages: false,
         enableUserData: false,
         enableTotalRecordCount: false,
-      }).then((r) => r.Items.map((it) => ({ id: it.Id, names: [it.Name, it.OriginalTitle ?? ''].filter(Boolean) }))),
+      }).then((r) => r.Items.map((it) => named(it.Id, [it.Name, it.OriginalTitle ?? '']))),
     );
     const ids = nearest(term, all);
     if (!ids.length) return [];
