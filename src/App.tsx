@@ -257,7 +257,10 @@ function SignedIn({ session, onSignOut, onExpired }: { session: Session; onSignO
   const jf = useMemo(() => new Jellyfin(session, onExpired), [session, onExpired]);
   const { stack, go, back, place: goTo, fill } = useNavigation();
   const [refreshKey, setRefreshKey] = useState(0);
-  const changed = useCallback(() => setRefreshKey((k) => k + 1), []);
+  const changed = useCallback(() => {
+    jf.changed();
+    setRefreshKey((k) => k + 1);
+  }, [jf]);
   const views = useViews(jf, changed);
   const [menu, setMenu] = useState<MenuAt | null>(null);
   const openMenu = useCallback((item: Item, x: number, y: number, from?: MenuFrom) => setMenu({ ...from, item, x, y }), []);

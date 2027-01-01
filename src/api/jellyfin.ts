@@ -1,4 +1,5 @@
 // Minimal typed Jellyfin REST client used by the renderer.
+import { Early } from '../../electron/early';
 import { channelsName, codecName, sizeName } from '../../electron/names';
 import { carryOn } from '../../electron/playerInfo';
 import type { Session } from '../../electron/types';
@@ -298,6 +299,11 @@ function qs(params: Record<string, string | number | boolean | undefined>) {
   return s ? `?${s}` : '';
 }
 
+/** What was asked for ahead of a page is used for so long. */
+const AHEAD_MS = 10_000;
+/** What has a page of its own (src/screens/Detail.tsx). */
+const PAGES = new Set(['Movie', 'Episode', 'Video', 'MusicVideo', 'Series', 'Season']);
+
 type Preferences = { CustomPrefs?: Record<string, string | null> } | null;
 const REMOVED = 'removedFromContinueWatching';
 const removedIn = (p: Preferences) => (p?.CustomPrefs?.[REMOVED] ?? '').split(',').filter(Boolean);
@@ -381,6 +387,26 @@ export class Jellyfin {
     return removedIn(await this.get<Preferences>(this.prefs));
   }
 
+  private early = new Early(undefined, AHEAD_MS);
+
+  /** Has what a title's page opens with on its way: it's likely to be opened. */
+  ahead(it: Item) {
+    const id = it.Type === 'Season' ? it.SeriesId : it.Id;
+    if (!id || !PAGES.has(it.Type)) return;
+    void this.early.get(`item ${id}`, () => this.askItem(id)).catch(() => undefined);
+    if (it.Type === 'Series' || it.Type === 'Season') {
+      void this.early.get(`seasons ${id}`, () => this.askSeasons(id)).catch(() => undefined);
+      void this.early.get(`next ${id}`, () => this.askNextEpisode(id)).catch(() => undefined);
+    }
+    const art = this.backdrop(it);
+    if (art) new Image().src = art.src;
+  }
+
+  /** Something changed on the server: what was asked ahead is older than that. */
+  changed() {
+    this.early.clear();
+  }
+
   private lastTakenOut: Promise<unknown> = Promise.resolve();
 
   /** One more, and what it is with that. They go one after the other, each from what's there by then: another device adds to it too. */
@@ -411,7 +437,10 @@ export class Jellyfin {
    * The episode a show's Play button plays: the one stopped halfway if that's the last thing watched,
    * else the next in line, else (all watched) the first. Specials only when there's nothing else.
    */
-  async nextEpisode(seriesId: string): Promise<Item | undefined> {
+  nextEpisode(seriesId: string): Promise<Item | undefined> {
+    return this.early.take(`next ${seriesId}`, () => this.askNextEpisode(seriesId));
+  }
+  private async askNextEpisode(seriesId: string): Promise<Item | undefined> {
     const [last, next] = await Promise.all([
       this.items({
         parentId: seriesId,
@@ -464,7 +493,10 @@ export class Jellyfin {
     for (let i = 0; i < ids.length; i += 100) await this.items({ ids: ids.slice(i, i + 100).join(',') });
   }
 
-  async item(id: string) {
+  item(id: string) {
+    return this.early.take(`item ${id}`, () => this.askItem(id));
+  }
+  private async askItem(id: string) {
     const asked = performance.now();
     const it = await this.get<Item>(`/Items/${id}`, { userId: this.s.userId, fields: ITEM_FIELDS });
     learn([it], asked, true);
@@ -474,6 +506,9 @@ export class Jellyfin {
   }
 
   seasons(seriesId: string) {
+    return this.early.take(`seasons ${seriesId}`, () => this.askSeasons(seriesId));
+  }
+  private askSeasons(seriesId: string) {
     return this.list<ItemsResult>(`/Shows/${seriesId}/Seasons`, { userId: this.s.userId, fields: LIST_FIELDS, isMissing: false });
   }
 

@@ -16,8 +16,8 @@ const SETTLED_MS = 450;
 
 let resting: number | undefined;
 const move = () => window.clearTimeout(resting);
-/** Handlers for a button that plays something. `ready` is called once it's about to be pressed. */
-export const onWay = (ready: () => void) => {
+/** Handlers for what plays or opens something. `ready` is called once it's about to be pressed. */
+export const onWay = (ready: () => void, touch = true) => {
   const rest = () => {
     move();
     resting = window.setTimeout(ready, REST_MS);
@@ -25,7 +25,8 @@ export const onWay = (ready: () => void) => {
   return {
     onPointerEnter: (e: PointerEvent) => e.pointerType === 'mouse' && rest(),
     onPointerLeave: move,
-    onPointerDown: (e: PointerEvent) => e.button === 0 && ready(),
+    // A finger on a card may only be scrolling the page.
+    onPointerDown: (e: PointerEvent) => e.button === 0 && (touch || e.pointerType === 'mouse') && ready(),
     onFocus: rest,
     onBlur: move,
   };

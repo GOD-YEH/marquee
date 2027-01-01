@@ -141,7 +141,7 @@ export default memo(function Card({
     },
   };
   const press = useMenuPress((x, y) => openMenu(it, x, y, from));
-  const way = playOnClick && onWay(() => ready(it));
+  const way = playOnClick ? onWay(() => ready(it)) : onWay(() => jf.ahead(it), false);
 
   return (
     <div
@@ -165,7 +165,7 @@ export default memo(function Card({
       {...way}
       {...press}
       onPointerDown={(e) => {
-        if (way) way.onPointerDown(e);
+        way.onPointerDown(e);
         press.onPointerDown(e);
       }}
     >
