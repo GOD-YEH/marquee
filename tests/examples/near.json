@@ -1,0 +1,34 @@
+{
+  "titles": [
+    "Spider-Man", "Spider-Man 2", "The Amazing Spider-Man", "Iron Man", "WALL·E", "Ocean's Eleven", "Will & Grace", "Amélie", "Breaking Bad",
+    "Star Wars: The Force Awakens", "Dune", "Done", "June", "Interstellar", "Inception", "The Godfather", "Schindler's List", "Her", "Heat", "Mr. Robot",
+    "Shōgun", "Arrival", "The Lord of the Rings: The Two Towers", "流浪地球", "Léon"
+  ],
+  "searches": [
+    { "typed": "spiderman", "finds": ["Spider-Man", "Spider-Man 2", "The Amazing Spider-Man"] },
+    { "typed": "spider man 2", "finds": ["Spider-Man 2"] },
+    { "typed": "spidreman", "finds": ["Spider-Man", "Spider-Man 2", "The Amazing Spider-Man"] },
+    { "typed": "man iron", "finds": ["Iron Man"] },
+    { "typed": "walle", "finds": ["WALL·E"] },
+    { "typed": "oceans eleven", "finds": ["Ocean's Eleven"] },
+    { "typed": "will and grace", "finds": ["Will & Grace"] },
+    { "typed": "amelie", "finds": ["Amélie"] },
+    { "typed": "braking bad", "finds": ["Breaking Bad"] },
+    { "typed": "force awakens star", "finds": ["Star Wars: The Force Awakens"] },
+    { "typed": "dune", "finds": ["Dune"] },
+    { "typed": "dume", "finds": ["Dune"] },
+    { "typed": "intersteller", "finds": ["Interstellar"] },
+    { "typed": "incpetion", "finds": ["Inception"] },
+    { "typed": "godfahter", "finds": ["The Godfather"] },
+    { "typed": "shindlers list", "finds": ["Schindler's List"] },
+    { "typed": "hre", "finds": [] },
+    { "typed": "mr robto", "finds": ["Mr. Robot"] },
+    { "typed": "mrrobot", "finds": ["Mr. Robot"] },
+    { "typed": "shogun", "finds": ["Shōgun"] },
+    { "typed": "arival", "finds": ["Arrival"] },
+    { "typed": "two towers lord", "finds": ["The Lord of the Rings: The Two Towers"] },
+    { "typed": "流浪 地球", "finds": ["流浪地球"] },
+    { "typed": "zebra crossing", "finds": [] },
+    { "typed": "!", "finds": [] }
+  ]
+}

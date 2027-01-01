@@ -4,6 +4,7 @@ import { channelsName, codecName, sizeName } from '../../electron/names';
 import { carryOn } from '../../electron/playerInfo';
 import type { Session } from '../../electron/types';
 import { fetchJson, isUnreachable, readableError } from '../../electron/http';
+import { nearest } from '../near';
 import { reached } from '../reach';
 import { learn } from '../titles';
 import { withRemoval } from '../watching';
@@ -65,6 +66,8 @@ export interface Person {
 export interface Item {
   Id: string;
   Name: string;
+  /** What it's called where it's from. */
+  OriginalTitle?: string;
   /** The name it's sorted by, without "The" and the like. */
   SortName?: string;
   Type: string;
@@ -304,6 +307,10 @@ const AHEAD_MS = 10_000;
 /** What has a page of its own (src/screens/Detail.tsx). */
 const PAGES = new Set(['Movie', 'Episode', 'Video', 'MusicVideo', 'Series', 'Season']);
 
+/** What can be found by a name that isn't quite right, and how long the library's names are good for. */
+const NAMED = new Set(['Movie', 'Series', 'BoxSet']);
+const NAMES_MS = 10 * 60_000;
+
 type Preferences = { CustomPrefs?: Record<string, string | null> } | null;
 const REMOVED = 'removedFromContinueWatching';
 const removedIn = (p: Preferences) => (p?.CustomPrefs?.[REMOVED] ?? '').split(',').filter(Boolean);
@@ -526,13 +533,40 @@ export class Jellyfin {
     return this.list<ItemsResult>(`/Items/${id}/Similar`, { userId: this.s.userId, limit, fields: LIST_FIELDS });
   }
 
-  search(term: string, limit = 40) {
-    return this.items({
+  async search(term: string, limit = 40) {
+    const found = await this.items({
       searchTerm: term,
       recursive: true,
       limit,
       includeItemTypes: 'Movie,Series,Episode,BoxSet',
     });
+    if (found.Items.some((it) => NAMED.has(it.Type))) return found;
+    // Nothing is called that: what was probably meant instead.
+    const near = await this.near(term).catch(() => [] as Item[]);
+    return { ...found, Items: [...near, ...found.Items] };
+  }
+
+  /** What the library's titles are called. They're asked for when a search finds nothing, and again after a while. */
+  private names = new Early(undefined, NAMES_MS);
+
+  private async near(term: string): Promise<Item[]> {
+    const all = await this.names.get('all', () =>
+      this.get<ItemsResult>('/Items', {
+        userId: this.s.userId,
+        recursive: true,
+        includeItemTypes: [...NAMED].join(','),
+        fields: 'OriginalTitle',
+        sortBy: 'SortName',
+        sortOrder: 'Ascending',
+        enableImages: false,
+        enableUserData: false,
+        enableTotalRecordCount: false,
+      }).then((r) => r.Items.map((it) => ({ id: it.Id, names: [it.Name, it.OriginalTitle ?? ''].filter(Boolean) }))),
+    );
+    const ids = nearest(term, all);
+    if (!ids.length) return [];
+    const { Items } = await this.items({ ids: ids.join(',') });
+    return ids.flatMap((id) => Items.find((it) => it.Id === id) ?? []);
   }
 
   /** Everything the user has hearted (people come from favoritePeople). */

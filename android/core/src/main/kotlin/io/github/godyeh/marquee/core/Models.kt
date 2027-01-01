@@ -122,6 +122,8 @@ data class TrickplayInfo(
 data class Item(
     @SerialName("Id") val id: String = "",
     @SerialName("Name") val name: String = "",
+    /** What it's called where it's from. */
+    @SerialName("OriginalTitle") val originalTitle: String? = null,
     /** The name it's sorted by, without "The" and the like. */
     @SerialName("SortName") val sortName: String? = null,
     @SerialName("Type") val type: String = "",

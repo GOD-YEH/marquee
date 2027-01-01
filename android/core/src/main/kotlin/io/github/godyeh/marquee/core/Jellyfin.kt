@@ -297,6 +297,10 @@ class JellyfinAuth(private val http: JellyfinHttp) {
 /** Fields the title page needs, and the player after it. */
 private const val ITEM_FIELDS =
     "Overview,PrimaryImageAspectRatio,Genres,Taglines,Studios,ChildCount,MediaSources,MediaStreams,People,ParentId,CanDownload,ProductionLocations,ExternalUrls,Chapters,Trickplay"
+/** What can be found by a name that isn't quite right, and how long the library's names are good for. */
+private val NAMED = setOf("Movie", "Series", "BoxSet")
+private const val NAMES_NS = 10 * 60_000_000_000L
+
 private const val LIST_FIELDS = "Overview,PrimaryImageAspectRatio,ChildCount,Genres,Taglines"
 
 /** What an app wants to remember for an account, which the server keeps for it; and in there, what was taken out of Continue Watching. */
@@ -486,8 +490,36 @@ class Jellyfin(
     suspend fun genres(parentId: String): List<String> =
         list("Genres", mapOf("parentId" to parentId, "userId" to uid)).items.map { it.name }
 
-    suspend fun search(term: String, limit: Int = 40) =
-        items(mapOf("searchTerm" to term, "recursive" to true, "limit" to limit, "includeItemTypes" to "Movie,Series,Episode,BoxSet"))
+    suspend fun search(term: String, limit: Int = 40): ItemsResult {
+        val found = items(mapOf("searchTerm" to term, "recursive" to true, "limit" to limit, "includeItemTypes" to "Movie,Series,Episode,BoxSet"))
+        if (found.items.any { it.type in NAMED }) return found
+        // Nothing is called that: what was probably meant instead.
+        val near = try {
+            near(term)
+        } catch (_: ApiException) {
+            emptyList()
+        }
+        return found.copy(items = near + found.items)
+    }
+
+    /** What the library's titles are called, and since when. They're asked for when a search finds nothing, and again after a while. */
+    private var names: Pair<Long, List<Named>>? = null
+
+    private suspend fun near(term: String): List<Item> {
+        val now = System.nanoTime()
+        val all = names?.takeIf { (since) -> now - since < NAMES_NS }?.second ?: list(
+            "Items",
+            mapOf(
+                "userId" to uid, "recursive" to true, "includeItemTypes" to NAMED.joinToString(","), "fields" to "OriginalTitle", "sortBy" to "SortName", "sortOrder" to "Ascending",
+                "enableImages" to false, "enableUserData" to false, "enableTotalRecordCount" to false,
+            ),
+        ).items.map { Named(it.id, listOfNotNull(it.name, it.originalTitle)) }.also { names = now to it }
+        // A large library takes a moment.
+        val ids = withContext(Dispatchers.Default) { nearest(term, all) }
+        if (ids.isEmpty()) return emptyList()
+        val items = byIds(ids).associateBy { it.id }
+        return ids.mapNotNull(items::get)
+    }
 
     suspend fun searchPeople(term: String, limit: Int = 12) = people(mapOf("searchTerm" to term, "limit" to limit))
 
