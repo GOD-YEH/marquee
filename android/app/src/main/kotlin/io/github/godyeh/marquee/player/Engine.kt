@@ -20,6 +20,7 @@ import androidx.media3.common.Player
 import androidx.media3.common.Tracks
 import androidx.media3.common.text.Cue
 import androidx.media3.common.text.CueGroup
+import androidx.media3.common.util.Consumer
 import androidx.media3.common.util.UnstableApi
 import androidx.media3.datasource.DataSource
 import androidx.media3.datasource.DataSourceException
@@ -46,10 +47,15 @@ import androidx.media3.exoplayer.upstream.LoadErrorHandlingPolicy
 import androidx.media3.exoplayer.upstream.Loader
 import androidx.media3.exoplayer.video.VideoRendererEventListener
 import androidx.media3.extractor.DefaultExtractorsFactory
+import androidx.media3.extractor.ExtractorsFactory
+import androidx.media3.extractor.mkv.MatroskaExtractor
+import androidx.media3.extractor.text.CuesWithTiming
+import androidx.media3.extractor.text.DefaultSubtitleParserFactory
+import androidx.media3.extractor.text.SubtitleParser
 import io.github.godyeh.marquee.data.SoundOutput
 import io.github.peerless2012.ass.AssTexType
 import io.github.peerless2012.ass.media.AssHandler
-import io.github.peerless2012.ass.media.kt.withAssMkvSupport
+import io.github.peerless2012.ass.media.extractor.AssMatroskaExtractor
 import io.github.peerless2012.ass.media.kt.withAssSupport
 import io.github.peerless2012.ass.media.parser.AssSubtitleParserFactory
 import io.github.peerless2012.ass.media.render.AssRenderer
@@ -123,8 +129,9 @@ class Engine internal constructor(context: Context, val effects: List<Effect>?, 
 
     /** Reads the media with libass's extractor and parser, so ASS tracks reach this player's libass. [begins]: it hasn't played yet. */
     fun source(video: ToPlay, begins: Boolean): MediaSource {
-        val parsers = AssSubtitleParserFactory(ass)
-        val source = DefaultMediaSourceFactory(video.data, DefaultExtractorsFactory().withAssMkvSupport(parsers, ass))
+        val parsers = AlsoAsWords(AssSubtitleParserFactory(ass))
+        val readers = ExtractorsFactory { DefaultExtractorsFactory().createExtractors().map { if (it is MatroskaExtractor) AssMatroskaExtractor(parsers, ass) else it }.toTypedArray() }
+        val source = DefaultMediaSourceFactory(video.data, readers)
             .setSubtitleParserFactory(parsers)
             .setLoadErrorHandlingPolicy(video.patience)
             .createMediaSource(video.item)
@@ -165,6 +172,9 @@ class SubtitleFeed : TextOutput {
     /** The Size setting, for libass; the player's own layer reads it from the style. */
     @Volatile var scale = 1f
 
+    /** Styled lines are drawn like any others, by the player's own layer: libass has nothing to do. */
+    @Volatile var plain = false
+
     override fun onCues(cueGroup: CueGroup) {
         cues = cueGroup.cues
     }
@@ -177,6 +187,34 @@ class SubtitleFeed : TextOutput {
 
     fun clear() {
         cues = emptyList()
+    }
+}
+
+/**
+ * libass gets the styled lines (ASS) as they are. They also come out as words, for the player's own layer to draw in the
+ * person's look when that's what they want ([SubtitleStyle.styledToo]): either is there the moment it's chosen.
+ */
+@OptIn(UnstableApi::class)
+private class AlsoAsWords(private val styled: SubtitleParser.Factory) : SubtitleParser.Factory by styled {
+    private val words = DefaultSubtitleParserFactory()
+
+    override fun create(format: Format): SubtitleParser {
+        val first = styled.create(format)
+        if (format.sampleMimeType != MimeTypes.TEXT_SSA) return first
+        val second = words.create(format)
+        return object : SubtitleParser {
+            override fun parse(data: ByteArray, offset: Int, length: Int, options: SubtitleParser.OutputOptions, output: Consumer<CuesWithTiming>) {
+                first.parse(data, offset, length, options) {}
+                second.parse(data, offset, length, options, output)
+            }
+
+            override fun reset() {
+                first.reset()
+                second.reset()
+            }
+
+            override fun getCueReplacementBehavior() = second.cueReplacementBehavior
+        }
     }
 }
 
@@ -218,7 +256,7 @@ private class Renderers(context: Context, private val ass: AssHandler, private v
         metadataRendererOutput: MetadataOutput,
     ): Array<Renderer> = made
         .createRenderers(eventHandler, videoRendererEventListener, audioRendererEventListener, feed, metadataRendererOutput)
-        .map { r -> if (r is AssRenderer) Shifted(r, feed, worked) { feed.fonts?.due(ass::ass) == true } else if (r is TextRenderer) Shifted(r, feed) else r }
+        .map { r -> if (r is AssRenderer) Shifted(r, feed, worked) { feed.plain || feed.fonts?.due(ass::ass) == true } else if (r is TextRenderer) Shifted(r, feed) else r }
         .toTypedArray()
 }
 

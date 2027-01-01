@@ -68,6 +68,8 @@ data class SubtitleStyle(
     val outline: Float = 2.5f,
     val shadow: Float = 1f,
     val position: Int = 100,
+    /** Also for subtitles with a look of their own (ASS), which keep it otherwise. */
+    val styledToo: Boolean = false,
 )
 
 @Serializable

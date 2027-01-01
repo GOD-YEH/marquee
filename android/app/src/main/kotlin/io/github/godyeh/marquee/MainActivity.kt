@@ -117,7 +117,7 @@ class MainActivity : ComponentActivity() {
         val jf = app.jf ?: return false
         val request = PlayRequest(id)
         graph.ready.prepare(jf, request)
-        val preview = graph.tvHome.known(id)?.let { previewOf(jf, graph.downloads, it) }
+        val preview = graph.tvHome.known(id)?.let { previewOf(graph.downloads, it) }
         // Android fades the splash screen out. A player that opens in the middle of that makes it flicker, and the video is on its way already.
         if ((SystemClock.uptimeMillis() - (drawn ?: SystemClock.uptimeMillis())) < SPLASH_MS) delay(SPLASH_MS)
         startActivity(PlayerActivity.intent(this, request.copy(preview = preview)), ActivityOptions.makeCustomAnimation(this, R.anim.player_open, R.anim.stay).toBundle())

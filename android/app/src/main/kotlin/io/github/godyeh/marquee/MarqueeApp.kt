@@ -62,7 +62,7 @@ class MarqueeApp : Application(), SingletonImageLoader.Factory {
             .components { add(OkHttpNetworkFetcherFactory(callFactory = { graph.ok })) }
             // A fifth of what an app usually gets, or a tenth on a device with little. The large heap is for the video that's kept ready (player/Reserve.kt).
             .memoryCache { MemoryCache.Builder().maxSizeBytes(getSystemService(ActivityManager::class.java).run { memoryClass * (1L shl 20) / if (isLowRamDevice) 10 else 5 }).build() }
-            .crossfade(MqMotion.slow)
+            .crossfade(MqMotion.base)
             .apply { if (isTv) decoderCoroutineContext(aside()) }
             .build()
 

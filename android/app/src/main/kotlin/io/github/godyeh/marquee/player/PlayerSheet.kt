@@ -357,25 +357,26 @@ private fun AppearancePage(model: PlayerModel) {
         }
         lookOf(model.subtitleList.firstOrNull { it.index == model.subtitleIndex })?.let { Hint(it) }
     }) {
-        val style = s.copy(color = plain.color, background = plain.background, outline = plain.outline, shadow = plain.shadow)
+        val style = s.copy(color = plain.color, background = plain.background, outline = plain.outline, shadow = plain.shadow, styledToo = plain.styledToo)
         Section("Style", { set(style) }.takeIf { style != s }) {
             SettingRow("Color") { Swatches(s.color) { set(s.copy(color = it)) } }
             SettingRow("Background") { Segmented("Background", SubtitleBackground.entries.map { it to it.name }, s.background, { set(s.copy(background = it)) }) }
             SliderRow("Outline", s.outline, 0f..5f, 0.5f, ::offOr, { set(s.copy(outline = it)) }, plain.outline)
             SliderRow("Shadow", s.shadow, 0f..4f, 0.5f, ::offOr, { set(s.copy(shadow = it)) }, plain.shadow)
+            SwitchRow("Styled subtitles too", s.styledToo) { set(s.copy(styledToo = it)) }
         }
     }
 }
 
 private fun offOr(v: Float) = if (v == 0f) "Off" else english("%.1f", v)
 
-/** What this can do for a track that has a look of its own. */
+/** What this can do for a track that has a look of its own. It says the same whatever is switched on: what's under it stays where it is. */
 private fun lookOf(s: MediaStream?): String? {
     if (s == null) return null
     val codec = s.codec.orEmpty().lowercase()
     return when {
         s.deliveryMethod == "Encode" -> "Your server draws this track into the picture, as it is."
-        codec == "ass" || codec == "ssa" -> "This track is styled by its maker. Only Size applies."
+        codec == "ass" || codec == "ssa" -> "This track has a look of its own. Only Size applies to it, unless “Styled subtitles too” is on."
         s.isTextSubtitleStream == false -> "This track is made of pictures. It stays as it is."
         else -> null
     }

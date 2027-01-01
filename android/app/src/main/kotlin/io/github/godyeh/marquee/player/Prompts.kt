@@ -94,9 +94,7 @@ import io.github.godyeh.marquee.core.SegmentAction
 import io.github.godyeh.marquee.core.episodeLabel
 import io.github.godyeh.marquee.core.formatClock
 import io.github.godyeh.marquee.ui.Floats
-import io.github.godyeh.marquee.ui.OnPage
 import io.github.godyeh.marquee.ui.collectIsHeldAsState
-import io.github.godyeh.marquee.ui.comesFrom
 import io.github.godyeh.marquee.ui.components.Artwork
 import io.github.godyeh.marquee.ui.components.ButtonKind
 import io.github.godyeh.marquee.ui.components.MqButton
@@ -122,59 +120,17 @@ import io.github.godyeh.marquee.ui.theme.even
 import kotlin.math.ceil
 import kotlinx.coroutines.delay
 
-// ---- Artwork while a video opens
+// ---- Black while a video opens
 
 /**
- * The title's artwork, from Play until the video's first picture, or until the phone has turned if that's
- * later, which it fades into. [card] is the
- * picture a card showed a moment ago: it's in memory, so it stands in until the wide one has come. Out of
- * focus, because it has its title in it, and letters this large would flash by; where Android can't do that
- * (before 12) it's black until then.
- * As the player opens the artwork grows into it from 96 %, over black: a window that grew would show the
- * page behind as a bright frame around it. A picture that was [onPage] already stays where it is while the page
- * around it goes, and then goes to its place, unless the phone turns ([settled]): the turn fades the one into the other.
+ * Black, from Play until the video's first picture, which it fades into: there's nothing to look at that has to be got
+ * rid of before the film (src/overlay/Curtain.tsx). Between two videos it comes over the last one.
  */
 @Composable
-internal fun OpeningArt(backdrop: String?, card: String?, onPage: OnPage?, settled: Boolean, visible: Boolean, modifier: Modifier = Modifier) {
-    val there by animateFloatAsState(if (visible) 1f else 0f, MqMotion.fading(MqMotion.slow), label = "artwork")
-    val art = rememberLast(if (visible && (backdrop != null || card != null)) (backdrop to card) else null)
-    val reduced = LocalReducedMotion.current
-    val seen = rememberSeen(art?.first?.takeIf { onPage != null && !reduced }?.let { Art(it) })
-    val way = remember { Animatable(if (seen != null) 0f else 1f) }
-    LaunchedEffect(settled) { if (settled) way.animateTo(1f, MqMotion.settling()) }
-    val entered = remember { Animatable(if (reduced || seen != null) 1f else 0.96f) }
-    LaunchedEffect(entered) {
-        // The window begins to fade in once it has drawn something.
-        repeat(2) { withFrameNanos { } }
-        entered.animateTo(1f, MqMotion.arriving())
-    }
-    if (there == 0f || art == null) return
-    var grown by remember(art.second) { mutableFloatStateOf(1f) }
-    // A TV has its hands full with the video that's about to start.
-    val tv = LocalMqLayout.current.tv
-    if (!reduced && !tv) LaunchedEffect(art.second) { drift(1f, 1.05f, 14_000, MqMotion.easeOut) { grown = it } }
-    Box(modifier.fillMaxSize().graphicsLayer { alpha = there }.background(Color.Black).clearAndSetSemantics {}) {
-        Box(Modifier.fillMaxSize().graphicsLayer { scaleX = grown * entered.value; scaleY = scaleX }) {
-            if (seen != null && onPage != null) {
-                Image(seen, null, Modifier.fillMaxSize().comesFrom(onPage, seen.width.toFloat() / seen.height) { way.value }, contentScale = ContentScale.FillBounds)
-                return@Box
-            }
-            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S && !tv) SeenPicture(art.second?.let { Art(it) }, Modifier.fillMaxSize().blur(48.dp))
-            art.first?.let { url ->
-                val context = LocalPlatformContext.current
-                AsyncImage(remember(url, context) { pictureRequest(context, url, whole = true) }, null, contentScale = ContentScale.Crop, modifier = Modifier.fillMaxSize())
-            }
-        }
-        // The title, the controls and the spinner read on any picture.
-        Box(Modifier.fillMaxSize().background(ArtShade))
-    }
+internal fun Curtain(closed: Boolean) {
+    val there by animateFloatAsState(if (closed) 1f else 0f, MqMotion.fading(MqMotion.base), label = "curtain")
+    if (there > 0f) Box(Modifier.fillMaxSize().graphicsLayer { alpha = there }.background(Color.Black))
 }
-
-private val ArtShade = Brush.verticalGradient(
-    0f to Color.Black.copy(alpha = 0.45f),
-    0.4f to Color.Black.copy(alpha = 0.3f),
-    1f to Color.Black.copy(alpha = 0.65f),
-)
 
 // ---- Waiting
 

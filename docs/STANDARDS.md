@@ -148,12 +148,12 @@ Everything that moves uses these lengths and curves, and nothing else: `src/moti
 | `t-fast` | 120 ms | Hover and colour; small things leaving (menus, messages, notes) |
 | `t-base` | 170 ms | Menus, sheets and notes arriving; the new screen fading in; the player's controls |
 | `t-slow` | 270 ms | One thing turning into another; what turns up after its screen |
-| `t-screen` | 400 ms | One screen turning into another, and the artwork that goes along |
+| `t-screen` | 320 ms | One screen turning into another, and the artwork that goes along |
 | `t-gap` | 40 ms | How long the next screen lets the last one go first |
 | `ease-out` | (0.16, 1, 0.3, 1) | Arriving: quick off the mark, then settling |
 | `ease-in` | (0.5, 0, 0.9, 0.4) | Leaving |
 | `ease-move` | (0.3, 0, 0.1, 1) | Going from place to place on screen |
-| `ease-screen` | a spring that never passes its mark, response 0.34 s | What fills the screen: most of the way in the first third, then it settles |
+| `ease-screen` | a spring that never passes its mark, response 0.27 s | What fills the screen: most of the way in the first third, then it settles |
 | `spring` | response 0.24 s, 3 % past the mark and back (360 ms) | What you press or flick |
 | `lead`, `trail` | response 0.19 s, never past its mark; 0.29 s, 3 % past it | The front and the back edge of a highlight that glides, and of a switch's knob |
 | `lively` | response 0.21 s, 16 % past the mark and back (440 ms) | Small icons, and nothing bigger |

@@ -33,7 +33,7 @@
 }
 /* Real springs where the browser can draw them. --spring: response 0.24 s, 3 % past the mark and back.
    --lead: 0.19 s, never past it. --trail: 0.29 s, 3 % past it. --lively: 0.21 s, 16 % past it.
-   --ease-screen: 0.34 s, never past it. */
+   --ease-screen: 0.27 s, never past it. */
 @supports (transition-timing-function: linear(0, 1)) {
   :root {
     --ease-screen: linear(

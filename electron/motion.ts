@@ -6,6 +6,6 @@ export const T_FAST = 120;
 /** --t-slow: the window takes the video's shape, and its own again. */
 export const T_SLOW = 270;
 /** --t-screen: into full screen, and out of it. */
-export const T_SCREEN = 400;
+export const T_SCREEN = 320;
 /** The response of --ease-screen, a spring that never passes its mark. */
-export const SCREEN_RESPONSE = 343;
+export const SCREEN_RESPONSE = 274.4;

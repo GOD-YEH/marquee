@@ -171,7 +171,7 @@ fun Artwork(
                 onSuccess = {
                     // One that can be seen through stays on what's under it.
                     if (it.result.image.let { i -> i is BitmapImage && !i.bitmap.hasAlpha() }) scope.launch {
-                        delay(MqMotion.slow + 100L) // it fades in
+                        delay(MqMotion.base + 100L) // it fades in
                         covered.value = true
                     }
                 },
