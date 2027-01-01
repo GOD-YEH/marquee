@@ -318,7 +318,7 @@ npm run dev         # second terminal: the desktop app with hot reload
 
 **Unit tests:** `npm test` bundles each `tests/*.test.ts` with esbuild and runs Node's test runner; `npm test -- names fetch` runs some. `tests/support/electron.ts` stands in for Electron, `tests/support/server.ts` is a small server that can break off halfway. Android's are in `android/core/src/test`.
 
-**Windows without a PC:** `tests/windows/check.mjs` starts the app with the real mpv against the fake server and works it with real keys and a real mouse; `tests/windows/update.mjs` installs the last release, lets it update itself to this version and uninstalls it. They run on GitHub (`.github/workflows/windows.yml`) for every pull request and every push to a `check/…` branch, about 5 and 8 minutes.
+**Windows without a PC:** `tests/windows/check.mjs` starts the app with the real mpv against the fake server and works it with real keys and a real mouse; `tests/windows/update.mjs` installs the last release, lets it update itself to this version, has this version update itself in turn (its updater is bundled, so it's another one than the last release's) and uninstalls it. They run on GitHub (`.github/workflows/windows.yml`) for every pull request and every push to a `check/…` branch, about 5 and 8 minutes.
 
 - Each job leaves its report, the app's and mpv's logs and pictures of the screen for 7 days: `gh run download <run> --dir <folder>`.
 - One group on a PC: `node tests/windows/check.mjs player keys`, after `npm run fetch-mpv` and `npm run build`. It takes over the mouse and keyboard.
