@@ -12,7 +12,7 @@ export interface Read {
 const MOST = 64 * 1024 * 1024;
 
 /** What kind of file it is, by its first bytes. */
-export async function kindOf(file: Pieces): Promise<'matroska' | 'mp4' | undefined> {
+async function kindOf(file: Pieces): Promise<'matroska' | 'mp4' | undefined> {
   const b = await file.from(0, 12);
   if (b.length < 12) return undefined;
   if (u32(b, 0) === EBML) return 'matroska';
@@ -49,7 +49,7 @@ export function join(a: Uint8Array, b: Uint8Array) {
 export const u16 = (b: Uint8Array, at: number) => (b[at]! << 8) | b[at + 1]!;
 export const u32 = (b: Uint8Array, at: number) => u16(b, at) * 65536 + u16(b, at + 2);
 export const i32 = (b: Uint8Array, at: number) => u32(b, at) | 0;
-export const u64 = (b: Uint8Array, at: number) => u32(b, at) * 2 ** 32 + u32(b, at + 4);
+const u64 = (b: Uint8Array, at: number) => u32(b, at) * 2 ** 32 + u32(b, at + 4);
 export const text = (b: Uint8Array, at: number, n = 4) => String.fromCharCode(...b.subarray(at, at + n));
 
 /** A part of the file: where what's in it begins and ends, in the piece it was read from. */
@@ -130,7 +130,7 @@ export const whole = (b: Uint8Array): Part => ({ from: 0, to: b.length });
 const INDEX_AHEAD = 256 * 1024;
 
 /** Its tracks and its index. A file without one has nothing for us: finding a moment in it means reading all before it. */
-export async function matroska(file: Pieces): Promise<Matroska | undefined> {
+async function matroska(file: Pieces): Promise<Matroska | undefined> {
   const start = await file.from(0, 64);
   const segment = element(start, element(start, 0)!.to);
   if (segment?.id !== SEGMENT) return undefined;
@@ -222,7 +222,7 @@ export function tagOf(tags: Uint8Array, track: number, name: string): string | u
 }
 
 /** A place in the index: when, in ticks, in which cluster and, where the file says so, how far into it and for how long. */
-export interface Place {
+interface Place {
   time: number;
   cluster: number;
   inside?: number;
@@ -346,7 +346,7 @@ export async function firstIn(file: Pieces, at: number, track: number, usual = 0
 }
 
 /** What a track is made of, frames or lines: where each is in the file, how large, and from when to when it shows, in seconds. */
-export interface Samples {
+interface Samples {
   places: number[];
   sizes: number[];
   starts: number[];

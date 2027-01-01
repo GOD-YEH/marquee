@@ -24,7 +24,7 @@ export default function LibraryTiles({ libs }: { libs: Item[] }) {
 /** The tiles while the libraries are on their way. */
 export function SkeletonTiles({ count = 4 }: { count?: number }) {
   return (
-    <div className="tiles" aria-hidden="true">
+    <div className="tiles breathes" aria-hidden="true">
       {Array.from({ length: count }, (_, i) => (
         <div className="tile skel" key={i} />
       ))}

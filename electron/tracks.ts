@@ -77,7 +77,7 @@ export function langKey(code?: string) {
 }
 
 /** How many shows' choices are kept; the least recently changed go first. */
-export const MAX_SHOWS = 300;
+const MAX_SHOWS = 300;
 
 /**
  * The saved choices with a show's new audio and/or subtitle choice added. Parts

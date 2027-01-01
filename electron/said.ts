@@ -7,7 +7,7 @@ import { isImageSub, langKey, type StreamInfo } from './tracks';
 /** Someone who goes back further than this wants to see it again, not to catch a line. */
 const MOST_S = 30.5;
 /** The last line can be read to its end. */
-export const READ_S = 2;
+const READ_S = 2;
 
 /**
  * Until where, in seconds, what's said shows after a skip from `from` to `to`; undefined when it doesn't. `until` is what
@@ -19,7 +19,7 @@ export function saidUntil(from: number, to: number, until?: number): number | un
 }
 
 /** Whether `at` is still in the part that's shown again. */
-export const inside = (at: number, until: number) => at < until && until - at <= MOST_S;
+const inside = (at: number, until: number) => at < until && until - at <= MOST_S;
 /** Whether what's said can go again: the part is over, or the video has gone somewhere else. */
 export const isOver = (at: number, until: number) => at > until + READ_S || until - at > MOST_S + 1;
 

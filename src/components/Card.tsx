@@ -18,7 +18,7 @@ const SHARP = Math.min(3, Math.max(1.5, typeof devicePixelRatio === 'number' ? d
 export const imageWidth = (css: number) => Math.round(css * SHARP);
 
 /** Lets a clickable non-button element (a card, a list row) open with Enter or Space, like a button. */
-export function onActivateKey(fn: () => void) {
+function onActivateKey(fn: () => void) {
   return (e: React.KeyboardEvent) => {
     if (e.target !== e.currentTarget) return;
     if (e.key === 'Enter' || e.key === ' ') {

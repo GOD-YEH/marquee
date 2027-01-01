@@ -3,7 +3,7 @@
 // Android has the same rule (core/Near.kt), and both are held to tests/examples/near.json.
 
 /** A title, and the words of what it's called, here and where it's from. They're taken apart once: that's most of the work. */
-export interface Named {
+interface Named {
   id: string;
   names: { words: string[]; from: string[] }[];
 }

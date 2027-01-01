@@ -23,7 +23,7 @@ export interface UserData {
   Rating?: number | null;
 }
 
-export interface MediaStream {
+interface MediaStream {
   Index: number;
   Type: 'Video' | 'Audio' | 'Subtitle' | string;
   Codec?: string;
@@ -39,7 +39,6 @@ export interface MediaStream {
   VideoRange?: string;
   VideoRangeType?: string;
   Channels?: number;
-  ChannelLayout?: string;
   Profile?: string;
 }
 
@@ -105,7 +104,6 @@ export interface Item {
   ChildCount?: number;
   UserData?: UserData;
   MediaSources?: MediaSource[];
-  PrimaryImageAspectRatio?: number;
   Status?: string;
   EndDate?: string;
   /** A person's birthplace. */
@@ -117,15 +115,15 @@ export interface Item {
   ExternalUrls?: { Name?: string; Url?: string }[];
 }
 
-export interface ItemsResult {
+interface ItemsResult {
   Items: Item[];
   TotalRecordCount: number;
 }
 
 export const APP_VERSION = __APP_VERSION__;
-export const TICKS_PER_SECOND = 10_000_000;
+const TICKS_PER_SECOND = 10_000_000;
 
-export const ITEM_FIELDS = [
+const ITEM_FIELDS = [
   'Overview',
   'PrimaryImageAspectRatio',
   'Genres',

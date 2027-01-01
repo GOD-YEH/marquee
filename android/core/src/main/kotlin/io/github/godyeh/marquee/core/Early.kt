@@ -27,9 +27,6 @@ class Early(private val scope: CoroutineScope, private val clock: () -> Long, pr
         return answer
     }
 
-    /** Has this for an answer: it's known already. */
-    fun <T> give(key: String, answer: T) = keep(key, scope.async { answer })
-
     /** Takes the answer, once. It's asked for now if it isn't here, or couldn't be had. */
     suspend fun <T> take(key: String, ask: suspend () -> T): T {
         val here = good<T>(key)

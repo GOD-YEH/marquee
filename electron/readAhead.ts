@@ -58,7 +58,7 @@ const SILENT_MS = 8_000;
 /** The waits before a request that brought nothing is made again. The last goes for all that follow. */
 const AGAIN_MS = [500, 1_000, 2_000, 4_000];
 
-export type Ask = (url: string, range: string, signal: AbortSignal) => Promise<Response>;
+type Ask = (url: string, range: string, signal: AbortSignal) => Promise<Response>;
 
 /** A piece of the file, filled from one place on. */
 interface Block {

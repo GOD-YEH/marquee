@@ -6,6 +6,23 @@ Releases are on [GitHub Releases](https://github.com/GOD-YEH/marquee/releases): 
 
 ## [Unreleased]
 
+## [0.17.0] - 2027-01-02
+
+Lighter: less to download, less to keep, and less work for your device.
+
+### Changed
+
+- **Android and TV: half the download.** The app is 10 MB instead of 20, and takes less room once it's installed.
+- **The Mac and Windows apps are smaller.** What they never used is gone: other systems' files, and Chromium's words in some fifty languages.
+- **Large libraries scroll more smoothly** on the Mac, on Windows and in the browser: a slow computer has less than half the work with it, and a quarter of the stutters.
+- **The gray shapes while something loads breathe,** all together, instead of a light running over every one of them. That takes hardly any work, so what's loading gets it.
+- **The web version opens sooner:** about a seventh on an ordinary connection. It comes in one piece now instead of several that were found one after another.
+
+### Fixed
+
+- **Android:** opened from the notification of a download, Marquee could be there twice, with the older one under it, and a film going on behind it. There's one now, whichever way you open it.
+- **Web: no more empty page** when one of its pieces doesn't load. A page that was left open while your copy of Marquee was updated gets the new version when it needs it, and never in the middle of a film.
+
 ## [0.16.0] - 2027-01-01
 
 A watchlist.

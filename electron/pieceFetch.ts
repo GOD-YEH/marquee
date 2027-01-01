@@ -21,7 +21,7 @@ const BEHIND_S = 0.2;
 const MOST_MORE = 20;
 
 /** Where the server offers the copy, and what it calls the work on it. */
-export interface Copy {
+interface Copy {
   url: string;
   session?: string;
 }

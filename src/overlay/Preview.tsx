@@ -7,7 +7,7 @@ import { fmt } from './bits';
 import { roomFor, Stills } from './stills';
 
 /** Which thumbnail shows time `t` (seconds): its sheet, and its column and row in that sheet. */
-export function thumbAt(tp: TrickplayView, t: number) {
+function thumbAt(tp: TrickplayView, t: number) {
   const i = Math.min(tp.count - 1, Math.max(0, Math.floor((t * 1000) / tp.interval)));
   const perSheet = tp.cols * tp.rows;
   const k = i % perSheet;

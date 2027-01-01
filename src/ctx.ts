@@ -70,7 +70,7 @@ export interface Views {
 }
 
 /** What changes while the app runs. Only what shows these redraws with them. */
-export interface NowCtx {
+interface NowCtx {
   views: Views;
   /** Goes up whenever playback ends or watched state changes, so lists made from it can load again. */
   refreshKey: number;

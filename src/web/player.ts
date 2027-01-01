@@ -55,6 +55,12 @@ import { Upscaler, type UpscaleStatus, type UpscaleView } from './upscaler';
 /** mpv settings a browser can't do; the settings sheet hides them. */
 const UNSUPPORTED: PlayerProp[] = ['audio-delay', 'deband', 'deinterlace', 'gamma', 'video-aspect-override'];
 
+/** What plays a video the server converts. Few need it, so it isn't there from the start (src/web/start.ts has more). */
+const hlsPart = () =>
+  import('hls.js/light').catch(() => {
+    throw new Error('A part of Marquee didn’t load. Reload the page to try again.');
+  });
+
 /** The controls' state before a video has loaded, with what a browser can't do. */
 const blankState = () => sharedBlankState({ unsupported: UNSUPPORTED, maxVolume: 100 });
 
@@ -149,7 +155,7 @@ const sourceOf = (c: Asked, info: any) => {
   return sources.find((m) => m.Id === (c.req.mediaSourceId ?? c.source?.Id)) || sources[0];
 };
 
-export interface EngineOptions {
+interface EngineOptions {
   /**
    * The app adds the sign-in header to the page's own requests to the server (the Mac app does,
    * from its main process), so video, thumbnail and font addresses carry no token.
@@ -536,7 +542,7 @@ export class WebPlayer {
 
       const info = await this.askServer(c, this.needsServer(c), true);
       const source = sourceOf(c, info);
-      if (source?.TranscodingUrl) await import('hls.js/light');
+      if (source?.TranscodingUrl) await hlsPart();
       // And the picture it begins with, in the app's memory.
       else if (source && this.opts.readAhead) {
         const bits = bitrateOf(source) ?? 0;
@@ -849,7 +855,7 @@ export class WebPlayer {
     if (hls) {
       // The light build: Marquee fetches text subtitles itself and asks for one audio track at a
       // time, so hls.js's subtitle, alternate-audio and DRM parts would only be dead weight.
-      const { default: Hls } = await import('hls.js/light');
+      const { default: Hls } = await hlsPart();
       if (seq !== this.loadSeq) return;
       if (Hls.isSupported()) {
         const h = new Hls({
@@ -2127,7 +2133,7 @@ const PCM = ['pcm_s16le', 'pcm_s24le', 'pcm_f32le'];
  * plain HEVC it comes out green and purple, so it's sent as it is only where the browser decodes
  * Dolby Vision itself (Safari on Apple devices) and converted everywhere else.
  */
-export function videoRanges(can: (type: string) => boolean, ua: string, chromium: boolean) {
+function videoRanges(can: (type: string) => boolean, ua: string, chromium: boolean) {
   const mobile = /Android|iPhone|iPad|iPod|Mobile/i.test(ua);
   const safari = /Safari\//.test(ua) && !/Chrome\/|Chromium\//.test(ua);
   const firefoxMac = /Firefox\//.test(ua) && /Macintosh/.test(ua);
@@ -2149,7 +2155,7 @@ export function videoRanges(can: (type: string) => boolean, ua: string, chromium
  * sends files as they are when it can and converts them (HLS, H.264 + AAC) when it can't.
  * `own`: with the sound that's decoded here (web/sound).
  */
-export function browserProfile(own = true): Profile {
+function browserProfile(own = true): Profile {
   const known = profiles.get(own);
   if (known) return known;
   const v = document.createElement('video');

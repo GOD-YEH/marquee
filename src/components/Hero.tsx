@@ -211,7 +211,7 @@ export default function Hero({ items: latest, onShow }: { items: Item[]; onShow:
 /** The space the picks will take, while they're on their way. */
 export function SkeletonHero() {
   return (
-    <section className="hero" aria-hidden="true">
+    <section className="hero breathes" aria-hidden="true">
       <div className="hero-body on">
         <div className="skel skel-title" />
         <div className="skel skel-line" style={{ width: 260 }} />

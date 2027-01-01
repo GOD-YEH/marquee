@@ -33,6 +33,8 @@ SOFTWARE.`;
 
 /** The packages whose code ends up in the apps besides `dependencies`; the other devDependencies only build them. */
 const BUNDLED = ['electron', 'hls.js', 'jassub'];
+/** And those that bring others along. */
+const BUNDLED_WHOLE = ['electron-updater', 'react', 'react-dom'];
 /** Packages that come without a license file. */
 const WITHOUT_FILE = {
   'lazy-val': mit('Copyright (c) Vladimir Krivosheev'),
@@ -55,7 +57,7 @@ function licenseOf(name) {
 }
 
 const { dependencies } = JSON.parse(read('package.json'));
-const packages = new Set(Object.keys(dependencies).flatMap((d) => [...withDependencies(d)]));
+const packages = new Set([...Object.keys(dependencies), ...BUNDLED_WHOLE].flatMap((d) => [...withDependencies(d)]));
 for (const b of BUNDLED) packages.add(b);
 
 /** Parts that don't come through npm: what they are, and their license. */

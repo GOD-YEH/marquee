@@ -91,15 +91,6 @@ class EarlyTest {
         assertTrue(early.has("19"))
     }
 
-    @Test fun knownAlready() = runTest {
-        val s = Server()
-        val early = early()
-        early.give("a", "known")
-        assertEquals("known", early.take("a", s.ask))
-        assertEquals(0, s.asked)
-        assertEquals("answer 1", early.take("a", s.ask))
-    }
-
     @Test fun notWantedAnyMore() = runTest {
         val gate = CompletableDeferred<String>()
         var asked = 0

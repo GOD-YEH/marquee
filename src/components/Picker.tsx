@@ -4,7 +4,7 @@ import { useExit } from '../motion';
 import { CheckIcon, ChevronsIcon } from './Icons';
 import Menu from './Menu';
 
-export interface Choice<T> {
+interface Choice<T> {
   value: T;
   label: string;
 }

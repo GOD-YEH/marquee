@@ -160,19 +160,25 @@ class MainActivity : ComponentActivity() {
     }
 
     companion object {
-        const val OPEN = "open"
-        const val OPEN_DOWNLOADS = "downloads"
+        private const val OPEN = "open"
+        private const val OPEN_DOWNLOADS = "downloads"
         private const val PLAY = "play"
         private const val COVERED_MS = 2_000L
         private const val SPLASH_MS = 200L
         private val ID = Regex("[A-Za-z0-9-]{1,64}")
 
+        /** Plays [id] over Home, wherever Marquee is by then. */
+        fun toPlay(context: Context, id: String): Intent = opens(context, Intent.CATEGORY_LEANBACK_LAUNCHER).putExtra(PLAY, id)
+
+        /** The Downloads screen, wherever Marquee is by then. */
+        fun toDownloads(context: Context): Intent =
+            opens(context, if (context.isTv) Intent.CATEGORY_LEANBACK_LAUNCHER else Intent.CATEGORY_LAUNCHER).putExtra(OPEN, OPEN_DOWNLOADS)
+
         /**
-         * Plays [id] over Home, wherever Marquee is by then. But for that it's what the TV's launcher opens the app with:
-         * otherwise Android would open it once more beside this when it's chosen there later.
+         * What the launcher opens the app with: otherwise Android would open it once more, over this, when it's chosen
+         * there later. An open player closes, and keeps its place.
          */
-        fun toPlay(context: Context, id: String): Intent = Intent(Intent.ACTION_MAIN).addCategory(Intent.CATEGORY_LEANBACK_LAUNCHER)
-            .setClass(context, MainActivity::class.java).putExtra(PLAY, id)
+        private fun opens(context: Context, launcher: String) = Intent(Intent.ACTION_MAIN).addCategory(launcher).setClass(context, MainActivity::class.java)
             .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_SINGLE_TOP or Intent.FLAG_ACTIVITY_CLEAR_TOP)
     }
 }
