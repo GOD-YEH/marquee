@@ -50,6 +50,8 @@ interface Current {
   whole?: boolean;
   /** What it last played with, to go back to when a change can't be had. */
   plays?: { audio?: number; sub?: number; limit?: Limit; picked?: Quality };
+  /** Tracks that were picked and that mpv hasn't changed to yet, by its numbers (-1: none). The keys go on from these. */
+  asked?: { audio?: number; sub?: number };
   audioIndex?: number;
   subtitleIndex?: number;
   /** Intros, recaps, credits… from the server, and what Settings says to do in each. */
@@ -468,6 +470,10 @@ export class Playback {
         // A converted video has one sound track and no subtitles: what there is to choose from is what the file has.
         if (this.cur?.stream?.converted) break;
         this.pushState({ tracks: this.asChosen((Array.isArray(v) ? v : []).map(toTrack).filter((t: TrackInfo) => t.type !== 'video')) });
+        for (const type of ['audio', 'sub'] as const) {
+          const on = this.state.tracks.find((t) => t.type === type && t.selected)?.id ?? -1;
+          if (this.cur?.asked?.[type] === on) delete this.cur.asked[type];
+        }
         this.syncSelection(!opening);
         break;
     }
@@ -615,7 +621,7 @@ export class Playback {
   /** What mpv says no longer counts: another file, or none, comes next. */
   private letGo() {
     this.loaded = false;
-    if (this.cur) this.cur.said = undefined;
+    if (this.cur) this.cur.said = this.cur.asked = undefined;
     this.lost = undefined;
     this.seeking = this.starved = this.atEnd = false;
     clearTimeout(this.stallTimer);
@@ -999,7 +1005,7 @@ export class Playback {
         break;
       case 'cycle': {
         const list = this.state.tracks.filter((t) => t.type === c.prop);
-        const next = trackAfter(list, list.find((t) => t.selected)?.id);
+        const next = trackAfter(list, this.cur?.asked?.[c.prop] ?? list.find((t) => t.selected)?.id);
         if (next === undefined) {
           if (!this.state.loading) this.notice(c.prop === 'sub' ? 'No subtitles' : 'Only one audio track');
           break;
@@ -1286,7 +1292,11 @@ export class Playback {
         c.coming = undefined;
         this.syncSelection();
       }
-      return void mpv.set(type === 'sub' ? 'sid' : 'aid', id).catch(() => undefined);
+      const asked = id === 'no' ? -1 : id;
+      if (c) c.asked = { ...c.asked, [type]: asked };
+      return void mpv.set(type === 'sub' ? 'sid' : 'aid', id).catch(() => {
+        if (c?.asked?.[type] === asked) delete c.asked[type];
+      });
     }
     const track = this.state.tracks.find((t) => t.type === type && t.id === id);
     const index = track ? this.streamIndex(c, track) : -1;

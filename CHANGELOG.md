@@ -24,6 +24,7 @@ Less in the way of the film.
 
 - Android: a subtitle file didn't show any more after its last line had come, or after a styled one had been on, until the title was opened anew.
 - Windows: back or forward 10 seconds right after a jump on the timeline wasn't always counted.
+- Windows: pressing S a few times quickly could pick the same subtitles over and over while the player was busy. Each press now goes on to the next. The same goes for A and the sound.
 
 ## [0.12.0] - 2027-01-01
 

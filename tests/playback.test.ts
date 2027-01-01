@@ -148,12 +148,12 @@ async function jellyfin(t: TestContext) {
 
 /**
  * The player, `speed` times as fast as life. Its mpv takes `quitMs` to end, and shows `late` % of the frames too late,
- * of a video that may have no sound (`silent`). `quality`: what Settings says.
+ * of a video that may have no sound (`silent`). It takes `slow` ms to change tracks. `quality`: what Settings says.
  */
-const player = (t: TestContext, server: { url: string }, speed = 1, { quitMs = 0, late = 0, silent = false, quality = undefined as Quality | undefined, local = undefined as LocalMedia | undefined } = {}) =>
+const player = (t: TestContext, server: { url: string }, speed = 1, { quitMs = 0, late = 0, silent = false, slow = 0, quality = undefined as Quality | undefined, local = undefined as LocalMedia | undefined } = {}) =>
   playerWith(t, { server: server.url, token: 'secret', userId: 'u', userName: 'U' }, MPV, {
     configDir: () => dir,
-    deviceId: () => `${speed}x${quitMs}x${late}x${silent ? 1 : 0}`,
+    deviceId: () => `${speed}x${quitMs}x${late}x${silent ? 1 : 0}x${slow}`,
     quality: () => quality,
     local: async (id) => (local?.entry.itemId === id ? local : null),
   });
@@ -414,6 +414,26 @@ describe('the Windows player', { skip: process.platform === 'win32', concurrency
       ['SubtitleTrackChange', 1, 4],
     ]);
     assert.equal(p.remembered.length, 2);
+  });
+
+  test('each press of S goes on to the next one, also while mpv still changes', async (t) => {
+    const server = await jellyfin(t);
+    const p = player(t, server, 1, { slow: 150 });
+    await p.play('e1', { subtitleIndex: 3 });
+    await until(() => p.state.tracks.some((x) => x.type === 'sub' && x.selected));
+    const told: string[] = [];
+    for (let i = 0; i < 4; i++) {
+      p.playback.command({ type: 'cycle', prop: 'sub' });
+      await moment(20);
+      told.push(p.state.notice!.text);
+    }
+    assert.equal(new Set(told).size, 4, told.join(', '));
+    // Back where it was, in the sheet too, and from there S goes on as ever.
+    await moment(900);
+    const now = p.state.tracks.find((x) => x.type === 'sub' && x.selected)?.id;
+    assert.equal(now, 1);
+    p.playback.command({ type: 'cycle', prop: 'sub' });
+    await until(() => p.state.tracks.find((x) => x.type === 'sub' && x.selected)?.id === 2);
   });
 
   test('the next episode follows in the same player', async (t) => {

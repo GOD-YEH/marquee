@@ -28,7 +28,12 @@ const film = (id = 'm1', more: object = {}) => ({
 /** A Jellyfin server with one film, as far as downloads ask. `film` answers for the file itself. */
 async function setUp(t: TestContext) {
   const root = fs.mkdtempSync(path.join(os.tmpdir(), 'marquee-downloads-'));
-  t.after(() => fs.rmSync(root, { recursive: true, force: true }));
+  const made: Downloads[] = [];
+  // In one go and in this order: something may still be on its way into the folder.
+  t.after(() => {
+    for (const d of made) d.stop();
+    fs.rmSync(root, { recursive: true, force: true, maxRetries: 10, retryDelay: 20 });
+  });
   const it = { items: [film()] as any[], file: whole as Answer };
   const s = await serve(t, (q, res) => {
     const [p] = q.path.split('?');
@@ -53,7 +58,7 @@ async function setUp(t: TestContext) {
       patch: () => {},
       busy: (on) => busy.push(on),
     });
-    t.after(() => d.stop());
+    made.push(d);
     return d;
   };
   const busy: boolean[] = [];
