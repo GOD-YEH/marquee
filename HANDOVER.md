@@ -23,8 +23,8 @@ Where Marquee stands right now, for whoever picks it up next: you, or a Claude C
 |---|---|---|
 | Android's APK | 19.7 MB | 10.2 MB |
 | The Mac app on the disk (the rest is Chromium) | 283.5 MB | 264 MB |
-| Work for 4.8 s of scrolling a library of 600, on a computer slowed down four times | 2.4 to 2.6 s | 1.0 s |
-| Late frames in it | 26 to 33, the worst 166 to 279 ms | 7, the worst 68 ms |
+| Work for 4.3 s of scrolling a library of 600, on a computer slowed down four times (three times each, in turns) | 1.9 to 2.0 s | 1.0 s |
+| Late frames in it: no real difference | 7 to 12 of 244 | 7 to 8 |
 | Work for 3 s of waiting on Home for a slow server, slowed down the same | 137 ms | 8 ms |
 | The web version's first page, 80 ms away at 10 Mbit/s, nothing kept | 0.77 s, 9 files | 0.66 s, 3 files |
 

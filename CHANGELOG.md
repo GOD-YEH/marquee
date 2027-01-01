@@ -14,7 +14,7 @@ Lighter: less to download, less to keep, and less work for your device.
 
 - **Android and TV: half the download.** The app is 10 MB instead of 20, and takes less room once it's installed.
 - **The Mac and Windows apps are smaller.** What they never used is gone: other systems' files, and Chromium's words in some fifty languages.
-- **Large libraries scroll more smoothly** on the Mac, on Windows and in the browser: a slow computer has less than half the work with it, and a quarter of the stutters.
+- **Scrolling a large library takes half the work** on the Mac, on Windows and in the browser. That's battery saved, and room for a slow computer.
 - **The gray shapes while something loads breathe,** all together, instead of a light running over every one of them. That takes hardly any work, so what's loading gets it.
 - **The web version opens sooner:** about a seventh on an ordinary connection. It comes in one piece now instead of several that were found one after another.
 
