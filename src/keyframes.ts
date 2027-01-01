@@ -2,8 +2,8 @@
 // decoded on its own, so the pictures over the timeline are made of these (overlay/stills.ts).
 // Files without an index have none here, nor have other kinds: finding a moment in those means reading all before it.
 import {
-  BLOCK, box, boxAt, boxes, CLUSTER, codecOf, element, elements, first, GROUP, GROUPED, i32, indexOf, number, Pieces, placesOf, samplesOf, text, u16, u32,
-  unpacking, unsigned, value, whole, type Box, type Index, type Matroska, type Read,
+  BLOCK, box, boxAt, boxes, CLUSTER, codecOf, element, elements, first, firstIn, GROUP, GROUPED, i32, indexOf, number, Pieces, pick, placesOf, samplesOf, text,
+  u16, u32, unpacking, unsigned, value, whole, type Box, type Index, type Matroska, type Parted, type Read,
 } from './film';
 
 export interface KeyFrames {
@@ -23,7 +23,7 @@ export async function keyFrames(read: Read, asked: Promise<Index | undefined> = 
   const index = await asked;
   const file = new Pieces(read);
   if (index?.kind === 'matroska') return inMatroska(file, index.film);
-  return index && inMp4(file, index.moov);
+  return index && inMp4(file, index.moov, index.parted);
 }
 
 /** The most that a browser reads of a video's first pictures: this, or so many seconds of it if that's less. */
@@ -223,15 +223,15 @@ export const MP4: Record<string, [kind: string, about: string]> = {
   vp08: ['vp8', 'vpcC'],
 };
 
-function inMp4(file: Pieces, moov: Uint8Array): KeyFrames | undefined {
+function inMp4(file: Pieces, moov: Uint8Array, parted?: Parted[]): KeyFrames | undefined {
   for (const t of boxes(moov, whole(moov))) {
-    const found = t.type === 'trak' && fromTrack(file, moov, t);
+    const found = t.type === 'trak' && fromTrack(file, moov, t, parted);
     if (found) return found;
   }
   return undefined;
 }
 
-function fromTrack(file: Pieces, b: Uint8Array, track: Box): KeyFrames | undefined {
+function fromTrack(file: Pieces, b: Uint8Array, track: Box, parted: Parted[] = []): KeyFrames | undefined {
   const media = box(b, track, 'mdia');
   const kind = box(b, media, 'hdlr');
   const names = box(b, media, 'minf', 'stbl', 'stsd');
@@ -253,11 +253,19 @@ function fromTrack(file: Pieces, b: Uint8Array, track: Box): KeyFrames | undefin
   const rotation = matrix ? (Math.round(Math.atan2(i32(b, matrix + 4), i32(b, matrix)) / (Math.PI / 2)) * 90 + 360) % 360 : 0;
   if (rotation) Object.assign(config, { rotation });
 
+  const shape = rotation % 180 ? { width: height, height: width } : { width, height };
+  const id = turned ? u32(b, turned.from + (b[turned.from] ? 20 : 12)) : 0;
+  const parts = parted.filter((p) => p.track === id);
+  if (parts.length) {
+    const usual = pick(boxes(b, box(b, whole(b), 'mvex')!), (x) => x.type === 'trex' && u32(b, x.from + 4) === id);
+    return { config, shape, times: parts.map((p) => p.start), frame: (n) => firstIn(file, parts[n]!.at, id, usual && u32(b, usual.from + 16)) };
+  }
+
   const frames = samplesOf(b, track, true);
   if (!frames) return undefined;
   return {
     config,
-    shape: rotation % 180 ? { width: height, height: width } : { width, height },
+    shape,
     times: frames.starts,
     async frame(n) {
       const size = frames.sizes[n]!;

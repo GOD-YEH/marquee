@@ -11,6 +11,7 @@ import { Playback, THUMBS_SCHEME } from './playback';
 import { Superseded } from './playerInfo';
 import { savedQuality } from './quality';
 import { ReadAhead } from './readAhead';
+import { downloadSize } from './smaller';
 import { PlayerWindows } from './playerWindow';
 import { Updater } from './updater';
 import { PICTURE_MODES, type AppCommand, type GlassLayout, type OverlayCommand, type OverlayState, type PlayRequest, type PlayerEvent, type PictureMode, type Session, type Settings, type WindowState } from './types';
@@ -267,6 +268,9 @@ const downloads = new Downloads({
   folder: downloadFolder,
   session: currentSession,
   authHeader,
+  deviceId: () => loadSettings().deviceId,
+  size: () => downloadSize(loadSettings().downloadSize),
+  trackMemory: (seriesId) => loadSettings().trackMemory?.[seriesId],
   // The Mac app's in-page player can't read subtitles from inside the file; mpv can.
   saveEmbeddedSubtitles: process.platform === 'darwin',
   emit: (info) => tellDownloads('downloads:changed', info),
@@ -638,12 +642,16 @@ ipcMain.handle('session:set', (_e, s: Session | null) => {
   return saved;
 });
 ipcMain.handle('downloads:info', () => downloads.info());
-ipcMain.handle('downloads:start', (_e, itemId: string, sourceId?: string) => downloads.start(String(itemId), sourceId ? String(sourceId) : undefined));
+ipcMain.handle('downloads:start', (_e, itemId: string, sourceId?: string, tracks?: { audioIndex?: number; subtitleIndex?: number }) => {
+  const number = (n: unknown) => (Number.isInteger(n) ? Number(n) : undefined);
+  return downloads.start(String(itemId), sourceId ? String(sourceId) : undefined, { audioIndex: number(tracks?.audioIndex), subtitleIndex: number(tracks?.subtitleIndex) });
+});
+ipcMain.handle('downloads:follow', (_e, seriesId: string, on: boolean) => downloads.follow(String(seriesId), !!on));
 const some = (ids: unknown) => (Array.isArray(ids) ? ids.map(String) : []);
 ipcMain.handle('downloads:pause', (_e, itemIds: string[]) => downloads.pause(some(itemIds)));
 ipcMain.handle('downloads:resume', (_e, itemIds: string[]) => downloads.goOn(some(itemIds)));
 ipcMain.handle('downloads:remove', (_e, itemIds: string[]) => downloads.remove(some(itemIds)));
-ipcMain.handle('downloads:sync', () => downloads.sync());
+ipcMain.handle('downloads:sync', (_e, closed?: boolean) => downloads.sync(!!closed));
 ipcMain.handle('downloads:local', (_e, itemId: string) => downloads.local(String(itemId)));
 ipcMain.handle('downloads:next', (_e, item: unknown) => downloads.nextEpisode(item) ?? null);
 ipcMain.on('downloads:position', (_e, itemId: string, ticks: number, synced: boolean) => {

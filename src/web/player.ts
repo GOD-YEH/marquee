@@ -44,6 +44,7 @@ import {
 } from '../../electron/tracks';
 import { isOver, saidIn, saidUntil } from '../../electron/said';
 import { bitrateOf, comingDown, convertedTo, NOT_CONVERTED, QualityKeeper, within, type Limit, type Quality } from '../../electron/quality';
+import { inCopy } from '../../electron/smaller';
 import { keyFrames, NEAR, quickly, readStart } from '../keyframes';
 import { indexAt, partsOf } from '../parts';
 import { Subtitles, STYLED, type AssTrack, type Wanted } from './subtitles';
@@ -463,8 +464,12 @@ export class WebPlayer {
     const ready = this.open(req);
     const s = req.session;
     // A downloaded title plays from this computer, with or without the server.
-    const local = (await this.opts.local?.(req.itemId).catch(() => null)) ?? undefined;
+    let local = (await this.opts.local?.(req.itemId).catch(() => null)) ?? undefined;
+    const ofCopy = local && inCopy(local.entry, req);
+    // Tracks picked by hand that a smaller copy doesn't have come from the server, if it answers.
+    if (local && !ofCopy && (await this.getItem(s, req.itemId).catch(() => undefined))) local = undefined;
     this.still(seq);
+    if (local) req = ofCopy ?? inCopy(local.entry, { ...req, remember: undefined })!;
     // Beside the details, unless they're here: what the server says of most videos doesn't depend on them.
     const plain = local || knows(req) || this.early.has(titleOf(req)) ? undefined : this.askServer(plainly(req));
     plain?.catch(() => undefined);

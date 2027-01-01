@@ -1,0 +1,52 @@
+{
+  "names": { "original": "Original", "1080": "1080p · up to 3 GB an hour", "720": "720p · up to 2 GB an hour" },
+  "worth": [
+    { "what": "A 4K film", "bitrate": 60000000, "minutes": 120, "size": 54000000000, "1080": 6030000000, "720": 3960000000 },
+    { "what": "An ordinary 1080p film: its own file, unless it's to be 720p", "bitrate": 8000000, "minutes": 90, "size": 5400000000, "1080": 5400000000, "720": 2970000000 },
+    { "what": "A small one stays as it is", "bitrate": 3000000, "minutes": 45, "size": 1012500000, "1080": 1012500000, "720": 1012500000 },
+    { "what": "Nobody knows how large it is a second", "minutes": 45, "size": 0, "1080": 0, "720": 0 }
+  ],
+  "source": {
+    "Id": "film",
+    "Name": "Low Tide",
+    "Container": "mkv",
+    "Bitrate": 60000000,
+    "Size": 54000000000,
+    "RunTimeTicks": 72000000000,
+    "DefaultAudioStreamIndex": 1,
+    "DefaultSubtitleStreamIndex": 4,
+    "MediaStreams": [
+      { "Type": "Video", "Index": 0, "Codec": "hevc", "Width": 3840, "Height": 1608, "BitDepth": 10, "VideoRangeType": "HDR10", "AspectRatio": "2.40:1", "RealFrameRate": 23.976 },
+      { "Type": "Audio", "Index": 1, "Codec": "truehd", "Language": "eng", "Channels": 8 },
+      { "Type": "Audio", "Index": 2, "Codec": "ac3", "Language": "jpn", "Title": "Stereo", "Channels": 2 },
+      { "Type": "Subtitle", "Index": 3, "Codec": "subrip", "Language": "eng", "IsExternal": false, "IsTextSubtitleStream": true },
+      { "Type": "Subtitle", "Index": 4, "Codec": "PGSSUB", "Language": "eng", "IsExternal": false, "IsTextSubtitleStream": false }
+    ]
+  },
+  "copies": [
+    { "what": "With the sound that's chosen; text comes beside it", "size": 1080, "audio": 2, "subtitle": 3, "copy": { "bitrate": 6700000, "width": 1920, "height": 1080, "audio": 2 } },
+    { "what": "Subtitles that are pictures are drawn into it", "size": 720, "audio": 1, "subtitle": 4, "copy": { "bitrate": 4400000, "width": 1280, "height": 720, "audio": 1, "drawn": 4 } },
+    { "what": "A track the file doesn't have: its first", "size": 1080, "audio": 9, "subtitle": -1, "copy": { "bitrate": 6700000, "width": 1920, "height": 1080, "audio": 1 } }
+  ],
+  "copied": {
+    "streams": [
+      { "Type": "Video", "Index": 0, "Codec": "h264", "Width": 1920, "Height": 804 },
+      { "Type": "Audio", "Index": 1, "Codec": "aac", "Language": "eng", "Channels": 6 },
+      { "Type": "Subtitle", "Index": 3, "Codec": "subrip", "Language": "eng", "IsExternal": true }
+    ],
+    "audio": 1,
+    "subtitle": -1
+  },
+  "plays": [
+    { "what": "Nothing chosen", "drawn": null, "req": {}, "is": { "audio": 1 } },
+    { "what": "Another sound that the page starts with: the one it has", "drawn": null, "req": { "audio": 2, "subtitle": 3 }, "is": { "audio": 1, "subtitle": 3 } },
+    { "what": "Another sound that was picked by hand is the server's", "drawn": null, "req": { "audio": 2, "byHand": ["audio"] }, "is": null },
+    { "what": "Text that was picked by hand is beside it", "drawn": null, "req": { "audio": 1, "subtitle": 3, "byHand": ["audio", "sub"] }, "is": { "audio": 1, "subtitle": 3 } },
+    { "what": "Pictures it doesn't have", "drawn": null, "req": { "subtitle": 4 }, "is": { "audio": 1, "subtitle": -1 } },
+    { "what": "Pictures it doesn't have, picked by hand", "drawn": null, "req": { "subtitle": 4, "byHand": ["sub"] }, "is": null },
+    { "what": "Subtitles in its picture, and none over them", "drawn": 4, "req": { "subtitle": 3 }, "is": { "audio": 1, "subtitle": -1 } },
+    { "what": "The same ones, picked by hand", "drawn": 4, "req": { "subtitle": 4, "byHand": ["sub"] }, "is": { "audio": 1, "subtitle": -1 } },
+    { "what": "Without the subtitles that are in its picture", "drawn": 4, "req": { "subtitle": -1, "byHand": ["sub"] }, "is": null },
+    { "what": "Others than those in its picture", "drawn": 4, "req": { "subtitle": 3, "byHand": ["sub"] }, "is": null }
+  ]
+}

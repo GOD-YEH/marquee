@@ -2,7 +2,8 @@
 // comes with a video, what a download's line says, whose place counts. The same rules as Android's
 // core/Downloads.kt. No Node or browser APIs here, so both sides can use it.
 import { httpMessage } from './http';
-import type { DownloadEntry, DownloadPlace, DownloadState } from './types';
+import { limitName } from './quality';
+import type { DownloadEntry, DownloadPlace, DownloadState, Follow } from './types';
 
 /** "740 MB", "9.8 GB", "48 GB". */
 export function formatBytes(bytes: number): string {
@@ -121,13 +122,17 @@ function runtime(ticks?: number): string {
 /** "42% of 2.8 GB", or "1.2 GB so far" when the whole size isn't known. */
 function soFar(e: DownloadEntry): string {
   const f = fraction(e);
-  return f != null ? `${Math.floor(f * 100)}% of ${formatBytes(e.total)}` : `${formatBytes(e.bytes)} so far`;
+  // How large a copy gets is known once it's made.
+  return f != null ? `${Math.floor(f * 100)}% of ${e.copy ? 'about ' : ''}${formatBytes(e.total)}` : `${formatBytes(e.bytes)} so far`;
 }
 
 /** "3m left", "1h 20m left", at `perSecond` bytes a second; empty while that can't be told. */
 export function timeLeft(bytes: number, perSecond: number): string {
   return bytes > 0 && perSecond > 0 ? `${runtime(Math.max(60, bytes / perSecond) * 10_000_000)} left` : '';
 }
+
+/** About one that came by itself, as one of a show's next episodes. */
+export const ONCE_WATCHED = 'Removed once watched';
 
 /** What a download's line says: "42% of 2.8 GB · 3m left" (at `perSecond` bytes a second), "Waiting for a connection"… */
 export function downloadLine(e: DownloadEntry, perSecond = 0): string {
@@ -146,7 +151,7 @@ export function downloadLine(e: DownloadEntry, perSecond = 0): string {
       return e.bytes > 0 ? `Paused · ${soFar(e)}` : 'Paused';
     case 'done':
       if (e.away) return 'Its drive isn’t connected';
-      return [runtime(e.item?.RunTimeTicks), formatBytes(e.total)].filter(Boolean).join(' · ');
+      return [runtime(e.item?.RunTimeTicks), e.copy && limitName(e.copy), formatBytes(e.total), e.auto && ONCE_WATCHED].filter(Boolean).join(' · ');
     case 'failed':
       return e.error || 'The download stopped.';
   }
@@ -188,19 +193,23 @@ export function positionSync(e: DownloadEntry, there: any, asked: number): 'send
 }
 
 /** Reads the saved list. One title that can't be read doesn't take the others with it; `whole` is false when there was one. */
-export function readDownloads(text: string): { entries: DownloadEntry[]; whole: boolean } {
+export function readDownloads(text: string): { entries: DownloadEntry[]; follows: Follow[]; whole: boolean } {
   let list: unknown;
+  let shows: unknown;
   try {
-    list = JSON.parse(text)?.entries;
+    ({ entries: list, follows: shows } = JSON.parse(text) ?? {});
   } catch {
     /* half a file */
   }
-  if (!Array.isArray(list)) return { entries: [], whole: false };
+  const follows = (Array.isArray(shows) ? shows : [])
+    .filter((f) => typeof f?.userId === 'string' && typeof f.seriesId === 'string')
+    .map(({ userId, seriesId, skip }) => ({ userId, seriesId, skip: Array.isArray(skip) ? skip.map(String) : [] }));
+  if (!Array.isArray(list)) return { entries: [], follows, whole: false };
   const words = ['itemId', 'userId', 'server', 'sourceId', 'folder', 'file', 'state'];
   const entries = list
     .filter((e) => e && typeof e.item === 'object' && e.item && words.every((k) => typeof e[k] === 'string' && e[k]))
     .map((e) => ({ ...e, bytes: Number(e.bytes) || 0, total: Number(e.total) || 0, subtitles: Array.isArray(e.subtitles) ? e.subtitles : [], positionTicks: Number(e.positionTicks) || 0, positionAt: Number(e.positionAt) || 0 }));
-  return { entries, whole: entries.length === list.length };
+  return { entries, follows, whole: entries.length === list.length };
 }
 
 /** Where a download was left, saved apart from the list, which is long. */

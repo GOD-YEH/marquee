@@ -17,6 +17,7 @@ import {
 import type { PlayerWindows } from './playerWindow';
 import { PICTURE_MODES, PLAYER_DEFAULTS, REMEMBERED_PROPS } from './types';
 import { isOver, saidIn, saidUntil } from './said';
+import { inCopy } from './smaller';
 import { audioChoice, firstTracks, isImageSub, sourceTracks, subChoice, trackAfter, type AudioChoice, type StreamInfo, type SubChoice, type TrackMemory } from './tracks';
 import type {
   GlassLayout, LocalMedia, OverlayCommand, OverlayState, PictureMode, PictureModeState, PlayRequest, PlayerEvent, PlayerProp, PlayerProps, Session, TrackInfo,
@@ -1365,9 +1366,13 @@ export class Playback {
     this.ensureMpv().catch(() => undefined); // looked at in start()
 
     // A downloaded title plays from this computer, with or without the server.
-    const local = (await this.opts.local?.(req.itemId)) ?? undefined;
+    let local = (await this.opts.local?.(req.itemId)) ?? undefined;
+    const ofCopy = local && inCopy(local.entry, req);
+    // Tracks picked by hand that a smaller copy doesn't have come from the server, if it answers.
+    if (local && !ofCopy && (await this.getItem(req.session, req.itemId).catch(() => undefined))) local = undefined;
     this.still(seq);
     if (local) {
+      req = ofCopy ?? inCopy(local.entry, { ...req, remember: undefined })!;
       const { item } = local.entry;
       const c = this.choose(req, item, item.MediaSources?.find((m: any) => m.Id === local.entry.sourceId), undefined, local);
       void this.freshen(c);

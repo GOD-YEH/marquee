@@ -1,5 +1,6 @@
 // The desktop's downloads (electron/downloads.ts) from a real Jellyfin server.
 import assert from 'node:assert/strict';
+import { execFileSync } from 'node:child_process';
 import { createHash } from 'node:crypto';
 import fs from 'node:fs';
 import os from 'node:os';
@@ -8,6 +9,7 @@ import { before, test, type TestContext } from 'node:test';
 import { authHeader, type Jellyfin } from '../../src/api/jellyfin';
 import { Downloads } from '../../electron/downloads';
 import { carryOn, TICKS } from '../../electron/playerInfo';
+import type { DownloadSize } from '../../electron/smaller';
 import { until } from '../support/server';
 import { named, signIn, slowly } from './real';
 
@@ -16,13 +18,16 @@ before(async () => {
   jf = await signIn('downloads');
 });
 
-function downloads(t: TestContext, as: Pick<Jellyfin, 's'> = jf, more = { saveEmbeddedSubtitles: false }) {
+function downloads(t: TestContext, as: Pick<Jellyfin, 's'> = jf, more = { saveEmbeddedSubtitles: false }, size: DownloadSize = 'original') {
   const root = fs.mkdtempSync(path.join(os.tmpdir(), 'marquee-downloads-'));
   const d = new Downloads({
     file: path.join(root, 'downloads.json'),
     folder: () => path.join(root, 'Films'),
     session: () => as.s,
     authHeader: (s) => authHeader(s.token),
+    deviceId: () => 'checks-downloads',
+    size: () => size,
+    trackMemory: () => undefined,
     emit: () => undefined,
     patch: () => undefined,
     busy: () => undefined,
@@ -77,6 +82,39 @@ test('for the Mac, the subtitles that are inside the file as well', { timeout: 9
   const e = d.entry(film.Id)!;
   const all = e.subtitles.map((s) => fs.readFileSync(path.join(e.folder, s.file), 'utf8')).join('\n');
   for (const line of ['Every light has a story.', '每一盏灯都有故事。', 'The harbor, by night', '(DE) Every light']) assert.ok(all.includes(line), line);
+});
+
+/** With the server's own ffmpeg: this machine needs none. */
+const within = (tool: string, ...args: string[]) => execFileSync('docker', ['exec', 'marquee-server', 'sh', '-c', `/usr/lib/jellyfin-ffmpeg/${tool} ${args.map((a) => `'${a}'`).join(' ')} 2>&1`], { encoding: 'utf8' });
+
+test('a smaller copy that the server makes, broken off and gone on with', { timeout: 240_000 }, async (t) => {
+  const film = await named(jf, 'The Quiet Orchard (2021)');
+  const d = downloads(t, jf, undefined, 1080);
+  assert.equal(await d.start(film.Id), null);
+  const e = () => d.entry(film.Id)!;
+  await until(() => e().bytes > 20_000_000, 90_000).catch(() => assert.fail(JSON.stringify(e())));
+  d.pause([film.Id]);
+  const had = e().bytes;
+  assert.equal(e().state, 'paused');
+  d.goOn([film.Id]);
+  await until(() => e().bytes > had, 60_000);
+  await until(() => e().state === 'done', 150_000).catch(() => assert.fail(JSON.stringify(e())));
+  const { Size = 0, Path = '' } = (await jf.item(film.Id)).MediaSources![0] as { Size?: number; Path?: string };
+  assert.ok(e().total < Size * 0.85, `${e().total} of ${Size}`);
+
+  execFileSync('docker', ['cp', path.join(e().folder, e().file), 'marquee-server:/tmp/copy.mp4']);
+  const about = within('ffprobe', '-v', 'error', '-count_packets', '-show_entries', 'stream=codec_name,width,height,nb_read_packets:format=duration', '-of', 'json', '/tmp/copy.mp4');
+  const { streams, format } = JSON.parse(about);
+  assert.deepEqual([streams[0].codec_name, streams[0].width, streams[0].height, streams[1].codec_name], ['h264', 1920, 1080, 'aac'], about);
+  assert.ok(Math.abs(format.duration - 330) < 1, about);
+  // All of it is there, once: ten pictures a second.
+  assert.ok(Math.abs(streams[0].nb_read_packets - 3300) < 5, about);
+  // And a jump leads to the same picture as in the film.
+  for (const at of ['7.3', '121.6', '251.2', '321.5']) {
+    const said = within('ffmpeg', '-v', 'info', '-nostdin', '-ss', at, '-i', '/tmp/copy.mp4', '-ss', at, '-i', Path, '-frames:v', '1', '-lavfi', '[0:v]setpts=0[a];[1:v]setpts=0[b];[a][b]ssim', '-f', 'null', '-');
+    const same = Number(/SSIM .*All:([\d.]+)/.exec(said)?.[1]);
+    assert.ok(same > 0.9, `at ${at} s: ${same}\n${said.slice(-600)}`);
+  }
 });
 
 test('where it was left without a connection goes to the server', { timeout: 60_000 }, async (t) => {

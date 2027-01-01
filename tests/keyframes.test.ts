@@ -3,6 +3,7 @@ import assert from 'node:assert/strict';
 import { deflateSync } from 'node:zlib';
 import { keyFrames, lastBefore, lateOf, quickly, readStart, type KeyFrames } from '../src/keyframes';
 import { roomFor } from '../src/overlay/stills';
+import { indexOf as indexOfParts } from '../electron/pieces';
 import { big, block, box, el, flat, full, HEAD, id, num, reading, table, u16, u32, type Bytes } from './support/films';
 
 /** A frame's bytes: they say which one it is. */
@@ -173,6 +174,43 @@ test('MP4: pictures out of order, a film that begins later, stretched and turned
   assert.deepEqual([wide!.shape, wide!.config.displayAspectWidth, wide!.config.displayAspectHeight], [{ width: 5760, height: 3240 }, 5760, 3240]);
   const upright = await keyFrames(reading(mp4({ matrix: [0, 0x10000, 0, -0x10000, 0, 0, 0, 0, 0x40000000] })).read);
   assert.deepEqual([upright!.shape, turned(upright)], [{ width: 1080, height: 1440 }, 90]);
+});
+
+/** Three parts of a few seconds each, of a picture and a sound, behind an index for each of the two (electron/pieces.ts). */
+function parted({ offsets = true, sizes = true } = {}) {
+  const entry = box('avc1', new Uint8Array(24), u16(1280), u16(720), new Uint8Array(50), box('avcC', AVC));
+  const trak = (n: number, kind: string, scale: number, what: Bytes) =>
+    box('trak', full('tkhd', 0, u32(0), u32(0), u32(n), new Uint8Array(24), [0x10000, 0, 0, 0, 0x10000, 0, 0, 0, 0x40000000].map(u32), u32(0), u32(0)),
+      box('mdia', full('mdhd', 0, u32(0), u32(0), u32(scale), u32(0), u32(0)), full('hdlr', 0, u32(0), kind, new Uint8Array(13)),
+        box('minf', box('stbl', full('stsd', 0, u32(1), what), full('stts', 0, u32(0)), full('stsc', 0, u32(0)), full('stsz', 0, u32(0), u32(0)), full('stco', 0, u32(0))))));
+  const head = [
+    ...box('ftyp', 'iso5', u32(0)),
+    ...box('moov', full('mvhd', 0, new Uint8Array(96)), trak(1, 'vide', 1000, entry), trak(2, 'soun', 48_000, box('mp4a', new Uint8Array(28))),
+      box('mvex', full('trex', 0, u32(2), u32(1), u32(0), u32(7), u32(0)), full('trex', 0, u32(1), u32(1), u32(0), u32(300), u32(0)))),
+  ];
+  const parts = [0, 1, 2].map((n) => {
+    const sound = frame(90, 50);
+    const flagged = (type: string, flags: number, ...body: Bytes[]) => box(type, u32(flags), body);
+    const moof = (size: number) =>
+      box('moof', full('mfhd', 0, u32(n)),
+        box('traf', flagged('tfhd', 0x20000, u32(2)), flagged('trun', 0x1, u32(1), u32(size + 8))),
+        box('traf', flagged('tfhd', offsets ? 0x20000 : 0x20018, u32(1), offsets ? [] : [u32(40), u32(300)]),
+          flagged('trun', sizes ? 0x305 : 0x5, u32(2), u32(size + 8 + sound.length), u32(0), sizes ? [u32(40), u32(300), u32(40), u32(20)] : [])));
+    return [...moof(moof(0).length), ...box('mdat', sound, frame(10 + n, 300), frame(70, 20))];
+  });
+  const index = indexOfParts([{ id: 1, scale: 1000 }, { id: 2, scale: 48_000 }], [6, 6, 2.5], parts.map((p) => p.length), true);
+  return [...head, ...index, ...parts.flat()];
+}
+
+test('MP4 in parts: each begins with a key frame, and the index says where', async () => {
+  for (const how of [{}, { sizes: false }, { offsets: false, sizes: false }]) {
+    const { asked, read } = reading(parted(how), 5_000_000);
+    const f = await keyFrames(read);
+    assert.equal(f?.config.codec, 'avc1.640028');
+    assert.deepEqual([f!.shape, f!.times], [{ width: 1280, height: 720 }, [0, 6, 12]]);
+    assert.ok(asked.length <= 2, `${asked.length} to open it`);
+    assert.deepEqual(await pictures(f), [10, 11, 12]);
+  }
 });
 
 test('no key frames from other files', async () => {

@@ -1,0 +1,63 @@
+[
+  {
+    "what": "The next three, in the show's order, without those watched already",
+    "last": { "Id": "e2", "UserData": { "Played": true, "PlaybackPositionTicks": 0 } },
+    "next": { "Id": "e3" },
+    "at": "e3",
+    "from": [
+      { "Id": "e3", "Type": "Episode", "ParentIndexNumber": 1, "MediaSources": [{ "Id": "e3" }] },
+      { "Id": "e4", "Type": "Episode", "ParentIndexNumber": 1, "MediaSources": [{ "Id": "e4" }], "UserData": { "Played": true } },
+      { "Id": "e5", "Type": "Episode", "ParentIndexNumber": 1, "MediaSources": [{ "Id": "e5" }] },
+      { "Id": "e6", "Type": "Episode", "ParentIndexNumber": 2, "MediaSources": [{ "Id": "e6" }] },
+      { "Id": "e7", "Type": "Episode", "ParentIndexNumber": 2, "MediaSources": [{ "Id": "e7" }] }
+    ],
+    "skip": [],
+    "ahead": ["e3", "e5", "e6"]
+  },
+  {
+    "what": "The one that was stopped halfway is the first of them",
+    "last": { "Id": "e2", "UserData": { "Played": false, "PlaybackPositionTicks": 600000000 } },
+    "next": { "Id": "e5" },
+    "at": "e2",
+    "from": [
+      { "Id": "e2", "Type": "Episode", "ParentIndexNumber": 1, "MediaSources": [{ "Id": "e2" }], "UserData": { "PlaybackPositionTicks": 600000000 } },
+      { "Id": "e3", "Type": "Episode", "ParentIndexNumber": 1, "MediaSources": [{ "Id": "e3" }] }
+    ],
+    "skip": [],
+    "ahead": ["e2", "e3"]
+  },
+  {
+    "what": "Not those removed by hand, those that can't be downloaded, or specials between the seasons",
+    "next": { "Id": "e1" },
+    "at": "e1",
+    "from": [
+      { "Id": "e1", "Type": "Episode", "ParentIndexNumber": 1, "MediaSources": [{ "Id": "e1" }] },
+      { "Id": "e2", "Type": "Episode", "ParentIndexNumber": 1, "MediaSources": [{ "Id": "e2" }] },
+      { "Id": "s1", "Type": "Episode", "ParentIndexNumber": 0, "MediaSources": [{ "Id": "s1" }] },
+      { "Id": "e3", "Type": "Episode", "ParentIndexNumber": 1, "MediaSources": [{ "Id": "e3" }], "CanDownload": false },
+      { "Id": "e4", "Type": "Episode", "ParentIndexNumber": 1, "MediaSources": [] },
+      { "Id": "e5", "Type": "Episode", "ParentIndexNumber": 2, "MediaSources": [{ "Id": "e5" }] }
+    ],
+    "skip": ["e1"],
+    "ahead": ["e2", "e5"]
+  },
+  {
+    "what": "Specials, when it's those that are being watched",
+    "next": { "Id": "s1" },
+    "at": "s1",
+    "from": [
+      { "Id": "s1", "Type": "Episode", "ParentIndexNumber": 0, "MediaSources": [{ "Id": "s1" }] },
+      { "Id": "s2", "Type": "Episode", "ParentIndexNumber": 0, "MediaSources": [{ "Id": "s2" }] }
+    ],
+    "skip": [],
+    "ahead": ["s1", "s2"]
+  },
+  {
+    "what": "All of it has been watched",
+    "last": { "Id": "e9", "UserData": { "Played": true } },
+    "at": null,
+    "from": [],
+    "skip": [],
+    "ahead": []
+  }
+]

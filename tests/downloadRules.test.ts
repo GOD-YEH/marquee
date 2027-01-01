@@ -125,12 +125,14 @@ test('the newer place wins', () => {
 test('a list that’s partly unreadable keeps the rest', () => {
   const list = [entry(ep('a', 1, 1)), entry(ep('b', 1, 2), { stamp: '"abc"', state: 'paused' })];
   const text = JSON.stringify({ entries: list });
-  assert.deepEqual(readDownloads(text), { entries: JSON.parse(text).entries, whole: true });
+  assert.deepEqual(readDownloads(text), { entries: JSON.parse(text).entries, follows: [], whole: true });
   const odd = readDownloads(text.replace('"itemId":"a"', '"itemId":{}'));
   assert.equal(odd.whole, false);
   assert.deepEqual(odd.entries.map((e) => e.itemId), ['b']);
-  assert.deepEqual(readDownloads('{"entries":[{'), { entries: [], whole: false });
-  assert.deepEqual(readDownloads(''), { entries: [], whole: false });
+  assert.deepEqual(readDownloads('{"entries":[{'), { entries: [], follows: [], whole: false });
+  assert.deepEqual(readDownloads(''), { entries: [], follows: [], whole: false });
+  const shows = { entries: [], follows: [{ userId: 'u', seriesId: 'show', skip: ['a', 1] }, { userId: 'u' }, null, { userId: 'u', seriesId: 'b', at: 3 }] };
+  assert.deepEqual(readDownloads(JSON.stringify(shows)).follows, [{ userId: 'u', seriesId: 'show', skip: ['a', '1'] }, { userId: 'u', seriesId: 'b', skip: [] }]);
 });
 
 test('places are kept apart, and the newer one counts', () => {
@@ -212,4 +214,11 @@ test('says what was removed', () => {
 test('new downloads have the room that the others leave', () => {
   const list = [entry({ Id: 'a' }, { total: 5e9, bytes: 5e9 }), entry({ Id: 'b' }, { state: 'paused', total: 3e9, bytes: 1e9 }), entry({ Id: 'c' }, { state: 'failed', total: 9e9 })];
   assert.equal(roomFor(20e9, list), 18e9 - SPARE_BYTES);
+});
+
+test('a smaller copy, and one of a show’s next episodes, say what they are', () => {
+  const e = entry({ Id: 'm', Type: 'Movie', RunTimeTicks: 90 * 600_000_000 }, { copy: { bitrate: 1, width: 1920, height: 1080 }, state: 'downloading', bytes: 420e6, total: 1e9 });
+  assert.equal(downloadLine(e), '42% of about 1.0 GB', 'how large it gets is known once it’s made');
+  assert.equal(downloadLine({ ...e, state: 'done' }), '1h 30m · 1080p · 1.0 GB');
+  assert.equal(downloadLine({ ...e, state: 'done', auto: true, copy: undefined }), '1h 30m · 1.0 GB · Removed once watched');
 });

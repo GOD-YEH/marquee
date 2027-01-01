@@ -6,7 +6,9 @@ import os from 'node:os';
 import path from 'node:path';
 import { test, type TestContext } from 'node:test';
 import { Downloads } from '../electron/downloads';
+import type { DownloadSize } from '../electron/smaller';
 import type { DownloadsInfo, Session } from '../electron/types';
+import parts from './examples/pieces.json';
 import { setOnline } from './support/electron';
 import { json, serve, until, type Answer } from './support/server';
 
@@ -34,11 +36,18 @@ async function setUp(t: TestContext) {
     for (const d of made) d.stop();
     fs.rmSync(root, { recursive: true, force: true, maxRetries: 10, retryDelay: 20 });
   });
-  const it = { items: [film()] as any[], file: whole as Answer };
+  const it = { items: [film()] as any[], file: whole as Answer, size: 'original' as DownloadSize, copy: true, show: undefined as Show | undefined };
   const s = await serve(t, (q, res) => {
     const [p] = q.path.split('?');
     if (p.endsWith('/Download')) return it.file(q, res);
     if (p.startsWith('/Items/') && p.includes('/Images/')) return void res.writeHead(200, { 'Content-Type': 'image/png' }).end('picture');
+    if (p.endsWith('/PlaybackInfo')) {
+      const Id = JSON.parse(q.body).MediaSourceId;
+      return void json(res, { PlaySessionId: 'copy', MediaSources: [{ Id, TranscodingUrl: it.copy ? '/videos/it/main.m3u8?key=1' : undefined }] });
+    }
+    if (p === '/videos/it/main.m3u8') return void res.end(parts.list);
+    if (p.startsWith('/videos/it/')) return void res.end(Buffer.from(p.endsWith('/-1.mp4') ? parts.head : parts.pieces[parseInt(p.split('/').pop()!, 10)], 'hex'));
+    if (it.show && (p === '/Shows/NextUp' || p.endsWith('/Episodes') || q.path.includes('parentId='))) return void json(res, { Items: it.show(q.path) });
     if (p.startsWith('/Items/')) return void json(res, it.items.find((x) => x.Id === p.split('/')[2]) ?? {}, 200);
     if (p === '/Items') return void json(res, { Items: it.items });
     if (p.startsWith('/MediaSegments/')) return void json(res, { Items: [{ Type: 'Intro', StartTicks: 0, EndTicks: MIN, Extra: 1 }] });
@@ -53,6 +62,9 @@ async function setUp(t: TestContext) {
       folder: () => folder,
       session: () => session,
       authHeader: (x) => `Token="${x.token}"`,
+      deviceId: () => 'this one',
+      size: () => it.size,
+      trackMemory: () => undefined,
       saveEmbeddedSubtitles: false,
       emit: (info) => told.push(info),
       patch: () => {},
@@ -68,6 +80,9 @@ async function setUp(t: TestContext) {
   const signIn = (x: Session | null) => (session = x);
   return { it, s, root, folder, make, busy, told, files, session: session!, signIn };
 }
+
+/** What the server says of a show, for the address asked. */
+type Show = (path: string) => any[];
 
 const whole: Answer = (q, res) => {
   const from = Number(/^bytes=(\d+)-/.exec(q.headers.range ?? '')?.[1] ?? 0);
@@ -308,4 +323,156 @@ test('a list that can’t be read is kept aside', async (t) => {
   await d.start('m1');
   await until(() => state(d) === 'done');
   assert.equal(fs.readFileSync(`${file}.unreadable`, 'utf8'), '{"entries":[{"itemId":');
+});
+
+// ---------- Smaller copies ----------
+
+/** A film that's worth a smaller copy: some 20 Mbps, with a sound in two languages and subtitles inside it. */
+const large = (id = 'm1', more: object = {}) =>
+  film(id, {
+    MediaSources: [
+      {
+        Id: `${id}-src`, Container: 'mkv', Size: 15e9, Bitrate: 20e6, RunTimeTicks: 100 * MIN, DefaultAudioStreamIndex: 1,
+        MediaStreams: [
+          { Type: 'Video', Index: 0, Codec: 'hevc', Width: 3840, Height: 2160 },
+          { Type: 'Audio', Index: 1, Codec: 'truehd', Language: 'eng', Channels: 8 },
+          { Type: 'Audio', Index: 2, Codec: 'ac3', Language: 'jpn', Channels: 2 },
+          { Type: 'Subtitle', Index: 3, Codec: 'subrip', Language: 'eng', IsExternal: false },
+        ],
+      },
+    ],
+    ...more,
+  });
+
+test('a smaller copy is made by the server, with the sound that was chosen and all of its text', async (t) => {
+  const { it, make, files, s } = await setUp(t);
+  it.items = [large()];
+  it.size = 720;
+  const d = make();
+  assert.equal(await d.start('m1', undefined, { audioIndex: 2 }), null);
+  assert.equal(d.entry('m1')!.total, 3_300_000_000, 'at most');
+  await until(() => state(d) === 'done' && d.entry('m1')!.subtitles.length && d.entry('m1')!.art);
+  const e = d.entry('m1')!;
+  assert.deepEqual(files(d), ['Low Tide (2023).mp4', 'art.png', 'subtitle-3.srt']);
+  assert.ok(fs.readFileSync(path.join(e.folder, e.file)).equals(Buffer.from(parts.whole, 'hex')));
+  assert.deepEqual([e.total, e.copy!.height, e.copy!.audio], [parts.whole.length / 2, 720, 2]);
+  assert.deepEqual(e.item.MediaSources[0].MediaStreams.map((x: any) => [x.Index, x.Codec]), [[0, 'h264'], [2, 'aac'], [3, 'subrip']]);
+  await until(() => s.asked.some((q) => q.method === 'DELETE'));
+  assert.equal(s.asked.find((q) => q.method === 'DELETE')!.path, '/Videos/ActiveEncodings?deviceId=this+one&playSessionId=copy');
+  assert.ok(!s.asked.some((q) => q.path.endsWith('/Download')));
+  assert.ok(!fs.readFileSync(path.join(e.folder, '../../data/downloads.json'), 'utf8').includes('key=1'), 'the address has the person’s key in it');
+});
+
+test('a small file comes as it is', async (t) => {
+  const { it, make } = await setUp(t);
+  it.size = 1080;
+  const d = make();
+  await d.start('m1');
+  await until(() => state(d) === 'done');
+  assert.deepEqual([d.entry('m1')!.copy, d.entry('m1')!.file], [undefined, 'Low Tide (2023).mkv']);
+});
+
+test('a server that makes no copies says so, and the original comes once that’s chosen', async (t) => {
+  const { it, make } = await setUp(t);
+  it.items = [large()];
+  Object.assign(it, { size: 1080, copy: false });
+  const d = make();
+  await d.start('m1');
+  await until(() => state(d) === 'failed');
+  assert.match(d.entry('m1')!.error!, /^Your server can’t make a smaller copy\. Choose Original/);
+  it.size = 'original';
+  d.goOn(['m1']);
+  await until(() => state(d) === 'done');
+  assert.deepEqual([d.entries().length, d.entry('m1')!.copy, d.entry('m1')!.file], [1, undefined, 'Low Tide (2023).mkv']);
+});
+
+// ---------- A show's next episodes ----------
+
+/** A show of six episodes, of which the first `seen` have been watched. */
+function aShow(it: Awaited<ReturnType<typeof setUp>>['it'], o = { seen: 0 }) {
+  const list = () =>
+    [1, 2, 3, 4, 5, 6].map((n) =>
+      film(`e${n}`, { Name: `Part ${n}`, Type: 'Episode', SeriesId: 'show', SeriesName: 'Harbor Lights', ParentIndexNumber: 1, IndexNumber: n, UserData: { Played: n <= o.seen, PlaybackPositionTicks: 0, LastPlayedDate: new Date(n * 1000).toISOString() } }),
+    );
+  Object.defineProperty(it, 'items', { get: list });
+  it.show = (p) => {
+    if (p.startsWith('/Shows/NextUp')) return list().slice(o.seen, o.seen + 1);
+    if (p.includes('parentId=')) return list().slice(Math.max(0, o.seen - 1), o.seen);
+    const from = new URLSearchParams(p.split('?')[1]).get('startItemId');
+    return list().slice(list().findIndex((e) => e.Id === from));
+  };
+  return o;
+}
+const ids = (d: Downloads) => d.entries().map((e) => e.itemId).sort().join();
+const allHere = (d: Downloads, which: string) => until(() => ids(d) === which && d.entries().every((e) => e.state === 'done')).catch(() => assert.fail(`${ids(d)}: ${d.entries().map((e) => e.state)}`));
+
+test('a show’s next three episodes come by themselves, and go once they’ve been watched', async (t) => {
+  const { it, make } = await setUp(t);
+  const show = aShow(it);
+  const d = make();
+  assert.equal(await d.follow('show', true), null);
+  assert.deepEqual((await d.info()).following, [{ seriesId: 'show', why: undefined }]);
+  await allHere(d, 'e1,e2,e3');
+  assert.ok(d.entries().every((e) => e.auto));
+
+  // Watched to the end: it stays while it's open, and until the server knows.
+  d.savePosition('e1', 99 * MIN, false);
+  await d.lookAhead();
+  assert.equal(ids(d), 'e1,e2,e3');
+  show.seen = 1;
+  d.savePosition('e1', 0, true);
+  await allHere(d, 'e1,e2,e3,e4');
+  await d.sync(true);
+  await allHere(d, 'e2,e3,e4');
+
+  // Also known after a restart, and when it was watched on another device.
+  show.seen = 3;
+  const again = make();
+  await again.sync();
+  await allHere(again, 'e4,e5,e6');
+});
+
+test('one that’s removed by hand stays away, and one that was asked for stays here', async (t) => {
+  const { it, make } = await setUp(t);
+  const show = aShow(it);
+  const first = make();
+  await first.start('e1');
+  await first.follow('show', true);
+  await allHere(first, 'e1,e2,e3');
+  first.remove(['e2']);
+  await allHere(first, 'e1,e3,e4');
+  first.stop();
+  const d = make(); // after a restart too
+  show.seen = 1;
+  await d.sync(true);
+  await allHere(d, 'e1,e3,e4,e5');
+  assert.equal(await d.start('e2'), null);
+  await allHere(d, 'e1,e2,e3,e4,e5');
+  assert.equal(d.entry('e2')!.auto, undefined);
+});
+
+test('no longer: those that are here stay, and the others don’t come', async (t) => {
+  const { it, make } = await setUp(t);
+  const show = aShow(it);
+  it.file = (q, res) => (q.path.includes('e2') ? stuck : whole)(q, res);
+  const d = make();
+  await d.follow('show', true);
+  await until(() => state(d, 'e1') === 'done' && state(d, 'e2') === 'downloading' && state(d, 'e3') === 'queued');
+  assert.equal(await d.follow('show', false), null);
+  assert.equal(ids(d), 'e1');
+  show.seen = 1;
+  await d.sync(true);
+  await d.lookAhead();
+  assert.equal(ids(d), 'e1', 'it’s theirs now');
+  assert.deepEqual((await d.info()).following, []);
+});
+
+test('says what keeps a show’s episodes from coming', async (t) => {
+  const { it, make } = await setUp(t);
+  aShow(it);
+  const list = it.items.map((e) => ({ ...e, MediaSources: [{ Id: 'x', Size: 9e18 }] }));
+  Object.defineProperty(it, 'items', { get: () => list });
+  const d = make();
+  assert.match((await d.follow('show', true))!, /^There isn’t enough space: Part 1 needs/);
+  assert.match((await d.info()).following[0].why!, /^There isn’t enough space/);
 });

@@ -2,8 +2,10 @@
 // picks, to watch without a connection. One file at a time, going on from where it stopped
 // (electron/fileFetch.ts) and trying as long as it takes while the server is away, with subtitles,
 // artwork and what can be skipped beside it. The list lives in userData/downloads.json; each person
-// signed in sees only their own. Where a download was left is kept here and sent to the server once it
-// answers ("the newer place wins"). The same design as Android's download/Downloads.kt.
+// signed in sees only their own. A smaller copy comes in pieces instead (electron/pieceFetch.ts), and the
+// next episodes of the shows chosen for it come by themselves (electron/following.ts). Where a download
+// was left is kept here and sent to the server once it answers ("the newer place wins"). The same design
+// as Android's download/Downloads.kt.
 import { net } from 'electron';
 import fs from 'node:fs';
 import path from 'node:path';
@@ -27,9 +29,13 @@ import {
   withPlace,
 } from './downloadRules';
 import { cutLooseEnd, FileFetch, partSize, patiently, retryAfter, sizeOf, Speed, type Fetched } from './fileFetch';
+import { AHEAD, ahead, at, leftBehind, watchedOnes } from './following';
 import { fetchJson, isUnreachable, REQUEST_TIMEOUT_MS } from './http';
+import { PieceFetch } from './pieceFetch';
 import { saveFile } from './saveFile';
-import type { DownloadEntry, DownloadPatch, DownloadPlace, DownloadsInfo, LocalMedia, Session } from './types';
+import { askForCopy, bytesOf, copied, copyOf, copyWith, type DownloadSize } from './smaller';
+import { firstTracks, type TrackMemory } from './tracks';
+import type { DownloadEntry, DownloadPatch, DownloadPlace, DownloadsInfo, Follow, LocalMedia, Session } from './types';
 
 /** The address scheme the app serves downloaded files on (videos, subtitles, artwork). */
 export const MEDIA_SCHEME = 'marquee-media';
@@ -44,6 +50,9 @@ const MARKING_MS = 7 * 24 * 60 * 60_000;
 const ITEM_FIELDS = 'Overview,Genres,MediaSources,MediaStreams,Chapters,CanDownload,PrimaryImageAspectRatio';
 
 const GONE = 'The file isn’t on this computer any more.';
+const NO_COPY = 'Your server can’t make a smaller copy. Choose Original for Download Quality in Settings to download the file as it is.';
+/** How often shows are looked at for new episodes while nothing else has them looked at. */
+const LOOK_MS = 3 * 60 * 60_000;
 
 interface Options {
   /** downloads.json */
@@ -52,6 +61,11 @@ interface Options {
   folder: () => string;
   session: () => Session | null;
   authHeader: (s: Session) => string;
+  deviceId: () => string;
+  /** How large new ones may be. */
+  size: () => DownloadSize;
+  /** What was chosen earlier in a show, for the sound of a smaller copy. */
+  trackMemory: (seriesId: string) => TrackMemory | undefined;
   /** The player can't read subtitles out of every file (the Mac app's in-page player), so those are saved too. */
   saveEmbeddedSubtitles: boolean;
   /** The list changed: tell the screens. */
@@ -64,11 +78,14 @@ interface Options {
 
 export class Downloads {
   private all: DownloadEntry[] = [];
+  private follows: Follow[] = [];
+  /** What keeps a show's next episodes from coming, by the show. */
+  private held = new Map<string, string>();
   private running = false;
   private wakeUp?: () => void;
   private tries = new Map<string, number>();
   /** The download being fetched, so pausing or removing it (or quitting) can stop it. */
-  private current?: { key: string; fetch: FileFetch; over: Promise<unknown> };
+  private current?: { key: string; fetch: FileFetch | PieceFetch; over: Promise<unknown> };
   private perSecond = 0;
   private free = 0;
   /** Set by stop() (quitting, signing out) until the next resume(). */
@@ -77,12 +94,17 @@ export class Downloads {
   private removing = new Set<Promise<void>>();
   private looking?: Promise<void>;
   private syncing?: Promise<boolean>;
+  private looksAhead?: Promise<void>;
+  private looksAgain?: Promise<void>;
+  /** The title that was played last, until the player is closed: its file stays where it is. */
+  private open?: string;
   /** Titles whose subtitles and artwork are coming down now. */
   private extras = new Map<string, Promise<void>>();
   /** Subtitles, artwork and segments the server had none of: not asked for again until the next start. */
   private noLuck = new Set<string>();
   /** The partial files can be gone on with. */
   private ready: Promise<unknown>;
+  private again?: NodeJS.Timeout;
 
   constructor(private opts: Options) {
     this.ready = Promise.all(this.load().map(cutLooseEnd)).then(() => this.look());
@@ -108,7 +130,8 @@ export class Downloads {
   }
 
   private snapshot(): DownloadsInfo {
-    return { entries: this.entries(), perSecond: this.perSecond, folder: this.opts.folder(), freeBytes: this.free };
+    const following = this.followed().map(({ seriesId }) => ({ seriesId, why: this.held.get(seriesId) }));
+    return { entries: this.entries(), perSecond: this.perSecond, folder: this.opts.folder(), freeBytes: this.free, following };
   }
 
   /** As it's known now. A drive can take its time to answer: what it says comes after. */
@@ -150,33 +173,41 @@ export class Downloads {
   // ---------- Starting, pausing, removing ----------
 
   /**
-   * Starts downloading an item (the version `sourceId`, or its first). Returns why it couldn't, or null
-   * once it's on its way. One that stopped or was paused goes on from what's here; one that's already
-   * coming down, or here, is left as it is.
+   * Starts downloading an item (the version `sourceId`, or its first). `tracks`: what's chosen on its
+   * page, for a smaller copy, which has one sound. Returns why it couldn't, or null once it's on its way.
+   * One that stopped or was paused goes on from what's here; one that's already coming down, or here, is
+   * left as it is.
    */
-  async start(itemId: string, sourceId?: string): Promise<string | null> {
+  async start(itemId: string, sourceId?: string, tracks: Tracks = {}): Promise<string | null> {
     const s = this.opts.session();
     if (!s) return 'Sign in to download.';
     const had = this.entry(itemId);
     if (had) {
       if (had.state !== 'failed' && had.state !== 'paused') return null;
-      if (!sourceId || sourceId === had.sourceId) {
+      if (!startsAnew(had) && (!sourceId || sourceId === had.sourceId)) {
         this.goOn([itemId]);
         return null;
       }
-      this.forget([had]); // another version now
+      sourceId ??= had.sourceId; // another version now, or another size
     }
+    // Asked for by hand: it may come by itself again too.
+    if (this.follows.some((f) => f.userId === s.userId && f.skip.includes(itemId)))
+      this.follows = this.follows.map((f) => (f.userId === s.userId ? { ...f, skip: f.skip.filter((id) => id !== itemId) } : f));
+    return this.begin(s, itemId, sourceId, tracks);
+  }
+
+  private async begin(s: Session, itemId: string, sourceId?: string, tracks: Tracks = {}, auto = false): Promise<string | null> {
     const key = downloadKey({ userId: s.userId, itemId });
     if (this.starting.has(key)) return null;
     this.starting.add(key);
     try {
-      return await this.add(s, itemId, sourceId);
+      return await this.add(s, itemId, sourceId, tracks, auto);
     } finally {
       this.starting.delete(key);
     }
   }
 
-  private async add(s: Session, itemId: string, sourceId?: string): Promise<string | null> {
+  private async add(s: Session, itemId: string, sourceId: string | undefined, tracks: Tracks, auto: boolean): Promise<string | null> {
     let item: any;
     try {
       item = await this.api(s, `/Items/${encodeURIComponent(itemId)}?userId=${s.userId}&fields=${ITEM_FIELDS}`);
@@ -195,10 +226,18 @@ export class Downloads {
     } catch {
       return cant;
     }
-    const size = Number(source.Size) || 0;
+    const size = bytesOf(source, this.opts.size());
+    const limit = copyOf(source, this.opts.size());
+    const memory = item.Type === 'Episode' && item.SeriesId ? this.opts.trackMemory(item.SeriesId) : undefined;
+    const copy = limit && copyWith(source, limit, firstTracks(tracks, source, memory));
+    // Its details are those of what comes down.
+    if (copy) item = { ...item, MediaSources: [copied(source, copy)] };
     const room = roomFor(await freeBytes(root), this.all);
     if (size > room) return `There isn’t enough space: ${item.Name} needs ${formatBytes(size)} and ${formatBytes(Math.max(0, room + SPARE_BYTES))} is free.`;
 
+    // It takes the place of the one there was.
+    const had = this.entry(itemId);
+    if (had) this.forget([had]);
     const base = downloadBaseName(item);
     let folder: string;
     try {
@@ -214,8 +253,10 @@ export class Downloads {
       userId: s.userId,
       item,
       sourceId: source.Id,
+      ...(copy && { copy }),
+      ...(auto && { auto }),
       folder,
-      file: `${base}.${containerExt(source.Container)}`,
+      file: `${base}.${copy ? 'mp4' : containerExt(source.Container)}`,
       state: 'queued',
       bytes: 0,
       total: size,
@@ -251,10 +292,18 @@ export class Downloads {
 
   /** Goes on with those that were paused, stopped or are waiting to try again, from what's here already. */
   goOn(itemIds: string[]) {
-    const keys = this.keysOf(itemIds, (e) => e.state !== 'done' && e.state !== 'downloading');
+    for (const e of this.entries().filter((x) => itemIds.includes(x.itemId) && startsAnew(x))) void this.anew(e);
+    const keys = this.keysOf(itemIds, (e) => e.state !== 'done' && e.state !== 'downloading' && !startsAnew(e));
     keys.forEach((key) => this.tries.delete(key));
     this.change(keys, { state: 'queued', error: undefined });
     this.kick();
+  }
+
+  /** Asks for it once more, as large as it may be by now. */
+  private async anew(e: DownloadEntry) {
+    const s = this.opts.session();
+    const why = s && (await this.begin(s, e.itemId, e.sourceId, { audioIndex: e.copy?.audio, subtitleIndex: e.copy?.drawn }, e.auto));
+    if (why) this.change(downloadKey(e), { error: why });
   }
 
   pause(itemIds: string[]) {
@@ -267,7 +316,96 @@ export class Downloads {
 
   /** Removes downloads (or cancels them): their files go, and their folders if nothing else is in them. */
   remove(itemIds: string[]) {
-    this.forget(this.entries().filter((e) => itemIds.includes(e.itemId)));
+    const gone = this.entries().filter((e) => itemIds.includes(e.itemId));
+    // One that would only come again by itself stays away.
+    const not = gone.filter((e) => !e.played).map((e) => e.itemId);
+    this.follows = this.follows.map((f) => {
+      const some = not.filter((id) => gone.some((e) => e.itemId === id && e.userId === f.userId && e.item?.SeriesId === f.seriesId) && !f.skip.includes(id));
+      return some.length ? { ...f, skip: [...f.skip, ...some] } : f;
+    });
+    this.forget(gone);
+    void this.lookAhead();
+  }
+
+  // ---------- The next episodes of a show, by themselves (electron/following.ts) ----------
+
+  private followed() {
+    const s = this.opts.session();
+    return this.follows.filter((f) => f.userId === s?.userId);
+  }
+
+  /**
+   * Keeps the next episodes of a show here from now on, or no longer. Resolves to what keeps the first of them from
+   * coming, or null. Afterwards, those that are here stay, and those still on their way don't come.
+   */
+  async follow(seriesId: string, on: boolean): Promise<string | null> {
+    const s = this.opts.session();
+    if (!s) return 'Sign in to download.';
+    const others = this.follows.filter((f) => f.userId !== s.userId || f.seriesId !== seriesId);
+    this.held.delete(seriesId);
+    if (on) {
+      this.follows = [...others, { userId: s.userId, seriesId, skip: [] }];
+      this.update(this.all);
+      await this.lookAhead();
+      return this.held.get(seriesId) ?? null;
+    }
+    this.follows = others;
+    const its = (e: DownloadEntry) => this.mine(e, s) && !!e.auto && e.item?.SeriesId === seriesId;
+    const coming = this.all.filter((e) => its(e) && e.state !== 'done');
+    this.all = this.all.map((e) => (its(e) ? { ...e, auto: undefined } : e));
+    if (coming.length) this.forget(coming);
+    else this.update(this.all);
+    return null;
+  }
+
+  /** Looks at every show that's followed: what has been watched goes, and the next ones come. Once more when it's asked for meanwhile. */
+  lookAhead(): Promise<void> {
+    if (this.looksAhead)
+      return (this.looksAgain ??= this.looksAhead.then(() => {
+        this.looksAgain = undefined;
+        return this.lookAhead();
+      }));
+    return (this.looksAhead = this.lookAheadNow()
+      .catch((e) => console.error('Looking at the next episodes failed:', e))
+      .finally(() => (this.looksAhead = undefined)));
+  }
+
+  private async lookAheadNow() {
+    await this.ready;
+    const s = this.opts.session();
+    if (!s || this.stopped) return;
+    this.forget(watchedOnes(this.entries(), this.open));
+    for (const { seriesId } of this.followed()) {
+      const held = await this.lookAt(s, seriesId).catch(() => this.held.get(seriesId));
+      if (this.opts.session()?.userId !== s.userId) return;
+      if (held === this.held.get(seriesId)) continue;
+      if (held) this.held.set(seriesId, held);
+      else this.held.delete(seriesId);
+      this.opts.emit(this.snapshot());
+    }
+  }
+
+  /** One show. Resolves to what keeps an episode from coming. */
+  private async lookAt(s: Session, seriesId: string): Promise<string | undefined> {
+    const id = encodeURIComponent(seriesId);
+    const [last, next] = await Promise.all([
+      this.api(s, `/Items?userId=${s.userId}&parentId=${id}&recursive=true&includeItemTypes=Episode&sortBy=DatePlayed&sortOrder=Descending&limit=1&enableTotalRecordCount=false`),
+      this.api(s, `/Shows/NextUp?userId=${s.userId}&seriesId=${id}&limit=1&enableResumable=true&disableFirstEpisode=false`),
+    ]);
+    const first = at(last?.Items?.[0], next?.Items?.[0]);
+    // All of it has been watched.
+    if (!first) return undefined;
+    const from = await this.api(s, `/Shows/${id}/Episodes?userId=${s.userId}&startItemId=${encodeURIComponent(first.Id)}&limit=${AHEAD * 8}&isMissing=false&fields=MediaSources,CanDownload`);
+    const follow = () => this.followed().find((f) => f.seriesId === seriesId);
+    const wanted = ahead(from?.Items ?? [], follow()?.skip ?? []);
+    for (const episode of wanted) {
+      if (!follow() || this.stopped) return undefined;
+      if (this.entry(episode)) continue;
+      const why = await this.begin(s, episode, undefined, {}, true);
+      if (why) return why;
+    }
+    if (follow()) this.forget(leftBehind(this.entries(), seriesId, wanted, this.open));
+    return undefined;
   }
 
   /** The signed-in person's downloads among `itemIds` that `which` is true for. */
@@ -298,6 +436,8 @@ export class Downloads {
   /** Goes on with what's left: someone signed in, the server answers again, the computer woke up. */
   resume() {
     this.stopped = false;
+    this.again ??= setInterval(() => void this.lookAhead(), LOOK_MS);
+    this.again.unref?.();
     if (this.entries().some((e) => e.state === 'stopped'))
       this.update(this.all.map((e) => (this.mine(e) && e.state === 'stopped' ? { ...e, state: 'queued' as const, error: undefined } : e)));
     this.kick();
@@ -306,6 +446,8 @@ export class Downloads {
   /** Stops the download in progress (quitting, signing out); it goes on from there next time. */
   stop() {
     this.stopped = true;
+    clearInterval(this.again);
+    this.again = undefined;
     const cur = this.current;
     cur?.fetch.cancel();
     // Quitting doesn't wait for the worker to say so.
@@ -368,6 +510,8 @@ export class Downloads {
         this.tries.delete(key);
         this.change(key, { state: 'done', bytes: r.size, total: r.size, error: undefined });
         if (now) void this.fetchExtras(s, now);
+        // Those it takes the place of can go.
+        if (now?.auto) void this.lookAhead();
       } else if (r.kind === 'cancelled') {
         // Paused, removed, signed out or quitting: the list says which.
         if (now?.state === 'downloading') this.change(key, { state: 'queued' });
@@ -382,9 +526,11 @@ export class Downloads {
             error:
               r.why === 'server'
                 ? downloadError(r.status)
-                : r.why === 'space'
-                  ? 'There isn’t enough space on this computer.'
-                  : `Marquee can’t save to ${path.dirname(next.folder)}. Check that its drive is connected.`,
+                : r.why === 'copy'
+                  ? NO_COPY
+                  : r.why === 'space'
+                    ? 'There isn’t enough space on this computer.'
+                    : `Marquee can’t save to ${path.dirname(next.folder)}. Check that its drive is connected.`,
           });
       } else {
         // As long as more of it comes each time, it may be cut off as often as it likes.
@@ -392,7 +538,7 @@ export class Downloads {
         this.tries.set(key, n);
         if (r.status && n >= MAX_TRIES) {
           this.tries.delete(key);
-          this.change(key, { state: 'failed', error: downloadError(r.status) });
+          this.change(key, { state: 'failed', error: next.copy ? 'Your server couldn’t convert this video.' : downloadError(r.status) });
         } else if (now && isActive(now)) {
           this.change(key, { state: 'retrying' });
           await this.rest(retryAfter(n));
@@ -405,23 +551,44 @@ export class Downloads {
     const key = downloadKey(e);
     const speed = new Speed();
     let measured = Date.now();
-    const fetch = new FileFetch({
-      url: `${s.server}/Items/${encodeURIComponent(e.sourceId)}/Download`,
+    const here = (bytes: number, change: Partial<DownloadEntry> = {}) => {
+      this.perSecond = speed.add(performance.now(), bytes);
+      this.patch(key, { bytes, ...change });
+      if (Date.now() - measured < 10_000) return;
+      measured = Date.now();
+      void this.measure();
+    };
+    const common = {
       headers: { Authorization: this.opts.authHeader(s) },
       target: path.join(e.folder, e.file),
-      stamp: e.stamp,
-      // Until the server has answered once, it's what the library says, which can be out of date.
-      size: e.stamp ? e.total : 0,
       room: async () => (await freeBytes(e.folder)) - SPARE_BYTES,
-      onAnswer: (total, stamp) => this.change(key, { total: total || e.total, stamp }),
-      onBytes: (bytes) => {
-        this.perSecond = speed.add(performance.now(), bytes);
-        this.patch(key, { bytes });
-        if (Date.now() - measured < 10_000) return;
-        measured = Date.now();
-        void this.measure();
-      },
-    });
+    };
+    const { copy } = e;
+    const fetch = copy
+      ? new PieceFetch({
+          ...common,
+          ask: async (signal) => {
+            const body = JSON.stringify(askForCopy(s.userId, e.sourceId, copy));
+            const info = await this.api(s, `/Items/${encodeURIComponent(e.itemId)}/PlaybackInfo?userId=${s.userId}`, { method: 'POST', body, signal });
+            const made = ((info?.MediaSources || []) as any[]).find((m) => m.Id === e.sourceId)?.TranscodingUrl;
+            return made && { url: s.server + made, session: info.PlaySessionId };
+          },
+          release: ({ session }) => {
+            const of = new URLSearchParams({ deviceId: this.opts.deviceId(), playSessionId: session ?? '' });
+            if (session) void this.api(s, `/Videos/ActiveEncodings?${of}`, { method: 'DELETE' }).catch(() => undefined);
+          },
+          // How large it gets shows as it comes.
+          onBytes: (bytes, total) => here(bytes, { total }),
+        })
+      : new FileFetch({
+          ...common,
+          url: `${s.server}/Items/${encodeURIComponent(e.sourceId)}/Download`,
+          stamp: e.stamp,
+          // Until the server has answered once, it's what the library says, which can be out of date.
+          size: e.stamp ? e.total : 0,
+          onAnswer: (total, stamp) => this.change(key, { total: total || e.total, stamp }),
+          onBytes: (bytes) => here(bytes),
+        });
     const over = fetch.run();
     this.current = { key, fetch, over };
     this.opts.busy(true);
@@ -458,6 +625,8 @@ export class Downloads {
     if (e && !e.art) await this.fetchArt(s, e);
     if ((e = here())) await this.fetchSegments(s, e);
     if (!(e = here())) return; // removed meanwhile
+    // The server is busy with the copy until then.
+    if (e.copy && e.state !== 'done') return;
     const source = (e.item?.MediaSources || []).find((m: any) => m.Id === e!.sourceId);
     // For those inside the file the server has to read all of it, so they wait until the video is here.
     for (const sub of subtitlesToSave(source, this.opts.saveEmbeddedSubtitles && e.state === 'done')) {
@@ -526,19 +695,29 @@ export class Downloads {
     const runtime = Number(e.item?.RunTimeTicks) || 0;
     const ended = runtime > 0 && positionTicks >= runtime * 0.9;
     const at = ended ? 0 : Math.round(positionTicks);
+    this.open = itemId;
     if (!synced) this.place(e, { positionTicks: at, played: e.played || ended, unsynced: true, positionAt: Date.now() });
     // It may have gone on since, which the server hears next.
-    else if (e.unsynced && e.positionTicks === at) this.place(e, { ...placeOf(e), unsynced: false });
+    else if (e.unsynced && e.positionTicks === at) {
+      this.place(e, { ...placeOf(e), unsynced: false });
+      // The one after the next can come.
+      if (e.played) void this.lookAhead();
+    }
   }
 
   /**
    * Once the server answers. Where downloads were left without a connection goes to it, and what was
    * watched somewhere else since comes here: the newer place wins (positionSync). Subtitles and artwork
-   * that didn't come down the first time are fetched, and downloads waiting for the server go on. True
-   * when the server learned something, so the screens showing it can reload.
+   * that didn't come down the first time are fetched, downloads waiting for the server go on, and the
+   * next episodes come. True when the server learned something, so the screens showing it can reload.
+   * `closed`: nothing is playing any more.
    */
-  sync(): Promise<boolean> {
-    return (this.syncing ??= this.syncNow().finally(() => (this.syncing = undefined)));
+  sync(closed = false): Promise<boolean> {
+    if (closed) this.open = undefined;
+    return (this.syncing ??= this.syncNow().finally(() => {
+      this.syncing = undefined;
+      void this.lookAhead();
+    }));
   }
 
   private async syncNow(): Promise<boolean> {
@@ -624,7 +803,7 @@ export class Downloads {
 
   private update(next: DownloadEntry[]) {
     this.all = next;
-    saveFile(this.opts.file, JSON.stringify({ entries: next }, null, 1));
+    saveFile(this.opts.file, JSON.stringify({ entries: next, follows: this.follows }, null, 1));
     this.opts.emit(this.snapshot());
   }
 
@@ -661,6 +840,7 @@ export class Downloads {
       return []; // none yet
     }
     const saved = readDownloads(text);
+    this.follows = saved.follows;
     // The next change writes the list anew, so one that can't be read (all of) is kept aside.
     if (!saved.whole) fs.copyFile(this.opts.file, `${this.opts.file}.unreadable`, () => undefined);
     let places: Record<string, DownloadPlace> = {};
@@ -713,6 +893,15 @@ export class Downloads {
   private api(s: Session, p: string, init: RequestInit = {}) {
     return fetchJson(s.server + p, { ...init, headers: { Authorization: this.opts.authHeader(s), 'Content-Type': 'application/json', ...(init.headers || {}) } });
   }
+}
+
+/** A copy the server didn't make: nothing of it is here to go on from, and another size may have been chosen since. */
+const startsAnew = (e: DownloadEntry) => e.state === 'failed' && !!e.copy && !e.bytes;
+
+/** What's chosen on a title's page. */
+interface Tracks {
+  audioIndex?: number;
+  subtitleIndex?: number;
 }
 
 // ---------- Files ----------

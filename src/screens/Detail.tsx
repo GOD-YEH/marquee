@@ -24,7 +24,7 @@ import Clamp from '../components/Clamp';
 import Either from '../components/Either';
 import ErrorBox from '../components/ErrorBox';
 import Facts, { Marks, seasonsLabel, stars } from '../components/Facts';
-import { FavoriteButton, WatchedButton } from '../components/MarkButtons';
+import { FavoriteButton, Mark, WatchedButton } from '../components/MarkButtons';
 import Picker from '../components/Picker';
 import { SkeletonDetail, SkeletonEpisodes, SkeletonPeople, SkeletonRow } from '../components/Skeleton';
 import Row, { RowHead, Scroller } from '../components/Row';
@@ -33,12 +33,15 @@ import Tabs from '../components/Tabs';
 import { CheckIcon, ChevronRight, DownloadedIcon, DownloadIcon, PlayIcon, RestartIcon } from '../components/Icons';
 import Empty from '../components/Empty';
 import {
-  ACTS_ON, countLabel, downloadLine, formatBytes, fraction, isActive, isComing, isDownloadable, needsHelp, removedLine, roomFor, seasonGroups, sizeHere,
+  ACTS_ON, countLabel, downloadLine, formatBytes, fraction, isActive, isComing, isDownloadable, needsHelp, ONCE_WATCHED, removedLine, roomFor, seasonGroups, sizeHere,
 } from '../../electron/downloadRules';
 import type { DownloadEntry, DownloadState } from '../../electron/types';
-import { findDownload, HAS_DOWNLOADS, HERE, mediaUrl, savedItem, startDownloads, useDownload, useDownloads } from '../downloads';
+import { AHEAD } from '../../electron/following';
+import { bytesOf, copyName, downloadSize } from '../../electron/smaller';
+import { findDownload, followShow, HAS_DOWNLOADS, HERE, mediaUrl, savedItem, startDownloads, useDownload, useDownloads, useFollowing } from '../downloads';
 import { act, useSwap } from '../motion';
 import { onWay, useReady } from '../play';
+import { useSettings } from '../settings';
 import { sayAfter, useRow, useSelection, type Selecting } from '../select';
 import { known, useCurrent, userData } from '../titles';
 import { notify } from '../toast';
@@ -197,10 +200,12 @@ function Header({ item, waits: more }: { item: Saved; waits: boolean }) {
         )}
         <WatchedButton item={it} />
         <FavoriteButton item={it} />
-        {video && <DownloadButton item={it} sourceId={source?.Id} />}
+        {video && <DownloadButton item={it} sourceId={source?.Id} tracks={opts} />}
+        {it.Type === 'Series' && next?.CanDownload !== false && <FollowButton seriesId={it.Id} />}
         {!it.offline && <LinksButton item={it} />}
       </div>
       {video && <DownloadStatus itemId={it.Id} />}
+      {it.Type === 'Series' && <FollowStatus seriesId={it.Id} />}
 
       {video && (source || waits) && (
         <div className="pickers">
@@ -254,7 +259,7 @@ const FALLS = { translate: '0 3px' };
  * Download (desktop app, STANDARDS §11): a round button beside Watched and Favorite. While it
  * downloads a ring fills around it; once done it's lit. Either way it opens Downloads.
  */
-function DownloadButton({ item: it, sourceId }: { item: Item; sourceId?: string }) {
+function DownloadButton({ item: it, sourceId, tracks }: { item: Item; sourceId?: string; tracks: { audioIndex?: number; subtitleIndex?: number } }) {
   const { place } = useApp();
   const e = useDownload(it.Id);
   const [starting, setStarting] = useState(false);
@@ -263,7 +268,7 @@ function DownloadButton({ item: it, sourceId }: { item: Item; sourceId?: string 
   const label = !e ? 'Download' : e.state === 'done' ? `Downloaded to ${HERE}` : e.state === 'failed' ? 'Try the Download Again' : downloadLine(e);
   const start = async () => {
     setStarting(true);
-    const why = await window.marquee.downloads!.start(it.Id, sourceId);
+    const why = await window.marquee.downloads!.start(it.Id, sourceId, { audioIndex: tracks.audioIndex, subtitleIndex: tracks.subtitleIndex });
     setStarting(false);
     notify(why ?? `Downloading ${it.Name}`, why ? 'error' : 'info');
   };
@@ -296,13 +301,36 @@ function DownloadStatus({ itemId }: { itemId: string }) {
   if (!e) return null;
   return (
     <div className={`dl-status ${needsHelp(e) ? 'warn' : ''}`}>
-      {e.state === 'done' && !e.away ? `Downloaded to ${HERE} · ${formatBytes(e.total)}` : downloadLine(e, perSecond)}
+      {e.state === 'done' && !e.away
+        ? [`Downloaded to ${HERE}`, e.copy && copyName(e.copy), formatBytes(e.total), e.auto && ONCE_WATCHED].filter(Boolean).join(' · ')
+        : downloadLine(e, perSecond)}
     </div>
   );
 }
 
+/** A show's own download button (STANDARDS §11): lit while its next episodes come by themselves. */
+function FollowButton({ seriesId }: { seriesId: string }) {
+  const on = !!useFollowing(seriesId);
+  if (!HAS_DOWNLOADS) return null;
+  return (
+    <Mark on={on} look="dl-btn" label={on ? 'Stop Downloading Next Episodes' : 'Download Next Episodes'} onToggle={() => void followShow(seriesId, !on)}>
+      <DownloadIcon size={18} />
+    </Mark>
+  );
+}
+
+/** And the line under the buttons while they do, or what keeps them from it. */
+function FollowStatus({ seriesId }: { seriesId: string }) {
+  const f = useFollowing(seriesId);
+  return f ? <div className={`dl-status ${f.why ? 'warn' : ''}`}>{f.why ?? `The next ${AHEAD} episodes download by themselves · ${ONCE_WATCHED}`}</div> : null;
+}
+
 const episodesLabel = (n: number) => countLabel(n, 'episode');
-const sizeOf = (episodes: Item[]) => episodes.reduce((n, ep) => n + (ep.MediaSources?.[0]?.Size || 0), 0);
+/** What these come to, as large as downloads may be. */
+function useSizeOf() {
+  const size = downloadSize(useSettings()?.downloadSize);
+  return (episodes: Item[]) => episodes.reduce((n, ep) => n + bytesOf(ep.MediaSources?.[0], size), 0);
+}
 
 /** One that can be downloaded, or is here or on its way already. */
 const canChoose = (ep: Item, state?: string) => HAS_DOWNLOADS && (!!state || isDownloadable(ep));
@@ -310,6 +338,7 @@ const canChoose = (ep: Item, state?: string) => HAS_DOWNLOADS && (!!state || isD
 /** "Download Season" for the episodes not on this computer yet; once they all are, says so. */
 function SeasonDownload({ episodes, states }: { episodes: Item[]; states: (DownloadState | '')[] }) {
   const [starting, setStarting] = useState(false);
+  const sizeOf = useSizeOf();
   const can = episodes.map((ep, i) => ({ ep, state: states[i] })).filter(({ ep }) => isDownloadable(ep));
   if (!can.length) return null;
   const missing = can.filter(({ state }) => !state || state === 'failed').map(({ ep }) => ep);
@@ -469,6 +498,7 @@ function Season({ series, list, sel, onPick }: { series: Item; list: Item[]; sel
 /** What can be done with the episodes chosen: `episodes` are all those there were to choose from. */
 function SeasonBar({ series, episodes, chosen, does, from }: { series: string; episodes: Item[]; chosen: ReadonlySet<string> | null; does: Selecting; from: RefObject<HTMLButtonElement> }) {
   const d = useDownloads((all) => (chosen ? all : null));
+  const sizeOf = useSizeOf();
   if (!d || !chosen) return <SelectBar bar={null} does={does} from={from} />;
   const picks = episodes.filter((ep) => chosen.has(ep.Id));
   const missing = picks.filter((ep) => ACTS_ON.Download(findDownload(d, ep.Id)?.state));

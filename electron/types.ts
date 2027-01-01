@@ -3,6 +3,7 @@ import type { KeyMap } from './keys';
 import type { TrackMemory } from './tracks';
 import type { SkipPrefs } from './segments';
 import type { Limit, Quality } from './quality';
+import type { DownloadSize } from './smaller';
 
 export interface Session {
   server: string;
@@ -61,6 +62,8 @@ export interface Settings {
   volume?: { level: number; muted: boolean };
   /** Where new downloads are saved (electron/downloads.ts); the Videos (Movies on a Mac) folder's Marquee folder unless changed. */
   downloadFolder?: string;
+  /** How large new downloads may be (electron/smaller.ts); their file as it is unless changed. */
+  downloadSize?: DownloadSize;
   /** What to do in each kind of segment (electron/segments.ts); a Skip button unless changed. */
   skip?: SkipPrefs;
 }
@@ -83,10 +86,17 @@ export interface SavedSubtitle {
   file: string;
 }
 
+/** A smaller copy that the server makes of a title's file: what it has to keep to, its sound, and the subtitles drawn into its picture. */
+export interface SmallerCopy extends Limit {
+  audio?: number;
+  drawn?: number;
+}
+
 /**
  * A title saved on this computer. `item` is its details as they were when it was downloaded (with
  * the file's streams, which the players match tracks against offline). `positionTicks` is where it
  * was left here; `unsynced` means the server hasn't heard about that yet (watched offline).
+ * A smaller copy (`copy`) has its own streams there, not those of the server's file.
  */
 export interface DownloadEntry {
   itemId: string;
@@ -94,6 +104,9 @@ export interface DownloadEntry {
   userId: string;
   item: any;
   sourceId: string;
+  copy?: SmallerCopy;
+  /** Came by itself, as one of a show's next episodes (electron/following.ts), and goes once it's watched. */
+  auto?: boolean;
   /** The folder holding the video and what came with it. */
   folder: string;
   file: string;
@@ -136,6 +149,15 @@ export interface DownloadsInfo {
   folder: string;
   /** Free space where new downloads go, in bytes. */
   freeBytes: number;
+  /** The shows whose next episodes come by themselves. `why`: what keeps them from it. */
+  following: { seriesId: string; why?: string }[];
+}
+
+/** A show whose next episodes a person wants here (electron/following.ts). `skip`: those they've removed, which don't come back. */
+export interface Follow {
+  userId: string;
+  seriesId: string;
+  skip: string[];
 }
 
 /** A downloaded title ready to play: its saved details and addresses the in-page player can load. */
