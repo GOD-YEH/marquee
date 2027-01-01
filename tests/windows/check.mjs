@@ -1056,9 +1056,18 @@ const checks = {
     await app.eval(`Promise.all(['s-2-s1-e1', 's-2-s1-e2'].map((id) => window.marquee.downloads.start(id)))`);
     const done = () => app.eval(`window.marquee.downloads.info().then((d) => d.entries.filter((e) => e.state === 'done').length)`);
     ok('two episodes come down', await until(async () => (await done()) === 2, 40_000), await app.eval(`window.marquee.downloads.info().then((d) => d.entries.map((e) => [e.itemId, e.state, e.error]))`));
+    await settings({ downloadSize: 720 });
+    await app.eval(`window.marquee.downloads.start('m-4')`);
+    ok('and a smaller copy, out of its pieces', await until(async () => (await done()) === 3, 40_000), await app.eval(`window.marquee.downloads.info().then((d) => d.entries.map((e) => [e.itemId, e.state, e.error]))`));
+    await settings({ downloadSize: 'original' });
     await sleep(700);
     await screen('downloads');
     line('cut');
+    await open('m-4', { startTicks: 1_000_000_000 });
+    ok('the copy begins where it was left', near((await state()).position, 100, 5), (await state()).position);
+    await cmd({ type: 'seek', to: 41.3 });
+    ok('and jumps to any place', (await when((s) => near(s.position, 42, 1), 5000)) && (await moving()), (await state()).position);
+    await close();
     const streams = told(/stream +item=s-2/).length;
     await open('s-2-s1-e1', { startTicks: 1_000_000_000 });
     ok('a downloaded one plays without the server', near((await state()).position, 100, 5), (await state()).position);
