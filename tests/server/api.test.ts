@@ -8,6 +8,7 @@ import { langKey } from '../../electron/tracks';
 import { linksOf } from '../../src/links';
 import { RANDOM } from '../../src/picks';
 import { continueWatching, removal, toAsk } from '../../src/watching';
+import { isSaved, savedAs, savedAt, watchlist } from '../../src/watchlist';
 import { named, names, real, signIn, since } from './real';
 
 /** The film the server knows nothing about is called what its folder is. */
@@ -244,6 +245,44 @@ test('watched, and where something was left', async () => {
   assert.equal(over.UserData?.Played, true, 'as good as over is watched');
   assert.equal(carryOn(over), undefined);
   await jf.setPlayed(film.Id, false);
+});
+
+test('the watchlist: saved on one device, there on another, and gone once it’s watched', async () => {
+  const [film, show, plain] = [await named(jf, 'Northbound'), await named(jf, 'Harbor Lights'), await named(jf, PLAIN)];
+  const list = async (as = jf) => names(watchlist(await as.saved(), (await row(as)).cards));
+  const now = Date.now();
+  assert.deepEqual(await list(), []);
+  await jf.setSaved(film.Id, savedAs(now - 5000, false));
+  await jf.setSaved(show.Id, savedAs(now, false));
+  assert.deepEqual(await list(await signIn('api', 'another device')), ['Harbor Lights', 'Northbound'], 'the last one saved is first');
+  // To the second, and nothing else about it has changed.
+  const kept = (await jf.item(film.Id)).UserData!;
+  assert.equal(savedAt(kept.Rating), Math.floor((now - 5000) / 1000));
+  assert.deepEqual([kept.Played, kept.IsFavorite, kept.PlaybackPositionTicks], [false, false, 0]);
+
+  await watch(film, 100);
+  assert.deepEqual(await list(), ['Harbor Lights'], 'it’s in Continue Watching while it’s being watched');
+  await watch(film, 355);
+  assert.equal((await jf.item(film.Id)).UserData?.Rating, kept.Rating, 'watching it leaves the number as it is');
+  assert.deepEqual(await list(), ['Harbor Lights'], 'and it has been watched');
+  // To be watched again.
+  await jf.setSaved(film.Id, savedAs(Date.now() + 1000, true));
+  assert.deepEqual(await list(), ['Northbound', 'Harbor Lights']);
+  await new Promise((r) => setTimeout(r, 2100));
+  await watch(film, 355);
+  assert.deepEqual(await list(), ['Harbor Lights']);
+  await jf.setPlayed(film.Id, false);
+
+  await jf.setPlayed(show.Id, true);
+  assert.deepEqual(await list(), ['Northbound'], 'a show that’s watched goes, and a film that’s unwatched again is back');
+  await jf.setPlayed(show.Id, false);
+
+  // What other apps do for the same.
+  await jf.post(`/UserItems/${plain.Id}/Rating?userId=${jf.s.userId}&likes=true`);
+  assert.deepEqual((await list()).at(-1), PLAIN);
+  for (const it of [film, show, plain]) await jf.setSaved(it.Id, undefined);
+  assert.deepEqual(await jf.saved(), []);
+  assert.equal(isSaved((await jf.item(film.Id)).UserData!), false);
 });
 
 test('Continue Watching lets go of what’s taken out, on every device, until it’s played again', async () => {

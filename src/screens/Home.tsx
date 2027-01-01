@@ -13,8 +13,10 @@ import { keep, recall, useKept } from '../kept';
 import { useRoom } from '../motion';
 import { around, choose, RANDOM, remember } from '../picks';
 import { useAway } from '../reach';
+import { useSavedTitles } from '../titles';
 import { notify } from '../toast';
 import { continueWatching, removal, toAsk } from '../watching';
+import { isDone, watchlist } from '../watchlist';
 import { useOnline } from './Downloads';
 
 export default function Home() {
@@ -23,6 +25,7 @@ export default function Home() {
   useTitle();
 
   const { resume, watching, ready, remove } = useWatching();
+  const later = useWatchlist(watching);
   const picks = usePicks();
 
   // Without the server, what's downloaded still plays (desktop app).
@@ -38,7 +41,7 @@ export default function Home() {
   };
   const nothing = views.status === 'ready' && !views.items.length;
   const rows = useRef<HTMLDivElement>(null);
-  useRoom(rows, `${lost} ${watching.length > 0}`);
+  useRoom(rows, `${lost} ${watching.length > 0} ${later.length > 0}`);
 
   return (
     <div className="home">
@@ -55,6 +58,7 @@ export default function Home() {
         ) : (
           <SkeletonRow title="Continue Watching" variant="landscape" count={6} />
         )}
+        {ready && <Row title="Watchlist" items={later} />}
         {views.items.filter((v) => v.CollectionType !== 'boxsets').map((v) => <Latest key={v.Id} view={v} quiet={lost} />)}
         {views.status === 'loading' && <SkeletonRow />}
         {!nothing && !(views.status === 'error') && (
@@ -116,6 +120,21 @@ function useWatching() {
   return { resume, watching, ready, remove };
 }
 const NONE: Item[] = [];
+
+/** What's saved for later (src/watchlist.ts), without what's in Continue Watching. What changes here shows at once. */
+function useWatchlist(watching: Item[]) {
+  const { jf } = useApp();
+  const refreshKey = useRefreshWhenShown();
+  const load = async () => {
+    const items = await jf.saved();
+    // What was watched a while ago is off the list, and the server needn't say it again each time.
+    for (const it of items) if (isDone(it.UserData ?? {}, Date.now())) void jf.setSaved(it.Id, undefined).catch(() => undefined);
+    return items;
+  };
+  const list = useKept('watchlist', load, [jf, refreshKey]);
+  const all = useSavedTitles(list.data ?? NONE);
+  return useMemo(() => watchlist(all, watching), [all, watching]);
+}
 
 /** What's new in one library. `quiet` leaves out its own error when Home already says the server can't be reached. */
 function Latest({ view, quiet }: { view: Item; quiet: boolean }) {

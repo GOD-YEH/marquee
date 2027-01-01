@@ -31,6 +31,8 @@ data class UserData(
     @SerialName("IsFavorite") val isFavorite: Boolean? = null,
     @SerialName("UnplayedItemCount") val unplayedItemCount: Int? = null,
     @SerialName("LastPlayedDate") val lastPlayedDate: String? = null,
+    /** Whether it's on the watchlist, and since when (Watchlist.kt). */
+    @SerialName("Rating") val rating: Double? = null,
 )
 
 @Serializable
@@ -175,6 +177,9 @@ data class Item(
 ) {
     val played: Boolean get() = userData?.played == true
     val isFavorite: Boolean get() = userData?.isFavorite == true
+    /** On the watchlist (Watchlist.kt), where films and whole shows can be. */
+    val isSaved: Boolean get() = userData?.isSaved == true
+    val canSave: Boolean get() = type == "Movie" || type == "Series"
     val resumeTicks: Long get() = userData?.playbackPositionTicks ?: 0L
     val isFolderLike: Boolean get() = type in setOf("CollectionFolder", "Folder", "UserView")
     val isPlayable: Boolean get() = type in PLAYABLE_TYPES

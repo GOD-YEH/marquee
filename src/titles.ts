@@ -1,10 +1,11 @@
 // What's known about the titles on screen, shared by every screen:
 //   - each title as it last came from the server, so its page opens at once and fills in the rest;
-//   - whether it's watched, a favorite and how far along it is. A change shows everywhere at once,
+//   - whether it's watched, a favorite, saved for later and how far along it is. A change shows everywhere at once,
 //     before the server has answered, and is taken back if the server says no.
-import { useCallback, useSyncExternalStore } from 'react';
+import { useCallback, useRef, useSyncExternalStore } from 'react';
 import type { Item, Jellyfin, UserData } from './api/jellyfin';
 import type { DownloadEntry } from '../electron/types';
+import { savedAs } from './watchlist';
 
 /** Enough for every list of a long session; past this the ones seen longest ago go. */
 const MAX_SEEN = 5000;
@@ -18,17 +19,24 @@ const state = new Map<string, { data: UserData; at: number }>();
 /** Titles with a change on its way to the server, which it might not know about yet. */
 const changing = new Map<string, number>();
 const listeners = new Map<string, Set<() => void>>();
+/** What was saved for later here, the last one first: the server's own list is older. */
+let savedHere: Item[] = [];
+/** Told of every change, of any title. */
+const listening = new Set<() => void>();
 
 const same = (a: UserData, b: UserData) =>
   !!a.Played === !!b.Played &&
   !!a.IsFavorite === !!b.IsFavorite &&
+  (a.Rating ?? 0) === (b.Rating ?? 0) &&
   (a.PlaybackPositionTicks || 0) === (b.PlaybackPositionTicks || 0) &&
   a.UnplayedItemCount === b.UnplayedItemCount;
 
 function put(id: string, data: UserData, at: number) {
   const cur = state.get(id);
   state.set(id, { data: cur && same(cur.data, data) ? cur.data : data, at });
-  if (state.get(id)!.data !== cur?.data) listeners.get(id)?.forEach((l) => l());
+  if (state.get(id)!.data === cur?.data) return;
+  listeners.get(id)?.forEach((l) => l());
+  listening.forEach((l) => l());
 }
 
 /** Remembers titles that came from the server, asked for at `asked` (performance.now()). */
@@ -64,6 +72,7 @@ export function forget() {
   seen.clear();
   whole.clear();
   state.clear();
+  savedHere = [];
 }
 
 const NONE: UserData = {};
@@ -91,6 +100,22 @@ export function useUserData(item: Item): UserData {
 export function useCurrent(item: Item): Item {
   const data = useUserData(item);
   return data === (item.UserData ?? NONE) ? item : { ...item, UserData: data };
+}
+
+/** What may be on the watchlist: `list`, as the server had it, with what was saved here since, each as it stands now. */
+export function useSavedTitles(list: Item[]): Item[] {
+  const last = useRef<Item[]>([]);
+  const subscribe = useCallback((l: () => void) => {
+    listening.add(l);
+    return () => void listening.delete(l);
+  }, []);
+  return useSyncExternalStore(subscribe, () => {
+    const all = new Map([...savedHere, ...list].map((it) => [it.Id, it]));
+    const now = [...all.values()].map((it) => [it, userData(it)] as const);
+    const same = now.length === last.current.length && now.every(([it, data], i) => last.current[i].Id === it.Id && last.current[i].UserData === data);
+    if (!same) last.current = now.map(([it, data]) => ({ ...it, UserData: data }));
+    return last.current;
+  });
 }
 
 const isGroup = (it: Item) => it.Type === 'Series' || it.Type === 'Season' || it.Type === 'BoxSet';
@@ -140,6 +165,14 @@ export async function setPlayed(jf: Jellyfin, item: Item, played: boolean) {
 
 export function setFavorite(jf: Jellyfin, item: Item, on: boolean) {
   return change(new Map([[item.Id, { ...userData(item), IsFavorite: on }]]), () => jf.setFavorite(item.Id, on));
+}
+
+/** Saves a film or show for later, or takes it off the watchlist (src/watchlist.ts). */
+export function setSaved(jf: Jellyfin, item: Item, on: boolean) {
+  const now = userData(item);
+  const Rating = on ? savedAs(Date.now(), !!now.Played) : undefined;
+  savedHere = [...(on ? [item] : []), ...savedHere.filter((it) => it.Id !== item.Id)];
+  return change(new Map([[item.Id, { ...now, Rating }]]), () => jf.setSaved(item.Id, Rating));
 }
 
 /** Asks again how titles stand, with the seasons and shows they belong to (after playing them). */

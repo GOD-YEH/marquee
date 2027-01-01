@@ -394,15 +394,7 @@ fun CardRow(
             onRemove?.invoke(cards[at])
         }
         // One that goes by itself, because it has been watched, hands it on as well: here the row still shows the ones before.
-        val shown = remember { arrayOf(cards) }
-        SideEffect {
-            val were = shown[0]
-            shown[0] = cards
-            val at = if (were === cards || focus == null) -1 else were.indexOfFirst { focus.on("$place/${it.id}") }
-            if (at < 0 || cards.any { it.id == were[at].id }) return@SideEffect
-            val left = (were.drop(at + 1) + were.take(at).asReversed()).filter { w -> cards.any { it.id == w.id } }
-            left.any { focus!!.passes("$place/${it.id}") }
-        }
+        SideEffect { focus?.shows(place, cards.map { it.id }) }
         RowInView { CompositionLocalProvider(LocalPlace provides place) {
             LazyRow(
                 state = state,

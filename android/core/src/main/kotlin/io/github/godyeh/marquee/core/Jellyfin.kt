@@ -542,6 +542,14 @@ class Jellyfin(
         ),
     ).items
 
+    /** The films and shows that are saved for later, and some that have been watched since (Watchlist.kt). The newest in the library first. */
+    suspend fun saved() = items(
+        mapOf(
+            "recursive" to true, "filters" to "Likes", "includeItemTypes" to "Movie,Series",
+            "sortBy" to "DateCreated,SortName", "sortOrder" to "Descending", "limit" to 500,
+        ),
+    ).items
+
     suspend fun favoritePeople() = people(mapOf("isFavorite" to true, "limit" to 100))
 
     suspend fun personCredits(personId: String) = items(
@@ -554,6 +562,12 @@ class Jellyfin(
 
     suspend fun setFavorite(id: String, favorite: Boolean) {
         call<Unit>("UserFavoriteItems/$id", mapOf("userId" to uid), if (favorite) "POST" else "DELETE", reader = null)
+    }
+
+    /** What's kept with a title that's on the watchlist (Watchlist.kt), or nothing any more. */
+    suspend fun setSaved(id: String, rating: Double?) {
+        if (rating == null) call<Unit>("UserItems/$id/Rating", mapOf("userId" to uid), "DELETE", reader = null)
+        else call<Unit>("UserItems/$id/UserData", mapOf("userId" to uid), "POST", JsonObject(mapOf("Rating" to JsonPrimitive(rating))).toString(), reader = null)
     }
 
     // ---- Playback

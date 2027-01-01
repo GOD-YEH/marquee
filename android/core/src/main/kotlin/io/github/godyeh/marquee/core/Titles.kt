@@ -3,7 +3,7 @@ package io.github.godyeh.marquee.core
 /**
  * What's known about the titles on screen, shared by every screen (the same as src/titles.ts):
  *  - each title as it last came from the server, so its page opens at once and fills in the rest;
- *  - whether it's watched, a favorite and how far along it is. A change shows everywhere at once,
+ *  - whether it's watched, a favorite, saved for later and how far along it is. A change shows everywhere at once,
  *    before the server has answered, and is taken back if the server says no.
  *
  * [changed] is told of every new state, for the screens showing that title.
@@ -31,7 +31,8 @@ class Titles(private val clock: () -> Long = System::nanoTime, private val chang
         val cur = states[id]
         // A list may leave out what is "no" (a person's Played): that's the same as saying it.
         val same = cur != null && (cur.data.played == true) == (data.played == true) && (cur.data.isFavorite == true) == (data.isFavorite == true) &&
-            (cur.data.playbackPositionTicks ?: 0) == (data.playbackPositionTicks ?: 0) && cur.data.unplayedItemCount == data.unplayedItemCount
+            (cur.data.playbackPositionTicks ?: 0) == (data.playbackPositionTicks ?: 0) && cur.data.unplayedItemCount == data.unplayedItemCount &&
+            (cur.data.rating ?: 0.0) == (data.rating ?: 0.0)
         states[id] = State(if (same) cur!!.data else data, at)
         if (!same) changed(id, data)
     }
@@ -134,6 +135,13 @@ class Titles(private val clock: () -> Long = System::nanoTime, private val chang
     suspend fun setFavorite(jf: Jellyfin, item: Item, on: Boolean) {
         val now = synchronized(this) { states[item.id]?.data ?: item.userData ?: UserData() }
         change(mapOf(item.id to now.copy(isFavorite = on))) { jf.setFavorite(item.id, on) }
+    }
+
+    /** Saves a film or show for later, or takes it off the watchlist (Watchlist.kt). */
+    suspend fun setSaved(jf: Jellyfin, item: Item, on: Boolean, at: Long = System.currentTimeMillis()) {
+        val now = synchronized(this) { states[item.id]?.data ?: item.userData ?: UserData() }
+        val rating = if (on) savedAs(at, now.played == true) else null
+        change(mapOf(item.id to now.copy(rating = rating))) { jf.setSaved(item.id, rating) }
     }
 
     /** Asks again how titles stand, with the seasons and shows they belong to (after playing them). */

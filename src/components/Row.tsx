@@ -1,5 +1,6 @@
 import { useEffect, useLayoutEffect, useRef, useState, type ReactNode, type RefObject } from 'react';
 import type { Item } from '../api/jellyfin';
+import { rowChanged, stillThere } from '../beside';
 import { useArrive } from '../ctx';
 import { reducedMotion, useRoom } from '../motion';
 import Card, { type CardLines, type CardVariant } from './Card';
@@ -38,6 +39,9 @@ export function Scroller({ className, ids, start = 0, children }: { className: s
   const more = useMore(ref, ids.length);
   const what = ids.join();
   const opened = useRef(false);
+  const cards = useRef<HTMLElement[]>([]);
+  /** The one that has the focus. Going while it has it doesn't count as losing it. */
+  const on = useRef<HTMLElement | null>(null);
   useLayoutEffect(() => {
     const row = ref.current;
     const [first, at] = [row?.children[0], row?.children[start]] as HTMLElement[];
@@ -48,6 +52,9 @@ export function Scroller({ className, ids, start = 0, children }: { className: s
     }
     // At its start it stays there. The browser would follow the card that was first to where it is now.
     else if (row && !more.left) row.scrollLeft = 0;
+    const before = cards.current;
+    rowChanged(before, (cards.current = ([...(row?.children ?? [])] as HTMLElement[]).filter((el) => !el.inert)));
+    if (on.current && !on.current.isConnected && document.activeElement === document.body) stillThere(on.current)?.focus({ preventScroll: true });
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [what]);
   useRoom(ref, what);
@@ -64,7 +71,7 @@ export function Scroller({ className, ids, start = 0, children }: { className: s
   );
   return (
     <div className="row-wrap">
-      <div className={`row-scroll ${className}`} ref={ref}>
+      <div className={`row-scroll ${className}`} ref={ref} onFocus={(e) => (on.current = e.target)} onBlur={() => (on.current = null)}>
         {children}
       </div>
       {arrow('left', -1, <ChevronLeft size={24} />)}

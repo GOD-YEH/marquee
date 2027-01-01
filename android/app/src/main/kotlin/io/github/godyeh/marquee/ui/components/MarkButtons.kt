@@ -20,6 +20,17 @@ fun WatchedButton(item: Item, modifier: Modifier = Modifier, wide: Boolean = fal
     )
 }
 
+/** On the watchlist: a bookmark, on films and shows. */
+@Composable
+fun WatchlistButton(item: Item, modifier: Modifier = Modifier, wide: Boolean = false) {
+    val app = LocalApp.current
+    val on = item.isSaved
+    MqIconButton(
+        if (on) R.drawable.ic_bookmark_filled else R.drawable.ic_bookmark, if (on) "Remove from Watchlist" else "Add to Watchlist", { app.setSaved(item, !on) },
+        modifier, round = true, wide = wide, on = on, iconSize = 19.dp, unrolls = true, about = item.id,
+    )
+}
+
 /** Favorite, as everywhere: a heart, on titles and on people. */
 @Composable
 fun FavoriteButton(item: Item, modifier: Modifier = Modifier, wide: Boolean = false) {

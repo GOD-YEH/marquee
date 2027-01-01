@@ -1331,13 +1331,17 @@ h2 {
 .btn.on.fav {
   color: var(--fav);
 }
-/* Just switched on: the heart beats, the tick is written. Off again, either just gives a little. */
+/* Just switched on: the heart beats, the tick is written, the bookmark unrolls. Off again, each just gives a little. */
 .btn.now-on.fav svg {
   animation: pop var(--t-spring) var(--lively);
 }
 .btn.now-on.seen path {
   stroke-dasharray: 1 2;
   animation: write var(--t-slow) var(--ease-move);
+}
+.btn.now-on.saved svg {
+  transform-origin: 50% 16%;
+  animation: unroll var(--t-spring) var(--lively);
 }
 .btn.now-off svg {
   animation: give var(--t-spring) var(--spring);
@@ -1350,6 +1354,11 @@ h2 {
 @keyframes give {
   from {
     transform: scale(0.8);
+  }
+}
+@keyframes unroll {
+  from {
+    transform: scaleY(0.25);
   }
 }
 @keyframes write {

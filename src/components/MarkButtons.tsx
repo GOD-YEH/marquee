@@ -1,7 +1,7 @@
 import { useState, type ReactNode } from 'react';
 import type { Item } from '../api/jellyfin';
 import { useMarks } from '../marks';
-import { CheckIcon, HeartIcon } from './Icons';
+import { BookmarkIcon, CheckIcon, HeartIcon } from './Icons';
 
 /** A round button that's on or off, and answers at once. Its icon acts it out when it's switched here, not when the page opens with it on. */
 export function Mark({ on, label, look = '', onToggle, children }: { on: boolean; label: string; look?: string; onToggle: () => void; children: ReactNode }) {
@@ -30,6 +30,16 @@ export function WatchedButton({ item }: { item: Item }) {
   return (
     <Mark on={played} look="seen" label={`Mark ${of}as ${played ? 'Unwatched' : 'Watched'}`} onToggle={() => void togglePlayed()}>
       <CheckIcon size={18} />
+    </Mark>
+  );
+}
+
+/** On the watchlist: a bookmark, on films and shows. */
+export function WatchlistButton({ item }: { item: Item }) {
+  const { saved, toggleSaved } = useMarks(item);
+  return (
+    <Mark on={saved} look="saved" label={saved ? 'Remove from Watchlist' : 'Add to Watchlist'} onToggle={() => void toggleSaved()}>
+      <BookmarkIcon size={19} filled={saved} />
     </Mark>
   );
 }

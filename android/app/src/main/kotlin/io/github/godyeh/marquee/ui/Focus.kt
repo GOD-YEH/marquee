@@ -51,6 +51,9 @@ class PageFocus {
     private var now: Keeper? = null
     private val there = LinkedHashSet<Keeper>()
 
+    /** What each row had in it the last time it was shown. */
+    private val rows = HashMap<String, List<String>>()
+
     /** Something on the page has it. */
     internal var here = false
 
@@ -115,9 +118,9 @@ class PageFocus {
         val began = SystemClock.uptimeMillis()
         // Since when nothing says any more that the main thing is on its way.
         var ready = began
-        val back = last
         while (!here && !chosen()) {
             withFrameNanos { }
+            val back = last
             val at = SystemClock.uptimeMillis()
             val waited = at - began
             if (coming > 0) ready = at
@@ -156,8 +159,18 @@ class PageFocus {
     /** Gives it to [key], if something here has it: that's about to go. False when there's no such thing. */
     internal fun passes(key: String): Boolean = here && there.any { !it.main && it.key == key && it.take() }
 
-    /** Whether [key] has it. */
-    internal fun on(key: String): Boolean = now?.key == key
+    /**
+     * The [row] has [cards] in it now. If the one that had the focus last has gone from there, be it just now or while
+     * another page was open, the one beside it has it instead.
+     */
+    internal fun shows(row: String, cards: List<String>) {
+        val were = rows.put(row, cards) ?: return
+        val at = if (were == cards) -1 else were.indexOfFirst { "$row/$it" == last }
+        if (at < 0 || were[at] in cards) return
+        val beside = (were.drop(at + 1) + were.take(at).asReversed()).filter { it in cards }
+        if (now?.key == last && beside.any { passes("$row/$it") }) return
+        beside.firstOrNull()?.let { last = "$row/$it" }
+    }
 
     /** Gives it to the main thing there is to do now. */
     internal fun toMain(): Boolean = there.any { it.main && it.take() }

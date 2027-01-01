@@ -4,12 +4,12 @@ import { carryOn } from '../../electron/playerInfo';
 import { itemLabel, type Item } from '../api/jellyfin';
 import { useApp, type MenuFrom } from '../ctx';
 import { HAS_DOWNLOADS, HERE, useDownload } from '../downloads';
-import { useMarks } from '../marks';
+import { canSave, useMarks } from '../marks';
 import { onWay } from '../play';
 import { useCurrent } from '../titles';
 import { notify } from '../toast';
 import { isPlayable, useOpen } from './Card';
-import { CheckIcon, CloseIcon, DownloadIcon, HeartIcon, InfoIcon, PlayIcon, RestartIcon, SelectIcon, ShowIcon, TrashIcon } from './Icons';
+import { BookmarkIcon, CheckIcon, CloseIcon, DownloadIcon, HeartIcon, InfoIcon, PlayIcon, RestartIcon, SelectIcon, ShowIcon, TrashIcon } from './Icons';
 import Menu from './Menu';
 
 export type MenuAt = MenuFrom & { item: Item; x: number; y: number };
@@ -21,7 +21,7 @@ export default function ItemMenu({ at, leaving, onClose }: { at: MenuAt; leaving
   const marks = useMarks(at.item);
   // As things stood when it opened: what the chosen item changes shouldn't rewrite the menu as it leaves.
   const [it] = useState(useCurrent(at.item));
-  const [{ played, favorite }] = useState(marks);
+  const [{ played, favorite, saved: later }] = useState(marks);
   const [saved] = useState(useDownload(it.Id));
   // Single videos the server lets this account download (the main process checks the file too).
   const canDownload = HAS_DOWNLOADS && ['Movie', 'Episode', 'Video', 'MusicVideo'].includes(it.Type) && it.CanDownload !== false;
@@ -58,6 +58,11 @@ export default function ItemMenu({ at, leaving, onClose }: { at: MenuAt; leaving
       {(playable || it.Type === 'BoxSet') && (
         <button role="menuitem" onClick={run(marks.togglePlayed)}>
           <CheckIcon size={16} /> {played ? 'Mark as Unwatched' : 'Mark as Watched'}
+        </button>
+      )}
+      {canSave(it) && (
+        <button role="menuitem" onClick={run(marks.toggleSaved)}>
+          <BookmarkIcon size={16} filled={later} /> {later ? 'Remove from Watchlist' : 'Add to Watchlist'}
         </button>
       )}
       {it.Type !== 'Folder' && (

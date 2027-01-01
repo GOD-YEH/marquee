@@ -70,6 +70,7 @@ import androidx.compose.ui.graphics.GraphicsLayerScope
 import androidx.compose.ui.graphics.Shape
 import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.graphics.StrokeCap
+import androidx.compose.ui.graphics.TransformOrigin
 import androidx.compose.ui.graphics.drawOutline
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.drawscope.clipRect
@@ -317,6 +318,8 @@ fun MqIconButton(
     restTint: Color = MqColor.text2,
     /** Switched on, its sign is written from left to right (a tick) instead of popping up. */
     written: Boolean = false,
+    /** Switched on, its sign unrolls downward (a bookmark) instead of popping up. */
+    unrolls: Boolean = false,
     /** What it's on or off for. When that changes nothing was switched, so the sign keeps still. */
     about: Any? = null,
     /** Drawn instead of the [icon], in its colour and size: one with a part that moves by itself. */
@@ -376,7 +379,11 @@ fun MqIconButton(
                     },
                 contentAlignment = Alignment.Center,
             ) {
-                val moves = Modifier.size(iconSize).graphicsLayer { scaleX = pop.value; scaleY = pop.value }
+                val moves = Modifier.size(iconSize).graphicsLayer {
+                    scaleX = if (unrolls && on == true) 1f else pop.value
+                    scaleY = pop.value
+                    if (unrolls && on == true) transformOrigin = TransformOrigin(0.5f, 0.16f)
+                }
                     .drawWithContent { clipRect(right = this.size.width * stroke.value) { this@drawWithContent.drawContent() } }
                 if (sign != null) sign(tint, moves) else Icon(painterResource(icon), contentDescription = null, tint = tint, modifier = moves)
                 over?.invoke()

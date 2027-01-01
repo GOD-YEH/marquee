@@ -105,6 +105,20 @@ class TitlesTest {
         assertEquals(5L, titles.data("e1")!!.playbackPositionTicks)
     }
 
+    @Test fun savedForLaterAndOffAgain() = runBlocking {
+        titles.learn(listOf(episode(1)), titles.now())
+        titles.setSaved(jf, episode(1), true, at = 1_798_790_410_400)
+        server.takeRequest().let {
+            assertEquals("POST /UserItems/e1/UserData?userId=u1 HTTP/1.1", it.requestLine)
+            assertEquals("{\"Rating\":7.179879041}", it.body.readUtf8())
+        }
+        assertTrue(titles.current(episode(1)).isSaved)
+        assertEquals("its place stays", 5L, titles.data("e1")!!.playbackPositionTicks)
+        titles.setSaved(jf, episode(1), false)
+        assertEquals("DELETE /UserItems/e1/Rating?userId=u1 HTTP/1.1", server.takeRequest().requestLine)
+        assertEquals(listOf(false, true, false), told.map { it.second.isSaved })
+    }
+
     @Test fun anAnswerFromBeforeAChangeIsIgnored() = runBlocking {
         titles.learn(listOf(episode(1)), titles.now())
         val before = titles.now()

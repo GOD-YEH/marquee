@@ -3,6 +3,7 @@
 // history too, so its Back and Forward buttons do the same.
 import { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { flushSync } from 'react-dom';
+import { stillThere, topScreen } from './beside';
 import type { Route } from './ctx';
 import { reducedMotion } from './motion';
 import { IS_WEB } from './platform';
@@ -30,7 +31,6 @@ export const tabAt = (stack: Route[]) => Math.max(0, stack.map(isTab).lastIndexO
 export const isPhone = () => matchMedia('(max-width: 719px)').matches;
 
 /** The screen on top, and the artwork on it that a card can turn into. */
-const topScreen = () => document.querySelector<HTMLElement>('main.screen:not([hidden])');
 const artOnTop = () => topScreen()?.querySelector('[data-art-target]');
 
 /** How long to wait for a screen that was put away to be tall enough to scroll back to where it was. */
@@ -69,7 +69,8 @@ export function useNavigation() {
       // The keyboard starts from the new screen, or from what was opened when coming back to it.
       const top = topScreen();
       if (top && !top.contains(document.activeElement)) {
-        const el = (opener ?? (back ? focused.current[next.length - 1]?.deref() : undefined))?.closest<HTMLElement>('[tabindex], button');
+        const was = back ? [opener, focused.current[next.length - 1]?.deref()] : [];
+        const el = was.map((el) => stillThere(el as HTMLElement | undefined)).find(Boolean)?.closest<HTMLElement>('[tabindex], button');
         (el && top.contains(el) ? el : top).focus({ preventScroll: true });
       }
     };

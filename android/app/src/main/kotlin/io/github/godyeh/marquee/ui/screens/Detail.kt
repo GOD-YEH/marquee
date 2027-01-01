@@ -121,6 +121,7 @@ import io.github.godyeh.marquee.ui.components.SoftArtwork
 import io.github.godyeh.marquee.ui.components.TitleLogo
 import io.github.godyeh.marquee.ui.components.ValueRow
 import io.github.godyeh.marquee.ui.components.WatchedButton
+import io.github.godyeh.marquee.ui.components.WatchlistButton
 import io.github.godyeh.marquee.ui.components.WordsWidth
 import io.github.godyeh.marquee.ui.components.bannerFacts
 import io.github.godyeh.marquee.ui.components.bannerPlace
@@ -439,6 +440,7 @@ private fun DetailHead(given: Item, more: Boolean, saved: Boolean, places: Detai
         }
         val others = @Composable { m: Modifier ->
             if (video && resume) MqIconButton(R.drawable.ic_restart, "Play from Start", { nav.play(it, request.copy(fromStart = true)) }, m.onWay { nav.ready(it, request) }, round = true, wide = compact, iconSize = 18.dp)
+            if (it.canSave) WatchlistButton(it, m, wide = compact)
             WatchedButton(it, m, wide = compact)
             FavoriteButton(it, m, wide = compact)
             // A TV has no browser, and few people keep videos on one: that's in the title's menu there.
