@@ -1,8 +1,11 @@
 import { useLayoutEffect, useMemo, useRef, useState } from 'react';
 import type { Art } from '../api/jellyfin';
 import { blurBackground } from '../blurhash';
-import { arrived, standIn } from '../pictures';
+import { arrived, isUnseen, standIn } from '../pictures';
 import { doubt, useOnBack } from '../reach';
+
+/** One that comes this soon is there as if it had been all along: fading it in would only hold it up. */
+const AT_ONCE_MS = 100;
 
 /**
  * A picture. Until it's here the same one at another size stands in for it (src/pictures.ts), or a soft
@@ -29,6 +32,7 @@ export default function Img({
   const [failed, setFailed] = useState<string>();
   const [ready, setReady] = useState<{ src?: string; faded?: boolean }>({});
   const src = art?.src;
+  const asked = useMemo(() => performance.now(), [src]);
   // The same one for as long as this is on its way: once it's here, it is the best there is itself.
   const other = useMemo(() => src && standIn(src), [src]);
 
@@ -63,7 +67,7 @@ export default function Img({
         draggable={false}
         onLoad={(e) => {
           arrived(src, e.currentTarget.naturalWidth);
-          setReady((r) => (r.src === src ? r : { src, faded: true }));
+          setReady((r) => (r.src === src ? r : { src, faded: !isUnseen() && performance.now() - asked > AT_ONCE_MS }));
         }}
         onError={() => {
           setFailed(src);

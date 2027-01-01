@@ -1,11 +1,12 @@
 import { useState } from 'react';
-import { arrived, wasHere } from '../pictures';
+import { arrived, isUnseen, wasHere } from '../pictures';
 import { useOnBack } from '../reach';
 
 /** A title's name: its logo art where there is some, in letters otherwise (or if the art can't be loaded). */
 export default function Logo({ src, name }: { src?: string; name: string }) {
   const [failed, setFailed] = useState<string>();
   const [ready, setReady] = useState(() => (wasHere(src) ? src : undefined));
+  const [still] = useState(isUnseen);
   useOnBack(!!failed, () => setFailed(undefined));
   const art = src && failed !== src ? src : undefined;
   return (
@@ -13,7 +14,7 @@ export default function Logo({ src, name }: { src?: string; name: string }) {
       {art ? (
         <img
           key={art}
-          className={ready === art ? '' : 'waiting'}
+          className={ready !== art ? 'waiting' : still ? 'still' : ''}
           src={art}
           alt={name}
           draggable={false}

@@ -5,6 +5,20 @@
 const MOST = 3000;
 const here = new Map<string, { src: string; wide: number }>();
 
+/** How long the app's window waits for the pictures on its first page. Those of last time are on the disk, and come sooner. */
+const FIRST_MS = 200;
+/** Nobody has seen the page yet: what comes needn't come in. */
+let unseen = true;
+export const isUnseen = () => unseen;
+
+/** Once what the app opens with is on the page, pictures and all, or has taken too long. */
+export async function firstPage() {
+  const inSight = [...document.images].filter((i) => i.getBoundingClientRect().top < innerHeight);
+  await Promise.race([Promise.allSettled(inSight.map((i) => i.decode())), new Promise((r) => setTimeout(r, FIRST_MS))]);
+  await new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(r)));
+  unseen = false;
+}
+
 /** Which picture an address is of: the server makes any size of it, and says with the tag which version it is. */
 export function pictureOf(src: string): string {
   const at = src.indexOf('?');

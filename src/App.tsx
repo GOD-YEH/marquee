@@ -27,6 +27,7 @@ import { clearKept, keep, recall } from './kept';
 import { useExit, useHeld } from './motion';
 import { isTab, routeKey, useNavigation } from './navigation';
 import { IS_MAC_APP, IS_WEB } from './platform';
+import { firstPage } from './pictures';
 import { usePlay } from './play';
 import { isAway, onReach } from './reach';
 import { scrollBar } from './scrollbars';
@@ -69,14 +70,17 @@ export default function App() {
   // Open straight into the app with the saved sign-in. Whether the server still accepts it shows with
   // the first thing any screen asks for: a refusal goes to sign-in (expired), no answer shows an error there.
   useEffect(() => {
-    (async () => {
-      setDeviceId((await loadSettings()).deviceId);
-      const s = await window.marquee.session.get();
+    void Promise.all([loadSettings(), window.marquee.session.get()]).then(([{ deviceId }, s]) => {
+      setDeviceId(deviceId);
       signedIn.current = s;
       setSession(s);
       setBooting(false);
-    })();
+    });
   }, []);
+  // The app's window waits for this.
+  useEffect(() => {
+    if (!booting) void firstPage().then(window.marquee.drawn);
+  }, [booting]);
 
   const signOut = useCallback(() => {
     const s = signedIn.current;

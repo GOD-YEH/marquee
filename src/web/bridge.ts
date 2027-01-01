@@ -118,6 +118,7 @@ const api: MarqueeApi = {
       return true;
     },
   },
+  drawn: () => undefined,
   // Only the Mac app has a menu bar of its own.
   onCommand: () => () => undefined,
   update: {
