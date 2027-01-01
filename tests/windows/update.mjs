@@ -1,5 +1,5 @@
 // Installs an older, released Marquee, lets it update itself to the one built here, as the copies
-// people have will, and uses what comes out of that. Then the portable version, and uninstalling.
+// people have will, and uses what comes out of that, its own updates too. Then the portable version, and uninstalling.
 // It installs for real and uses Marquee's usual profile, so it only runs on a machine nobody uses
 // (.github/workflows/windows.yml).
 //
@@ -31,6 +31,8 @@ const took = async (run) => {
 
 begin();
 let feed;
+/** What the updates say they are, instead of their version. */
+let later;
 try {
   await startServer();
   await startLine();
@@ -45,6 +47,7 @@ try {
   feed = http.createServer((req, res) => {
     const file = path.join(BUILT, path.basename(decodeURIComponent(new URL(req.url, 'http://x').pathname)));
     if (!fs.existsSync(file)) return res.writeHead(404).end();
+    if (later && file.endsWith('latest.yml')) return res.end(fs.readFileSync(file, 'utf8').replace(/^version: .+$/m, `version: ${later}`));
     const size = fs.statSync(file).size;
     const range = /^bytes=(\d+)-(\d*)$/.exec(req.headers.range || '');
     const [start, end] = range ? [Number(range[1]), Number(range[2] || size - 1)] : [0, size - 1];
@@ -52,7 +55,8 @@ try {
     fs.createReadStream(file, { start, end }).pipe(res);
   });
   await new Promise((ready) => feed.listen(8099, '127.0.0.1', ready));
-  fs.writeFileSync(path.join(path.dirname(exe), 'resources', 'app-update.yml'), 'provider: generic\nurl: http://127.0.0.1:8099\nupdaterCacheDirName: marquee-updater\n');
+  const fromHere = (exe) => fs.writeFileSync(path.join(path.dirname(exe), 'resources', 'app-update.yml'), 'provider: generic\nurl: http://127.0.0.1:8099\nupdaterCacheDirName: marquee-updater\n');
+  fromHere(exe);
   let app = await startApp({ exe, profile: null });
   // Signed in, with something set, as someone who has used it.
   const who = await (await fetch(`http://${SERVER}/Users/AuthenticateByName`, { method: 'POST', body: JSON.stringify({ Username: 'tester', Pw: 'test' }) })).json();
@@ -102,6 +106,26 @@ try {
   await key('q');
   ok('and closes', await until(() => !mpvWindows().length && !pipes().length, 8000));
   ok('nothing went wrong in the pages', !errors.length, errors);
+
+  say('\nits own updates');
+  const update = () => app.eval('window.marquee.update.get()');
+  void app.eval('window.marquee.update.check()').catch(() => undefined);
+  ok('it asks GitHub, which has nothing later', await until(async () => (await update()).status === 'latest', 30_000, 250), await update());
+  closeWindow(appWindow());
+  await until(() => !appWindow(), 10_000);
+  await sleep(1500);
+  // The same installer, said to be a later version.
+  later = '99.0.1';
+  fromHere(installed());
+  app = await startApp({ exe: installed(), profile: null });
+  await sleep(2000);
+  void app.eval('window.marquee.update.check()').catch(() => undefined);
+  ok('it finds a later one and fetches it', await until(async () => ((s) => s.status === 'ready' && s.version === later)(await update()), 120_000, 500), await update());
+  await app.eval('window.marquee.update.install()');
+  ok('it closes to install it', await until(() => appGone(), 15_000));
+  ok('and opens again by itself', await until(appWindow, 120_000, 500));
+  await sleep(3000);
+  await screen('after-its-own');
   closeWindow(appWindow());
   await until(() => !appWindow(), 10_000);
   await sleep(1500);

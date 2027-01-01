@@ -15,7 +15,6 @@ data class AppRelease(
     val apkSize: Long,
     /** The APK's SHA-256 in hex, when GitHub gives one. */
     val sha256: String?,
-    val pageUrl: String,
 )
 
 /**
@@ -33,7 +32,7 @@ fun parseAppRelease(json: String): AppRelease? {
     val url = apk.str("browser_download_url") ?: return null
     val size = apk["size"]?.jsonPrimitive?.longOrNull ?: return null
     val sha = apk.str("digest")?.takeIf { it.startsWith("sha256:") }?.removePrefix("sha256:")?.lowercase()
-    return AppRelease(version, url, size, sha, o.str("html_url") ?: url)
+    return AppRelease(version, url, size, sha)
 }
 
 /** Whether [candidate] is a later version than [current], comparing numbers part by part: 0.3.10 is later than 0.3.9. */

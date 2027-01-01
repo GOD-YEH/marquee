@@ -18,7 +18,7 @@ export interface NSRect {
   h: number;
 }
 /** How far the edges are taken by something else, such as a MacBook's camera. */
-export interface NSInsets {
+interface NSInsets {
   top: number;
   left: number;
   bottom: number;

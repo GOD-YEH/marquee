@@ -12,7 +12,7 @@ import { pictureOf } from './pictures';
 export type Step = 'in' | 'back' | 'tab' | 'card' | 'card-back';
 
 const root = document.documentElement;
-export const CAN_TRANSITION = typeof document.startViewTransition === 'function';
+const CAN_TRANSITION = typeof document.startViewTransition === 'function';
 root.toggleAttribute('data-vt', CAN_TRANSITION);
 
 const NAME = 'art';
@@ -55,7 +55,7 @@ const boxOf = (el: Element): Box => {
   return { x: r.left, y: r.top, w: r.width, h: r.height };
 };
 
-export function shotOf(el: HTMLElement): Shot {
+function shotOf(el: HTMLElement): Shot {
   if (el === root) return { box: { x: 0, y: 0, w: innerWidth, h: innerHeight }, corner: PAGE_CORNER };
   const box = boxOf(el);
   const round = getComputedStyle(el).borderTopLeftRadius;
@@ -233,7 +233,7 @@ function carryWords(before: Map<string, Said>, after: Map<string, Said>, off: Sp
 }
 
 /** Whether this much of it is in the window. */
-export function inView(el: Element | null | undefined, part = SOME): el is HTMLElement {
+function inView(el: Element | null | undefined, part = SOME): el is HTMLElement {
   if (!el?.isConnected) return false;
   if (el === root) return true;
   const r = el.getBoundingClientRect();

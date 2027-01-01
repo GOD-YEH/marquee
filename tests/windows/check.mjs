@@ -102,7 +102,8 @@ async function previews(what) {
       const p = await picture();
       return p && new Set(p).size > 1 && String(p) !== String(seen.at(-1)?.now) && p;
     }, 5000, 15);
-    seen.push({ now, ms: Date.now() - t });
+    // What's there instead, and where it points, when it isn't another picture.
+    seen.push({ now, ms: Date.now() - t, ...(!now && { instead: await picture(), over: await controls.eval(`document.querySelector('.tl-tip')?.innerText`) }) });
     await sleep(300);
     await screen('preview');
   }

@@ -81,7 +81,7 @@ export interface Settings {
 export type DownloadState = 'queued' | 'downloading' | 'waiting' | 'retrying' | 'stopped' | 'paused' | 'done' | 'failed';
 
 /** A subtitle saved beside a downloaded video, for a Jellyfin stream index. */
-export interface SavedSubtitle {
+interface SavedSubtitle {
   index: number;
   file: string;
 }

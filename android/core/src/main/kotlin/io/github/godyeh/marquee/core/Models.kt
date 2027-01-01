@@ -56,7 +56,6 @@ data class MediaStream(
     @SerialName("VideoRange") val videoRange: String? = null,
     @SerialName("VideoRangeType") val videoRangeType: String? = null,
     @SerialName("Channels") val channels: Int? = null,
-    @SerialName("ChannelLayout") val channelLayout: String? = null,
     @SerialName("Profile") val profile: String? = null,
     @SerialName("AverageFrameRate") val averageFrameRate: Float? = null,
     @SerialName("RealFrameRate") val realFrameRate: Float? = null,
@@ -79,8 +78,6 @@ data class MediaSource(
     @SerialName("DefaultAudioStreamIndex") val defaultAudioStreamIndex: Int? = null,
     @SerialName("DefaultSubtitleStreamIndex") val defaultSubtitleStreamIndex: Int? = null,
     @SerialName("SupportsDirectPlay") val supportsDirectPlay: Boolean? = null,
-    @SerialName("SupportsDirectStream") val supportsDirectStream: Boolean? = null,
-    @SerialName("SupportsTranscoding") val supportsTranscoding: Boolean? = null,
     @SerialName("TranscodingUrl") val transcodingUrl: String? = null,
     @SerialName("TranscodingSubProtocol") val transcodingSubProtocol: String? = null,
 ) {

@@ -3,7 +3,7 @@
 // what to do in each, as chosen in Settings › Skipping. Shared by mpv's side (electron/playback.ts)
 // and the in-page player (src/web/player.ts); Android has the same rules in core/Playback.kt.
 
-export type SegmentType = 'Intro' | 'Recap' | 'Preview' | 'Commercial' | 'Outro';
+type SegmentType = 'Intro' | 'Recap' | 'Preview' | 'Commercial' | 'Outro';
 export const SEGMENT_TYPES: SegmentType[] = ['Intro', 'Recap', 'Preview', 'Commercial', 'Outro'];
 
 /** Show a Skip button, skip by itself, or leave it alone. */
@@ -63,7 +63,7 @@ const toTheEnd = (s: Segment, duration: number) => duration > 0 && s.end >= dura
  * - `next`: show Up Next. From the credits when they run to the end, else the last 30 seconds.
  * - `auto-next`: credits set to skip by themselves, with an episode after: play it now.
  */
-export type SegmentAction =
+type SegmentAction =
   | { kind: 'none' }
   | { kind: 'button'; seg: Segment }
   | { kind: 'auto'; seg: Segment }

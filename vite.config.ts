@@ -43,8 +43,16 @@ const csp = (): Plugin => ({
   transformIndexHtml: (html) => html.replace('<head>', `<head>\n    <meta http-equiv="Content-Security-Policy" content="${CSP}" />`),
 });
 
+/** The subtitle renderer's build for older browsers stays out (2 MB): the app's own Chromium takes the modern one. */
+const modernSubtitles = (): Plugin => ({
+  name: 'marquee-modern-subtitles',
+  apply: 'build',
+  enforce: 'pre',
+  transform: (code, id) => (/jassub(Urls)?\.[jt]s$/.test(id) ? code.replace(/jassub-worker\.(js|wasm)/g, 'jassub-worker-modern.$1') : undefined),
+});
+
 export default defineConfig({
-  plugins: [react(), csp()],
+  plugins: [react(), csp(), modernSubtitles()],
   define: { __APP_VERSION__: JSON.stringify(version), __WEB__: 'false', __BUILD_COMMIT__: JSON.stringify(buildCommit()) },
   base: './',
   // The subtitle renderer's worker is an ES module (it imports its WebAssembly glue).

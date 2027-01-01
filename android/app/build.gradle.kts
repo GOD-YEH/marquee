@@ -25,8 +25,8 @@ android {
         targetSdk = 36
         // libass is native code: phones (64- and 32-bit ARM) and the x86_64 emulator. 32-bit x86 is left out.
         ndk { abiFilters += listOf("arm64-v8a", "armeabi-v7a", "x86_64") }
-        versionCode = 26
-        versionName = "0.16.0"
+        versionCode = 27
+        versionName = "0.17.0"
         // Where the updater looks for new versions. A test can point it at its own copy of GitHub's answer
         // with -PmarqueeUpdateFeed=<url> (HANDOVER, Testing tricks).
         val feed = providers.gradleProperty("marqueeUpdateFeed")
@@ -85,7 +85,12 @@ android {
         disable += setOf("GradleDependency", "NewerVersionAvailable", "AndroidGradlePluginVersion", "OldTargetApi")
     }
 
+    // The libraries bring their few words in 80 languages; Marquee is in English.
+    androidResources.localeFilters += "en"
+
     packaging {
+        // Compressed in the APK, and unpacked for the device's own chip: three chips' video libraries are most of the download.
+        jniLibs.useLegacyPackaging = true
         resources.excludes += setOf("/META-INF/{AL2.0,LGPL2.1}", "META-INF/versions/9/OSGI-INF/MANIFEST.MF")
     }
 }

@@ -44,7 +44,6 @@ class UpdatesTest {
         assertEquals("https://github.com/o/r/releases/download/x/Marquee-Android-0.3.2.apk", r.apkUrl)
         assertEquals(15_600_000L, r.apkSize)
         assertEquals("abcdef0123", r.sha256)
-        assertEquals("https://github.com/o/r/releases/tag/v0.3.2", r.pageUrl)
     }
 
     @Test

@@ -28,7 +28,7 @@ export const isTab = (r: Route) => TABS.has(r.name);
 export const tabAt = (stack: Route[]) => Math.max(0, stack.map(isTab).lastIndexOf(true));
 
 /** Phone-sized: the tab bar is showing (styles.css, "Phones"). */
-export const isPhone = () => matchMedia('(max-width: 719px)').matches;
+const isPhone = () => matchMedia('(max-width: 719px)').matches;
 
 /** The screen on top, and the artwork on it that a card can turn into. */
 /** How far down its page something is. */

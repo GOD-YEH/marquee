@@ -5,7 +5,7 @@ import type { Frames, Piece, Pieces } from './frames';
 import type { Read } from '../../film';
 
 /** What comes next of a film. */
-export interface Part {
+interface Part {
   picture?: Uint8Array;
   sound?: Uint8Array;
   /** Both are there up to here, in seconds. */

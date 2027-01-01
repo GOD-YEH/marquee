@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState } from 'react';
 import { useShown } from '../ctx';
 
-export const LETTERS = ['#', ...'ABCDEFGHIJKLMNOPQRSTUVWXYZ'];
+const LETTERS = ['#', ...'ABCDEFGHIJKLMNOPQRSTUVWXYZ'];
 /** How long the pointer rests on a letter, while dragging along them, before the list goes there. */
 const REST_MS = 90;
 

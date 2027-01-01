@@ -7,9 +7,10 @@ files:
   - dist-electron/**
   - package.json
   - "!node_modules/koffi/{src,doc,vendor}/**"
-  # koffi ships binaries for every OS; keep only the ones the Windows and Mac builds load. (Not under
-  # win: or mac:, where a list of only exclusions would pack the whole repo.)
-  - "!node_modules/koffi/build/koffi/!(win32_x64|darwin_arm64|darwin_x64)/**"
+  # koffi ships binaries for every system: keep only the one this build is for.
+  - "!node_modules/koffi/build/koffi/!(${platform}_${arch})/**"
+# Chromium's own words, in 55 languages. Marquee is in English; the two Chinese ones are for what macOS says in its windows.
+electronLanguages: [en, en-US, zh_CN, zh_TW, zh-CN, zh-TW]
 asarUnpack:
   - node_modules/koffi/**
 extraResources:

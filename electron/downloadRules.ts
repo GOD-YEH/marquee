@@ -28,7 +28,7 @@ function episodeCode(it: any): string {
 const RESERVED = /^(con|prn|aux|nul|com\d|lpt\d)$/i;
 
 /** A name safe on Windows and macOS: letters, digits, spaces and a few marks, at most 80 characters. */
-export function safeName(text: string): string {
+function safeName(text: string): string {
   const cleaned = Array.from(text)
     .map((c) => (/[\p{L}\p{N}]/u.test(c) || " -_().,'&".includes(c) ? c : ' '))
     .join('')

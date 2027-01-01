@@ -73,7 +73,7 @@ export function fragment(number: number, at: number, samples: Sample[]) {
   return together(front, bytes(u32(size), [...'mdat'].map((c) => c.charCodeAt(0))), ...samples.map((s) => s.data));
 }
 
-export function together(...parts: Uint8Array[]) {
+function together(...parts: Uint8Array[]) {
   const all = new Uint8Array(parts.reduce((n, p) => n + p.length, 0));
   let at = 0;
   for (const p of parts) {

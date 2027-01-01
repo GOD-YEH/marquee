@@ -345,10 +345,6 @@ h2 {
     transform: scale(1.06);
   }
 }
-/* A light passing over grey shapes would have the whole page drawn again for every frame. */
-:root[data-nav] .skel {
-  animation-play-state: paused;
-}
 /* The sign-in page's steps are side by side. */
 @keyframes from-right {
   from {
@@ -590,12 +586,13 @@ h2 {
   margin: 0;
   animation: rise var(--t-slow) var(--ease-out);
 }
-/* Grey shapes where something will be, with a soft light passing over them. */
+/* Grey shapes where something will be. What holds them breathes, as one: only its opacity changes, which the graphics chip does alone. */
 .skel {
-  background: linear-gradient(90deg, rgba(255, 255, 255, 0.045) 25%, rgba(255, 255, 255, 0.09) 40%, rgba(255, 255, 255, 0.045) 55%);
-  background-size: 300% 100%;
-  animation: shimmer 1.6s ease-in-out infinite;
+  background: rgba(255, 255, 255, 0.08);
   border-radius: var(--r-xs);
+}
+.breathes {
+  animation: breathe 1s ease-in-out infinite alternate;
 }
 .card-art.skel,
 .episode-art.skel {
@@ -633,12 +630,9 @@ h2 {
   width: 104px;
   border-radius: var(--r-full);
 }
-@keyframes shimmer {
-  from {
-    background-position: 100% 0;
-  }
+@keyframes breathe {
   to {
-    background-position: 0 0;
+    opacity: 0.55;
   }
 }
 
@@ -3940,7 +3934,7 @@ input.switch:focus:not(:focus-visible) {
   .select-bar.leaving {
     animation-name: fade-out;
   }
-  .skel,
+  .breathes,
   .hero-bg .img,
   .hero-pics,
   .detail-pic,

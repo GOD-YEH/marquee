@@ -3,7 +3,7 @@
 // cues of plain text with bold, italic and underline kept. Nothing from the
 // file is ever put into the page as HTML: the renderer builds text nodes.
 
-export interface Span {
+interface Span {
   text: string;
   b?: boolean;
   i?: boolean;

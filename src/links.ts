@@ -1,7 +1,7 @@
 import type { Item } from './api/jellyfin';
 
 /** A page about a title or a person, on the web. */
-export interface Link {
+interface Link {
   name: string;
   url: string;
 }

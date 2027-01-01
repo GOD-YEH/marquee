@@ -59,7 +59,7 @@ function saveSettings(patch: Partial<Settings>) {
 }
 
 /** "Chrome on Windows", "Safari on iPhone", ...: the name the server shows for this device. */
-export function browserName(ua = navigator.userAgent) {
+function browserName(ua = navigator.userAgent) {
   const browser = /Edg\//.test(ua)
     ? 'Edge'
     : /OPR\//.test(ua)
