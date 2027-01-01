@@ -1,7 +1,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { deflateSync } from 'node:zlib';
-import { keyFrames, lastBefore, quickly, readStart, type KeyFrames } from '../src/keyframes';
+import { keyFrames, lastBefore, lateOf, quickly, readStart, type KeyFrames } from '../src/keyframes';
 import { roomFor } from '../src/overlay/stills';
 import { big, block, box, el, flat, full, HEAD, id, num, reading, table, u16, u32, type Bytes } from './support/films';
 
@@ -226,4 +226,18 @@ test('a place that isn’t loaded is gone to by the key frame before it', () => 
   assert.equal(quickly([5], 3), 3, 'none before it');
   assert.equal(quickly([], 3), 3);
   assert.equal(quickly(undefined, 3), 3);
+});
+
+test('how many frames are decoded before one that’s shown earlier', () => {
+  // What x265 wrote for films without such frames, and with two of them, in a record of its own as a file has it.
+  const setup = (sps: string) => {
+    const s = Uint8Array.from(sps.match(/../g)!, (x) => parseInt(x, 16));
+    const other = [0xa0, 0, 1, 0, 2, 0x40, 1];
+    return new Uint8Array([1, ...new Array(21).fill(0), 2, ...other, 0xa1, 0, 1, s.length >> 8, s.length & 255, ...s]);
+  };
+  const none = '42010102200000030090000003000003003fa00502016936592a4932bc05a02000000300200000030301';
+  const two = '42010102200000030090000003000003003fa00502016936595964932bc05a020000030002000003003010';
+  assert.deepEqual([lateOf('hevc', setup(none)), lateOf('hevc', setup(two))], [0, 2]);
+  // What can't be read, and what doesn't say, could have the most there are.
+  assert.deepEqual([lateOf('hevc', setup(two.slice(0, 40))), lateOf('hevc', new Uint8Array(4)), lateOf('avc', new Uint8Array(40)), lateOf('av1', new Uint8Array())], [16, 16, 16, 0]);
 });

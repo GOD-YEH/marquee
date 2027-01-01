@@ -38,7 +38,7 @@ import {
 import type { DownloadEntry, DownloadState } from '../../electron/types';
 import { findDownload, HAS_DOWNLOADS, HERE, mediaUrl, savedItem, startDownloads, useDownload, useDownloads } from '../downloads';
 import { act, useSwap } from '../motion';
-import { onWay } from '../play';
+import { onWay, useReady } from '../play';
 import { sayAfter, useRow, useSelection, type Selecting } from '../select';
 import { known, useCurrent, userData } from '../titles';
 import { notify } from '../toast';
@@ -141,6 +141,7 @@ function Header({ item, waits: more }: { item: Saved; waits: boolean }) {
 
   const opts = { mediaSourceId: source?.Id, audioIndex: tracks.audio, subtitleIndex: tracks.sub, remember: tracks.touched };
   const playing: Parameters<typeof play> = it.Type === 'Series' ? [next || it] : [it, opts];
+  useReady(plays && (video ? !more : it.Type === 'Series') ? [plays.Id, source?.Id, tracks.audio, tracks.sub, plays.UserData?.PlaybackPositionTicks].join(' ') : '', () => ready(...playing));
   // Room for what's still on its way, so nothing moves when it comes.
   const waits = video && more;
   const badges = mediaBadges(source);

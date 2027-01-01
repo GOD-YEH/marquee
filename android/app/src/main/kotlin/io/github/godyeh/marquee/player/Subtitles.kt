@@ -16,6 +16,8 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.key
+import androidx.compose.runtime.mutableStateMapOf
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -25,6 +27,8 @@ import androidx.compose.ui.graphics.Shadow
 import androidx.compose.ui.graphics.StrokeJoin
 import androidx.compose.ui.graphics.drawscope.Fill
 import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.text.AnnotatedString
@@ -60,8 +64,9 @@ private val MIN_FONT = 16.dp
 
 /**
  * Draws text subtitles in the person's own style (§8): lines at the bottom, and at the top or in the
- * middle where the file puts them. Lines that show at once stack. ASS and SSA don't come through
- * here (libass draws those as their makers styled them), nor do subtitles that are pictures.
+ * middle where the file puts them. Lines that show at once stack. ASS and SSA only come through here
+ * when they're to look like the others (libass draws them as their makers styled them otherwise), and
+ * subtitles that are pictures don't.
  *
  * [low] is where the picture ends in a window much taller than it, in px from the bottom: the lines stay
  * with it, also when it has moved [up]. [clear] is how far up from the bottom the controls or a prompt
@@ -80,17 +85,29 @@ fun SubtitleLayer(cues: List<Cue>, style: SubtitleStyle, low: () -> Float, clear
         // shows the picture as a short band, and text sized for its whole height would fill the screen.
         val unit = min(maxHeight, maxWidth * 9 / 16) / 720
         val margin = unit * MARGIN
-        for ((spot, text) in lines) {
+        val density = LocalDensity.current
+        fun fromTop() = with(density) { maxOf(margin.toPx() + low() - up().toPx(), under()) }
+        // Up from the bottom by the Position setting, and further only as much as it takes to clear what's there.
+        fun fromBottom() = with(density) { maxOf(margin.toPx() + low() + (height.toPx() - 2 * low()) * (100 - style.position.coerceIn(0, 100)) / 100 + up().toPx(), clear()) }
+        val tall = remember { mutableStateMapOf<SubtitleSpot, Int>() }
+        for ((spot, text) in lines) key(spot) {
             val place = when (spot) {
-                SubtitleSpot.Top -> Modifier.align(Alignment.TopCenter).offset { IntOffset(-taken.roundToPx() / 2, maxOf(margin.toPx() + low() - up().toPx(), under()).roundToInt()) }
+                SubtitleSpot.Top -> Modifier.align(Alignment.TopCenter).offset { IntOffset(-taken.roundToPx() / 2, fromTop().roundToInt()) }
                 SubtitleSpot.Middle -> Modifier.align(Alignment.Center).offset { IntOffset(-taken.roundToPx() / 2, -up().roundToPx()) }
-                SubtitleSpot.Bottom -> Modifier.align(Alignment.BottomCenter).offset {
-                    // Up from the bottom by the Position setting, and further only as much as it takes to clear what's there.
-                    val own = margin.toPx() + low() + (height.toPx() - 2 * low()) * (100 - style.position.coerceIn(0, 100)) / 100 + up().toPx()
-                    IntOffset(-taken.roundToPx() / 2, -maxOf(own, clear()).roundToInt())
-                }
+                SubtitleSpot.Bottom -> Modifier.align(Alignment.BottomCenter).offset { IntOffset(-taken.roundToPx() / 2, -fromBottom().roundToInt()) }
             }
-            Lines(text, style, unit, (maxWidth - taken) * 0.9f, small, place)
+            // The sheet can push the lines at the bottom up into the others. Those give way: it's at the bottom that people talk.
+            val room = Modifier.onSizeChanged { tall[spot] = it.height }.graphicsLayer {
+                val its = tall[spot] ?: 0
+                val end = when (spot) {
+                    SubtitleSpot.Top -> fromTop() + its
+                    SubtitleSpot.Middle -> (height.toPx() + its) / 2 - up().toPx()
+                    SubtitleSpot.Bottom -> 0f
+                }
+                val talk = if (SubtitleSpot.Bottom in lines) height.toPx() - fromBottom() - (tall[SubtitleSpot.Bottom] ?: 0) else Float.MAX_VALUE
+                alpha = ((talk - end) / (unit * MARGIN / 2).toPx()).coerceIn(0f, 1f)
+            }
+            Lines(text, style, unit, (maxWidth - taken) * 0.9f, small, place.then(room))
         }
     }
 }
@@ -134,6 +151,15 @@ private fun Lines(lines: List<AnnotatedString>, style: SubtitleStyle, unit: Dp, 
 }
 
 private val BoxShape = RoundedCornerShape(4.dp)
+
+/**
+ * What styled lines (ASS) say. The shapes some draw aren't words, and a line that's there several times at once, for
+ * the sake of an effect, is said once.
+ */
+@OptIn(UnstableApi::class)
+internal fun asWords(cues: List<Cue>): List<Cue> = cues.filter { c -> c.text?.let { it.isNotBlank() && !SHAPE.containsMatchIn(it) } == true }.distinctBy { it.text.toString().trim() }
+
+private val SHAPE = Regex("^\\s*m\\s+-?[\\d.]+\\s+-?[\\d.]+\\s+[mnlbspc]\\b")
 
 /** The lines of text to draw at each spot, in the order they started. */
 @OptIn(UnstableApi::class)

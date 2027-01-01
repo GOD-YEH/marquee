@@ -9,6 +9,8 @@ const api = {
     /** Resolves to whether it was saved (a Mac's keychain can refuse); it's used either way until Marquee quits. */
     set: (s: Session | null): Promise<boolean> => ipcRenderer.invoke('session:set', s),
   },
+  /** The page has something on it: its window comes up with that. */
+  drawn: () => ipcRenderer.send('window:drawn'),
   /** The Mac's menu bar: Settings, Search, Back and the places to go. */
   onCommand: (cb: (c: AppCommand) => void) => {
     const fn = (_: unknown, c: AppCommand) => cb(c);

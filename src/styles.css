@@ -1704,7 +1704,7 @@ div.picker {
   width: 100%;
   height: 100%;
   object-fit: cover;
-  transition: opacity var(--t-slow) linear;
+  transition: opacity var(--t-base) linear;
 }
 .img > img.waiting {
   opacity: 0;
@@ -2255,10 +2255,13 @@ div.picker {
   object-fit: contain;
   object-position: left bottom;
   filter: drop-shadow(0 4px 24px rgba(0, 0, 0, 0.45));
-  transition: opacity var(--t-slow) linear;
+  transition: opacity var(--t-base) linear;
 }
 .logo.art img.waiting {
   opacity: 0;
+}
+.logo.art img.still {
+  transition: none;
 }
 /* What's known about it in a line, with dots between (components/Facts.tsx). Every fact has its dot before
    it, and the first one's, on every line, is cut off with the edge. */

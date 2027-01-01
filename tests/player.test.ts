@@ -123,16 +123,8 @@ test('titles', () => {
 });
 
 test('what the player shows before the server answers', () => {
-  const p = previewOf('http://server', { Id: 'm', Type: 'Movie', Name: 'Low Tide', ProductionYear: 2023, RunTimeTicks: 90 * TICKS, BackdropImageTags: ['a b'] });
-  assert.deepEqual(p, {
-    title: 'Low Tide',
-    subtitle: '2023',
-    backdrop: 'http://server/Items/m/Images/Backdrop?tag=a%20b&quality=90&maxWidth=1920',
-    duration: 90,
-  });
-  const ep = { Id: 'e', Type: 'Episode', Name: 'One', SeriesName: 'Show', ParentBackdropItemId: 's', ParentBackdropImageTags: ['t'] };
-  assert.match(previewOf('', ep).backdrop!, /^\/Items\/s\/Images\/Backdrop\?tag=t/);
-  assert.equal(previewOf('', { ...ep, ParentBackdropImageTags: [] }).backdrop, undefined);
+  const p = previewOf({ Id: 'm', Type: 'Movie', Name: 'Low Tide', ProductionYear: 2023, RunTimeTicks: 90 * TICKS });
+  assert.deepEqual(p, { title: 'Low Tide', subtitle: '2023', duration: 90 });
   assert.equal(blankState({ title: 'x' }).title, 'x');
   assert.equal(blankState().opening, true);
 });

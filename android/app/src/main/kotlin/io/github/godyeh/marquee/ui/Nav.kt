@@ -91,9 +91,6 @@ class Navigator(private val context: Context, val controller: NavHostController,
     /** The actions sheet, while it's open. */
     var actions by mutableStateOf<Actions?>(null)
 
-    /** The large pictures on the pages that are there: the player takes over the one it opens with. */
-    internal val pictures = LinkedHashSet<PagePicture>()
-
     /** Artwork that goes along to title pages. */
     val carries = Carries()
 
@@ -200,7 +197,7 @@ class Navigator(private val context: Context, val controller: NavHostController,
         val options = ActivityOptions.makeCustomAnimation(context, R.anim.player_open, R.anim.stay)
         ready(it, request)
         // What this screen knows about the title shows in the player at once.
-        val preview = previewOf(jf, context.graph.downloads, it, request.fromStart).let { p -> p.copy(onPage = pictures.lastOrNull { x -> x.url == p.backdrop }?.where()) }
+        val preview = previewOf(context.graph.downloads, it, request.fromStart)
         context.startActivity(PlayerActivity.intent(context, request.copy(itemId = it.id, preview = preview)), options.toBundle())
     }
 

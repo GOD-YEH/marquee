@@ -2,7 +2,11 @@
 // without reading the video. keyframes.ts takes the pictures over the timeline out of it, filmsubs.ts the subtitles.
 
 /** Gives a piece of the file, `to` not included. It's shorter where the file ends. */
-export type Read = (from: number, to: number) => Promise<Uint8Array>;
+export interface Read {
+  (from: number, to: number): Promise<Uint8Array>;
+  /** The same piece as it comes, for whoever can begin with some of it. */
+  flowing?: (from: number, to: number) => AsyncIterable<Uint8Array>;
+}
 
 /** An index is a few megabytes at most, a long film's too. */
 const MOST = 64 * 1024 * 1024;

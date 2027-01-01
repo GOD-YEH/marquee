@@ -185,7 +185,7 @@ export default function Hero({ items: latest, onShow }: { items: Item[]; onShow:
             <button className="btn primary" onClick={() => play(it)} {...onWay(() => ready(it))}>
               <PlayIcon size={18} /> Play
             </button>
-            <button className="btn glass" onClick={() => open(it, ref.current?.querySelector('.hero-pics'))}>
+            <button className="btn glass" onClick={() => open(it, ref.current?.querySelector('.hero-pics'))} {...onWay(() => jf.ahead(it))}>
               More Info
             </button>
           </div>

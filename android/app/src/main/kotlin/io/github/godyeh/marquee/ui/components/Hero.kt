@@ -105,7 +105,6 @@ import io.github.godyeh.marquee.ui.drift
 import io.github.godyeh.marquee.ui.fade
 import io.github.godyeh.marquee.ui.mainFocus
 import io.github.godyeh.marquee.ui.onBanner
-import io.github.godyeh.marquee.ui.pagePicture
 import io.github.godyeh.marquee.ui.rememberArtSpot
 import io.github.godyeh.marquee.ui.screens.bottomInset
 import io.github.godyeh.marquee.ui.screens.windowHeight
@@ -483,7 +482,7 @@ internal fun HeroPicture(
         clip = true
         if (seen != null) compositingStrategy = CompositingStrategy.ModulateAlpha
     }) {
-        val all = Modifier.fillMaxSize().graphicsLayer { scaleX = zoom; scaleY = zoom }.pagePicture(art?.url)
+        val all = Modifier.fillMaxSize().graphicsLayer { scaleX = zoom; scaleY = zoom }
         if (seen != null) Image(seen, contentDescription = null, all, BannerCrop, ContentScale.Crop)
         else Artwork(art, all, shape = null, wide = true, alignment = BannerCrop, whole = true)
     }

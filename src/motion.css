@@ -19,7 +19,7 @@
   --t-fast: 0.12s; /* hover and colour; small things leaving */
   --t-base: 0.17s; /* menus, sheets, notes; the player's controls */
   --t-slow: 0.27s; /* one thing turning into another; what turns up after its screen */
-  --t-screen: 0.4s; /* one screen turning into another, and the artwork that goes along */
+  --t-screen: 0.32s; /* one screen turning into another, and the artwork that goes along */
   --t-spring: 0.36s; /* how long --spring takes to settle */
   --t-gap: 0.04s; /* how long the next screen lets the last one go first */
   --ease-out: cubic-bezier(0.16, 1, 0.3, 1);
@@ -33,7 +33,7 @@
 }
 /* Real springs where the browser can draw them. --spring: response 0.24 s, 3 % past the mark and back.
    --lead: 0.19 s, never past it. --trail: 0.29 s, 3 % past it. --lively: 0.21 s, 16 % past it.
-   --ease-screen: 0.34 s, never past it. */
+   --ease-screen: 0.27 s, never past it. */
 @supports (transition-timing-function: linear(0, 1)) {
   :root {
     --ease-screen: linear(

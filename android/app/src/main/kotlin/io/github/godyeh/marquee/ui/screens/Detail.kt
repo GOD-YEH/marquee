@@ -25,6 +25,7 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.Stable
 import androidx.compose.runtime.derivedStateOf
@@ -130,7 +131,6 @@ import io.github.godyeh.marquee.ui.flies
 import io.github.godyeh.marquee.ui.follows
 import io.github.godyeh.marquee.ui.mainFocus
 import io.github.godyeh.marquee.ui.pageColor
-import io.github.godyeh.marquee.ui.pagePicture
 import io.github.godyeh.marquee.ui.rememberActing
 import io.github.godyeh.marquee.ui.rememberArrival
 import io.github.godyeh.marquee.ui.rememberFlight
@@ -142,10 +142,12 @@ import io.github.godyeh.marquee.ui.theme.LocalMqLayout
 import io.github.godyeh.marquee.ui.theme.LocalReducedMotion
 import io.github.godyeh.marquee.ui.theme.MqColor
 import io.github.godyeh.marquee.ui.theme.MqShape
+import io.github.godyeh.marquee.ui.theme.MqMotion
 import io.github.godyeh.marquee.ui.theme.MqSize
 import io.github.godyeh.marquee.ui.theme.MqSpace
 import io.github.godyeh.marquee.ui.theme.kept
 import io.github.godyeh.marquee.ui.theme.thisDevice
+import kotlinx.coroutines.delay
 
 /** A title as far as its page has it: [whole] with everything it shows; [saved] when that's from its download, without the server. */
 private class Shown(val item: Item, val whole: Boolean, val saved: Boolean = false)
@@ -288,7 +290,7 @@ private fun Backdrop(it: Item, saved: Boolean, flight: Flight, height: Dp, gone:
                 },
             ) {
                 when {
-                    wide != null -> Artwork(wide, Modifier.fillMaxSize().pagePicture(wide.url), shape = null, wide = true, alignment = BannerCrop, whole = true)
+                    wide != null -> Artwork(wide, Modifier.fillMaxSize(), shape = null, wide = true, alignment = BannerCrop, whole = true)
                     own != null -> SoftArtwork(own, if (compact) 28.dp else 48.dp)
                 }
             }
@@ -418,9 +420,14 @@ private fun DetailHead(given: Item, more: Boolean, saved: Boolean, places: Detai
         }
         val plays = if (it.type == "Series") next else it
         val resume = plays?.inProgress == true
+        // An episode of a show plays with its own tracks and version.
+        val what = if (it.type == "Series") (next ?: it).let { n -> n to PlayRequest(n.id) } else it to request
+        // It's likely to be played, so it's made ready once the page has come in. Not where every megabyte costs.
+        if (plays != null && !waits && !saved) LaunchedEffect(what.second, plays.userData?.playbackPositionTicks) {
+            delay(MqMotion.screen + 50L)
+            if (!app.graph.connection.metered) nav.ready(what.first, what.second)
+        }
         val play = @Composable { m: Modifier ->
-            // An episode of a show plays with its own tracks and version.
-            val what = if (it.type == "Series") (next ?: it).let { n -> n to PlayRequest(n.id) } else it to request
             val says = listOfNotNull(if (resume) "Resume" else "Play", if (it.type == "Series" && next != null) episodeLabel(next) else null).joinToString(" ")
             MqButton(
                 says, { nav.play(what.first, what.second) }, m.mainFocus().tellsPlay(flight, 4).onWay { nav.ready(what.first, what.second) }, kind = ButtonKind.Primary, icon = R.drawable.ic_play,

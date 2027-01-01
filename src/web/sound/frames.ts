@@ -1,10 +1,10 @@
 // A film's picture and one of its sound tracks, read out of the file from any moment on, in the order they lie there.
 // Matroska and MP4 with an index; what's here for other files is nothing, and the server converts their sound.
 import {
-  BLOCK, box, boxAt, boxes, CLUSTER, codecOf, element, elements, first, GROUP, GROUPED, i32, join, number, placesOf, samplesOf, text, u16, unpacking, value, whole,
+  BLOCK, box, boxAt, boxes, CLUSTER, codecOf, element, elements, first, GROUP, GROUPED, i32, number, placesOf, samplesOf, text, u16, unpacking, value, whole,
   type Index, type Matroska, type Part, type Read,
 } from '../../film';
-import { configOf, lastBefore, MATROSKA, MP4 } from '../../keyframes';
+import { configOf, lastBefore, lateOf, MATROSKA, MP4 } from '../../keyframes';
 
 /** What sound.c calls them. */
 export const CODECS = ['ac3', 'eac3', 'dts', 'truehd'];
@@ -16,6 +16,8 @@ export interface Picture {
   height: number;
   /** The boxes that describe it in an MP4: the decoder's setup, its colors, the shape of its pixels. */
   boxes: Uint8Array[];
+  /** The most frames that are decoded before one that's shown earlier. */
+  late: number;
 }
 
 /** A frame, or a piece of sound. */
@@ -55,12 +57,25 @@ export function framesOf(index: Index | undefined, sound: number, codec: string)
 const FIRST = 256 * 1024;
 const MOST = 4 * 1024 * 1024;
 
-/** Reads on and on. The next part is on its way while this one is used, and each is larger than the last, up to 4 MB. */
+function joined(all: Uint8Array[]) {
+  const b = new Uint8Array(all.reduce((n, x) => n + x.length, 0));
+  let at = 0;
+  for (const x of all) b.set(x, at), (at += x.length);
+  return b;
+}
+async function* atOnce(piece: Promise<Uint8Array>) {
+  yield await piece;
+}
+
+/** Reads on and on, and has what comes as soon as it's there. Each piece that's asked for is larger than the last, up to 4 MB. */
 class Along {
   private have = new Uint8Array();
   /** Where in the file what's here ends. */
   private end: number;
-  private coming?: Promise<Uint8Array>;
+  /** The piece that's on its way, how much of it is still to come, and the next bit of it. */
+  private piece?: AsyncIterator<Uint8Array>;
+  private left = 0;
+  private coming?: Promise<IteratorResult<Uint8Array>>;
   private size = FIRST;
   private over = false;
 
@@ -79,29 +94,56 @@ class Along {
 
   /** Waits until so much is here. False when the file ends before that. */
   async fill(n: number): Promise<boolean> {
-    while (this.end - this.at < n) {
-      if (this.over) return false;
-      const asked = this.size;
-      const more = await (this.coming ?? this.read(this.end, this.end + asked));
-      const left = this.at < this.end ? this.rest : undefined;
-      this.over = more.length < asked;
-      this.end += more.length;
-      this.have = left ? join(left, more) : (more as Uint8Array<ArrayBuffer>);
-      this.size = Math.min(MOST, asked * 2);
-      this.coming = this.over ? undefined : this.read(this.end, this.end + this.size);
-      // It's waited for later, and may have failed by then.
-      this.coming?.catch(() => undefined);
+    if (this.has(n)) return true;
+    const came = [this.rest];
+    try {
+      while (!this.has(n) && !this.over) {
+        const { done, value } = await (this.coming ?? this.ask());
+        if (done) {
+          // Less than was asked for: the file ends here.
+          this.over = this.left > 0;
+          this.piece = this.coming = undefined;
+          if (!this.over) void this.ask();
+          continue;
+        }
+        this.left -= value.length;
+        this.end += value.length;
+        came.push(value as Uint8Array<ArrayBuffer>);
+        void this.ask();
+      }
+    } finally {
+      if (came.length > 1) this.have = joined(came);
     }
-    return true;
+    return this.has(n);
+  }
+
+  /** Whether so much is here. */
+  has(n: number) {
+    return this.end - this.at >= n;
+  }
+
+  /** Has the next bit on its way. */
+  private ask() {
+    if (!this.piece) {
+      const [from, to] = [this.end, this.end + this.size];
+      this.left = this.size;
+      this.size = Math.min(MOST, this.size * 2);
+      this.piece = (this.read.flowing?.(from, to) ?? atOnce(this.read(from, to)))[Symbol.asyncIterator]();
+    }
+    this.coming = this.piece.next();
+    // It's waited for later, and may have failed by then.
+    this.coming.catch(() => undefined);
+    return this.coming;
   }
 
   /** Moves on, over what isn't wanted, or to another place. */
   skip(n: number) {
     this.at += n;
     if (n >= 0 && this.at - this.end < MOST) return;
+    void this.piece?.return?.().catch(() => undefined);
     this.have = new Uint8Array();
     this.end = this.at;
-    this.coming = undefined;
+    this.piece = this.coming = undefined;
     this.over = false;
     this.size = FIRST;
   }
@@ -146,7 +188,7 @@ function inMatroska(film: Matroska, sound: number): Frames | undefined {
   const times = places.map((p) => p.time * tick);
 
   return {
-    picture: { codec: config.codec, width, height, boxes: [boxOf(SETUPS[kind]!, setup!), ...colorsOf(b, first(b, seen, 0x55b0)), ...shapeOf(shownWidth * height, shownHeight * width)] },
+    picture: { codec: config.codec, width, height, boxes: [boxOf(SETUPS[kind]!, setup!), ...colorsOf(b, first(b, seen, 0x55b0)), ...shapeOf(shownWidth * height, shownHeight * width)], late: lateOf(kind, setup!) },
     codec,
     channels: heard ? value(b, heard, 0x9f, 1) : 0,
     from(at, read) {
@@ -263,6 +305,7 @@ function inMp4(b: Uint8Array, sound: number): Frames | undefined {
       width: u16(b, seen.from + 24),
       height: u16(b, seen.from + 26),
       boxes: parts.filter((x) => x === setup || ['colr', 'pasp', 'mdcv', 'clli'].includes(x.type)).map((x) => boxOf(x.type, b.slice(x.from, x.to))),
+      late: lateOf(kind, b.subarray(setup.from, setup.to)),
     },
     codec,
     channels: u16(b, heard!.from + 16),
@@ -282,7 +325,11 @@ function inMp4(b: Uint8Array, sound: number): Frames | undefined {
             const [pv, pa] = [frames.places[v] ?? Infinity, sounds.places[a] ?? Infinity];
             if (pv === pa) break;
             const sound = pa < pv;
-            const [of, i] = sound ? [sounds, a++] : [frames, v++];
+            const [of, i] = sound ? [sounds, a] : [frames, v];
+            // What's here is given out, rather than waiting for more.
+            if (some.length && !along.has(of.places[i]! - along.at + of.sizes[i]!)) break;
+            if (sound) a++;
+            else v++;
             along.skip(of.places[i]! - along.at);
             const data = await along.take(of.sizes[i]!);
             if (!data) break;

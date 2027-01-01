@@ -6,13 +6,14 @@ import { framesOf } from './frames';
 import { Splice } from './splice';
 
 export type Ask =
-  /** `sound`: which of the file's sound tracks, and what the server says it is. */
-  | { type: 'open'; url: string; wasm: string; sound: number; codec: string; at: number; seconds: number }
+  /** `sound`: which of the file's sound tracks, and what the server says it is. `near`: it may begin with the key frame before `at` if that's no further back. */
+  | { type: 'open'; url: string; wasm: string; sound: number; codec: string; at: number; near: number; seconds: number }
   /** So many seconds more. `at`: from the key frame before there, and not from where the last one ended. */
   | { type: 'next'; turn: number; at?: number; seconds: number };
 
 export type Answer =
-  | { type: 'open'; picture: string; start: Uint8Array }
+  /** `from`: where it begins, in seconds. */
+  | { type: 'open'; picture: string; start: Uint8Array; from: number }
   /** `start`: what has to go before the first sound. */
   | { type: 'next'; turn: number; picture?: Uint8Array; sound?: Uint8Array; start?: Uint8Array; until: number; over: boolean }
   /** `lost`: the file doesn't come at the moment. Otherwise it's one that can't be played this way. */
@@ -27,10 +28,22 @@ const say = (a: Answer) => {
 class Lost extends Error {}
 const readFrom = (url: string, stopped: AbortSignal): Read => {
   const read = partsOf(url, stopped);
-  return (from, to) =>
-    read(from, to).catch((e) => {
-      throw e instanceof NoParts ? e : new Lost(e?.message);
-    });
+  const lost = (e: any) => (e instanceof NoParts ? e : new Lost(e?.message));
+  return Object.assign(
+    (from: number, to: number) =>
+      read(from, to).catch((e) => {
+        throw lost(e);
+      }),
+    {
+      async *flowing(from: number, to: number) {
+        try {
+          yield* read.flowing!(from, to);
+        } catch (e) {
+          throw lost(e);
+        }
+      },
+    },
+  );
 };
 
 let url = '';
@@ -49,8 +62,9 @@ async function open(a: Extract<Ask, { type: 'open' }>) {
   if (!film) throw new Error('This film can’t be read here');
   splice = new Splice(film, new Decoder(await decoders(await wasm), film.codec, film.channels), read);
   splice.from(a.at);
-  say({ type: 'open', picture: splice.pictureType, start: splice.pictureStart });
-  await next(0, a.seconds, a.at);
+  const from = a.at - splice.start <= a.near ? splice.start : a.at;
+  say({ type: 'open', picture: splice.pictureType, start: splice.pictureStart, from });
+  await next(0, a.seconds, from);
 }
 
 /** `to`: as far as there, and so many seconds more. */

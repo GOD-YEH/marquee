@@ -208,6 +208,8 @@ test('searching', async () => {
   assert.deepEqual(names((await jf.search('fog')).Items), ['Fog Bank']);
   assert.deepEqual(names((await jf.search('harbor')).Items), ['Harbor Lights']);
   assert.deepEqual((await jf.search('nothing like it')).Items, []);
+  // Not quite what it's called.
+  assert.deepEqual(names((await jf.search('paperlantrens')).Items), ['Paper Lanterns']);
   const [person] = (await jf.searchPeople('ava')).Items;
   assert.equal(person.Name, 'Ava Chen');
   const films = await jf.items({ personIds: person.Id, recursive: true, includeItemTypes: 'Movie,Series', sortBy: 'PremiereDate,ProductionYear', sortOrder: 'Descending' });

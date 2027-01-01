@@ -196,7 +196,7 @@ fun PlayerScreen(model: PlayerModel, levels: Levels, mouse: () -> Boolean, inPip
         val low = with(LocalDensity.current) { if (black > maxHeight * TALL) black.toPx() else 0f }
         SubtitleLayer(model.cues, model.subtitleStyle, { low * (1 - zoom.at) }, { lift.value }, { under.value }, { up.value }, left, small = bare, Modifier.graphicsLayer { alpha = lines.value * there.value })
         // The video may be there before the phone has turned: it isn't seen before that.
-        OpeningArt(model.backdrop, model.card, model.onPage, settled, visible = !(model.pictured && settled) && !closing)
+        Curtain(closed = !(model.pictured && settled) && !closing)
         if (bare) return@BoxWithConstraints
 
         // Over the controls while they fade away, so a tap then is one on the picture.
@@ -504,7 +504,7 @@ private fun Picture(model: PlayerModel, zoom: Zoom, lift: State<Float>, up: Stat
                 useController = false
                 resizeMode = AspectRatioFrameLayout.RESIZE_MODE_FIT
                 setShowBuffering(PlayerView.SHOW_BUFFERING_NEVER)
-                // The last picture stays until the next video has one, under its artwork.
+                // The last picture stays until the next video has one, under the black.
                 setKeepContentOnPlayerReset(true)
                 setShutterBackgroundColor(android.graphics.Color.TRANSPARENT)
                 // The surface grows past its frame.
@@ -532,6 +532,8 @@ private fun Picture(model: PlayerModel, zoom: Zoom, lift: State<Float>, up: Stat
                 }
                 subtitles.setCues(model.cues.filter { it.bitmap != null })
                 subtitles.alpha = lines.value
+                // Drawn as words, libass's last lines would stay.
+                for (i in 0..<subtitles.childCount) subtitles.getChildAt(i).let { if (it is AssSubtitleView) it.alpha = if (model.subtitleStyle.styledToo) 0f else 1f }
             }
             v.place(zoom, lift.value, up.value, subtitles?.parent as? View)
             v.keepScreenOn = !model.paused && model.error == null

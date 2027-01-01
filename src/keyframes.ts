@@ -93,6 +93,66 @@ export function configOf(kind: string, about: Uint8Array): VideoDecoderConfig | 
   return undefined;
 }
 
+/** Nothing decodes more frames than this before one that's shown earlier. */
+const LATE = 16;
+
+/**
+ * The most frames a film has decoded before one that's shown earlier. HEVC says so in its setup, and AV1 has each in its
+ * place already. H.264 mostly says it too, but behind much that isn't of use here.
+ */
+export function lateOf(kind: string, about: Uint8Array): number {
+  if (kind === 'av1') return 0;
+  if (kind !== 'hevc') return LATE;
+  try {
+    for (let at = 23, arrays = about[22]!; arrays; arrays--) {
+      const type = about[at]! & 63;
+      let many = u16(about, at + 1);
+      for (at += 3; many; many--) {
+        const size = u16(about, at);
+        if (type === 33) return Math.min(LATE, lateInSetup(about.subarray(at + 4, at + 2 + size)));
+        at += 2 + size;
+      }
+    }
+  } catch {
+    // It's written in a way this doesn't know.
+  }
+  return LATE;
+}
+
+/** The same, in HEVC's "sequence parameter set" (H.265, 7.3.2.2). */
+function lateInSetup(packed: Uint8Array): number {
+  // After two zeros there may be a three that only keeps them from looking like a beginning.
+  const b = packed.filter((x, i) => !(x === 3 && i > 1 && !packed[i - 1] && !packed[i - 2]));
+  let at = 0;
+  const bits = (n: number) => {
+    if (at + n > b.length * 8) throw new Error('It ends before that');
+    let x = 0;
+    for (; n; n--, at++) x = x * 2 + ((b[at >> 3]! >> (7 - (at & 7))) & 1);
+    return x;
+  };
+  /** A number with as many zeros before it as it has bits after the first. */
+  const count = () => {
+    let n = 0;
+    while (!bits(1)) n++;
+    return 2 ** n - 1 + bits(n);
+  };
+  bits(4);
+  const layers = bits(3);
+  bits(1 + 96);
+  const has = Array.from({ length: layers }, () => [bits(1), bits(1)]);
+  if (layers) bits(2 * (8 - layers));
+  for (const [profile, level] of has) bits(88 * profile! + 8 * level!);
+  count();
+  if (count() === 3) bits(1);
+  count(), count();
+  if (bits(1)) for (let i = 0; i < 4; i++) count();
+  count(), count(), count();
+  const each = bits(1);
+  let late = 0;
+  for (let i = each ? 0 : layers; i <= layers; i++) count(), (late = count()), count();
+  return late;
+}
+
 // ---------------------------------------------------------------- Matroska and WebM
 
 export const MATROSKA: Record<string, string> = { 'V_MPEG4/ISO/AVC': 'avc', 'V_MPEGH/ISO/HEVC': 'hevc', V_AV1: 'av1', V_VP9: 'vp9', V_VP8: 'vp8' };

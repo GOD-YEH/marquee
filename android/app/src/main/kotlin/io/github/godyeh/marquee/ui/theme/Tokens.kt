@@ -218,7 +218,7 @@ object MqMotion {
     const val slow = 270
 
     /** One screen turning into another, and the artwork that goes along. */
-    const val screen = 400
+    const val screen = 320
 
     /** How long the next screen lets the last one go first (it's gone after [press]): words over words are a blur. */
     const val gap = 40
@@ -227,9 +227,9 @@ object MqMotion {
     val easeIn = CubicBezierEasing(0.5f, 0f, 0.9f, 0.4f)
     val easeMove = CubicBezierEasing(0.3f, 0f, 0.1f, 1f)
 
-    /** A spring that never passes its mark, response 0.34 s: most of the way in the first third, then it settles. */
+    /** A spring that never passes its mark, response 0.27 s: most of the way in the first third, then it settles. */
     val easeScreen = Easing { t -> settled(t) / settled(1f) }
-    private fun settled(t: Float): Float = (2 * PI.toFloat() / 0.343f * screen / 1000 * t).let { x -> 1f - (1f + x) * exp(-x) }
+    private fun settled(t: Float): Float = (2 * PI.toFloat() / 0.2744f * screen / 1000 * t).let { x -> 1f - (1f + x) * exp(-x) }
 
     /** Response 0.24 s, 3 % past the mark and back. */
     fun <T> spring(visibilityThreshold: T? = null): FiniteAnimationSpec<T> = springSpec(dampingRatio = 0.745f, stiffness = 669f, visibilityThreshold)

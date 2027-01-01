@@ -9,15 +9,42 @@ export class NoParts extends Error {}
 
 /** Reads the file at an address until `stopped`. Throws NoParts when it can only be had whole, or not at all. */
 export function partsOf(url: string, stopped: AbortSignal): Read {
-  return (from, to) =>
-    within(ANSWER_MS, stopped, async (signal, stop) => {
-      const r = await fetch(url, { headers: { Range: `bytes=${from}-${to - 1}` }, cache: 'no-store', signal });
-      if (r.status === 206) return new Uint8Array(await r.arrayBuffer());
-      stop(); // it may be sending the whole file
-      if (r.status === 416) return new Uint8Array(); // the file ends before this
-      if (r.status >= 500 || r.status === 429) throw new Error(`The server answered ${r.status}`);
-      throw new NoParts();
-    });
+  const ask = async (from: number, to: number, signal: AbortSignal, stop: () => void) => {
+    const r = await fetch(url, { headers: { Range: `bytes=${from}-${to - 1}` }, cache: 'no-store', signal });
+    if (r.status === 206) return r;
+    stop(); // it may be sending the whole file
+    if (r.status === 416) return undefined; // the file ends before this
+    if (r.status >= 500 || r.status === 429) throw new Error(`The server answered ${r.status}`);
+    throw new NoParts();
+  };
+  const whole = (from: number, to: number) =>
+    within(ANSWER_MS, stopped, async (signal, stop) => new Uint8Array((await (await ask(from, to, signal, stop))?.arrayBuffer()) ?? []));
+  /** Each bit of it has to come within the time. */
+  async function* flowing(from: number, to: number) {
+    const request = new AbortController();
+    const stop = () => request.abort();
+    if (stopped.aborted) stop();
+    stopped.addEventListener('abort', stop);
+    let timer: ReturnType<typeof setTimeout> | undefined;
+    const soon = <T>(answer: Promise<T>) => {
+      clearTimeout(timer);
+      timer = setTimeout(stop, ANSWER_MS);
+      return answer;
+    };
+    try {
+      const body = (await soon(ask(from, to, request.signal, stop)))?.body?.getReader();
+      for (;;) {
+        const { done = true, value } = body ? await soon(body.read()) : {};
+        if (done) return;
+        yield value!;
+      }
+    } finally {
+      clearTimeout(timer);
+      stopped.removeEventListener('abort', stop);
+      stop();
+    }
+  }
+  return Object.assign(whole, { flowing });
 }
 
 /** The indexes of what's open, by address: the subtitles, the timeline's pictures and the player each need a video's. */

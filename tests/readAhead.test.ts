@@ -95,6 +95,7 @@ class Player {
   }
   close = () => this.body.cancel();
 }
+const early = async (a: ReadAhead, from = 0, bits = 0) => new Player(await a.serve(URL_, bits, `bytes=${from}-`, true), from);
 const plays = async (a: ReadAhead, from = 0, bits = 0, session = '1') => new Player(await a.serve(URL_ + session, bits, `bytes=${from}-`), from);
 
 test('the player gets the file as the server has it, byte for byte, and to its end', async () => {
@@ -271,6 +272,29 @@ test('two places read by turns don’t have it run from one to the other all the
 });
 
 const looksAt = async (a: ReadAhead, from: number, bits = 0, session = '1') => new Player(await a.serve(URL_ + session, bits, `bytes=${from}-${from + 99}`, true), from);
+
+test('two that wait for different places take turns, and don’t start the server’s answer over with every piece', async () => {
+  const server = new Server(200 * MB);
+  const a = make(server, 64 * MB);
+  const [p, q] = [await plays(a, 0), await plays(a, 100 * MB)];
+  await Promise.all([p.read(6 * MB), q.read(6 * MB)]);
+  assert.ok(server.asked.length <= 14, `${server.asked.length} requests`);
+});
+
+test('what the player waits for comes before what’s only made ready', async () => {
+  const server = new Server(200 * MB);
+  const a = make(server, 64 * MB);
+  // The pointer rests on Play: the place it goes on from is made ready.
+  const soon = await early(a, 100 * MB);
+  await soon.read(MB);
+  const ready = soon.read(20 * MB);
+  // And then it's pressed.
+  const p = await plays(a, 0);
+  await p.read(5 * MB);
+  assert.ok(soon.got < 4 * MB, `${soon.got / MB} MB came first`);
+  assert.ok(server.asked.length <= 6, `${server.asked.length} requests: ${server.asked}`);
+  await ready;
+});
 
 test('one that isn’t playing yet: the start of it is made ready, and is there when it plays', async () => {
   const server = new Server(200 * MB);

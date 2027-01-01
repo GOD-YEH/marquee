@@ -97,7 +97,6 @@ import io.github.godyeh.marquee.core.streamPlan
 import io.github.godyeh.marquee.core.thumbsFor
 import io.github.godyeh.marquee.core.trackName
 import io.github.godyeh.marquee.data.SoundOutput
-import io.github.godyeh.marquee.ui.OnPage
 import io.github.godyeh.marquee.ui.theme.isTv
 import io.github.godyeh.marquee.ui.theme.forTv
 import io.github.godyeh.marquee.ui.theme.thisDevice
@@ -146,14 +145,6 @@ class PlayerModel(app: Application) : AndroidViewModel(app) {
         private set
     var line by mutableStateOf("")
         private set
-    /** Its artwork, until its first picture is here. */
-    var backdrop by mutableStateOf<String?>(null)
-        private set
-    var card by mutableStateOf<String?>(null)
-        private set
-    /** Where the page it was opened from had that artwork on the screen. */
-    var onPage: OnPage? = null
-        private set
     var item by mutableStateOf<Item?>(null)
         private set
     var source by mutableStateOf<MediaSource?>(null)
@@ -169,7 +160,7 @@ class PlayerModel(app: Application) : AndroidViewModel(app) {
     var next by mutableStateOf<Item?>(null)
         private set
 
-    /** Whether this title's picture has been on screen; before that its artwork is. */
+    /** Whether this title's picture has been on screen; before that it's black. */
     var pictured by mutableStateOf(false)
         private set
     /** Not playing yet: asking the server, or loading the first of it. */
@@ -219,10 +210,13 @@ class PlayerModel(app: Application) : AndroidViewModel(app) {
     private val shown: MediaStream? get() = (said?.index ?: subtitleIndex).let { i -> subtitleList.firstOrNull { it.index == i } }
 
     /** The text subtitles to draw now, and what they look like. */
-    val cues: List<Cue> get() = feed.cues
+    val cues: List<Cue> get() = if (!styled) feed.cues else if (subtitleStyle.styledToo) asWords(feed.cues) else emptyList()
+
+    /** The subtitles have a look of their own. */
+    val styled: Boolean get() = shown?.codec?.lowercase() in setOf("ass", "ssa")
 
     /** No line of the subtitles is on the screen. Styled ones don't say (libass draws those), so with one chosen it's only known before the picture is here. */
-    val wordless: Boolean get() = !pictured || cues.isEmpty() && shown?.codec?.lowercase() !in setOf("ass", "ssa")
+    val wordless: Boolean get() = !pictured || cues.isEmpty() && (!styled || subtitleStyle.styledToo)
     var subtitleStyle by mutableStateOf(prefs.subtitleStyle)
         private set
     /** Tenths of a second the subtitles come later than the video; earlier when negative. For this video only. */
@@ -295,7 +289,7 @@ class PlayerModel(app: Application) : AndroidViewModel(app) {
     // ---- ExoPlayer
 
     internal val screen = ScreenRate(getApplication(), viewModelScope)
-    private val feed = SubtitleFeed().apply { scale = subtitleStyle.size / 100f }
+    private val feed = SubtitleFeed().apply { scale = subtitleStyle.size / 100f; plain = subtitleStyle.styledToo }
     private val engineState = mutableStateOf<Engine?>(null)
 
     /** Another one takes over when a picture mode needs it, or a decoder got stuck: the screen and the media session follow this. */
@@ -503,9 +497,6 @@ class PlayerModel(app: Application) : AndroidViewModel(app) {
         val p = req.preview
         title = p?.title.orEmpty()
         line = p?.line.orEmpty()
-        backdrop = p?.backdrop
-        card = p?.card
-        onPage = p?.onPage
         item = null
         source = null
         saved = null
@@ -589,7 +580,6 @@ class PlayerModel(app: Application) : AndroidViewModel(app) {
 
                 item = it
                 playerTitles(it).let { (name, under) -> title = name; line = under }
-                if (backdrop == null) backdrop = previewOf(jf, graph.downloads, it).backdrop
                 it.runTimeTicks?.let { t -> if (t > 0) durationMs = t / 10_000 }
                 chapters = it.chapters
                 // The page a download was opened from knows where it was left, by the server and on this phone.
@@ -871,7 +861,7 @@ class PlayerModel(app: Application) : AndroidViewModel(app) {
 
     fun playNext() {
         val n = next ?: return
-        open(PlayRequest(n.id, preview = previewOf(jf, graph.downloads, n)))
+        open(PlayRequest(n.id, preview = previewOf(graph.downloads, n)))
     }
 
     private var lookedAhead = -NEXT_AGAIN_MS
@@ -1278,7 +1268,7 @@ class PlayerModel(app: Application) : AndroidViewModel(app) {
      */
     private fun loadSubtitles() {
         val on = shown ?: return
-        if (showing && (on.codec == "ass" || on.codec == "ssa")) fonts?.second?.load(engine.ass.ass)
+        if (showing && styled && !subtitleStyle.styledToo) fonts?.second?.load(engine.ass.ass)
         val file = beside[on.index] ?: return
         if (showing || local != null || on.isExternal == true) file.load()
     }
@@ -1608,6 +1598,8 @@ class PlayerModel(app: Application) : AndroidViewModel(app) {
         subtitleStyle = style
         prefs.subtitleStyle = style
         feed.scale = style.size / 100f
+        feed.plain = style.styledToo
+        loadSubtitles()
         engine.scaleSubtitles()
     }
 

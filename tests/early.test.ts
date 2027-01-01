@@ -62,3 +62,11 @@ test('it keeps the last dozen', () => {
   assert.equal(early.has('8'), true);
   assert.equal(early.has('19'), true);
 });
+
+test('after a change nothing that was asked before counts', async () => {
+  const [s, early] = [server(), new Early()];
+  void early.get('a', s.ask);
+  early.clear();
+  assert.equal(early.has('a'), false);
+  assert.equal(await early.take('a', s.ask), 'answer 2');
+});

@@ -27,6 +27,7 @@ import { clearKept, keep, recall } from './kept';
 import { useExit, useHeld } from './motion';
 import { isTab, routeKey, useNavigation } from './navigation';
 import { IS_MAC_APP, IS_WEB } from './platform';
+import { firstPage } from './pictures';
 import { usePlay } from './play';
 import { isAway, onReach } from './reach';
 import { scrollBar } from './scrollbars';
@@ -69,14 +70,17 @@ export default function App() {
   // Open straight into the app with the saved sign-in. Whether the server still accepts it shows with
   // the first thing any screen asks for: a refusal goes to sign-in (expired), no answer shows an error there.
   useEffect(() => {
-    (async () => {
-      setDeviceId((await loadSettings()).deviceId);
-      const s = await window.marquee.session.get();
+    void Promise.all([loadSettings(), window.marquee.session.get()]).then(([{ deviceId }, s]) => {
+      setDeviceId(deviceId);
       signedIn.current = s;
       setSession(s);
       setBooting(false);
-    })();
+    });
   }, []);
+  // The app's window waits for this.
+  useEffect(() => {
+    if (!booting) void firstPage().then(window.marquee.drawn);
+  }, [booting]);
 
   const signOut = useCallback(() => {
     const s = signedIn.current;
@@ -253,7 +257,10 @@ function SignedIn({ session, onSignOut, onExpired }: { session: Session; onSignO
   const jf = useMemo(() => new Jellyfin(session, onExpired), [session, onExpired]);
   const { stack, go, back, place: goTo, fill } = useNavigation();
   const [refreshKey, setRefreshKey] = useState(0);
-  const changed = useCallback(() => setRefreshKey((k) => k + 1), []);
+  const changed = useCallback(() => {
+    jf.changed();
+    setRefreshKey((k) => k + 1);
+  }, [jf]);
   const views = useViews(jf, changed);
   const [menu, setMenu] = useState<MenuAt | null>(null);
   const openMenu = useCallback((item: Item, x: number, y: number, from?: MenuFrom) => setMenu({ ...from, item, x, y }), []);

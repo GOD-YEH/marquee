@@ -46,7 +46,8 @@ const DIST = path.join(__dirname, '..', 'dist');
 // Scrubbing thumbnails reach the overlay through a private scheme (see Playback.thumbnailSheet).
 protocol.registerSchemesAsPrivileged([
   { scheme: THUMBS_SCHEME, privileges: { standard: true, secure: true } },
-  { scheme: APP_SCHEME, privileges: { standard: true, secure: true, supportFetchAPI: true } },
+  // `codeCache`: what the browser made of the app's code is kept, so the next start needn't do it again.
+  { scheme: APP_SCHEME, privileges: { standard: true, secure: true, supportFetchAPI: true, codeCache: true } },
   // Downloaded videos, subtitles and artwork (Downloads.serve). Streamed with ranges for seeking, and
   // readable across schemes so the in-page player's upscaling can read the video's frames.
   { scheme: MEDIA_SCHEME, privileges: { standard: true, secure: true, stream: true, supportFetchAPI: true, corsEnabled: true } },
@@ -526,6 +527,12 @@ function recoverFromCrashes(w: BrowserWindow) {
   });
 }
 
+/**
+ * The window comes up with the app in it, not before: that's as soon as the page says so. After this long without a word
+ * it comes all the same: a Mac may be asking about the keychain, and the page says what it waits for.
+ */
+const DRAWN_MS = 500;
+
 function createWindow() {
   const saved = savedBounds();
   if (process.platform === 'darwin') {
@@ -555,13 +562,18 @@ function createWindow() {
       ...(process.platform === 'darwin' && { enableBlinkFeatures: 'AudioVideoTracks' }),
     },
   });
-  win.once('ready-to-show', () => {
-    if (saved?.maximized) win?.maximize();
-    win?.show();
+  const w = win;
+  const shown = new Promise<void>((done) => {
+    w.webContents.ipc.once('window:drawn', () => done());
+    w.once('ready-to-show', () => setTimeout(done, DRAWN_MS));
+  });
+  void shown.then(() => {
+    if (w.isDestroyed()) return;
+    if (saved?.maximized) w.maximize();
+    w.show();
   });
   win.on('close', () => win && rememberBounds(win));
   if (process.platform === 'darwin') {
-    const w = win;
     w.on('restore', () => placeMacButtons(w));
     w.on('show', () => placeMacButtons(w));
     w.on('leave-full-screen', () => placeMacButtons(w));

@@ -111,6 +111,8 @@ class RealServerTest {
         // Only what has a wide picture and a description.
         assertEquals(setOf("Northbound", "Harbor Lights"), names(jf.items(RANDOM).items).toSet())
         assertEquals(listOf("Northbound"), names(jf.search("north").items))
+        // Not quite what it's called.
+        assertEquals(listOf("Paper Lanterns"), names(jf.search("paperlantrens").items))
         assertEquals(listOf("Ava Chen"), names(jf.searchPeople("ava")))
         assertEquals(setOf("Paper Lanterns", "Northbound"), names(jf.personCredits(jf.searchPeople("ava").first().id)).toSet())
         jf.similar(named("Northbound").id)

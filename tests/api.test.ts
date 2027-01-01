@@ -148,3 +148,35 @@ test('what was taken out of Continue Watching is kept with the account', async (
   await jf.takeOut('b||');
   assert.equal((await jf.removed()).at(-1), 'b||');
 });
+
+test('a page asked for ahead isn’t asked for again, until something changes', async (t) => {
+  const server = await serve(t, (_, res) => json(res, { Id: 'm', Name: 'Paper Lanterns', Type: 'Movie' }));
+  const jf = new Jellyfin({ server: server.url, serverName: 'S', userId: 'u', userName: 'U', token: 't' } as any);
+  jf.ahead(item({ Id: 'm' }));
+  assert.equal((await jf.item('m')).Name, 'Paper Lanterns');
+  assert.equal(server.asked.length, 1);
+  await jf.item('m');
+  assert.equal(server.asked.length, 2, 'it’s used once');
+  jf.ahead(item({ Id: 'm' }));
+  jf.changed();
+  await jf.item('m');
+  assert.equal(server.asked.length, 4);
+});
+
+test('a search that finds nothing by its letters finds what was probably meant', async (t) => {
+  const films = [item({ Id: 'a', Name: 'Spider-Man' }), item({ Id: 'b', Name: 'Iron Man' }), item({ Id: 'c', Name: 'Le Fabuleux Destin', OriginalTitle: 'Amélie' })];
+  let names = 0;
+  const server = await serve(t, (asked, res) => {
+    const q = new URL(asked.path, 'http://x').searchParams;
+    const [term, ids] = [q.get('searchTerm')?.toLowerCase(), q.get('ids')?.split(',')];
+    if (!term && !ids) names++;
+    const Items = ids ? films.filter((f) => ids.includes(f.Id)) : term ? films.filter((f) => f.Name.toLowerCase().includes(term)) : films;
+    json(res, { Items, TotalRecordCount: Items.length });
+  });
+  const jf = new Jellyfin({ server: server.url, serverName: 'S', userId: 'u', userName: 'U', token: 't' } as any);
+  const found = async (term: string) => (await jf.search(term)).Items.map((it) => it.Id);
+  assert.deepEqual(await found('iron'), ['b']);
+  assert.equal(names, 0, 'the names aren’t needed for that');
+  assert.deepEqual([await found('spiderman'), await found('amelie'), await found('zebra')], [['a'], ['c'], []]);
+  assert.equal(names, 1, 'they’re kept');
+});

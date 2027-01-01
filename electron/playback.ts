@@ -11,7 +11,7 @@ import { segmentAt, segmentKey, segmentsFrom, skipLabel, skippedLabel, type Segm
 import { codecName, fileLine, pictureModeLine, soundLine, trackNotice } from './names';
 import { comingDown, convertedTo, NOT_CONVERTED, QualityKeeper, within, type Limit, type Quality } from './quality';
 import {
-  blankState, chapterAt, chapterFrom, chaptersOf, fileForStills, following, followsOn, isHdr, knows, nearNext, NEXT_AGAIN_MS, noteOf, previewOf, QUIET_MS, RECONNECTING, REPORT_MS,
+  blankState, chapterAt, chapterFrom, chaptersOf, fileForStills, following, followsOn, isHdr, knows, nearNext, NEXT_AGAIN_MS, noteOf, QUIET_MS, RECONNECTING, REPORT_MS,
   ReportQueue, RETRY_MS, STALL_MS, Superseded, TICKS, titles, trickplayFor,
 } from './playerInfo';
 import type { PlayerWindows } from './playerWindow';
@@ -1359,7 +1359,7 @@ export class Playback {
     this.thumbs = undefined;
     if (this.mpv) void this.tellPaused(this.mpv, true);
     const p = req.preview;
-    this.state = { ...this.freshState(req), title: p?.title ?? '', subtitle: p?.subtitle, backdrop: p?.backdrop, duration: p?.duration ?? 0 };
+    this.state = { ...this.freshState(req), title: p?.title ?? '', subtitle: p?.subtitle, duration: p?.duration ?? 0 };
     this.pushState({});
     // The player comes up while the server is asked about the video.
     this.ensureMpv().catch(() => undefined); // looked at in start()
@@ -1456,7 +1456,6 @@ export class Playback {
 
   private async start(seq: number, cur: Current): Promise<void> {
     const { req, item, source } = cur;
-    const s = req.session;
     this.cur = cur;
 
     const tp = trickplayFor(item, source.Id);
@@ -1470,14 +1469,13 @@ export class Playback {
 
     const { title, subtitle } = titles(item);
     // Paused or moved while the server was asked: that's how it starts.
-    const { position, paused, backdrop } = this.state;
+    const { position, paused } = this.state;
     this.state = {
       ...this.freshState(req),
       position,
       paused,
       title,
       subtitle,
-      backdrop: backdrop ?? previewOf(s.server, item).backdrop,
       duration: (item.RunTimeTicks ?? 0) / TICKS,
       ...chaptersOf(item),
       ...this.atQuality(cur),

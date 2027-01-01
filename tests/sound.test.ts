@@ -100,6 +100,33 @@ test('from a moment on, it begins with the key frame before that, and the sound 
   }
 });
 
+test('a film that comes bit by bit is given out as it comes, and is the same', async () => {
+  for (const codec of ['ac3', 'truehd']) {
+    const file = filmWith(codec);
+    const { read } = reading(file);
+    let sent = 0;
+    const flowing = async function* (from: number, to: number) {
+      for (; from < Math.min(to, file.length); from += 700) {
+        sent = Math.min(from + 700, to, file.length);
+        yield Uint8Array.from(file.slice(from, sent));
+      }
+    };
+    const film = framesOf(await indexOf(read), 0, codec)!;
+    const splice = new Splice({ ...film, picture: { ...film.picture, late: 2 } }, new Decoder(await wasm, film.codec, film.channels), Object.assign(read, { flowing }));
+    splice.from(0);
+    const first = await splice.next(0.1);
+    assert(first.until >= 0.1 && first.until < 0.4, String(first.until));
+    assert(sent < file.length * 0.7, `${sent} of ${file.length}`);
+    let frames = told(first.picture!).samples.length;
+    for (let over = false; !over; ) {
+      const p = await splice.next(0.3);
+      over = p.over;
+      if (p.picture) frames += told(p.picture).samples.length;
+    }
+    assert.equal(frames, 30);
+  }
+});
+
 test('sound that’s missing for a while is silent there, and what follows is in its place', async () => {
   const file = filmWith('ac3');
   // Every block of the second track between 0.2 and 0.5 s, which begin as Dolby Digital does, goes to one that isn't there.
