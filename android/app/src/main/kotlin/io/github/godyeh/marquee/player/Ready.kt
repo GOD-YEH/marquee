@@ -2,7 +2,9 @@ package io.github.godyeh.marquee.player
 
 import android.os.SystemClock
 import io.github.godyeh.marquee.AppGraph
+import io.github.godyeh.marquee.core.Chosen
 import io.github.godyeh.marquee.core.Convert
+import io.github.godyeh.marquee.core.DownloadEntry
 import io.github.godyeh.marquee.core.Early
 import io.github.godyeh.marquee.core.Item
 import io.github.godyeh.marquee.core.Jellyfin
@@ -12,6 +14,7 @@ import io.github.godyeh.marquee.core.PlaybackInfoResponse
 import io.github.godyeh.marquee.core.Titles
 import io.github.godyeh.marquee.core.bitrateOf
 import io.github.godyeh.marquee.core.goesOnFrom
+import io.github.godyeh.marquee.core.inCopy
 import io.github.godyeh.marquee.core.pickAudio
 import io.github.godyeh.marquee.core.pickSubtitle
 import io.github.godyeh.marquee.core.playbackInfoRequest
@@ -44,10 +47,10 @@ class Ready(private val graph: AppGraph) {
         graph.appScope.launch {
             try {
                 graph.downloads.ready()
-                if (graph.downloads.playable(req.itemId, req) != null) return@launch
+                if (here(req.itemId, req)) return@launch
                 val it = early.get(key(jf, req.itemId)) { find(jf, req.itemId) }.await()
                 // The episode a show is up to can be on the phone.
-                if (graph.downloads.playable(it.id, req) != null) return@launch
+                if (here(it.id, req)) return@launch
                 val c = choose(jf, it, req)
                 val ask = Ask(it.id, req.mediaSourceId ?: c.source?.id, c.audio, c.subtitle, Convert.Needed, c.limit)
                 val from = if (req.fromStart) 0 else goesOnFrom(it)
@@ -60,6 +63,8 @@ class Ready(private val graph: AppGraph) {
             }
         }
     }
+
+    private fun here(id: String, req: PlayRequest): Boolean = graph.downloads.playable(id, req)?.let { (e) -> req.from(e) } != null
 
     /** The details of what plays for a title: a show or season plays its next episode (or its first). */
     suspend fun title(jf: Jellyfin, id: String): Item = early.take(key(jf, id)) { find(jf, id) }
@@ -144,3 +149,7 @@ class Ready(private val graph: AppGraph) {
 
 /** The download that plays for [id]: a version that was picked has to be the one on the phone. */
 fun Downloads.playable(id: String, req: PlayRequest) = playable(id)?.takeIf { (e, _) -> req.mediaSourceId == null || req.mediaSourceId == e.sourceId }
+
+/** What this comes to for the download [e]: a smaller copy has one sound. Null when tracks were picked by hand that it doesn't have. */
+fun PlayRequest.from(e: DownloadEntry): PlayRequest? =
+    inCopy(e, Chosen(audioIndex, subtitleIndex, rememberAudio, rememberSubtitle))?.let { copy(audioIndex = it.audio, subtitleIndex = it.subtitle) }

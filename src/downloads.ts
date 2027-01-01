@@ -110,6 +110,11 @@ export function followDownloads(told: () => void): () => void {
   };
 }
 
+/** Something was marked as watched, or not: what comes by itself goes by that. */
+export function watchedChanged() {
+  if (HAS_DOWNLOADS && (info.entries.length || info.following.length)) void window.marquee.downloads!.sync();
+}
+
 /** Whether a show's next episodes come by themselves, and what keeps them from it. */
 export const useFollowing = (seriesId: string) => useDownloads((d) => d.following.find((f) => f.seriesId === seriesId));
 

@@ -31,6 +31,11 @@ class DownloadJob : JobService() {
     private val scope = MainScope()
     private var watching: Job? = null
 
+    override fun onCreate() {
+        super.onCreate()
+        graph.downloads.helpers++
+    }
+
     override fun onStartJob(params: JobParameters): Boolean {
         ending = false
         note(params)
@@ -42,7 +47,8 @@ class DownloadJob : JobService() {
             // Started by Android, without the rest of the app: whoever is signed in there is signed in here.
             if (!downloads.signedIn) withContext(Dispatchers.IO) { graph.sessions.load() }?.let { downloads.signedIn(graph.jellyfin(it)) }
             else downloads.resume()
-            while (downloads.working) {
+            // Once all that's left is for Wi-Fi, this isn't what it waits with.
+            while (downloads.working && !(params.extras.getBoolean(MOBILE) && downloads.waitsForWifi)) {
                 note(params)
                 delay(DownloadNotes.EVERY_MS)
             }
@@ -59,6 +65,7 @@ class DownloadJob : JobService() {
     }
 
     override fun onDestroy() {
+        graph.downloads.helpers--
         scope.cancel()
         super.onDestroy()
     }

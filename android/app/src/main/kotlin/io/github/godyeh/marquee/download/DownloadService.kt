@@ -36,6 +36,11 @@ class DownloadService : Service() {
 
     override fun onBind(intent: Intent?): IBinder? = null
 
+    override fun onCreate() {
+        super.onCreate()
+        graph.downloads.helpers++
+    }
+
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
         started = startId
         val type = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) ServiceInfo.FOREGROUND_SERVICE_TYPE_DATA_SYNC else 0
@@ -64,6 +69,7 @@ class DownloadService : Service() {
     }
 
     override fun onDestroy() {
+        graph.downloads.helpers--
         scope.cancel()
         ServiceCompat.stopForeground(this, ServiceCompat.STOP_FOREGROUND_REMOVE)
         // One posted just before this would stay otherwise.

@@ -5,14 +5,15 @@ import os from 'node:os';
 import path from 'node:path';
 import { test, type TestContext } from 'node:test';
 import { PieceFetch } from '../electron/pieceFetch';
-import { contentOf, indexOf, readBegun, readHead, readList } from '../electron/pieces';
+import { afterLast, clockOf, contentOf, indexOf, readBegun, readHead, readList, recordOf, timesOf } from '../electron/pieces';
 import examples from './examples/pieces.json';
 import { serve, until, type Answer } from './support/server';
 
 const { seconds, sizes } = examples;
 const [head, begun, whole, short] = [examples.head, examples.begun, examples.whole, examples.short].map((x) => Buffer.from(x, 'hex'));
 const pieces = examples.pieces.map((x) => Buffer.from(x, 'hex'));
-const content = pieces.map((p) => Buffer.concat(contentOf(p)));
+const content = pieces.map(contentOf);
+const put = content.map((c) => ({ size: c.length, times: timesOf(c) }));
 
 test('reads what a file holds, and the list of its pieces', () => {
   const { tracks, packed } = readHead(head)!;
@@ -23,25 +24,35 @@ test('reads what a file holds, and the list of its pieces', () => {
 
   assert.deepEqual(readList(examples.list, 'http://server/videos/film/main.m3u8?key=1'), {
     head: 'http://server/videos/film/hls1/main/-1.mp4?a=b&runtimeTicks=0',
-    urls: [0, 1, 2].map((n) => `http://server/videos/film/hls1/main/${n}.mp4?a=b`),
+    urls: [0, 1, 2].map((n) => `http://server/videos/film/hls1/main/${n}.mp4?a=b&runtimeTicks=${n * 3e7}`),
     seconds,
   });
   assert.deepEqual(readList('#EXTM3U\n#EXT-X-STREAM-INF:BANDWIDTH=1\nmain.m3u8?key=1\n', 'http://server/videos/film/master.m3u8'), { list: 'http://server/videos/film/main.m3u8?key=1' });
+  assert.equal(afterLast('http://server/hls1/main/2.mp4?a=b&runtimeTicks=60000000', 2, 8.5), 'http://server/hls1/main/4.mp4?a=b&runtimeTicks=85000000');
+  assert.equal(afterLast('http://server/piece.mp4', 1, 8.5), undefined);
   for (const odd of ['', '<html>', examples.list.replace(/#EXT-X-MAP.*\n/, ''), '#EXT-X-STREAM-INF:BANDWIDTH=1\n']) assert.equal(readList(odd, 'http://server/'), undefined);
 });
 
 test('puts the pieces into one file, with an index for its picture and its sound', () => {
   const { tracks } = readHead(head)!;
   assert.deepEqual(content.map((c) => c.length), sizes);
-  assert.ok(Buffer.concat([head, indexOf(tracks, seconds, sizes, true), ...content]).equals(whole));
-  assert.ok(Buffer.concat([head, indexOf(tracks, seconds, sizes.slice(0, 2), true), ...content.slice(0, 2)]).equals(short), 'one that ended early');
-  assert.ok(Buffer.concat([head, indexOf(tracks, seconds, sizes.slice(0, 1), false), content[0]]).equals(begun));
-  assert.deepEqual(contentOf(Buffer.from('<html>no</html>')), []);
+  assert.ok(Buffer.concat([head, indexOf(tracks, 3, put), ...content]).equals(whole));
+  assert.ok(Buffer.concat([head, indexOf(tracks, 3, put.slice(0, 2)), ...content.slice(0, 2)]).equals(short), 'one that ended early');
+  assert.ok(Buffer.concat([head, recordOf(tracks, seconds, sizes.slice(0, 1)), content[0]]).equals(begun));
+  assert.equal(contentOf(Buffer.from('<html>no</html>')).length, 0);
+});
+
+test('reads when a piece begins and ends, and how far that is from the film', () => {
+  assert.deepEqual([...timesOf(content[1])], [[1, { from: 48_000, to: 96_000 }], [2, { from: 156_000, to: 300_000 }]]);
+  assert.deepEqual([...timesOf(head)], []);
+  const clocks = [head, ...examples.breaks.map((b) => Buffer.from(b.again, 'hex'))].map((h) => [...clockOf(h).values()]);
+  assert.deepEqual(clocks, [[-8000, -12_000], [24_000, 84_000], [-8000, 0], [-8000, 0]]);
+  assert.equal(clockOf(Buffer.from('<html>')).size, 0);
 });
 
 test('the file itself says what’s here of it', () => {
   const is = readBegun(begun, begun.length)!;
-  assert.deepEqual([is.sizes, is.count, Math.round(is.seconds * 1000)], [[sizes[0]], 3, 14512]);
+  assert.deepEqual([is.sizes, is.count, Math.round(is.seconds * 1000)], [[sizes[0]], 3, 8500]);
   assert.ok(Buffer.from(is.head).equals(head));
   assert.deepEqual(readBegun(begun, begun.length - 1)!.sizes, [], 'the last of it never reached the disk');
   assert.equal(readBegun(whole, whole.length), undefined, 'it’s whole already');
@@ -87,7 +98,7 @@ test('fetches all of them, and says how large it will be', async (t) => {
   assert.ok(here().equals(whole));
   assert.equal(fs.existsSync(`${target}.part`), false);
   assert.deepEqual(told.map(([bytes]) => bytes), [begun.length, begun.length + sizes[1], whole.length]);
-  assert.deepEqual([told[0][1], told[2][1]], [Math.round((begun.length * 14.512) / 6.006), whole.length]);
+  assert.deepEqual([told[0][1], told[2][1]], [Math.round((begun.length * 8.5) / 3), whole.length]);
   assert.deepEqual(released, ['one'], 'the server can stop');
   assert.ok(s.asked.every((q) => q.headers.authorization === 'me'));
 });
@@ -102,7 +113,36 @@ test('goes on from the piece it stopped at', async (t) => {
   it.odd = {};
   assert.equal((await make().run()).kind, 'done');
   assert.ok(here().equals(whole));
-  assert.deepEqual(asked(), ['-1.mp4', '0.mp4', '1.mp4', '-1.mp4', '1.mp4', '-1.mp4', '1.mp4', '2.mp4']);
+  assert.deepEqual(asked(), ['-1.mp4', '0.mp4', '1.mp4', '-1.mp4', '1.mp4', '-1.mp4', '1.mp4', '-1.mp4', '2.mp4']);
+});
+
+for (const b of examples.breaks)
+  test(`begins anew after a break. ${b.what}`, async (t) => {
+    const { it, make, here, asked, say } = await setUp(t);
+    it.head = Buffer.from(b.head, 'hex');
+    it.pieces = b.had.map((x) => Buffer.from(x, 'hex'));
+    b.seconds.forEach((s, i) => (it.list = it.list.replace(`${seconds[i].toFixed(6)}, nodesc\nhls1/main/${i}`, `${s.toFixed(6)}, nodesc\nhls1/main/${i}`)));
+    it.odd['2.mp4'] = say(503);
+    assert.equal((await make().run()).kind, 'dropped');
+    // The list says three pieces. What the server makes from the earlier picture on can be more.
+    it.odd = {};
+    it.pieces.push(...b.more.map((x) => Buffer.from(x, 'hex')));
+    const first = it.head;
+    let heads = 0;
+    it.odd['-1.mp4'] = (_, res) => void res.end(heads++ ? Buffer.from(b.again, 'hex') : first);
+    assert.equal((await make().run()).kind, 'done');
+    assert.ok(here().equals(Buffer.from(b.file, 'hex')));
+    assert.deepEqual(asked().slice(4), ['-1.mp4', '2.mp4', '-1.mp4', ...b.more.slice(1).map((_, i) => `${i + 3}.mp4`)]);
+  });
+
+test('a server that begins anew by itself, in the middle', async (t) => {
+  const [b] = examples.breaks;
+  const { it, make, here } = await setUp(t);
+  it.pieces = [...b.had, ...b.more].map((x) => Buffer.from(x, 'hex'));
+  let heads = 0;
+  it.odd['-1.mp4'] = (_, res) => void res.end(Buffer.from(heads++ ? b.again : b.head, 'hex'));
+  assert.equal((await make().run()).kind, 'done');
+  assert.ok(here().equals(Buffer.from(b.file, 'hex')));
 });
 
 test('starts over when the server makes it differently by now', async (t) => {
@@ -125,7 +165,7 @@ test('a film that’s over a little before it should be', async (t) => {
 
 test('one that stops in the middle isn’t over', async (t) => {
   const { it, make, say } = await setUp(t);
-  it.list = examples.list.replaceAll('6.006000', '60.060000');
+  it.list = examples.list.replaceAll('3.000000', '60.000000');
   it.odd['1.mp4'] = say(404);
   assert.deepEqual(await make().run(), { kind: 'dropped', moved: true, status: 500 });
   it.odd['1.mp4'] = (_, res) => void res.end('<html>');

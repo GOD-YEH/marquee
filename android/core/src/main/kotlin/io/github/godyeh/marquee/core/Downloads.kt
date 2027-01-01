@@ -1,7 +1,10 @@
 package io.github.godyeh.marquee.core
 
+import kotlinx.serialization.DeserializationStrategy
 import kotlinx.serialization.SerialName
 import kotlinx.serialization.Serializable
+import kotlinx.serialization.json.JsonArray
+import kotlinx.serialization.json.JsonElement
 import kotlinx.serialization.json.jsonArray
 import kotlinx.serialization.json.jsonObject
 
@@ -56,6 +59,10 @@ data class DownloadEntry(
     /** When [positionTicks] was last set on this phone (ms since 1970), to compare with the server's. */
     @SerialName("positionAt") val positionAt: Long = 0,
     @SerialName("addedAt") val addedAt: Long = 0,
+    /** A smaller copy has its own streams in [item], not those of the server's file. */
+    @SerialName("copy") val copy: SmallerCopy? = null,
+    /** Came by itself, as one of a show's next episodes (Following.kt), and goes once it's watched. */
+    @SerialName("auto") val auto: Boolean = false,
 ) {
     /** One person's copy of one title: two people on a phone each have their own. */
     val key: String get() = "$userId/$itemId"
@@ -80,9 +87,12 @@ data class DownloadEntry(
     val fraction: Float? get() = if (total > 0) (bytes.toFloat() / total).coerceIn(0f, 1f) else null
 }
 
-/** The Downloads file: every title saved on this phone. */
+/** The Downloads file: every title saved on this phone, and the shows whose next episodes are to be. */
 @Serializable
-data class DownloadIndex(@SerialName("entries") val entries: List<DownloadEntry> = emptyList())
+data class DownloadIndex(
+    @SerialName("entries") val entries: List<DownloadEntry> = emptyList(),
+    @SerialName("follows") val follows: List<Follow> = emptyList(),
+)
 
 /** Where downloaded titles were left, by [DownloadEntry.key]: saved apart from the list, which is long. */
 @Serializable
@@ -105,15 +115,16 @@ data class DownloadPlaces(@SerialName("places") val places: Map<String, Place> =
 }
 
 /** What [readDownloads] could read, and whether that's all there was. */
-class SavedDownloads(val entries: List<DownloadEntry>, val whole: Boolean)
+class SavedDownloads(val entries: List<DownloadEntry>, val follows: List<Follow>, val whole: Boolean)
 
 /** Reads the Downloads file. One title that can't be read doesn't take the others with it. */
 fun readDownloads(text: String): SavedDownloads {
-    val list = runCatching { MarqueeJson.parseToJsonElement(text).jsonObject.getValue("entries").jsonArray }.getOrNull()
-        // An empty list leaves its (default) entries out.
-        ?: return SavedDownloads(emptyList(), whole = runCatching { MarqueeJson.decodeFromString(DownloadIndex.serializer(), text) }.isSuccess)
-    val read = list.mapNotNull { runCatching { MarqueeJson.decodeFromJsonElement(DownloadEntry.serializer(), it) }.getOrNull() }
-    return SavedDownloads(read, whole = read.size == list.size)
+    val all = runCatching { MarqueeJson.parseToJsonElement(text).jsonObject }.getOrNull() ?: return SavedDownloads(emptyList(), emptyList(), whole = false)
+    // One with nothing in it is left out.
+    fun list(name: String) = all[name]?.let { runCatching { it.jsonArray }.getOrNull() }.orEmpty()
+    fun <T> List<JsonElement>.read(kind: DeserializationStrategy<T>) = mapNotNull { runCatching { MarqueeJson.decodeFromJsonElement(kind, it) }.getOrNull() }
+    val entries = list("entries").read(DownloadEntry.serializer())
+    return SavedDownloads(entries, list("follows").read(Follow.serializer()), whole = entries.size == list("entries").size && (all["entries"] ?: JsonArray(emptyList())) is JsonArray)
 }
 
 /** A folder name for the title [id] that isn't [taken] (someone else's copy of it, or one being removed). */
@@ -129,11 +140,18 @@ fun downloadError(status: Int): String = when (status) {
 
 /** "42% of 2.8 GB", or "1.2 GB so far" when the whole size isn't known. */
 private fun soFar(e: DownloadEntry): String =
-    e.fraction?.let { f -> "${(f * 100).toInt()}% of ${formatBytes(e.total)}" } ?: "${formatBytes(e.bytes)} so far"
+    // How large a copy gets is known once it's made.
+    e.fraction?.let { f -> "${(f * 100).toInt()}% of ${if (e.copy != null) "about " else ""}${formatBytes(e.total)}" } ?: "${formatBytes(e.bytes)} so far"
 
 /** "3m left", "1h 20m left", at [perSecond] bytes a second; empty while that can't be told. */
 fun timeLeft(bytes: Long, perSecond: Long): String =
     if (bytes <= 0 || perSecond <= 0) "" else formatRuntime((bytes / perSecond).coerceAtLeast(60) * TICKS_PER_SECOND) + " left"
+
+/** About one that came by itself, as one of a show's next episodes. */
+const val ONCE_WATCHED = "Until watched"
+
+/** What's known about one that's here: "720p", "1.9 GB", "Until watched". */
+fun aboutHere(e: DownloadEntry): List<String> = listOfNotNull(e.copy?.name, formatBytes(e.total), ONCE_WATCHED.takeIf { e.auto })
 
 /** What a download's line says: "42% of 2.8 GB · 3m left" (at [perSecond] bytes a second), "Waiting for Wi-Fi"… */
 fun downloadLine(e: DownloadEntry, perSecond: Long = 0): String = when (e.state) {
@@ -144,7 +162,7 @@ fun downloadLine(e: DownloadEntry, perSecond: Long = 0): String = when (e.state)
     DownloadState.Retrying -> "Waiting for the server"
     DownloadState.Stopped -> e.error ?: "Paused"
     DownloadState.Paused -> if (e.bytes > 0) "Paused · ${soFar(e)}" else "Paused"
-    DownloadState.Done -> listOfNotNull(formatRuntime(e.item.runTimeTicks).ifEmpty { null }, formatBytes(e.total)).joinToString(" · ")
+    DownloadState.Done -> (listOfNotNull(formatRuntime(e.item.runTimeTicks).takeIf { it.isNotEmpty() && !e.auto }) + aboutHere(e)).joinToString(" · ")
     DownloadState.Failed -> e.error ?: "The download stopped."
 }
 

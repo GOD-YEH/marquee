@@ -132,7 +132,7 @@ export function timeLeft(bytes: number, perSecond: number): string {
 }
 
 /** About one that came by itself, as one of a show's next episodes. */
-export const ONCE_WATCHED = 'Removed once watched';
+export const ONCE_WATCHED = 'Until watched';
 
 /** What a download's line says: "42% of 2.8 GB · 3m left" (at `perSecond` bytes a second), "Waiting for a connection"… */
 export function downloadLine(e: DownloadEntry, perSecond = 0): string {
@@ -151,7 +151,7 @@ export function downloadLine(e: DownloadEntry, perSecond = 0): string {
       return e.bytes > 0 ? `Paused · ${soFar(e)}` : 'Paused';
     case 'done':
       if (e.away) return 'Its drive isn’t connected';
-      return [runtime(e.item?.RunTimeTicks), e.copy && limitName(e.copy), formatBytes(e.total), e.auto && ONCE_WATCHED].filter(Boolean).join(' · ');
+      return [!e.auto && runtime(e.item?.RunTimeTicks), e.copy && limitName(e.copy), formatBytes(e.total), e.auto && ONCE_WATCHED].filter(Boolean).join(' · ');
     case 'failed':
       return e.error || 'The download stopped.';
   }

@@ -50,6 +50,7 @@ import io.github.godyeh.marquee.core.DownloadState
 import io.github.godyeh.marquee.core.Item
 import io.github.godyeh.marquee.core.Jellyfin
 import io.github.godyeh.marquee.core.Pickable
+import io.github.godyeh.marquee.core.bytesOf
 import io.github.godyeh.marquee.core.countLabel
 import io.github.godyeh.marquee.core.episodeLabel
 import io.github.godyeh.marquee.core.formatBytes
@@ -157,7 +158,8 @@ internal fun rememberSeasons(show: Item, first: String?): SeasonsState {
     return SeasonsState(seasons, chosen, { picked = it }, load, episodes, stale, come, dim, able, selection)
 }
 
-private fun sizeOf(episodes: List<Item>): Long = episodes.sumOf { it.mediaSources.firstOrNull()?.size ?: 0L }
+/** What these come to, as large as downloads may be. */
+private fun sizeOf(episodes: List<Item>, app: AppViewModel): Long = app.graph.prefs.downloadSize.let { size -> episodes.sumOf { ep -> ep.mediaSources.firstOrNull()?.let { bytesOf(it, size) } ?: 0L } }
 
 /** What can be done with the episodes chosen; [episodes] are all those there were to choose from. */
 private fun seasonBar(app: AppViewModel, jf: Jellyfin, s: Selection, show: String, episodes: List<Item>, device: String): BarInfo {
@@ -165,7 +167,7 @@ private fun seasonBar(app: AppViewModel, jf: Jellyfin, s: Selection, show: Strin
     val picks = episodes.filter { it.id in s.chosen.orEmpty() }
     val missing = picks.filter { Act.Download.on(downloads.entry(it.id)?.state) }
     val saved = picks.mapNotNull { downloads.entry(it.id) }
-    val size = sizeOf(missing)
+    val size = sizeOf(missing, app)
     val here = saved.sumOf { it.here }
     val free = downloads.freeBytes()
     val actions = ArrayList<BarAction>()
@@ -294,7 +296,7 @@ private fun SeasonDownload(episodes: List<Item>, s: SeasonsState) {
         )
         return
     }
-    val size = sizeOf(missing).takeIf { it > 0 }?.let(::formatBytes)
+    val size = sizeOf(missing, app).takeIf { it > 0 }?.let(::formatBytes)
     MqButton(
         "Download Season",
         {

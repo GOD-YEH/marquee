@@ -198,7 +198,9 @@ function parted({ offsets = true, sizes = true } = {}) {
           flagged('trun', sizes ? 0x305 : 0x5, u32(2), u32(size + 8 + sound.length), u32(0), sizes ? [u32(40), u32(300), u32(40), u32(20)] : [])));
     return [...moof(moof(0).length), ...box('mdat', sound, frame(10 + n, 300), frame(70, 20))];
   });
-  const index = indexOfParts([{ id: 1, scale: 1000 }, { id: 2, scale: 48_000 }], [6, 6, 2.5], parts.map((p) => p.length), true);
+  const ends = [0, 6, 12, 14.5];
+  const times = (n: number) => new Map([1000, 48_000].map((scale, k) => [k + 1, { from: ends[n] * scale, to: ends[n + 1] * scale }]));
+  const index = indexOfParts([{ id: 1, scale: 1000 }, { id: 2, scale: 48_000 }], 3, parts.map((p, n) => ({ size: p.length, times: times(n) })));
   return [...head, ...index, ...parts.flat()];
 }
 

@@ -1,16 +1,24 @@
 // Fetches the smaller copy of a video that the server makes (electron/smaller.ts), by way of "<name>.part": piece by piece,
 // as fast as they're made, into one file (electron/pieces.ts). One that was cut off goes on from the piece after the last
-// one that's here, unless the server makes them differently by now: then it starts over. The same rules as Android's
+// one that's here, unless the server makes them differently by now: then it starts over. Where the server begins anew its
+// pieces don't follow on from the ones before: what comes twice then is left out. The same rules as Android's
 // core/PieceFetch.kt.
 import fs from 'node:fs';
 import path from 'node:path';
 import { isBusy, LOOSE_BYTES, onDisk, patiently, sizeOf, type Fetched } from './fileFetch';
-import { contentOf, indexOf, indexSize, readBegun, readHead, readList, type Pieces } from './pieces';
+import { afterLast, clockOf, contentOf, endAt, indexOf, indexSize, readBegun, readHead, readList, recordOf, setTime, timesOf, type PerTrack, type Pieces, type Put, type Track } from './pieces';
 
 /** A server needs its time for a piece, most of all for the first one: longer than this without a word means it's gone. */
 const STALL_MS = 120_000;
 /** A file can end a little before the library says it does. Then the server has nothing for its last seconds. */
 const NEAR_THE_END_S = 20;
+/** Pieces follow each other if there's no more than this between them. */
+const APART_S = 0.5;
+/** A server that begins anew does so at a whole picture, which is never further back than this. */
+const BACK_S = 30;
+/** What it has beyond its list is worth asking for when the film lacks this much at its end. */
+const BEHIND_S = 0.2;
+const MOST_MORE = 20;
 
 /** Where the server offers the copy, and what it calls the work on it. */
 export interface Copy {
@@ -85,11 +93,15 @@ export class PieceFetch {
     }
   }
 
-  private async fill(out: fs.promises.FileHandle, { urls, seconds }: Pieces, head: Uint8Array): Promise<Fetched> {
+  private async fill(out: fs.promises.FileHandle, { head: about, urls, seconds }: Pieces, head: Uint8Array): Promise<Fetched> {
     const { tracks, packed } = readHead(head)!;
     // What goes wrong with the file is the disk, not the server.
     const onto = async (data: Uint8Array, at: number) => {
       for (let n = 0; n < data.length; ) n += (await out.write(data, n, data.length - n, at + n)).bytesWritten;
+    };
+    const from = async (at: number, n: number) => {
+      const data = new Uint8Array(n);
+      return data.subarray(0, (await out.read(data, 0, n, at)).bytesRead);
     };
     let sizes: number[] = [];
     let end = head.length + indexSize(tracks.length, seconds.length);
@@ -103,42 +115,71 @@ export class PieceFetch {
       end = head.length + indexSize(tracks.length, seconds.length) + sizes.reduce((a, b) => a + b, 0);
       await out.truncate(end);
       await onto(head, 0);
-      await onto(indexOf(tracks, seconds, sizes, false), head.length);
+      await onto(recordOf(tracks, seconds, sizes), head.length);
     } catch (e) {
       return onDisk(e);
     }
     const length = seconds.reduce((a, b) => a + b, 0);
     let time = seconds.slice(0, sizes.length).reduce((a, b) => a + b, 0);
     let safe = end;
-    for (let i = sizes.length; i < urls.length; i++) {
-      const content = await this.piece(urls[i], i > 0 && length - time < NEAR_THE_END_S);
+    // What the server's times are off by, and where the last piece ended.
+    let by: PerTrack = new Map();
+    let ended: Put['times'] | undefined;
+    const follows = (content: Uint8Array) => {
+      const now = timesOf(content);
+      return !!ended && tracks.every(({ id, scale }) => Math.abs((now.get(id)?.from ?? 0) + (by.get(id) ?? 0) - (ended!.get(id)?.to ?? 0)) < APART_S * scale);
+    };
+    // A server that began sooner than it was asked to is that much behind, so it has more pieces than it said.
+    let behind = 0;
+    for (let i = sizes.length; i < urls.length || (behind > BEHIND_S && i < urls.length + MOST_MORE); i++) {
+      const more = i >= urls.length;
+      const url = more ? afterLast(urls[urls.length - 1], i - urls.length + 1, time) : urls[i];
+      const content = url && (await this.piece(url, i > 0 && length - time < NEAR_THE_END_S));
       if (this.cancelled) return { kind: 'cancelled' };
       if (!content) break; // the film is over
-      const size = content.reduce((n, x) => n + x.length, 0);
-      if (size > (await this.o.room())) return { kind: 'failed', why: 'space' };
+      if (content.length > (await this.o.room())) return { kind: 'failed', why: 'space' };
+      let again: PerTrack | undefined;
+      if (i > 0 && !follows(content)) {
+        again = clockOf(await this.get(about));
+        if (this.cancelled) return { kind: 'cancelled' };
+      }
       try {
-        let at = end;
-        for (const x of content) {
-          await onto(x, at);
-          at += x.length;
+        if (again) {
+          by = beginsAt(content, tracks, clockOf(head), again, time);
+          const begins = new Map([...timesOf(content)].map(([id, x]) => [id, x.from + by.get(id)!]));
+          // The pieces that are here end where this one begins.
+          for (let k = sizes.length, at = end; k-- > 0; ) {
+            at -= sizes[k];
+            const before = await from(at, sizes[k]);
+            if ([...timesOf(before)].every(([id, x]) => x.to <= (begins.get(id) ?? Infinity)) && timesOf(before).size) break;
+            endAt(before, begins);
+            await onto(before, at);
+          }
         }
+        setTime(content, by);
+        ended = timesOf(content);
+        await onto(content, end);
+        end += content.length;
         // Only what's here counts as here.
-        if (at - safe >= LOOSE_BYTES) {
+        if (end - safe >= LOOSE_BYTES) {
           await out.datasync();
-          safe = at;
+          safe = end;
         }
-        sizes.push(size);
-        end = at;
-        await onto(indexOf(tracks, seconds, sizes, false), head.length);
+        if (more) sizes[sizes.length - 1] += content.length;
+        else sizes.push(content.length);
+        await onto(recordOf(tracks, seconds, sizes), head.length);
       } catch (e) {
         return onDisk(e);
       }
       this.moved = true;
-      time += seconds[i];
+      time += seconds[i] ?? 0;
+      behind = time - (ended.get(tracks[0].id)?.to ?? Infinity) / tracks[0].scale;
       this.o.onBytes(end, Math.round((end * length) / time));
     }
     try {
-      await onto(indexOf(tracks, seconds, sizes, true), head.length);
+      const put: Put[] = [];
+      for (let k = 0, at = end - sizes.reduce((a, b) => a + b, 0); k < sizes.length; at += sizes[k++]) put.push({ size: sizes[k], times: await timesIn(from, at, sizes[k]) });
+      await onto(indexOf(tracks, seconds.length, put), head.length);
       // On the disk for good before it gets its name.
       await out.sync();
       await out.close();
@@ -150,7 +191,7 @@ export class PieceFetch {
   }
 
   /** What a piece adds to the file. `last`: undefined when there's nothing there any more. */
-  private async piece(url: string, last: boolean): Promise<Uint8Array[] | undefined> {
+  private async piece(url: string, last: boolean): Promise<Uint8Array | undefined> {
     try {
       const content = contentOf(await this.get(url));
       if (content.length) return content;
@@ -204,6 +245,33 @@ export class PieceFetch {
     }
   }
 }
+
+/**
+ * What to add to the times of a piece that the server began anew with, and of those that come after it. `was` and `now` are
+ * its clocks when the file was begun and now, and `asked` is when this piece should begin: it can be a little sooner. If
+ * that's not what comes out, the server has it wrong, and it begins where it should.
+ */
+function beginsAt(piece: Uint8Array, tracks: Track[], was: PerTrack, now: PerTrack, asked: number): PerTrack {
+  const by: PerTrack = new Map(tracks.map(({ id }) => [id, Math.round((now.get(id) ?? 0) - (was.get(id) ?? 0))]));
+  const [{ id, scale }] = tracks;
+  const begins = ((timesOf(piece).get(id)?.from ?? 0) + by.get(id)!) / scale;
+  const off = begins < asked + 1 && begins > asked - BACK_S ? 0 : asked - begins;
+  return new Map(tracks.map((t) => [t.id, by.get(t.id)! + Math.round(off * t.scale)]));
+}
+
+/** When the tracks of a piece in the file begin and end, without reading the video in it. */
+async function timesIn(from: (at: number, n: number) => Promise<Uint8Array>, at: number, size: number): Promise<Put['times']> {
+  const all: Put['times'] = new Map();
+  for (const end = at + size; at < end; ) {
+    const v = new DataView((await from(at, 16)).slice().buffer);
+    const lasts = v.getUint32(0) === 1 ? Number(v.getBigUint64(8)) : v.getUint32(0);
+    if (lasts < 8) break;
+    if (v.getUint32(4) === MOOF) for (const [id, x] of timesOf(await from(at, lasts))) all.set(id, { from: all.get(id)?.from ?? x.from, to: x.to });
+    at += lasts;
+  }
+  return all;
+}
+const MOOF = 0x6d6f6f66;
 
 /** What's here of it from before. */
 async function begun(file: fs.promises.FileHandle) {

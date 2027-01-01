@@ -23,17 +23,25 @@ sealed interface Fetched {
     data object Cancelled : Fetched
 }
 
+/** Something that's being fetched. [run] blocks until it's over. */
+interface Fetching {
+    fun run(): Fetched
+
+    /** From any thread. What's here already stays for the next time. */
+    fun cancel()
+}
+
 const val NO_ROOM = "There isn’t enough space."
 const val CANT_SAVE = "The file couldn’t be saved."
 
-private const val PART = ".part"
+internal const val PART = ".part"
 private const val TELL_NS = 500_000_000L
 
 /**
  * What came down goes onto the storage for good each time this much has. When the phone goes off all of
  * a sudden, the end of a partial file can be blank, so then this much of it is fetched again ([cutLooseEnd]).
  */
-private const val LOOSE_BYTES = 32_000_000L
+internal const val LOOSE_BYTES = 32_000_000L
 private val CONTENT_RANGE = Regex("""bytes (\d+)-\d+/(\d+|\*)""")
 
 /**
@@ -54,18 +62,17 @@ class FileFetch(
     private val onAnswer: (total: Long, stamp: String?) -> Unit = { _, _ -> },
     /** How far it is, about twice a second. */
     private val onBytes: (bytes: Long, total: Long) -> Unit = { _, _ -> },
-) {
+) : Fetching {
     @Volatile private var call: Call? = null
     @Volatile private var cancelled = false
     private var got = 0L
 
-    /** From any thread. What's here already stays for the next time. */
-    fun cancel() {
+    override fun cancel() {
         cancelled = true
         call?.cancel()
     }
 
-    fun run(): Fetched {
+    override fun run(): Fetched {
         val folder = target.absoluteFile.parentFile
         if (!folder.isDirectory && !folder.mkdirs()) return Fetched.Failed(CANT_SAVE)
         val part = File(target.path + PART)
@@ -104,8 +111,7 @@ class FileFetch(
             return if (res.header("Content-Range")?.substringAfterLast('/')?.toLongOrNull() == have) finish(part) else startOver(part)
         }
         if (!res.isSuccessful) {
-            val busy = res.code >= 500 || res.code == 408 || res.code == 429
-            return if (busy) Fetched.Dropped(moved = false, res.code) else Fetched.Failed(downloadError(res.code), res.code)
+            return if (isBusy(res.code)) Fetched.Dropped(moved = false, res.code) else Fetched.Failed(downloadError(res.code), res.code)
         }
         val body = res.body ?: return Fetched.Dropped(moved = false)
         val range = if (res.code == 206) CONTENT_RANGE.matchEntire(res.header("Content-Range").orEmpty()) else null
@@ -169,9 +175,12 @@ class FileFetch(
 
     /** What tells this version of the file apart from others. A weak ETag doesn't promise the same bytes. */
     private fun stampOf(res: Response): String? = res.header("ETag")?.takeUnless { it.startsWith("W/") } ?: res.header("Last-Modified")
-
-    private fun isFull(e: IOException): Boolean = e.message?.let { "ENOSPC" in it || "No space left" in it } == true
 }
+
+internal fun isFull(e: IOException): Boolean = e.message?.let { "ENOSPC" in it || "No space left" in it } == true
+
+/** The server may well answer a little later. */
+internal fun isBusy(status: Int): Boolean = status >= 500 || status == 408 || status == 429
 
 /** The partial file of [target], after the app was cut off in the middle of it: its end may never have reached the storage. */
 fun cutLooseEnd(target: File) {

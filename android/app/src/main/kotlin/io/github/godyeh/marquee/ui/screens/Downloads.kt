@@ -131,7 +131,8 @@ fun DownloadsScreen() {
             ).joinToString(" · ")
             PageTitle("Downloads", sub, action = if (entries.isEmpty()) null else ({ DownloadsSide(entries, picks) }))
         }
-        if (entries.any { it.state == DownloadState.WaitingForWifi }) {
+        // What comes by itself always waits for it.
+        if (entries.any { it.state == DownloadState.WaitingForWifi && !it.auto }) {
             item("wifi") {
                 Text(
                     "Downloads wait for Wi-Fi. You can let them use mobile data in Settings.",
@@ -305,6 +306,7 @@ private fun DownloadSheet(e: DownloadEntry, picks: Selection, onDismiss: () -> U
             }
         }
         SheetItem("Open", R.drawable.ic_info) { sheet.close { nav.go(Routes.detail(it.id)) } }
+        it.seriesId?.takeIf { e.auto }?.let { show -> SheetItem("Stop Downloading Next Episodes", R.drawable.ic_close) { sheet.close { app.follow(show, false) } } }
         SheetLine()
         SheetItem("Select", R.drawable.ic_select) { sheet.close { picks.begin(it.id) } }
         SheetItem(if (e.done || e.state == DownloadState.Failed) "Remove Download" else "Cancel Download", R.drawable.ic_delete, danger = true) {

@@ -220,5 +220,5 @@ test('a smaller copy, and one of a show’s next episodes, say what they are', (
   const e = entry({ Id: 'm', Type: 'Movie', RunTimeTicks: 90 * 600_000_000 }, { copy: { bitrate: 1, width: 1920, height: 1080 }, state: 'downloading', bytes: 420e6, total: 1e9 });
   assert.equal(downloadLine(e), '42% of about 1.0 GB', 'how large it gets is known once it’s made');
   assert.equal(downloadLine({ ...e, state: 'done' }), '1h 30m · 1080p · 1.0 GB');
-  assert.equal(downloadLine({ ...e, state: 'done', auto: true, copy: undefined }), '1h 30m · 1.0 GB · Removed once watched');
+  assert.equal(downloadLine({ ...e, state: 'done', auto: true, copy: undefined }), '1.0 GB · Until watched');
 });

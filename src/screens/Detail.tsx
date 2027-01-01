@@ -322,7 +322,7 @@ function FollowButton({ seriesId }: { seriesId: string }) {
 /** And the line under the buttons while they do, or what keeps them from it. */
 function FollowStatus({ seriesId }: { seriesId: string }) {
   const f = useFollowing(seriesId);
-  return f ? <div className={`dl-status ${f.why ? 'warn' : ''}`}>{f.why ?? `The next ${AHEAD} episodes download by themselves · ${ONCE_WATCHED}`}</div> : null;
+  return f ? <div className={`dl-status ${f.why ? 'warn' : ''}`}>{f.why ?? `Keeps the next ${AHEAD} episodes here until they’re watched`}</div> : null;
 }
 
 const episodesLabel = (n: number) => countLabel(n, 'episode');

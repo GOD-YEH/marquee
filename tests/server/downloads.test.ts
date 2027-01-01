@@ -109,6 +109,10 @@ test('a smaller copy that the server makes, broken off and gone on with', { time
   assert.ok(Math.abs(format.duration - 330) < 1, about);
   // All of it is there, once: ten pictures a second.
   assert.ok(Math.abs(streams[0].nb_read_packets - 3300) < 5, about);
+  // One after the other, across the break too.
+  const times = within('ffprobe', '-v', 'error', '-select_streams', 'v', '-show_entries', 'packet=dts_time', '-of', 'csv=p=0', '/tmp/copy.mp4').split('\n').filter(Boolean).map(parseFloat);
+  const steps = times.slice(1).map((s, i) => s - times[i]);
+  assert.ok(Math.min(...steps) > 0.05 && Math.max(...steps) < 0.25, `${Math.min(...steps)} to ${Math.max(...steps)} s apart`);
   // And a jump leads to the same picture as in the film.
   for (const at of ['7.3', '121.6', '251.2', '321.5']) {
     const said = within('ffmpeg', '-v', 'info', '-nostdin', '-ss', at, '-i', '/tmp/copy.mp4', '-ss', at, '-i', Path, '-frames:v', '1', '-lavfi', '[0:v]setpts=0[a];[1:v]setpts=0[b];[a][b]ssim', '-f', 'null', '-');

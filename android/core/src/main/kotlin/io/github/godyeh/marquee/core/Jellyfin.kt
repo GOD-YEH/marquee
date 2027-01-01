@@ -429,28 +429,39 @@ class Jellyfin(
      * else the next in line, else (all watched) the first. Specials only when there's nothing else.
      */
     suspend fun nextEpisode(seriesId: String): Item? = coroutineScope {
-        val last = async {
-            runCatching {
-                items(
-                    mapOf(
-                        "parentId" to seriesId, "recursive" to true, "includeItemTypes" to "Episode", "sortBy" to "DatePlayed",
-                        "sortOrder" to "Descending", "limit" to 1, "enableTotalRecordCount" to false,
-                    ),
-                ).items.firstOrNull()
-            }.getOrNull()
-        }
-        // Without enableResumable, a show whose next episode was started has no next episode at all.
-        val next = items(
-            "Shows/NextUp",
-            mapOf("userId" to uid, "limit" to 1, "seriesId" to seriesId, "fields" to LIST_FIELDS, "enableResumable" to true, "disableFirstEpisode" to false),
-        ).items.firstOrNull()
-        val stopped = last.await()
-        if (stopped != null && stopped.resumeTicks > 0 && !stopped.played) return@coroutineScope stopped
-        if (next != null) return@coroutineScope next
+        val last = async { runCatching { lastWatched(seriesId) }.getOrNull() }
+        val next = nextInLine(seriesId)
+        at(last.await(), next)?.let { return@coroutineScope it }
         val seasons = seasons(seriesId).items
         val season = seasons.filter { it.indexNumber != 0 }.firstUnwatched() ?: seasons.firstOrNull()
         season?.let { episodes(seriesId, it.id).items.firstUnwatched() }
     }
+
+    /**
+     * The next episodes of a show ([ahead]), from the one it's at: the one stopped halfway, or the next in line. None when all
+     * of it has been watched. What was watched last is asked for anew ([fromServer]).
+     */
+    suspend fun nextEpisodes(seriesId: String): List<Item> = coroutineScope {
+        val last = async { lastWatched(seriesId) }
+        val first = at(last.await(), nextInLine(seriesId)) ?: return@coroutineScope emptyList()
+        items(
+            "Shows/$seriesId/Episodes",
+            mapOf("userId" to uid, "startItemId" to first.id, "limit" to AHEAD * 8, "isMissing" to false, "fields" to "MediaSources,CanDownload"),
+        ).items
+    }
+
+    private suspend fun lastWatched(seriesId: String): Item? = items(
+        mapOf(
+            "parentId" to seriesId, "recursive" to true, "includeItemTypes" to "Episode", "sortBy" to "DatePlayed",
+            "sortOrder" to "Descending", "limit" to 1, "enableTotalRecordCount" to false,
+        ),
+    ).items.firstOrNull()
+
+    /** Without enableResumable, a show whose next episode was started has no next episode at all. */
+    private suspend fun nextInLine(seriesId: String): Item? = items(
+        "Shows/NextUp",
+        mapOf("userId" to uid, "limit" to 1, "seriesId" to seriesId, "fields" to "$LIST_FIELDS,CanDownload", "enableResumable" to true, "disableFirstEpisode" to false),
+    ).items.firstOrNull()
 
     /** The episode a season's Play button plays. */
     suspend fun nextInSeason(season: Item): Item? = season.seriesId?.let { episodes(it, season.id).items.firstUnwatched() }
@@ -577,6 +588,13 @@ class Jellyfin(
      * the item that holds its file, and the server checks the account may download.
      */
     fun downloadUrl(sourceId: String): String = http.url(server, "Items/$sourceId/Download").toString()
+
+    /** What asks for the smaller [copy] of that file ([PieceFetch]). */
+    fun copyRequest(itemId: String, sourceId: String, copy: SmallerCopy): Request = Request.Builder()
+        .url(http.url(server, "Items/$itemId/PlaybackInfo", mapOf("userId" to uid)))
+        .header("Authorization", authorization)
+        .post(askForCopy(uid, sourceId, copy).toString().toRequestBody(JSON_TYPE))
+        .build()
 
     /** An external subtitle file in [format] (ass, srt, vtt), for a download. */
     fun subtitleUrl(itemId: String, sourceId: String, index: Int, format: String): String =

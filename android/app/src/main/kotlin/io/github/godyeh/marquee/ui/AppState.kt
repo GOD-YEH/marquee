@@ -348,8 +348,20 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
         if (why == null) notify(line) else notify(if (going > 0) "$line. $why" else why, error = true)
     }
 
+    /** Has a show's next episodes come by themselves from now on, or no longer. */
+    fun follow(seriesId: String, on: Boolean) = viewModelScopeLaunch {
+        val why = graph.downloads.follow(seriesId, on)
+        if (why != null) notify(why, error = true)
+        // While they do, the show's page says so itself.
+        else if (!on) notify("Next episodes no longer download by themselves")
+    }
+
     /** Marks [item] watched or not. It shows at once everywhere, and is taken back if the server says no. */
-    fun setPlayed(item: Item, on: Boolean) = change("watched status") { titles.store.setPlayed(it, item, on) }
+    fun setPlayed(item: Item, on: Boolean) = change("watched status") {
+        titles.store.setPlayed(it, item, on)
+        // What comes by itself goes by that.
+        viewModelScopeLaunch { graph.downloads.sync(it) }
+    }
 
     fun setFavorite(item: Item, on: Boolean) = change("Favorites") { titles.store.setFavorite(it, item, on) }
 
