@@ -78,7 +78,8 @@ const mpv = [path.resolve('resources/mpv/mpv.com')].find((x) => process.platform
 const MPV_WRITES = ['--no-config', '--msg-level=all=error', '--ovc=libx264', '--oac=aac'];
 const VIDEO = path.join(ROOT, 'sample.mkv');
 if (!fs.existsSync(VIDEO)) {
-  const picture = `gradients=s=1280x720:r=24:d=${DURATION}:speed=0.008:c0=0x203a8f:c1=0xd9822b:c2=0x2f8f6b:c3=0x7a3fa0:n=4`;
+  // The seed makes it the same film every time. Left to chance, one in 140 was a single color where a check looks for a picture.
+  const picture = `gradients=s=1280x720:r=24:d=${DURATION}:speed=0.008:c0=0x203a8f:c1=0xd9822b:c2=0x2f8f6b:c3=0x7a3fa0:n=4:seed=12`;
   const sound = `sine=f=220:d=${DURATION}`;
   if (mpv) {
     console.log('Generating sample video with mpv…');
