@@ -33,8 +33,6 @@ export interface PlayRequest {
 export interface PlayPreview {
   title: string;
   subtitle?: string;
-  /** Address of the artwork shown while the video opens. */
-  backdrop?: string;
   /** Length in seconds. */
   duration?: number;
 }
@@ -274,7 +272,7 @@ export interface UpscalingState {
 
 export interface OverlayState {
   loading: boolean;
-  /** From Play until the video's first picture. The artwork (`backdrop`) shows meanwhile. */
+  /** From Play until the video's first picture. It's black meanwhile (src/overlay/Curtain.tsx). */
   opening?: boolean;
   /** macOS: the window is about to take the picture's shape, or on its way there. The bar stands on its lower edge, so it waits. */
   settling?: boolean;
@@ -312,8 +310,6 @@ export interface OverlayState {
   notice?: { text: string; id: number };
   /** What the player is waiting for, when it's more than loading ("Reconnecting…"). */
   status?: string;
-  /** Artwork shown while it opens (address). */
-  backdrop?: string;
   /** Thumbnails for previews while scrubbing, when the server has made them. */
   trickplay?: TrickplayView;
   /** The video's own file, for the controls to make those pictures of when it hasn't (src/overlay/stills.ts). */

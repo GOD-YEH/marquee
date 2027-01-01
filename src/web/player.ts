@@ -36,7 +36,7 @@ import type { Kept, LocalMedia, OverlayCommand, OverlayState, PictureMode, Pictu
 // HDR video: a canvas can only show it in standard range, so it isn't upscaled or given a picture mode.
 import { codecName, fileLine, pictureModeLine, soundLine, trackNotice } from '../../electron/names';
 import {
-  blankState as sharedBlankState, chapterAt, chapterFrom, chaptersOf, fileForStills, following, followsOn, isHdr, knows, nearNext, NEXT_AGAIN_MS, noteOf, previewOf, QUIET_MS, RECONNECTING, REPORT_MS,
+  blankState as sharedBlankState, chapterAt, chapterFrom, chaptersOf, fileForStills, following, followsOn, isHdr, knows, nearNext, NEXT_AGAIN_MS, noteOf, QUIET_MS, RECONNECTING, REPORT_MS,
   ReportQueue, RETRY_MS, shapeOf, STALL_MS, Superseded, TICKS, titles, trickplayFor,
 } from '../../electron/playerInfo';
 import {
@@ -436,8 +436,6 @@ export class WebPlayer {
     this.soon = undefined;
     const p = req.preview;
     if (this.video) this.teardownStream(this.video);
-    // The last picture stays under the new artwork as it fades in; with none, it goes.
-    if (!p?.backdrop) this.showPicture();
     const vol = this.opts.volume();
     // The speed and the quality someone picked stay for the episodes that follow, until they close the player.
     const speed = this.active ? this.state.props.speed : PLAYER_DEFAULTS.speed;
@@ -449,7 +447,6 @@ export class WebPlayer {
       props: { ...PLAYER_DEFAULTS, ...this.opts.prefs(), speed } as PlayerProps,
       title: p?.title ?? '',
       subtitle: p?.subtitle,
-      backdrop: p?.backdrop,
       position: (req.startTicks ?? 0) / TICKS,
       duration: p?.duration ?? 0,
       fullscreen: this.state.fullscreen,
@@ -483,7 +480,6 @@ export class WebPlayer {
     this.pushState({
       title,
       subtitle,
-      backdrop: this.state.backdrop ?? previewOf(s.server, item).backdrop,
       duration: (item.RunTimeTicks ?? 0) / TICKS,
       ...chaptersOf(item),
     });

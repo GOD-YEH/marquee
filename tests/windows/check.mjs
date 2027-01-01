@@ -185,18 +185,18 @@ const checks = {
     controls = await page((url) => url.includes('#overlay'));
     await until(() => controlsWindow() && (seen.controls = since()), 20_000, 15);
     const first = await state();
-    const art = await controls.until(`!!document.querySelector('.ov-art.on, .ov-art.had')`, 3000, 15);
+    const black = await controls.until(`!!document.querySelector('.ov-curtain')`, 3000, 15);
     await sleep(250);
     await screen('opening');
     ok('the controls are there before the picture, with the title', !!first.title && first.opening, { title: first.title, opening: first.opening, loading: first.loading });
-    ok('and its artwork', art);
+    ok('over black', black);
     ok('behind them', await controls.eval(`(() => {
-      const [art, close] = ['.ov-art', '.ov-close'].map((x) => document.querySelector(x));
-      if (!art) return true;
-      art.style.pointerEvents = 'auto';
+      const [curtain, close] = ['.ov-curtain', '.ov-close'].map((x) => document.querySelector(x));
+      if (!curtain) return true;
+      curtain.style.pointerEvents = 'auto';
       const r = close.getBoundingClientRect();
       const on = close.contains(document.elementFromPoint(r.x + r.width / 2, r.y + r.height / 2));
-      art.style.pointerEvents = '';
+      curtain.style.pointerEvents = '';
       return on;
     })()`));
     ok('it plays', await when((s) => !s.opening && !s.loading && s.position > 0, 20_000, 15));

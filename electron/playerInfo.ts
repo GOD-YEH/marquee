@@ -75,7 +75,7 @@ export const following = (c: { req: PlayRequest; next?: any }): PlayRequest => (
   session: c.req.session,
   itemId: c.next.Id,
   startTicks: goesOnFrom(c.next),
-  preview: previewOf(c.req.session.server, c.next),
+  preview: previewOf(c.next),
 });
 
 /** The next episode is made ready with so many seconds left of this one, or as soon as it's offered. That doesn't keep, so it's done again after a while. */
@@ -155,18 +155,8 @@ export function titles(item: any): { title: string; subtitle?: string } {
   return { title: item.Name, subtitle: item.ProductionYear ? String(item.ProductionYear) : undefined };
 }
 
-/** What a player can show before the server has answered: the titles, the artwork and the length, from an item a screen already has. */
-export function previewOf(server: string, item: any): PlayPreview {
-  const own = item.BackdropImageTags?.[0];
-  const parent = item.ParentBackdropItemId && item.ParentBackdropImageTags?.[0];
-  const [id, tag] = own ? [item.Id, own] : parent ? [item.ParentBackdropItemId, parent] : [];
-  return {
-    ...titles(item),
-    // The same address the title page uses (src/api/jellyfin.ts), so it's usually here already.
-    backdrop: tag ? `${server}/Items/${id}/Images/Backdrop?tag=${encodeURIComponent(tag)}&quality=90&maxWidth=1920` : undefined,
-    duration: (item.RunTimeTicks ?? 0) / TICKS,
-  };
-}
+/** What a player can show before the server has answered: the titles and the length, from an item a screen already has. */
+export const previewOf = (item: any): PlayPreview => ({ ...titles(item), duration: (item.RunTimeTicks ?? 0) / TICKS });
 
 /**
  * The video's own file for the controls, which make the timeline's pictures of it when the server hasn't

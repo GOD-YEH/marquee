@@ -108,60 +108,24 @@ html.overlay-mode body {
   visibility: hidden;
 }
 
-/* ---------- Artwork while a video opens (Artwork.tsx) ---------- */
-.ov-art {
+/* ---------- Black until a video's first picture (Curtain.tsx) ---------- */
+
+.ov-curtain {
   position: absolute;
   inset: 0;
   z-index: 2;
-  overflow: hidden;
   background: #000;
-  opacity: 0;
   pointer-events: none;
-  transition: opacity var(--t-slow) linear;
 }
-.ov-art.on {
-  opacity: 1;
+.ov-curtain.comes {
+  animation: fade-in var(--t-base) linear;
+}
+.ov-curtain.leaving {
+  animation: fade-out var(--t-base) linear forwards;
 }
 /* On Windows it's among the controls themselves, and behind them. */
-.ov > .ov-art {
+.ov > .ov-curtain {
   z-index: 0;
-}
-/* Here already: it comes with the player rather than after it. */
-.ov-art.had.on {
-  transition: none;
-}
-.ov-art img {
-  width: 100%;
-  height: 100%;
-  object-fit: cover;
-  animation: art-drift 14s var(--ease-out) both;
-}
-/* All of the picture, as large as it takes to fill the window: on its way from the page (web/fromPage.ts) more of it shows
-   than that has room for. */
-.ov-art.whole {
-  container-type: size;
-}
-.ov-art.whole img {
-  --w: max(100cqw, 100cqh * var(--ratio));
-  --h: calc(var(--w) / var(--ratio));
-  position: absolute;
-  left: calc(50% - var(--w) / 2);
-  top: calc(50% - var(--h) / 2);
-  width: var(--w);
-  max-width: none;
-  height: var(--h);
-}
-/* The title, the controls and the spinner read on any picture. */
-.ov-art::after {
-  content: '';
-  position: absolute;
-  inset: 0;
-  background: linear-gradient(180deg, rgba(0, 0, 0, 0.45), rgba(0, 0, 0, 0.3) 40%, rgba(0, 0, 0, 0.65));
-}
-@keyframes art-drift {
-  to {
-    transform: scale(1.05);
-  }
 }
 
 /* ---------- Glass ---------- */
@@ -1405,8 +1369,5 @@ html.overlay-mode body {
   }
   .ov .leaving {
     animation-name: fade-out !important;
-  }
-  .ov-art img {
-    animation: none;
   }
 }

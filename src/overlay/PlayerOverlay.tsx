@@ -2,7 +2,7 @@ import { Fragment, useCallback, useEffect, useLayoutEffect, useRef, useState, ty
 import type { OverlayState } from '../../electron/types';
 import SettingsPanel, { type Tab } from './SettingsPanel';
 import Timeline, { type Scrub } from './Timeline';
-import Artwork from './Artwork';
+import Curtain from './Curtain';
 import { cmd, fmt, restsAt, Slider, useGlassSync, useMedia } from './bits';
 import { usePictureTouch } from './touch';
 import { useTurn } from './turn';
@@ -457,7 +457,7 @@ export default function PlayerOverlay() {
         const el = document.activeElement as HTMLElement | null;
         if (el?.tagName === 'BUTTON') el.blur();
       }}>
-      {!IN_PAGE_PLAYER && <Artwork s={s} />}
+      {!IN_PAGE_PLAYER && <Curtain s={s} />}
       <div
         className="ov-surface"
         {...touch}

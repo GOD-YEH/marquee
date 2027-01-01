@@ -5,7 +5,7 @@
 // and the Mac app, each with its own engine.
 import { useEffect, useLayoutEffect, useRef, useState } from 'react';
 import type { OverlayState, PlayerProps } from '../../electron/types';
-import Artwork from '../overlay/Artwork';
+import Curtain from '../overlay/Curtain';
 import PlayerOverlay from '../overlay/PlayerOverlay';
 import { restsAt } from '../overlay/bits';
 import { motionToken, reducedMotion, useExit } from '../motion';
@@ -14,7 +14,6 @@ import type { Added } from './assWorker';
 import type { WebPlayer } from './player';
 import type { AssTrack } from './subtitles';
 import { IS_MAC_APP } from '../platform';
-import { onPage } from './fromPage';
 import { cuesAt, type Cue } from './vtt';
 
 /** `controls` false: the Mac app draws them in their own view over real Liquid Glass (electron/macControls.ts). */
@@ -32,8 +31,6 @@ function Player({ engine, controls, leaving }: { engine: WebPlayer; controls: bo
   const stillRef = useRef<HTMLCanvasElement>(null);
   const [state, setState] = useState<OverlayState>(() => engine.getState());
   useEffect(() => engine.onState(setState), [engine]);
-  // The page's own picture goes along, if it's the one the player opens with.
-  const [from] = useState(() => (state.opening ? onPage(state.backdrop) : undefined));
   usePictureRoom(hostRef, videoRef, Number(state.props.panscan) > 0);
 
   useEffect(() => {
@@ -76,7 +73,7 @@ function Player({ engine, controls, leaving }: { engine: WebPlayer; controls: bo
   return (
     <div
       ref={hostRef}
-      className={['web-player', controls ? '' : 'native-controls', from ? 'from-page' : '', leaving ? 'leaving' : ''].filter(Boolean).join(' ')}
+      className={['web-player', controls ? '' : 'native-controls', leaving ? 'leaving' : ''].filter(Boolean).join(' ')}
       role="dialog"
       aria-modal="true"
       aria-label="Video player"
@@ -85,7 +82,7 @@ function Player({ engine, controls, leaving }: { engine: WebPlayer; controls: bo
       <video ref={videoRef} className="web-video" playsInline preload="auto" />
       <canvas ref={canvasRef} className="web-upscale" aria-hidden="true" />
       <canvas ref={stillRef} className="web-still" aria-hidden="true" />
-      <Artwork s={state} from={from} />
+      <Curtain s={state} />
       <Subtitles engine={engine} video={videoRef} props={state.props} />
       <AssSubtitles engine={engine} video={videoRef} delay={Number(state.props['sub-delay']) || 0} />
       {!controls && <div className="wp-top" />}
