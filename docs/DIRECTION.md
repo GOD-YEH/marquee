@@ -45,6 +45,8 @@ Everything it says is in English. It should follow the language of the device, w
 
 **That's 1.0:** someone new installs Marquee, signs in and watches a film without opening Settings or meeting a word they can't read, and the film plays as it is.
 
+**In between,** because the person it's made for asked: a show's next episodes that download by themselves, and smaller downloads (0.15.0).
+
 ## One thing has a date
 
 During 2027 Android phones stop installing and updating apps whose maker isn't registered with Google, wherever they come from, unless the phone's owner unlocks that first. Marquee has to be registered before then: [how](GOOGLE_PLAY.md#the-apk-on-github-and-developer-verification).
@@ -75,4 +77,4 @@ Most are apps of their own, and much of it is on Jellyfin's own page, one press 
 
 ## Waiting for a reason
 
-Good ideas that nobody has missed often enough yet: switching between people, several servers, a second address for when you're away, letting a new device in from one that's signed in, casting, a sleep timer, double speed while you hold, sort direction, staying signed in on the web.
+Good ideas that nobody has missed often enough yet: switching between people, several servers, a second address for when you're away, letting a new device in from one that's signed in, casting, a sleep timer, double speed while you hold, sort direction, two subtitles at once, finding subtitles that are missing, staying signed in on the web.
