@@ -169,7 +169,7 @@ export async function matroska(file: Pieces): Promise<Matroska | undefined> {
   return tracks && cues && { base, tick: (info ? value(info, whole(info), 0x2ad7b1, 1e6) : 1e6) / 1e9, tracks, cues, tags };
 }
 
-export type Index = { kind: 'matroska'; film: Matroska } | { kind: 'mp4'; moov: Uint8Array };
+export type Index = { kind: 'matroska'; film: Matroska } | { kind: 'mp4'; moov: Uint8Array; parted?: Parted[] };
 
 /** The index of a file. Undefined when it has none, or is of another kind. */
 export async function indexOf(read: Read): Promise<Index | undefined> {
@@ -179,8 +179,8 @@ export async function indexOf(read: Read): Promise<Index | undefined> {
     const film = await matroska(file);
     return film && { kind, film };
   }
-  const moov = kind && (await movie(file));
-  return moov && { kind: 'mp4', moov };
+  const found = kind && (await movie(file));
+  return found && { kind: 'mp4', ...found };
 }
 
 /** The most that the head of an element takes. */
@@ -274,16 +274,75 @@ export function* boxes(b: Uint8Array, { from, to }: Part): Generator<Box> {
 /** A box in a box in a box, by their names. */
 export const box = (b: Uint8Array, within: Part | undefined, ...types: string[]) => types.reduce<Part | undefined>((p, type) => p && pick(boxes(b, p), (x) => x.type === type), within);
 
-/** Its index: everything about its tracks. */
-export async function movie(file: Pieces): Promise<Uint8Array | undefined> {
+/** A part of a film that was put together from parts, as its index has it: of which track, where it lies and when it shows, in seconds. */
+export interface Parted {
+  track: number;
+  at: number;
+  start: number;
+}
+
+/** Its index: everything about its tracks and, in a film made of parts (a smaller download, electron/pieces.ts), where those are. */
+async function movie(file: Pieces): Promise<{ moov: Uint8Array; parted?: Parted[] } | undefined> {
   for (let at = 0; ; ) {
     const b = await file.from(at, 16);
     if (b.length < 16) return undefined;
     const x = boxAt(b, 0);
-    if (x.type === 'moov' && x.to < MOST) return (await file.from(at, x.to)).subarray(x.from, x.to);
+    if (x.type === 'moov' && x.to < MOST) {
+      const moov = (await file.from(at, x.to)).subarray(x.from, x.to);
+      return box(moov, whole(moov), 'mvex') ? { moov, parted: await partsAfter(file, at + x.to) } : { moov };
+    }
     if (x.to === Infinity || x.to < 8) return undefined;
     at += x.to;
   }
+}
+
+/** The lists of parts (sidx), which lie right behind everything about the tracks. Only of parts that begin with a whole picture. */
+async function partsAfter(file: Pieces, from: number): Promise<Parted[]> {
+  const all: Parted[] = [];
+  for (let at = from; ; ) {
+    const head = await file.from(at, 16);
+    const x = head.length < 16 ? undefined : boxAt(head, 0);
+    if (!x || (x.type !== 'sidx' && x.type !== 'free') || x.to < 8 || x.to > MOST) return all;
+    if (x.type === 'sidx') {
+      const b = await file.from(at, x.to);
+      if (b.length < x.to) return all;
+      const long = b[x.from] ? 8 : 4;
+      const [track, second] = [u32(b, x.from + 4), u32(b, x.from + 8)];
+      const [begin, gap] = [0, long].map((n) => (long === 8 ? u64 : u32)(b, x.from + 12 + n)) as [number, number];
+      let [line, place, time] = [x.from + 16 + 2 * long, at + x.to + gap, begin];
+      for (let n = u16(b, line - 2); n && line + 12 <= x.to; n--, line += 12) {
+        // One that's another list isn't followed.
+        if (b[line]! < 128 && b[line + 8]! >= 128) all.push({ track, at: place, start: time / second });
+        place += u32(b, line) % 2 ** 31;
+        time += u32(b, line + 4);
+      }
+    }
+    at += x.to;
+  }
+}
+
+/** The first frame of a track in the part of a film that begins here. */
+export async function firstIn(file: Pieces, at: number, track: number, usual = 0): Promise<Uint8Array | undefined> {
+  const x = boxAt(await file.from(at, 16, 256 * 1024), 0);
+  if (x.type !== 'moof' || x.to > MOST) return undefined;
+  const b = await file.from(at, x.to);
+  for (const t of boxes(b, x)) {
+    const [about, run] = ['tfhd', 'trun'].map((type) => t.type === 'traf' && box(b, t, type)) as (Part | undefined)[];
+    if (!about || !run || u32(b, about.from + 4) !== track) continue;
+    // Each says in its flags what it has: only that is there, one after the other.
+    const [has, holds] = [u32(b, about.from), u32(b, run.from)];
+    let p = about.from + 8;
+    const base = has & 1 ? u64(b, p) : at;
+    p += (has & 1 ? 8 : 0) + (has & 2 ? 4 : 0) + (has & 8 ? 4 : 0);
+    if (has & 16) usual = u32(b, p);
+    p = run.from + 8;
+    const place = base + (holds & 1 ? i32(b, p) : x.to + 8);
+    p += (holds & 1 ? 4 : 0) + (holds & 4 ? 4 : 0) + (holds & 0x100 ? 4 : 0);
+    const size = holds & 0x200 ? u32(b, p) : usual;
+    const data = size ? await file.from(place, size, 0) : b;
+    return !size || data.length < size ? undefined : data.slice(0, size);
+  }
+  return undefined;
 }
 
 /** What a track is made of, frames or lines: where each is in the file, how large, and from when to when it shows, in seconds. */

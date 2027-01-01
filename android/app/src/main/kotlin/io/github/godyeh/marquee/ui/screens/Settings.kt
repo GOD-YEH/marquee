@@ -23,6 +23,7 @@ import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.unit.dp
 import io.github.godyeh.marquee.BuildConfig
 import io.github.godyeh.marquee.R
+import io.github.godyeh.marquee.core.DownloadSize
 import io.github.godyeh.marquee.core.PublicUser
 import io.github.godyeh.marquee.core.Quality
 import io.github.godyeh.marquee.core.SegmentType
@@ -173,7 +174,9 @@ private fun Downloads() {
     val downloads = app.graph.downloads
     val done = downloads.entries.count { it.done }
     var mobile by remember { mutableStateOf(prefs.downloadOnMobileData) }
-    MqGroup("Downloads") {
+    var size by remember { mutableStateOf(prefs.downloadSize) }
+    MqGroup("Downloads", note = "Smaller copies are made by your server as they come down, so they take longer.") {
+        PickerRow("Download Quality", DownloadSize.entries.map { it.label }, size.ordinal, { i -> DownloadSize.entries[i].let { size = it; prefs.downloadSize = it } }, height = 56.dp)
         MqSwitchRow("Download on Mobile Data", mobile, { mobile = it; prefs.downloadOnMobileData = it; downloads.resume() }, sub = "When it’s off, downloads wait for Wi-Fi")
         val free = "${formatBytes(downloads.freeBytes())} free"
         GroupRow("On ${thisDevice()}", sub = if (done == 0) "Nothing yet · $free" else listOf(countLabel(done, "title"), formatBytes(downloads.usedBytes()), free).joinToString(" · ")) {

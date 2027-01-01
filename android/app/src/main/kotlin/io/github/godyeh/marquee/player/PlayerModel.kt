@@ -545,6 +545,7 @@ class PlayerModel(app: Application) : AndroidViewModel(app) {
         val jf = jf
         val told = if (started) report(PlaybackEvent.Stopped) else null
         if (told != null && was != null && jf != null) ready.played(jf, was)
+        graph.downloads.playing(null)
         started = false
         playing = null
         arrivals = null
@@ -574,9 +575,20 @@ class PlayerModel(app: Application) : AndroidViewModel(app) {
             try {
                 graph.downloads.ready()
                 // A download plays from the phone with the details saved with it: nothing waits for the server.
-                val it = graph.downloads.playable(req.itemId, req)?.first?.item ?: ready.title(jf, req.itemId)
-                val here = graph.downloads.playable(it.id, req)
+                var it = graph.downloads.playable(req.itemId, req)?.first?.item ?: ready.title(jf, req.itemId)
+                var here = graph.downloads.playable(it.id, req)
+                var want = req
+                here?.first?.let { e ->
+                    val ofIt = req.from(e)
+                    // Tracks picked by hand that a smaller copy doesn't have come from the server, if it answers.
+                    val there = if (ofIt == null) attempt { fromServer { jf.item(e.itemId) } } else null
+                    if (there != null) {
+                        it = there
+                        here = null
+                    } else want = ofIt ?: req.copy(rememberAudio = false, rememberSubtitle = false).from(e) ?: req
+                }
                 saved = here
+                graph.downloads.playing(it.id)
 
                 item = it
                 playerTitles(it).let { (name, under) -> title = name; line = under }
@@ -587,20 +599,20 @@ class PlayerModel(app: Application) : AndroidViewModel(app) {
                     heldMs = if (req.fromStart) 0 else goesOnFrom(here?.first?.asLeft ?: it) / 10_000
                 }
 
-                val choice = ready.choose(jf, it, req, here?.first?.source)
+                val choice = ready.choose(jf, it, want, here?.first?.source)
                 val first = choice.source
                 source = first
                 audioIndex = choice.audio
                 subtitleIndex = choice.subtitle
                 limit = choice.limit
-                rememberTracks(audio = req.rememberAudio, subtitle = req.rememberSubtitle)
+                rememberTracks(audio = want.rememberAudio, subtitle = want.rememberSubtitle)
                 wholeUntil = 0
 
                 findExtras(jf, it, fresh = it !== here?.first?.item)
                 if (here == null) return@launch stream(jf, it, req.mediaSourceId ?: first?.id)
                 // Sound this phone can't play is often in the file in another form too.
                 val heard = soundIn(first)
-                if (req.audioIndex == null && first != null && heard != null && !caps.plays(heard, first.container)) {
+                if (want.audioIndex == null && first != null && heard != null && !caps.plays(heard, first.container)) {
                     audioIndex = standIn(first.fileAudio, audioIndex) { caps.plays(it, first.container) } ?: audioIndex
                 }
                 // Where it isn't, and for a picture it can't show, the server converts the title if it's there.

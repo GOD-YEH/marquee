@@ -340,7 +340,7 @@ private suspend fun androidx.compose.ui.input.pointer.PointerInputScope.swallowT
 
 /**
  * Android 13+: the first time something downloads, asks to show notifications, so its progress and
- * "Downloaded" show in the shade. Asked once; downloads work either way.
+ * "Downloaded" show in the shade. Asked once; downloads work either way. What comes by itself shows none, so it doesn't ask.
  */
 @Composable
 private fun AskForDownloadNotifications() {
@@ -348,7 +348,7 @@ private fun AskForDownloadNotifications() {
     val app = LocalApp.current
     val context = LocalContext.current
     val ask = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { }
-    val downloading = app.graph.downloads.entries.any { it.active }
+    val downloading = app.graph.downloads.entries.any { it.active && !it.auto }
     LaunchedEffect(downloading) {
         val prefs = app.graph.prefs
         if (downloading && !prefs.askedNotifications &&

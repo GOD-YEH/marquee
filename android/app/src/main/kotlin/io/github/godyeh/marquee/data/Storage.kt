@@ -9,6 +9,7 @@ import android.security.keystore.KeyProperties
 import android.util.Base64
 import androidx.core.content.edit
 import io.github.godyeh.marquee.core.DeviceCaps
+import io.github.godyeh.marquee.core.DownloadSize
 import io.github.godyeh.marquee.player.Decoders
 import io.github.godyeh.marquee.core.MarqueeJson
 import io.github.godyeh.marquee.core.Quality
@@ -192,6 +193,11 @@ class Prefs(context: Context) {
     var downloadOnMobileData: Boolean
         get() = prefs.getBoolean("downloads.mobileData", false)
         set(v) = prefs.edit { putBoolean("downloads.mobileData", v) }
+
+    /** How large new downloads may be (§11, "Smaller copies"); their file as it is unless changed. */
+    var downloadSize: DownloadSize
+        get() = DownloadSize.from(prefs.getInt("downloads.size", 0))
+        set(v) = prefs.edit { putInt("downloads.size", v.saved) }
 
     /** Whether Marquee has asked to show download notifications (Android 13+); asked once. */
     var askedNotifications: Boolean

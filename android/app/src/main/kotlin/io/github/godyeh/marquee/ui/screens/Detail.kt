@@ -54,11 +54,13 @@ import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.em
 import io.github.godyeh.marquee.R
+import io.github.godyeh.marquee.core.AHEAD
 import io.github.godyeh.marquee.core.ApiException
 import io.github.godyeh.marquee.core.Art
 import io.github.godyeh.marquee.core.DownloadState
 import io.github.godyeh.marquee.core.Item
 import io.github.godyeh.marquee.core.MediaSource
+import io.github.godyeh.marquee.core.aboutHere
 import io.github.godyeh.marquee.core.castOf
 import io.github.godyeh.marquee.core.codecName
 import io.github.godyeh.marquee.core.downloadLine
@@ -440,7 +442,8 @@ private fun DetailHead(given: Item, more: Boolean, saved: Boolean, places: Detai
             WatchedButton(it, m, wide = compact)
             FavoriteButton(it, m, wide = compact)
             // A TV has no browser, and few people keep videos on one: that's in the title's menu there.
-            if (video && (!layout.tv || downloads.entry(it.id) != null)) DownloadButton(it, source?.id, m, wide = compact)
+            if (video && (!layout.tv || downloads.entry(it.id) != null)) DownloadButton(it, source?.id, tracks, m, wide = compact)
+            if (it.type == "Series" && !saved && !layout.tv && next?.canDownload != false) FollowButton(it.id, m, wide = compact)
             if (!saved && !layout.tv) LinksButton(it, m, wide = compact)
         }
         if (compact) {
@@ -452,8 +455,14 @@ private fun DetailHead(given: Item, more: Boolean, saved: Boolean, places: Detai
         }
         downloads.entry(it.id)?.takeIf { video }?.let { e ->
             Text(
-                if (e.done) "Downloaded to ${thisDevice()} · ${formatBytes(e.total)}" else downloadLine(e, downloads.perSecond),
+                if (e.done) (listOf("Downloaded to ${thisDevice()}") + aboutHere(e)).joinToString(" · ") else downloadLine(e, downloads.perSecond),
                 color = if (e.state == DownloadState.Failed) MqColor.warn else MqColor.muted, style = MaterialTheme.typography.bodySmall, modifier = Modifier.follows(flight, 5).padding(top = MqSpace.sp3),
+            )
+        }
+        if (it.type == "Series") downloads.following.firstOrNull { f -> f.seriesId == it.id }?.let { f ->
+            Text(
+                f.why ?: "Keeps the next $AHEAD episodes here until they’re watched",
+                color = if (f.why != null) MqColor.warn else MqColor.muted, style = MaterialTheme.typography.bodySmall, modifier = Modifier.follows(flight, 5).padding(top = MqSpace.sp3),
             )
         }
         if (video && (source != null || waits)) Pickers(sources, source, tracks, Modifier.follows(flight, 5)) { picked = it }
@@ -519,7 +528,7 @@ private fun DownloadSign(falls: Acting, tint: Color, modifier: Modifier) {
  * the phone, it's lit. Either of those opens Downloads.
  */
 @Composable
-private fun DownloadButton(it: Item, sourceId: String?, modifier: Modifier, wide: Boolean) {
+private fun DownloadButton(it: Item, sourceId: String?, tracks: Tracks, modifier: Modifier, wide: Boolean) {
     val app = LocalApp.current
     val jf = LocalJf.current
     val nav = LocalNav.current
@@ -533,7 +542,7 @@ private fun DownloadButton(it: Item, sourceId: String?, modifier: Modifier, wide
             starting = true
             falls.go()
             app.viewModelScopeLaunch {
-                val why = downloads.start(jf, it, sourceId)
+                val why = downloads.start(jf, it, sourceId, tracks.audio, tracks.sub)
                 starting = false
                 app.notify(why ?: "Downloading ${it.name}", error = why != null)
             }
@@ -551,6 +560,22 @@ private fun DownloadButton(it: Item, sourceId: String?, modifier: Modifier, wide
         modifier, round = true, wide = wide, on = if (e?.done == true) true else null, iconSize = 18.dp,
         sign = if (e?.done == true) null else { tint, m -> DownloadSign(falls, tint, m) },
         over = if (e != null && !e.done && e.state != DownloadState.Failed) ({ DownloadRing(e.fraction) }) else null,
+    )
+}
+
+/** A show's own download button (§11): lit while its next episodes come by themselves. */
+@Composable
+private fun FollowButton(seriesId: String, modifier: Modifier, wide: Boolean) {
+    val app = LocalApp.current
+    val on = app.graph.downloads.following.any { it.seriesId == seriesId }
+    val falls = rememberActing()
+    MqIconButton(
+        R.drawable.ic_download, if (on) "Stop Downloading Next Episodes" else "Download Next Episodes",
+        {
+            if (!on) falls.go()
+            app.follow(seriesId, !on)
+        },
+        modifier, round = true, wide = wide, on = on, iconSize = 18.dp, sign = { tint, m -> DownloadSign(falls, tint, m) },
     )
 }
 

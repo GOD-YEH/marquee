@@ -4,13 +4,13 @@ import { useApp, useShown, useTitle } from '../ctx';
 import { ACTS_ON, downloadGroups, downloadLine, formatBytes, fraction, isActive, isComing, needsHelp, removedLine, sizeHere, sortDownloads } from '../../electron/downloadRules';
 import { carryOn } from '../../electron/playerInfo';
 import type { DownloadEntry } from '../../electron/types';
-import { HERE, mediaUrl, savedItem, showDownloads, useDownload, useDownloads } from '../downloads';
+import { followShow, HERE, mediaUrl, savedItem, showDownloads, useDownload, useDownloads } from '../downloads';
 import Either from '../components/Either';
 import Empty from '../components/Empty';
 import Img from '../components/Img';
 import Menu from '../components/Menu';
 import SelectBar, { Groups, PickMark, SelectButton, type BarAction } from '../components/SelectBar';
-import { CheckIcon, DownloadIcon, FolderIcon, InfoIcon, MoreIcon, PauseIcon, PlayIcon, RestartIcon, SelectIcon, TrashIcon } from '../components/Icons';
+import { CheckIcon, CloseIcon, DownloadIcon, FolderIcon, InfoIcon, MoreIcon, PauseIcon, PlayIcon, RestartIcon, SelectIcon, TrashIcon } from '../components/Icons';
 import { useExit, useRoom } from '../motion';
 import { sayAfter, useRow, useSelection, type Selecting } from '../select';
 import { notify } from '../toast';
@@ -314,6 +314,11 @@ function DownloadMenu({ id, x, y, under, leaving, onClose, onSelect }: MenuFor &
       <button role="menuitem" onClick={run(() => onSelect(id))}>
         <SelectIcon size={16} /> Select
       </button>
+      {e.auto && (
+        <button role="menuitem" onClick={run(() => followShow(e.item.SeriesId, false))}>
+          <CloseIcon size={16} /> Stop Downloading Next Episodes
+        </button>
+      )}
       <button
         role="menuitem"
         className="danger"

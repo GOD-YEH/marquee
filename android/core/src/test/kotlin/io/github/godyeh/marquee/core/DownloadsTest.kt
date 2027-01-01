@@ -113,6 +113,15 @@ class DownloadsTest {
     }
 
     @Test
+    fun aSmallerCopyAndOneOfAShowsNextEpisodesSayWhatTheyAre() {
+        val e = entry(Item(id = "m", type = "Movie", runTimeTicks = 90 * 60 * TICKS_PER_SECOND), DownloadState.Downloading)
+            .copy(bytes = 420_000_000, total = 1_000_000_000, copy = SmallerCopy(1, 1920, 1080))
+        assertEquals("how large it gets is known once it’s made", "42% of about 1.0 GB", downloadLine(e))
+        assertEquals("1h 30m · 1080p · 1.0 GB", downloadLine(e.copy(state = DownloadState.Done)))
+        assertEquals("1.0 GB · Until watched", downloadLine(e.copy(state = DownloadState.Done, auto = true, copy = null)))
+    }
+
+    @Test
     fun theNewerPlaceWins() {
         val at = 1_766_131_215_758L
         val e = entry(episode("a", 1, 2)).copy(positionTicks = 600, positionAt = at)
@@ -148,6 +157,13 @@ class DownloadsTest {
         val e = entry(episode("a", 1, 2)).copy(subtitles = listOf(SavedSubtitle(2, "subtitle-2.srt")), positionTicks = 42, unsynced = true)
         val text = MarqueeJson.encodeToString(DownloadIndex.serializer(), DownloadIndex(listOf(e)))
         assertEquals(e, MarqueeJson.decodeFromString(DownloadIndex.serializer(), text).entries.single())
+
+        val follows = listOf(Follow("u", "show", listOf("a", "b")), Follow("u", "other"))
+        val both = MarqueeJson.encodeToString(DownloadIndex.serializer(), DownloadIndex(listOf(e), follows))
+        assertEquals(follows, readDownloads(both).follows)
+        val odd = readDownloads(both.replace("\"seriesId\":\"show\",\"skip\"", "\"seriesId\":{},\"skip\""))
+        assertTrue(odd.whole)
+        assertEquals(listOf("other"), odd.follows.map { it.seriesId })
     }
 
     @Test
@@ -163,6 +179,7 @@ class DownloadsTest {
         assertEquals(listOf("b"), odd.entries.map { it.itemId })
 
         assertTrue(readDownloads("{}").run { whole && entries.isEmpty() })
+        assertFalse(readDownloads("{\"entries\":3}").whole)
         assertFalse(readDownloads("").whole)
         assertFalse(readDownloads("{\"entries\":[{").whole)
         // What an older version wrote when Android had stopped a download.

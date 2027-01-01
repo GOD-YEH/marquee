@@ -13,6 +13,7 @@ import Facts from '../components/Facts';
 import { Group, LinkRow, PageRow, SetRow, SwitchRow } from '../components/Group';
 import Picker from '../components/Picker';
 import { QUALITIES, qualityName, savedQuality } from '../../electron/quality';
+import { DOWNLOAD_SIZES, downloadSize, downloadSizeName } from '../../electron/smaller';
 import { SEGMENT_NAMES, SEGMENT_TYPES, SKIP_LABELS, skipMode, skipSummary, type SkipMode } from '../../electron/segments';
 import { saveSettings, useSettings } from '../settings';
 import { notify } from '../toast';
@@ -20,6 +21,8 @@ import { notify } from '../toast';
 const SKIP_CHOICES = (['button', 'auto', 'off'] as SkipMode[]).map((value) => ({ value, label: SKIP_LABELS[value] }));
 
 const QUALITY_CHOICES = QUALITIES.map((value) => ({ value, label: qualityName(value) }));
+
+const SIZE_CHOICES = DOWNLOAD_SIZES.map((value) => ({ value, label: downloadSizeName(value) }));
 
 const MOD = document.documentElement.classList.contains('platform-mac') ? '⌘' : 'Ctrl +';
 const APP_KEYS: { label: string; sub?: string; keys: string[] }[] = [
@@ -57,8 +60,9 @@ function Account() {
   );
 }
 
-/** Where downloads are saved (desktop app): the folder, a way to change it, and to see it. */
+/** How large downloads are, and where they're saved (desktop app): the folder, a way to change it, and to see it. */
 function DownloadSettings() {
+  const s = useSettings();
   const folder = useDownloads((d) => d.folder);
   const free = useDownloads((d) => formatBytes(d.freeBytes));
   const going = useDownloads((d) => d.entries.some(isComing));
@@ -74,6 +78,9 @@ function DownloadSettings() {
         going ? 'Downloads on their way finish where they started; new ones go to a new folder.' : `If you change the folder, titles already on ${HERE} stay where they are.`
       }`}
     >
+      <SetRow label="Download Quality" sub="A smaller copy is made by your server as it comes down, so it takes longer">
+        <Picker label="Download Quality" value={downloadSize(s?.downloadSize)} choices={SIZE_CHOICES} onChange={(size) => void saveSettings({ downloadSize: size })} />
+      </SetRow>
       <SetRow label="Folder" sub={folder}>
         <button className="btn glass sm" onClick={() => showDownloads()}>
           {SHOW_IN}

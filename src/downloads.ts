@@ -17,7 +17,7 @@ export const HAS_DOWNLOADS = typeof window !== 'undefined' && !!(window.marquee?
 /** "this computer" in messages: "Downloaded to this computer". */
 export const HERE = 'this computer';
 
-let info: DownloadsInfo = { entries: [], perSecond: 0, folder: '', freeBytes: 0 };
+let info: DownloadsInfo = { entries: [], perSecond: 0, folder: '', freeBytes: 0, following: [] };
 const listeners = new Set<() => void>();
 let started = false;
 
@@ -80,33 +80,50 @@ export function followDownloads(told: () => void): () => void {
   let over = false;
   let timer = 0;
   let wait = 0;
-  const sync = async () => {
-    const learned = await dl.sync();
+  const sync = async (closed = false) => {
+    const learned = await dl.sync(closed);
     if (over) return;
     if (learned) told();
     window.clearTimeout(timer);
     wait = info.entries.some((e) => e.unsynced) ? Math.min(Math.max(30_000, wait * 2), 300_000) : 0;
-    if (wait) timer = window.setTimeout(sync, wait);
+    if (wait) timer = window.setTimeout(() => void sync(), wait);
   };
-  const now = () => {
+  const now = (closed = false) => {
     wait = 0;
-    void sync();
+    void sync(closed);
   };
+  const online = () => now();
   start();
   void dl.info().then(setAll);
   now();
   const offBack = onReach((news) => news === 'back' && now());
   const off = window.marquee.player.onEvent((e) => {
-    if (e.type === 'ended') now();
+    if (e.type === 'ended') now(true);
   });
-  window.addEventListener('online', now);
+  window.addEventListener('online', online);
   return () => {
     over = true;
     window.clearTimeout(timer);
     off();
     offBack();
-    window.removeEventListener('online', now);
+    window.removeEventListener('online', online);
   };
+}
+
+/** Something was marked as watched, or not: what comes by itself goes by that. */
+export function watchedChanged() {
+  if (HAS_DOWNLOADS && (info.entries.length || info.following.length)) void window.marquee.downloads!.sync();
+}
+
+/** Whether a show's next episodes come by themselves, and what keeps them from it. */
+export const useFollowing = (seriesId: string) => useDownloads((d) => d.following.find((f) => f.seriesId === seriesId));
+
+/** Has a show's next episodes come by themselves from now on, or no longer. */
+export async function followShow(seriesId: string, on: boolean) {
+  const why = await window.marquee.downloads!.follow(seriesId, on);
+  if (why) notify(why, 'error');
+  // While they do, the show's page says so itself.
+  else if (!on) notify('Next episodes no longer download by themselves');
 }
 
 /** Starts downloading these episodes, one after the other. What it answers is how that went, for `notify`. */

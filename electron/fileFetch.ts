@@ -12,6 +12,8 @@ export type Fetched =
   /** It can't be fetched, and trying again by itself wouldn't help: the server says no, the disk is full, or it can't be written to. */
   | { kind: 'failed'; why: 'server'; status: number }
   | { kind: 'failed'; why: 'space' | 'disk' }
+  /** Only for a smaller copy: the server doesn't make one. */
+  | { kind: 'failed'; why: 'copy' }
   | { kind: 'cancelled' };
 
 /** No data for this long means the connection has stalled: it's dropped, to try again. */
@@ -21,7 +23,7 @@ const TELL_MS = 500;
  * What came down goes onto the disk for good each time this much has. After a crash or a power cut the
  * end of a partial file can be blank, so then this much of it is fetched again (cutLooseEnd).
  */
-const LOOSE_BYTES = 32e6;
+export const LOOSE_BYTES = 32e6;
 
 interface Options {
   url: string;
@@ -103,8 +105,7 @@ export class FileFetch {
     }
     if (!res.ok) {
       await leave();
-      const busy = res.status >= 500 || res.status === 408 || res.status === 429;
-      return busy ? { kind: 'dropped', moved: false, status: res.status } : { kind: 'failed', why: 'server', status: res.status };
+      return isBusy(res.status) ? { kind: 'dropped', moved: false, status: res.status } : { kind: 'failed', why: 'server', status: res.status };
     }
     // The server may send the whole file, although it was asked for the rest.
     const range = res.status === 206 ? /^bytes (\d+)-\d+\/(\d+|\*)$/.exec(res.headers.get('content-range') ?? '') : null;
@@ -206,7 +207,10 @@ export async function patiently<T>(change: () => Promise<T>): Promise<T> {
   }
 }
 
-const onDisk = (e: any): Fetched => ({ kind: 'failed', why: e?.code === 'ENOSPC' || e?.code === 'EDQUOT' ? 'space' : 'disk' });
+export const onDisk = (e: any): Fetched => ({ kind: 'failed', why: e?.code === 'ENOSPC' || e?.code === 'EDQUOT' ? 'space' : 'disk' });
+
+/** The server may well answer a little later. */
+export const isBusy = (status: number) => status >= 500 || status === 408 || status === 429;
 
 /** 0 for a file that isn't there. */
 export const sizeOf = (file: string) => fs.promises.stat(file).then((s) => s.size, () => 0);

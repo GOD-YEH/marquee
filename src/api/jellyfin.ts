@@ -457,12 +457,13 @@ export class Jellyfin {
         sortOrder: 'Descending',
         limit: 1,
         enableTotalRecordCount: false,
+        fields: `${LIST_FIELDS},CanDownload`,
       }).catch(() => null),
       this.list<ItemsResult>('/Shows/NextUp', {
         userId: this.s.userId,
         limit: 1,
         seriesId,
-        fields: LIST_FIELDS,
+        fields: `${LIST_FIELDS},CanDownload`,
         // Without this, a show whose next episode was started has no next episode at all.
         enableResumable: true,
         disableFirstEpisode: false,

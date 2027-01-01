@@ -6,6 +6,15 @@ Releases are on [GitHub Releases](https://github.com/GOD-YEH/marquee/releases): 
 
 ## [Unreleased]
 
+## [0.15.0] - 2027-01-01
+
+Downloads that look after themselves, and take less room.
+
+### Added
+
+- **Next episodes download by themselves.** Turn it on with the download button on a show's page, and its next three episodes are always there, without a connection too. Once you've watched one it's removed, and the next comes. Phones only do this on Wi-Fi. What you download yourself stays until you remove it.
+- **Smaller downloads.** Settings, Downloads, Download Quality: 1080p takes up to 3 GB an hour and 720p up to 2 GB, instead of a file that can be many times that. Your server makes the copy while it comes down, so it takes longer. All the text subtitles come with it, and one sound track. Files that are small already come as they are.
+
 ## [0.14.0] - 2027-01-01
 
 Quicker, above all from Play to the film.
@@ -599,7 +608,8 @@ The first public release: a Jellyfin player for Windows 10 and 11 that plays vid
 - Skip Intro (Enter), Up Next (N) and the next episode playing on its own.
 - Subtitle styling: any installed font (including Chinese, Japanese and Korean), colour, outline, position and delay.
 
-[Unreleased]: https://github.com/GOD-YEH/marquee/compare/v0.14.0...HEAD
+[Unreleased]: https://github.com/GOD-YEH/marquee/compare/v0.15.0...HEAD
+[0.15.0]: https://github.com/GOD-YEH/marquee/compare/v0.14.0...v0.15.0
 [0.14.0]: https://github.com/GOD-YEH/marquee/compare/v0.13.0...v0.14.0
 [0.13.0]: https://github.com/GOD-YEH/marquee/compare/v0.12.0...v0.13.0
 [0.12.0]: https://github.com/GOD-YEH/marquee/compare/v0.11.2...v0.12.0

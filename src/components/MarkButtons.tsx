@@ -4,7 +4,7 @@ import { useMarks } from '../marks';
 import { CheckIcon, HeartIcon } from './Icons';
 
 /** A round button that's on or off, and answers at once. Its icon acts it out when it's switched here, not when the page opens with it on. */
-function Mark({ on, label, look = '', onToggle, children }: { on: boolean; label: string; look?: string; onToggle: () => void; children: ReactNode }) {
+export function Mark({ on, label, look = '', onToggle, children }: { on: boolean; label: string; look?: string; onToggle: () => void; children: ReactNode }) {
   const [used, setUsed] = useState(false);
   return (
     <button

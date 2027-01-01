@@ -148,8 +148,8 @@ function films() {
     ),
     // One that browsers can't play as it is.
     ff(picture('640x360', EPISODE_S), sound(262, EPISODE_S), '-c:v libx265 -preset ultrafast -x265-params log-level=error -g 50 -pix_fmt yuv420p10le -c:a eac3 -ac 6', language('a', 'eng'), q(`${HEVC}.mkv`)),
-    // One the server knows nothing about but its name.
-    ff(picture('640x360', EPISODE_S), sound(294, EPISODE_S), '-c:v libx264 -preset ultrafast -g 50 -pix_fmt yuv420p -c:a aac -ac 2', q(`${PLAIN}.mp4`)),
+    // One the server knows nothing about but its name, and large enough for a download to be smaller.
+    ff(picture('1920x1080', EPISODE_S), sound(294, EPISODE_S), '-c:v libx264 -preset ultrafast -b:v 9500k -minrate 9500k -maxrate 9500k -bufsize 9500k -x264-params nal-hrd=cbr -g 50 -pix_fmt yuv420p -c:a aac -ac 2', q(`${PLAIN}.mp4`)),
     ff(picture('320x180', EPISODE_S), sound(349, EPISODE_S), '-c:v libx264 -preset ultrafast -g 50 -pix_fmt yuv420p -c:a aac -ac 2', language('a', 'eng'), 'src/episode.mkv'),
     ...EPISODES.map((ep) => `cp src/episode.mkv ${q(`${episodeFile(ep)}.mkv`)}`),
     still(`${path.dirname(FILM)}/poster.jpg`, '600x900', '0x9fc3e8', '0x1b2a41'),

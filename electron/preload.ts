@@ -58,8 +58,11 @@ const api = {
   downloads: {
     /** The signed-in person's downloads, where new ones go and the space left there. */
     info: (): Promise<DownloadsInfo> => ipcRenderer.invoke('downloads:info'),
-    /** Starts downloading an item (or tries a stopped one again). Resolves to why it couldn't, or null. */
-    start: (itemId: string, sourceId?: string): Promise<string | null> => ipcRenderer.invoke('downloads:start', itemId, sourceId),
+    /** Starts downloading an item (or tries a stopped one again), with the tracks chosen for it. Resolves to why it couldn't, or null. */
+    start: (itemId: string, sourceId?: string, tracks?: { audioIndex?: number; subtitleIndex?: number }): Promise<string | null> =>
+      ipcRenderer.invoke('downloads:start', itemId, sourceId, tracks),
+    /** Keeps the next episodes of a show here from now on, or no longer. Resolves to what keeps them from coming, or null. */
+    follow: (seriesId: string, on: boolean): Promise<string | null> => ipcRenderer.invoke('downloads:follow', seriesId, on),
     pause: (itemIds: string[]): Promise<void> => ipcRenderer.invoke('downloads:pause', itemIds),
     /** Goes on with those that were paused or stopped, or tries again now instead of later. */
     resume: (itemIds: string[]): Promise<void> => ipcRenderer.invoke('downloads:resume', itemIds),
@@ -69,8 +72,8 @@ const api = {
     chooseFolder: (): Promise<{ folder: string | null; error?: string }> => ipcRenderer.invoke('downloads:choose-folder'),
     /** Shows a download (or, with no id, the downloads folder) in Explorer or the Finder. Resolves to why it couldn't, or null. */
     show: (itemId?: string): Promise<string | null> => ipcRenderer.invoke('downloads:show', itemId),
-    /** Sends places watched offline to the server, and fetches subtitles or artwork that didn't come. True when a place moved. */
-    sync: (): Promise<boolean> => ipcRenderer.invoke('downloads:sync'),
+    /** Sends places watched offline to the server, and fetches what didn't come. `closed`: the player has just been closed. True when a place moved. */
+    sync: (closed?: boolean): Promise<boolean> => ipcRenderer.invoke('downloads:sync', closed),
     /** The in-page player (Mac): a downloaded title's files, or null. */
     local: (itemId: string): Promise<LocalMedia | null> => ipcRenderer.invoke('downloads:local', itemId),
     /** The in-page player (Mac): where a downloaded title was left, told again once the server has heard. */
