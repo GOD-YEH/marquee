@@ -41,6 +41,11 @@ const NEAR = 4 * MB;
  */
 const TURN = 8 * MB;
 const PLACE_MS = 30_000;
+/**
+ * Two requests that wait take turns as well, of this much. If they changed places with every piece that comes, nearly all
+ * the time would go into asking: each change takes as long as the server needs to answer.
+ */
+const SHARE = MB;
 /** The start and the end of a file stay: its index is there, and opening it again begins with that. */
 const INDEX = 4 * MB;
 /** What the player gets at a time. */
@@ -68,14 +73,17 @@ interface Reader {
   /** When it last took something. */
   last: number;
   over?: boolean;
+  /** It only has the film made ready: what the player waits for comes first. */
+  early: boolean;
   /** It waits: nothing is here for it. */
   wake?: () => void;
 }
-/** The request to the server. */
+/** The request to the server, and which of the player's it was made for. */
 interface Coming {
   at: number;
   got: number;
   stop: AbortController;
+  for?: Reader;
 }
 
 export class ReadAhead {
@@ -98,7 +106,7 @@ export class ReadAhead {
     const from = Number(/^bytes=(\d+)-/.exec(range ?? '')?.[1] ?? 0);
     const key = fileIn(url);
     const second = bits / 8 || MB;
-    if (soon && this.film?.key !== key) return this.begin(key, url, second).serve(range);
+    if (soon && this.film?.key !== key) return this.begin(key, url, second).serve(range, soon);
     // One that can't be had any more may be back when it's opened again.
     if (this.film?.key !== key || (this.film.refused && from === 0)) {
       const begun = this.soon?.key === key && !this.soon.refused ? this.soon : undefined;
@@ -108,7 +116,7 @@ export class ReadAhead {
       this.film.room(between(LEAST, second * AHEAD_S, this.most), between(LEAST, second * BEHIND_S, Math.min(BEHIND_MOST, this.most)));
     }
     this.film.url = url;
-    return this.film.serve(range);
+    return this.film.serve(range, soon);
   }
 
   private begin(key: string, url: string, second: number): Film {
@@ -189,7 +197,7 @@ class Film {
     return this.length(here, this.until(here));
   }
 
-  async serve(range: string | null): Promise<Response> {
+  async serve(range: string | null, early = false): Promise<Response> {
     const [, start = '0', end = ''] = /^bytes=(\d+)-(\d*)$/.exec(range ?? '') ?? [];
     const from = Number(start);
     while (this.opening) await this.opening.catch(() => undefined);
@@ -202,8 +210,9 @@ class Film {
     const to = Math.min(this.size, end ? Number(end) + 1 : this.size);
     if (from >= to) return answer(null, 416, { 'Content-Range': `bytes */${this.size}` });
 
-    const reader: Reader = { at: from, to, last: Date.now() };
+    const reader: Reader = { at: from, to, last: Date.now(), early };
     this.readers.unshift(reader);
+    if (this.coming?.at === from) this.coming.for = reader;
     // The player asks anew: it may know that the connection is back.
     clearTimeout(this.again);
     this.again = undefined;
@@ -315,18 +324,27 @@ class Film {
     if (this.closed || this.refused || this.again) return;
     const c = this.coming;
     const places = this.places();
-    const waiting = this.readers.find((r) => r.wake);
+    const waits = this.readers.filter((r) => r.wake);
+    const waiting = waits.find((r) => !r.early) ?? waits[0];
+    if (waiting && c?.for && !this.hasHadItsTurn(c, c.for, waiting)) return;
     const from = waiting?.at ?? places[0] ?? 0;
     const next = this.until(from);
     const there = !!c && c.at <= next && next - c.at < NEAR;
     if (!waiting && c && !there && c.got < TURN) return;
     if (next >= this.size || (!waiting && this.length(from, next) >= (this.most / places.length) * (there ? 1 : LOW))) return this.halt();
-    if (!there) void this.request(next);
+    if (!there) void this.request(next, waiting);
   }
 
-  private async request(at: number) {
+  /** Whether the one the server is sending to makes way for another that waits. */
+  private hasHadItsTurn(c: Coming, now: Reader, next: Reader) {
+    if (now === next || now.over || now.at >= now.to) return true;
+    if (now.early !== next.early) return now.early || this.until(now.at) - now.at >= SHARE;
+    return c.got >= SHARE;
+  }
+
+  private async request(at: number, by?: Reader) {
     this.halt();
-    const c: Coming = (this.coming = { at, got: 0, stop: new AbortController() });
+    const c: Coming = (this.coming = { at, got: 0, stop: new AbortController(), for: by });
     let res: Response;
     try {
       res = await inTime(ANSWER_MS, c.stop, this.ask(this.url, `bytes=${at}-`, c.stop.signal));

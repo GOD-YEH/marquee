@@ -7,8 +7,8 @@ import { CODECS } from './frames';
 import type { Answer, Ask } from './worker';
 
 const FLAC = 'audio/mp4; codecs="flac"';
-/** What has to be there before it begins, and what's asked for at a time after that. */
-const FIRST_S = 0.5;
+/** What has to be there before it begins, and the most that's asked for at a time after that. */
+const FIRST_S = 0.4;
 const PART_S = 2;
 /** So much is kept ahead, or as much as the browser has room for. */
 const AHEAD_S = 30;
@@ -38,12 +38,15 @@ interface Film {
   /** Which of its sound tracks, from 0, and what that is. */
   sound: number;
   codec: string;
-  /** How long it is, and where it begins, in seconds. */
+  /** How long it is, and where it begins, in seconds: with the key frame before that, if it's no further back than `near`. */
   length: number;
   at: number;
+  near: number;
 }
 
 export class OwnSound {
+  /** Where it began, in seconds, once that's known. */
+  began?: number;
   private worker = new OwnWorker();
   private media = new MediaSource();
   private address = URL.createObjectURL(this.media);
@@ -90,8 +93,8 @@ export class OwnSound {
   }
 
   private open() {
-    const { url, sound, codec, at } = this.film;
-    this.ask({ type: 'open', url, wasm: new URL(wasmUrl, location.href).href, sound, codec, at, seconds: FIRST_S });
+    const { url, sound, codec, at, near } = this.film;
+    this.ask({ type: 'open', url, wasm: new URL(wasmUrl, location.href).href, sound, codec, at, near, seconds: FIRST_S });
   }
 
   private told(a: Answer) {
@@ -101,6 +104,13 @@ export class OwnSound {
     if (a.type === 'open') {
       if (!MediaSource.isTypeSupported(a.picture)) return this.stop(`${a.picture} isn’t played here`);
       this.type = a.picture;
+      // A hair later, or rounding makes it the one before. (It may have been moved meanwhile.)
+      if (a.from < this.film.at) {
+        const from = a.from + 0.001;
+        if (this.going === this.film.at) this.until = this.going = from;
+        if (this.video.currentTime === this.film.at) this.video.currentTime = from;
+        this.began = from;
+      }
       this.queue.push({ to: 'picture', data: a.start, stays: true });
     } else if (a.type === 'next') {
       this.asking = false;
@@ -160,7 +170,11 @@ export class OwnSound {
     if (this.queue.length || picture.updating || sound.updating) return;
     if (this.over) {
       if (media.readyState === 'open') media.endOfStream();
-    } else if (!this.asking && this.until - now < this.ahead) this.ask({ type: 'next', turn: this.turn, seconds: PART_S });
+    } else if (!this.asking && this.until - now < this.ahead) {
+      // With little left a large part would come too late.
+      const seconds = Math.min(PART_S, Math.max(FIRST_S, this.until - now));
+      this.ask({ type: 'next', turn: this.turn, seconds });
+    }
   };
 
   /** Whether what comes next is what's needed. Otherwise the worker goes to where it is. */

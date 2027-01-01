@@ -14,7 +14,7 @@ export interface Part {
   over: boolean;
 }
 
-/** The most frames that are decoded before one that's shown earlier. */
+/** The most frames that are decoded before one that's shown earlier, when a film doesn't keep to what it says. */
 const REORDERED = 16;
 /** Times in a file are rounded. A piece of sound this far from its place isn't: something is missing, or too much. */
 const OFF_S = 0.05;
@@ -31,12 +31,15 @@ export class Splice {
   private turn = 0;
   private heard = 0;
   private begun = false;
+  private late: number;
 
   constructor(
     private film: Frames,
     private decoder: Decoder,
     private read: Read,
-  ) {}
+  ) {
+    this.late = film.picture.late;
+  }
 
   /** The next part begins with the key frame before this. */
   from(at: number, read = this.read) {
@@ -104,6 +107,8 @@ export class Splice {
     // Frames that are shown before the one it begins with need some that aren't here.
     if (!this.begun && this.frames.length && t < this.frames[0]!.time) return;
     if (this.frames.length && t > this.frames[0]!.time) this.begun = true;
+    // Its turn has gone by already.
+    if (t < this.turn) this.late = REORDERED;
     this.frames.push({ data, time: t, key });
     let i = this.times.length;
     while (i && this.times[i - 1]! > t) i--;
@@ -115,7 +120,7 @@ export class Splice {
    * come after it that none of them can be shown before.
    */
   private show(into: Sample[], over: boolean) {
-    while (this.frames.length > (over ? 0 : REORDERED)) {
+    while (this.frames.length > (over ? 0 : this.late + 1)) {
       const { data, time, key } = this.frames.shift()!;
       const turn = this.times.shift()!;
       // Nobody knows how long the last one is shown: as long as the one before.

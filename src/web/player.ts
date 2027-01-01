@@ -44,7 +44,7 @@ import {
 } from '../../electron/tracks';
 import { isOver, saidIn, saidUntil } from '../../electron/said';
 import { bitrateOf, comingDown, convertedTo, NOT_CONVERTED, QualityKeeper, within, type Limit, type Quality } from '../../electron/quality';
-import { keyFrames, quickly, readStart } from '../keyframes';
+import { keyFrames, NEAR, quickly, readStart } from '../keyframes';
 import { indexAt, partsOf } from '../parts';
 import { Subtitles, STYLED, type AssTrack, type Wanted } from './subtitles';
 import { segmentAt, segmentKey, segmentsFrom, skipLabel, skippedLabel, type Segment, type SkipPrefs } from '../../electron/segments';
@@ -639,9 +639,9 @@ export class WebPlayer {
     } else if (c.at > 0) {
       // One that begins begins at a key frame. The place it was at comes back exactly.
       if (!c.plays && !c.playingLocal) {
-        await Promise.race([this.findKeys(c), sleep(KEYS_MS)]);
+        if (!this.own) await Promise.race([this.findKeys(c), sleep(KEYS_MS)]);
         if (seq !== this.loadSeq) return;
-        c.at = quickly(c.keys?.times, c.at);
+        c.at = this.own ? (c.at === at && this.own.began) || c.at : quickly(c.keys?.times, c.at);
         this.subtitles.at(c.at);
         this.pushState({ position: c.at });
       }
@@ -935,7 +935,15 @@ export class WebPlayer {
     const sound = soundOf(c);
     const own = (this.own = new OwnSound(
       video,
-      { url, sound: soundsIn(c.source).indexOf(sound), codec: String(sound.Codec).toLowerCase(), length: (c.item.RunTimeTicks ?? 0) / TICKS, at },
+      {
+        url,
+        sound: soundsIn(c.source).indexOf(sound),
+        codec: String(sound.Codec).toLowerCase(),
+        length: (c.item.RunTimeTicks ?? 0) / TICKS,
+        at,
+        // One that begins begins at a key frame, as in begin().
+        near: c.plays || c.playingLocal ? 0 : NEAR,
+      },
       (e) => {
         if (this.own !== own) return;
         if (this.state.loading) fail(e);
