@@ -359,7 +359,7 @@ Plus:
 
 ## 7. Navigation and input
 
-- **Stack navigation.** Opening a screen pushes; back pops. Re-opening the current screen scrolls to top instead of pushing a duplicate. The last 5 screens stay alive with scroll position. Library sort/filter is remembered per library.
+- **Stack navigation.** Opening a screen pushes; back pops. Re-opening the current screen scrolls to top instead of pushing a duplicate. The last 5 screens stay alive with scroll position; the row something was opened from is where it was, also when another has come or gone above it meanwhile (`rows` in `src/navigation.ts`, Android's `Place.kt`). Library sort/filter is remembered per library.
 - **Places** are Home, a library, Libraries, Search, Favorites, Downloads and Settings; a title, a person and a folder are inside one. The place that's lit in the header or the tab bar is the nearest one at or under the screen you're on. Choosing the place you're in goes back to its own page, or scrolls that to the top.
 - **Tabs (phones).** The tab bar holds Home, Libraries, Search, Favorites and, where the app downloads, Downloads. Choosing one opens it over Home (so Back from it returns Home, or on the web to the page before, as browser back does). Libraries is a page of library tiles (the same tiles as Home's Libraries row, as many 240-wide columns as fit). Wide layouts have no tab bar and keep the header.
 - **Back:** Esc / Backspace (desktop, web; not while typing), browser back (web), system back gesture (Android). On a TV, Back from further down one of the places leads up to the header first, and from there out. Esc in a filled field clears focus first, doesn't navigate. On the web the player, a menu and a sheet are steps of the browser's history too, so Back closes them.

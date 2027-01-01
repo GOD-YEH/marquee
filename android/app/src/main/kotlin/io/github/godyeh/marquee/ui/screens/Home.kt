@@ -40,6 +40,7 @@ import io.github.godyeh.marquee.core.removal
 import io.github.godyeh.marquee.core.toAsk
 import io.github.godyeh.marquee.core.watchlist
 import io.github.godyeh.marquee.ui.Arrives
+import io.github.godyeh.marquee.ui.KeepsPlace
 import io.github.godyeh.marquee.ui.Load
 import io.github.godyeh.marquee.ui.LocalApp
 import io.github.godyeh.marquee.ui.LocalJf
@@ -125,6 +126,9 @@ fun HomeScreen() {
 
     val height = heroHeight()
     val heightPx = with(LocalDensity.current) { height.toPx() }
+    val ready = cards != null || !watching.loading
+    val saves = later.isNotEmpty() && ready
+    KeepsPlace(list, listOfNotNull("hero".takeIf { stage == null }, "failed".takeIf { failed != null }, "continue", "watchlist".takeIf { saves }) + latest.map { (v) -> "latest-" + v.id } + "tiles")
     val scrolled = { if (list.firstVisibleItemIndex == 0) list.firstVisibleItemScrollOffset.toFloat() else heightPx }
     // Content types let a row scrolling in reuse the composition of one that scrolled out.
     val rows: LazyListScope.() -> Unit = {
@@ -145,7 +149,7 @@ fun HomeScreen() {
                 CardRow("Continue Watching", cards.orEmpty(), landscape = true, playOnClick = true, onRemove = { app.takeOut(removal(it, lists.halfway, lists.next)) })
             }
         }
-        if (later.isNotEmpty() && (cards != null || !watching.loading)) {
+        if (saves) {
             item("watchlist", contentType = "poster-row") { CardRow("Watchlist", later, Modifier.makesRoom(this).leavesOver(list, "watchlist")) }
         }
         items(latest, key = { (v) -> "latest-" + v.id }, contentType = { "poster-row" }) { (v, load) ->

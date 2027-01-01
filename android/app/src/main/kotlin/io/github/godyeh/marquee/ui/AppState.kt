@@ -533,6 +533,7 @@ class ScreenStore : ViewModel() {
     val selection = Selection()
     val focus = PageFocus()
     val stage = Stage()
+    var place: RowPlace? = null
 }
 
 /**

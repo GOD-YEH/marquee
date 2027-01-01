@@ -189,7 +189,7 @@ fun ItemCard(
         LaunchedEffect(focused) { if (focused) stage.about = now }
         LaunchedEffect(hovered) { if (hovered) stage.points(now) }
     }
-    val open = { nav.open(now, stage?.spot(now.id) ?: spot) }
+    val open = { nav.open(now, stage?.spot(now.id) ?: spot, card = spot) }
     val plays = playOnClick && item.isPlayable
     val actions = { nav.showActions(now, remove = onRemove) }
     val press = {

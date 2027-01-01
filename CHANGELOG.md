@@ -17,6 +17,7 @@ A watchlist.
 ### Changed
 
 - **With a remote or a keyboard:** when a title has left its row by the time you come back to it, because you watched it or took it off, the focus is on the one beside it, not somewhere else on the page.
+- **Home stays where it was** when you come back to it, also when a row has appeared or gone above the one you were at.
 
 ## [0.15.0] - 2027-01-01
 
