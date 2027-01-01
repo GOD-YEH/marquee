@@ -131,10 +131,16 @@ export async function showDownloads(itemId?: string) {
 /** The address of a download's file (video, subtitle or artwork), served by the app. */
 export const mediaUrl = (e: DownloadEntry, file: string) => `marquee-media://dl/${encodeURIComponent(e.itemId)}/${encodeURIComponent(file)}`;
 
-/** A download's saved details with where it was left here, ready to open or play without the server. */
+/** A download's saved details with where it was left here and when, ready to open or play without the server. */
 export function savedItem(e: DownloadEntry): Item {
+  const last = e.item?.UserData?.LastPlayedDate;
   return {
     ...e.item,
-    UserData: { ...(e.item?.UserData || {}), PlaybackPositionTicks: e.positionTicks, Played: e.played },
+    UserData: {
+      ...(e.item?.UserData || {}),
+      PlaybackPositionTicks: e.positionTicks,
+      Played: e.played,
+      LastPlayedDate: e.positionAt > (Date.parse(last ?? '') || 0) ? new Date(e.positionAt).toISOString() : last,
+    },
   };
 }

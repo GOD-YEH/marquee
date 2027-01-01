@@ -49,6 +49,9 @@ export const PLAYER_ACTIONS: readonly { id: PlayerAction; label: string; keys: r
 /** Actions that go on for as long as their key is held. The others count once for each press. */
 export const HELD: ReadonlySet<PlayerAction> = new Set<PlayerAction>(['back', 'forward', 'back-long', 'forward-long', 'volume-up', 'volume-down', 'sub-delay-less', 'sub-delay-more']);
 
+/** Actions that say in a note what they did. They don't bring the controls, which would only cover the picture: those just stay when they're up. */
+export const NOTED: ReadonlySet<PlayerAction> = new Set<PlayerAction>([...HELD, 'mute', 'audio-next', 'sub-next']);
+
 /** Keys that always do the same thing and can't be reassigned: Esc steps back out, media keys play. */
 export const FIXED_KEYS = ['Escape', 'MediaPlayPause'];
 

@@ -4,7 +4,8 @@
 // 1000 bytes a second, so how far it can play is what has arrived. The device id in a video's address
 // says how it's to behave: "50x300x30" plays 50 seconds of video in one, takes 300 ms to end when told
 // to, after its pipe has closed, and shows 30 frames in a hundred too late until it's drawn as lightly
-// as possible. "50x300x30x1" has no sound to keep up with, so it plays that much slower instead. A
+// as possible. "50x300x30x1" has no sound to keep up with, so it plays that much slower instead, and
+// "50x300x30x0x200" takes 200 ms to change to another track. A
 // playlist (.m3u8) is a video that the server converts: it has one sound track, and the "bitrate" in its
 // address, where a file has 8.2 Mbps.
 import http from 'node:http';
@@ -15,6 +16,7 @@ let speed = 1;
 let quitMs = 0;
 let late = 0;
 let silent = 0;
+let slow = 0;
 let dropped = 0;
 const all = (name) => process.argv.filter((a) => a.startsWith(`--${name}=`)).map((a) => a.slice(name.length + 3));
 const arg = (name) => all(name)[0];
@@ -123,7 +125,7 @@ function close(reason, error) {
 }
 
 async function load({ url, options: o = {} }, id) {
-  [speed, quitMs, late, silent] = (/deviceId=(\d+)x(\d+)x(\d+)x(\d)/.exec(url) ?? [0, speed, quitMs, late, silent]).slice(1).map(Number);
+  [speed, quitMs, late, silent, slow] = (/deviceId=(\d+)x(\d+)x(\d+)x(\d)(?:x(\d+))?/.exec(url) ?? [0, speed, quitMs, late, silent, slow]).slice(1).map((n) => Number(n ?? 0));
   close('stop');
   idle = false;
   const f = (file = { id, url, open: false, added: [], at: 0, from: 0, to: 0, duration: 0, seeking: false, starved: false, eof: false });
@@ -183,9 +185,15 @@ function run(command) {
       if (v === undefined) throw new Error('property unavailable');
       return v;
     }
-    case 'set_property':
+    case 'set_property': {
+      const set = () => {
+        options[a[0]] = a[1] === 'no' && a[0] !== 'sid' ? false : a[1];
+        tellAll();
+      };
+      if (slow && (a[0] === 'sid' || a[0] === 'aid')) return new Promise((done) => setTimeout(() => (set(), done()), slow));
       options[a[0]] = a[1] === 'no' && a[0] !== 'sid' ? false : a[1];
       return void setTimeout(tellAll);
+    }
     case 'observe_property': {
       const o = { id: a[0], name: a[1] };
       observed.push(o);

@@ -27,7 +27,7 @@ import {
 import { useBackCloses } from '../back';
 import { act, enter, motionToken, useExit, useHeld } from '../motion';
 import { IN_PAGE_PLAYER, IS_MAC_APP, IS_WEB } from '../platform';
-import { actionFor, comboLabel, comboOf, FIXED_KEYS, HELD, playerKeys, type PlayerAction } from '../../electron/keys';
+import { actionFor, comboLabel, comboOf, FIXED_KEYS, HELD, NOTED, playerKeys, type PlayerAction } from '../../electron/keys';
 import '../shared.css';
 import '../motion.css';
 import './overlay.css';
@@ -242,8 +242,8 @@ export default function PlayerOverlay() {
   /** Handles a key combo (electron/keys.ts). Returns whether it's one of the player's. `held`: it comes from a key that's still down. */
   const handleKey = useCallback(
     (combo: string, held = false): boolean => {
-      poke();
       const action = actionFor(combo, keysRef.current);
+      if (seen.current || !(action && NOTED.has(action))) poke();
       if (held && !(action && HELD.has(action))) return !!action || FIXED_KEYS.includes(combo);
       if (combo === 'MediaPlayPause') return (cmd({ type: 'toggle-pause', mediaKey: true }), true);
       if (combo === 'Escape') {
@@ -492,7 +492,7 @@ export default function PlayerOverlay() {
             k.by = 0;
             return;
           }
-          poke();
+          if (seen.current) poke();
           // A mouse wheel notch is about 100 units; a trackpad sends many tiny ones. Step once per
           // notch's worth so a trackpad swipe doesn't slam the volume to 0 or 130.
           wheelAcc.current += e.deltaY;

@@ -441,7 +441,8 @@ const checks = {
     await walk('Up leads to Sign Out', 'Up', 3, 'the focus on Sign Out', (p) => p.on === 'Sign Out');
     await step('OK signs out', () => press('OK'), 'the sign-in page', (p) => p.has(/^(Connect to Jellyfin|Who’s Watching\?)$/) && !!p.focus);
     ok('and nothing is left for the TV', await until(() => !shell(`run-as ${APP} ls files`).split(/\s+/).includes('tv'), WAIT, 500));
-    if (shell(`pm list packages ${LAUNCHER}`)) await step('nor on its home', () => press('Home'), 'the TV’s home without them', (p) => p.has('Favorite Apps') && !p.has('Paper Lanterns') && !p.has('Glass Harbor'), LAUNCHER);
+    // (Or what Google advertises above everything now and then, with a Dismiss button.)
+    if (shell(`pm list packages ${LAUNCHER}`)) await step('nor on its home', () => press('Home'), 'the TV’s home without them', (p) => (p.has('Favorite Apps') || p.has('Dismiss')) && !p.has('Paper Lanterns') && !p.has('Glass Harbor'), LAUNCHER);
   },
 };
 

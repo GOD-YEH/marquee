@@ -11,7 +11,7 @@ import io.github.godyeh.marquee.core.MediaSource
 import io.github.godyeh.marquee.core.PlaybackInfoResponse
 import io.github.godyeh.marquee.core.Titles
 import io.github.godyeh.marquee.core.bitrateOf
-import io.github.godyeh.marquee.core.carryOn
+import io.github.godyeh.marquee.core.goesOnFrom
 import io.github.godyeh.marquee.core.pickAudio
 import io.github.godyeh.marquee.core.pickSubtitle
 import io.github.godyeh.marquee.core.playbackInfoRequest
@@ -50,7 +50,7 @@ class Ready(private val graph: AppGraph) {
                 if (graph.downloads.playable(it.id, req) != null) return@launch
                 val c = choose(jf, it, req)
                 val ask = Ask(it.id, req.mediaSourceId ?: c.source?.id, c.audio, c.subtitle, Convert.Needed, c.limit)
-                val from = if (req.fromStart) 0 else carryOn(it.resumeTicks, it.runTimeTicks)
+                val from = if (req.fromStart) 0 else goesOnFrom(it)
                 early.get(key(jf, ask)) { put(jf, ask, from) }
                 if (playsAsItIs(c)) readAhead(jf, it.id, c.source!!, fromStart = from == 0L)
             } catch (e: CancellationException) {

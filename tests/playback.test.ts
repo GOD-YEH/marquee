@@ -63,6 +63,8 @@ async function jellyfin(t: TestContext) {
     beside: [] as object[],
     /** The address of a video that's kept on another server. */
     elsewhere: undefined as string | undefined,
+    /** How long it takes to say what it knows about a title. */
+    detailsWait: 0,
     /** What it was asked about videos: "details m", "file m". */
     asked: [] as string[],
     /** Who asked for the last video, and for the last subtitles. */
@@ -133,7 +135,11 @@ async function jellyfin(t: TestContext) {
       const TranscodingUrl = it.converts ? `/videos/${part[2]}/master.m3u8?deviceId=${deviceId}&bitrate=${ask.MaxStreamingBitrate}&PlaySessionId=${PlaySessionId}` : undefined;
       return json(res, { PlaySessionId, MediaSources: [{ ...source, TranscodingUrl }] });
     }
-    if (part[1] === 'Items') return it.asked.push(`details ${part[2]}`), json(res, item(part[2]));
+    if (part[1] === 'Items') {
+      it.asked.push(`details ${part[2]}`);
+      await moment(it.detailsWait);
+      return json(res, item(part[2]));
+    }
     json(res, {});
   });
   it.url = server.url;
@@ -142,12 +148,12 @@ async function jellyfin(t: TestContext) {
 
 /**
  * The player, `speed` times as fast as life. Its mpv takes `quitMs` to end, and shows `late` % of the frames too late,
- * of a video that may have no sound (`silent`). `quality`: what Settings says.
+ * of a video that may have no sound (`silent`). It takes `slow` ms to change tracks. `quality`: what Settings says.
  */
-const player = (t: TestContext, server: { url: string }, speed = 1, { quitMs = 0, late = 0, silent = false, quality = undefined as Quality | undefined, local = undefined as LocalMedia | undefined } = {}) =>
+const player = (t: TestContext, server: { url: string }, speed = 1, { quitMs = 0, late = 0, silent = false, slow = 0, quality = undefined as Quality | undefined, local = undefined as LocalMedia | undefined } = {}) =>
   playerWith(t, { server: server.url, token: 'secret', userId: 'u', userName: 'U' }, MPV, {
     configDir: () => dir,
-    deviceId: () => `${speed}x${quitMs}x${late}x${silent ? 1 : 0}`,
+    deviceId: () => `${speed}x${quitMs}x${late}x${silent ? 1 : 0}x${slow}`,
     quality: () => quality,
     local: async (id) => (local?.entry.itemId === id ? local : null),
   });
@@ -163,7 +169,10 @@ const running = (pid: number) => {
 const moment = (ms = 60) => new Promise((r) => setTimeout(r, ms));
 
 // A script can't take mpv.exe's place on Windows. There the real one is tested (tests/windows).
-describe('the Windows player', { skip: process.platform === 'win32', concurrency: true }, () => {
+// Each test starts a player of its own. All of them at once are too much for a small machine, and what has to be there in time isn't.
+const AT_ONCE = Math.max(4, os.availableParallelism() * 2);
+
+describe('the Windows player', { skip: process.platform === 'win32', concurrency: AT_ONCE }, () => {
   test('a video plays from where it was left to its end, and the server hears of it', async (t) => {
     const server = await jellyfin(t);
     const p = player(t, server, 50);
@@ -407,6 +416,26 @@ describe('the Windows player', { skip: process.platform === 'win32', concurrency
     assert.equal(p.remembered.length, 2);
   });
 
+  test('each press of S goes on to the next one, also while mpv still changes', async (t) => {
+    const server = await jellyfin(t);
+    const p = player(t, server, 1, { slow: 150 });
+    await p.play('e1', { subtitleIndex: 3 });
+    await until(() => p.state.tracks.some((x) => x.type === 'sub' && x.selected));
+    const told: string[] = [];
+    for (let i = 0; i < 4; i++) {
+      p.playback.command({ type: 'cycle', prop: 'sub' });
+      await moment(20);
+      told.push(p.state.notice!.text);
+    }
+    assert.equal(new Set(told).size, 4, told.join(', '));
+    // Back where it was, in the sheet too, and from there S goes on as ever.
+    await moment(900);
+    const now = p.state.tracks.find((x) => x.type === 'sub' && x.selected)?.id;
+    assert.equal(now, 1);
+    p.playback.command({ type: 'cycle', prop: 'sub' });
+    await until(() => p.state.tracks.find((x) => x.type === 'sub' && x.selected)?.id === 2);
+  });
+
   test('the next episode follows in the same player', async (t) => {
     const server = await jellyfin(t);
     const p = player(t, server, 100);
@@ -455,6 +484,7 @@ describe('the Windows player', { skip: process.platform === 'win32', concurrency
 
   test('a downloaded title doesn’t wait for the server', async (t) => {
     const server = await jellyfin(t);
+    server.detailsWait = 300;
     // (The stand-in for mpv only reads from a server.)
     const file = `${server.url}/videos/saved?deviceId=1x0x0x0`;
     const item = { Id: 'm', Type: 'Movie', Name: 'As it was saved', RunTimeTicks: 100 * TICKS, MediaSources: [{ Id: 'm', Container: 'mkv', MediaStreams: STREAMS }] };
@@ -481,6 +511,90 @@ describe('the Windows player', { skip: process.platform === 'win32', concurrency
     await moment();
     assert.equal(shown(p), 'ita');
     assert.deepEqual(p.remembered, []);
+  });
+
+  /** What mpv itself shows, whatever the sheet says. */
+  const drawn = (p: ReturnType<typeof player>) => (p.playback as any).mpv.get('sid');
+  const chosen = (server: { reports: { [field: string]: any }[] }) => server.reports.filter((r) => /TrackChange/.test(r.EventName ?? ''));
+
+  test('a skip back shows what’s said up to where one came from, and nobody has chosen that', async (t) => {
+    const server = await jellyfin(t);
+    const p = player(t, server, 10);
+    await p.play('e1');
+    p.playback.command({ type: 'seek', to: 50 });
+    await until(() => p.state.position >= 50);
+    await moment();
+    assert.equal(await drawn(p), 'no');
+    p.playback.command({ type: 'seek-rel', by: -10 });
+    await until(async () => (await drawn(p)) === 3); // French, as the sound is
+    assert.ok(p.state.position < 50);
+    assert.equal(shown(p), undefined, 'the sheet still says Off');
+    await until(async () => (await drawn(p)) === 'no', 3000);
+    assert.ok(p.state.position > 51, `up to ${p.state.position}`);
+    await moment();
+    assert.equal(shown(p), undefined);
+    assert.deepEqual([chosen(server), p.remembered, p.notes], [[], [], []]);
+  });
+
+  test('a skip right after a jump goes on from there', async (t) => {
+    const server = await jellyfin(t);
+    const p = player(t, server);
+    await p.play('e1');
+    for (const [to, by] of [[50, -10], [80, 10]]) {
+      p.playback.command({ type: 'seek', to });
+      p.playback.command({ type: 'seek-rel', by });
+      await moment(300);
+      assert.ok(Math.abs(p.state.position - to - by) < 3, `${to} and ${by}: ${p.state.position}`);
+    }
+  });
+
+  test('a skip ahead shows nothing, nor does a long way back', async (t) => {
+    const server = await jellyfin(t);
+    const p = player(t, server);
+    await p.play('e1');
+    p.playback.command({ type: 'seek', to: 80 });
+    await until(() => p.state.position >= 80);
+    for (const by of [10, -60]) {
+      p.playback.command({ type: 'seek-rel', by });
+      await moment(80);
+      assert.equal(await drawn(p), 'no', `${by}`);
+    }
+  });
+
+  test('subtitles chosen while those show stay, also when they’re the same', async (t) => {
+    for (const [id, lang] of [[3, 'fre'], [2, 'ger']] as const) {
+      const server = await jellyfin(t);
+      const p = player(t, server);
+      await p.play('e1');
+      p.playback.command({ type: 'seek', to: 50 });
+      await until(() => p.state.position >= 50);
+      p.playback.command({ type: 'seek-rel', by: -10 });
+      await until(async () => (await drawn(p)) === 3);
+      p.playback.command({ type: 'sid', id });
+      await until(() => shown(p) === lang);
+      p.playback.command({ type: 'seek', to: 90 });
+      await until(() => p.state.position >= 90);
+      await moment(80);
+      assert.deepEqual([await drawn(p), shown(p)], [id, lang]);
+      assert.equal(p.remembered.length, 1);
+      assert.equal(chosen(server).length, 1);
+    }
+  });
+
+  test('where only foreign lines are on, those are back afterwards', async (t) => {
+    const server = await jellyfin(t);
+    server.beside = [{ ...FILE, Codec: 'subrip', Language: 'fre', IsForced: true }];
+    const p = player(t, server, 10);
+    await p.play('e1', { subtitleIndex: 6 });
+    await until(async () => (await drawn(p)) === 4);
+    p.playback.command({ type: 'seek', to: 50 });
+    await until(() => p.state.position >= 50);
+    p.playback.command({ type: 'seek-rel', by: -10 });
+    await until(async () => (await drawn(p)) === 3);
+    assert.equal(p.state.tracks.find((x) => x.type === 'sub' && x.selected)?.id, 4);
+    await until(async () => (await drawn(p)) === 4, 3000);
+    await moment();
+    assert.deepEqual([chosen(server), p.remembered], [[], []]);
   });
 
   test('a video that’s kept on another server isn’t told who’s watching', async (t) => {

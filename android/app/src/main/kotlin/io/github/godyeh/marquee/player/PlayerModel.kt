@@ -65,7 +65,7 @@ import io.github.godyeh.marquee.core.SubtitleStyle
 import io.github.godyeh.marquee.core.Thumbs
 import io.github.godyeh.marquee.core.TrackMemory
 import io.github.godyeh.marquee.core.bitrateOf
-import io.github.godyeh.marquee.core.carryOn
+import io.github.godyeh.marquee.core.goesOnFrom
 import io.github.godyeh.marquee.core.channelsName
 import io.github.godyeh.marquee.core.chapterAt
 import io.github.godyeh.marquee.core.chapterStarts
@@ -77,6 +77,7 @@ import io.github.godyeh.marquee.core.fromServer
 import io.github.godyeh.marquee.core.givesStills
 import io.github.godyeh.marquee.core.howItPlays
 import io.github.godyeh.marquee.core.isHdr
+import io.github.godyeh.marquee.core.isWords
 import io.github.godyeh.marquee.core.languageName
 import io.github.godyeh.marquee.core.nameAt
 import io.github.godyeh.marquee.core.nearNext
@@ -85,6 +86,9 @@ import io.github.godyeh.marquee.core.nextDownloadedEpisode
 import io.github.godyeh.marquee.core.pictureModeLut
 import io.github.godyeh.marquee.core.playerTitles
 import io.github.godyeh.marquee.core.previousChapter
+import io.github.godyeh.marquee.core.saidIn
+import io.github.godyeh.marquee.core.saidIsOver
+import io.github.godyeh.marquee.core.saidUntil
 import io.github.godyeh.marquee.core.segmentAt
 import io.github.godyeh.marquee.core.segmentsFrom
 import io.github.godyeh.marquee.core.span
@@ -206,11 +210,19 @@ class PlayerModel(app: Application) : AndroidViewModel(app) {
     val audioList: List<MediaStream> get() = source?.audioStreams.orEmpty()
     val subtitleList: List<MediaStream> get() = source?.subtitleStreams.orEmpty()
 
+    /** After a skip back: the subtitles that say what's said, and up to where they show, in ms (core/Said.kt). */
+    private data class Said(val index: Int, val until: Long)
+
+    private var said by mutableStateOf<Said?>(null)
+
+    /** The ones that show: those that are chosen, or for a moment the ones that say what's said. */
+    private val shown: MediaStream? get() = (said?.index ?: subtitleIndex).let { i -> subtitleList.firstOrNull { it.index == i } }
+
     /** The text subtitles to draw now, and what they look like. */
     val cues: List<Cue> get() = feed.cues
 
     /** No line of the subtitles is on the screen. Styled ones don't say (libass draws those), so with one chosen it's only known before the picture is here. */
-    val wordless: Boolean get() = !pictured || cues.isEmpty() && subtitleList.firstOrNull { it.index == subtitleIndex }?.codec?.lowercase() !in setOf("ass", "ssa")
+    val wordless: Boolean get() = !pictured || cues.isEmpty() && shown?.codec?.lowercase() !in setOf("ass", "ssa")
     var subtitleStyle by mutableStateOf(prefs.subtitleStyle)
         private set
     /** Tenths of a second the subtitles come later than the video; earlier when negative. For this video only. */
@@ -249,6 +261,11 @@ class PlayerModel(app: Application) : AndroidViewModel(app) {
     fun poke() {
         controlsVisible = true
         inputTick++
+    }
+
+    /** For what says in a note what it did: that doesn't bring the controls, which would only cover the picture. They stay longer when they're up. */
+    fun linger() {
+        if (controlsVisible) inputTick++
     }
 
     fun hideControls() {
@@ -457,6 +474,7 @@ class PlayerModel(app: Application) : AndroidViewModel(app) {
             }
         }
         positionMs = if (durationMs > 0) at.coerceAtMost(durationMs) else at
+        said?.let { if (saidIsOver(at, it.until)) hush() }
         updatePrompt()
         watchPicture()
         watchConnection()
@@ -526,6 +544,7 @@ class PlayerModel(app: Application) : AndroidViewModel(app) {
     /** Ends what was on: its sound stops now, and the server hears where it was left. */
     private fun close() {
         letGo()
+        said = null
         loader?.cancel()
         receiver?.cancel()
         extras?.cancel()
@@ -575,7 +594,7 @@ class PlayerModel(app: Application) : AndroidViewModel(app) {
                 chapters = it.chapters
                 // The page a download was opened from knows where it was left, by the server and on this phone.
                 if (!moved && !(here != null && req.preview != null && req.itemId == it.id)) {
-                    heldMs = if (req.fromStart) 0 else carryOn(here?.first?.positionTicks ?: it.resumeTicks, it.runTimeTicks) / 10_000
+                    heldMs = if (req.fromStart) 0 else goesOnFrom(here?.first?.asLeft ?: it) / 10_000
                 }
 
                 val choice = ready.choose(jf, it, req, here?.first?.source)
@@ -1258,10 +1277,10 @@ class PlayerModel(app: Application) : AndroidViewModel(app) {
      * video first waits until that plays: it has enough to do until then.
      */
     private fun loadSubtitles() {
-        val codec = subtitleList.firstOrNull { it.index == subtitleIndex }?.codec
-        if (showing && (codec == "ass" || codec == "ssa")) fonts?.second?.load(engine.ass.ass)
-        val file = beside[subtitleIndex] ?: return
-        if (showing || local != null || subtitleList.firstOrNull { it.index == subtitleIndex }?.isExternal == true) file.load()
+        val on = shown ?: return
+        if (showing && (on.codec == "ass" || on.codec == "ssa")) fonts?.second?.load(engine.ass.ass)
+        val file = beside[on.index] ?: return
+        if (showing || local != null || on.isExternal == true) file.load()
     }
 
     /** The video has what it needs to play. */
@@ -1342,7 +1361,7 @@ class PlayerModel(app: Application) : AndroidViewModel(app) {
         }
         b.setTrackTypeDisabled(C.TRACK_TYPE_AUDIO, silent)
 
-        val sub = src.subtitleStreams.firstOrNull { it.index == subtitleIndex }
+        val sub = shown
         val text = groups.filter { it.type == C.TRACK_TYPE_TEXT }
         fun ids(g: Tracks.Group) = (0 until g.length).mapNotNull { g.getTrackFormat(it).id }
         val group = when {
@@ -1385,12 +1404,36 @@ class PlayerModel(app: Application) : AndroidViewModel(app) {
         return groups.firstOrNull { it.getTrackFormat(0).id?.substringAfterLast(':')?.toIntOrNull() == streams[i].index + 1 } ?: groups.getOrNull(i)
     }
 
+    /** The video skips from one place to another, in ms. A little back is asking what they said there. */
+    private fun skipped(from: Long, to: Long) {
+        val src = source ?: return
+        val on = said
+        val until = saidUntil(from, to, on?.until) ?: return hush()
+        if (on != null) {
+            said = on.copy(until = until)
+            return
+        }
+        // For one that's inside the video of the server's, and doesn't come with it, the server would have to read all of that.
+        val index = saidIn(src.mediaStreams, audioIndex, subtitleIndex) { it.isWords && !burnedIn(it) && (local != null || it.isExternal == true || it.deliveryMethod != "External") } ?: return
+        said = Said(index, until)
+        loadSubtitles()
+        applyTracks()
+    }
+
+    /** What was said has shown for long enough, or something else is wanted. */
+    private fun hush() {
+        if (said == null) return
+        said = null
+        applyTracks()
+    }
+
     /** Drawn into the picture by the server. */
     private fun burnedIn(s: MediaStream?) = s?.deliveryMethod == "Encode"
 
     fun setAudio(index: Int) {
         tried = null
         if (index == audioIndex) return
+        hush()
         audioIndex = index
         rememberTracks(audio = true)
         tracksChosen(convert != Convert.Needed || plan?.method == PlayMethod.Transcode)
@@ -1399,6 +1442,7 @@ class PlayerModel(app: Application) : AndroidViewModel(app) {
     fun setSubtitle(index: Int) {
         tried = null
         wordsOf = null
+        hush()
         if (index == subtitleIndex) {
             // Asked for once more, for they couldn't be had.
             if (beside[index]?.state == SubtitleFile.State.Gone) loadSubtitles()
@@ -1622,8 +1666,14 @@ class PlayerModel(app: Application) : AndroidViewModel(app) {
         val t = SystemClock.elapsedRealtime()
         burst = if (t - burstAt < BURST_MS && burst.sign == seconds.sign) burst + seconds else seconds
         burstAt = t
-        seekTo(now() + seconds * 1000L)
+        skip(now() + seconds * 1000L)
         say("${if (seconds < 0) "Back" else "Forward"} ${span(abs(burst))}", side)
+    }
+
+    private fun skip(to: Long, picked: Boolean = false) {
+        // (The tracks first: the player looks for their lines where it goes next.)
+        if (heldMs == null) skipped(now(), to)
+        seekTo(to, picked)
     }
 
     /** Where a finger or the arrows are taking the video, until it goes there. */
@@ -1631,9 +1681,8 @@ class PlayerModel(app: Application) : AndroidViewModel(app) {
     private val steer = Steer(SystemClock::elapsedRealtime)
     private var arrival: Job? = null
 
-    /** An arrow, pressed or [held] down (Steer.kt). */
+    /** An arrow, pressed or [held] down (Steer.kt). The controls come once it's about the timeline. */
     fun steer(seconds: Int, held: Boolean = false) {
-        poke()
         val by = seconds * 1000L
         val to = when {
             durationMs <= 0 || error != null -> return if (held) Unit else seekBy(seconds)
@@ -1641,6 +1690,7 @@ class PlayerModel(app: Application) : AndroidViewModel(app) {
             else -> steer.press(by, scrub.value, now(), durationMs) ?: return seekBy(seconds)
         }
         // The timeline says it now.
+        poke()
         note = null
         scrub.value = to
         arrival?.cancel()
@@ -1654,7 +1704,7 @@ class PlayerModel(app: Application) : AndroidViewModel(app) {
     fun arrive(): Boolean {
         val to = scrub.value
         if (!letGo() || to == null) return false
-        seekTo(to, picked = true)
+        skip(to, picked = true)
         poke()
         return true
     }

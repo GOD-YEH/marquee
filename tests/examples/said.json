@@ -1,0 +1,98 @@
+{
+  "until": [
+    { "what": "Ten seconds back: up to where one came from", "from": 100, "to": 90, "until": 100 },
+    { "what": "Presses that follow add up", "from": 90.5, "to": 80.5, "before": 100, "until": 100 },
+    { "what": "Half a minute at the most", "from": 70, "to": 60, "before": 100 },
+    { "what": "A minute back is to see it again", "from": 100, "to": 40 },
+    { "what": "Ahead, it doesn't begin", "from": 100, "to": 110 },
+    { "what": "Ahead, but not past it", "from": 82, "to": 92, "before": 100, "until": 100 },
+    { "what": "Ahead, and past it", "from": 95, "to": 105, "before": 100 },
+    { "what": "Again, after it has gone on a little", "from": 101, "to": 91, "before": 100, "until": 101 },
+    { "what": "At the very start there's nothing to go back to", "from": 0, "to": 0 }
+  ],
+  "track": [
+    {
+      "what": "The language that's heard, not the first there is",
+      "streams": [
+        { "Index": 1, "Type": "Audio", "Language": "eng" },
+        { "Index": 2, "Type": "Audio", "Language": "jpn" },
+        { "Index": 3, "Type": "Subtitle", "Language": "jpn", "Codec": "subrip" },
+        { "Index": 4, "Type": "Subtitle", "Language": "en", "Codec": "subrip" }
+      ],
+      "audio": 1, "sub": -1, "index": 4
+    },
+    {
+      "what": "With no choice made yet, the first sound is what's heard",
+      "streams": [
+        { "Index": 1, "Type": "Audio", "Language": "eng" },
+        { "Index": 2, "Type": "Audio", "Language": "jpn" },
+        { "Index": 3, "Type": "Subtitle", "Language": "jpn", "Codec": "subrip" },
+        { "Index": 4, "Type": "Subtitle", "Language": "eng", "Codec": "subrip" }
+      ],
+      "index": 4
+    },
+    {
+      "what": "Subtitles are on: there's nothing to add",
+      "streams": [
+        { "Index": 1, "Type": "Audio", "Language": "eng" },
+        { "Index": 2, "Type": "Subtitle", "Language": "chi", "Codec": "subrip" },
+        { "Index": 3, "Type": "Subtitle", "Language": "eng", "Codec": "subrip" }
+      ],
+      "audio": 1, "sub": 2
+    },
+    {
+      "what": "Only the foreign lines are on: all of it shows for that moment",
+      "streams": [
+        { "Index": 1, "Type": "Audio", "Language": "eng" },
+        { "Index": 2, "Type": "Subtitle", "Language": "eng", "Codec": "subrip", "IsForced": true },
+        { "Index": 3, "Type": "Subtitle", "Language": "eng", "Codec": "subrip" }
+      ],
+      "audio": 1, "sub": 2, "index": 3
+    },
+    {
+      "what": "Not the signs and songs, nor what the makers say",
+      "streams": [
+        { "Index": 1, "Type": "Audio", "Language": "eng" },
+        { "Index": 2, "Type": "Subtitle", "Language": "eng", "Codec": "ass", "Title": "Signs & Songs" },
+        { "Index": 3, "Type": "Subtitle", "Language": "eng", "Codec": "subrip", "Title": "Director's commentary" },
+        { "Index": 4, "Type": "Subtitle", "Language": "eng", "Codec": "ass", "Title": "Dialogue" }
+      ],
+      "audio": 1, "sub": -1, "index": 4
+    },
+    {
+      "what": "The words alone before every sound, and text before pictures",
+      "streams": [
+        { "Index": 1, "Type": "Audio", "Language": "eng" },
+        { "Index": 2, "Type": "Subtitle", "Language": "eng", "Codec": "PGSSUB" },
+        { "Index": 3, "Type": "Subtitle", "Language": "eng", "Codec": "subrip", "IsHearingImpaired": true },
+        { "Index": 4, "Type": "Subtitle", "Language": "eng", "Codec": "subrip" }
+      ],
+      "audio": 1, "sub": -1, "index": 4
+    },
+    {
+      "what": "Every sound is better than nothing",
+      "streams": [
+        { "Index": 1, "Type": "Audio", "Language": "eng" },
+        { "Index": 2, "Type": "Subtitle", "Language": "eng", "Codec": "PGSSUB" },
+        { "Index": 3, "Type": "Subtitle", "Language": "eng", "Codec": "subrip", "Title": "English (SDH)" }
+      ],
+      "audio": 1, "sub": -1, "index": 3
+    },
+    {
+      "what": "Only another language",
+      "streams": [
+        { "Index": 1, "Type": "Audio", "Language": "eng" },
+        { "Index": 2, "Type": "Subtitle", "Language": "chi", "Codec": "subrip" }
+      ],
+      "audio": 1, "sub": -1
+    },
+    {
+      "what": "Nobody knows which language is heard",
+      "streams": [
+        { "Index": 1, "Type": "Audio", "Language": "und" },
+        { "Index": 2, "Type": "Subtitle", "Codec": "subrip" }
+      ],
+      "audio": 1, "sub": -1
+    }
+  ]
+}

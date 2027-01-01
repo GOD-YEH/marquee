@@ -5,7 +5,7 @@ import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.unit.IntSize
 import io.github.godyeh.marquee.core.Item
 import io.github.godyeh.marquee.core.Jellyfin
-import io.github.godyeh.marquee.core.carryOn
+import io.github.godyeh.marquee.core.goesOnFrom
 import io.github.godyeh.marquee.core.playerTitles
 import io.github.godyeh.marquee.download.Downloads
 import io.github.godyeh.marquee.ui.OnPage
@@ -90,13 +90,13 @@ data class PlayPreview(
 fun previewOf(jf: Jellyfin?, downloads: Downloads, it: Item, fromStart: Boolean = false): PlayPreview {
     val saved = downloads.entry(it.id)
     val (title, line) = playerTitles(it)
-    val ticks = if (saved?.unsynced == true) saved.positionTicks else it.resumeTicks
+    val left = if (saved?.unsynced == true) saved.asLeft else it
     return PlayPreview(
         title = title,
         line = line,
         backdrop = saved?.let(downloads::artFile)?.let { f -> "file://${f.path}" } ?: jf?.backdrop(it)?.url,
         card = jf?.landscape(it)?.url,
         durationMs = (it.runTimeTicks ?: 0L) / 10_000,
-        positionMs = if (fromStart) 0 else carryOn(ticks, it.runTimeTicks) / 10_000,
+        positionMs = if (fromStart) 0 else goesOnFrom(left) / 10_000,
     )
 }

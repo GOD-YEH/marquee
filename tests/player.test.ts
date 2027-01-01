@@ -1,7 +1,8 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { blankState, carryOn, chapterAt, chapterFrom, fileForStills, following, followsOn, isHdr, knows, nearNext, previewOf, ReportQueue, shapeOf, titles, trickplayFor } from '../electron/playerInfo';
+import { blankState, carryOn, chapterAt, chapterFrom, fileForStills, following, followsOn, goesOnFrom, isHdr, knows, nearNext, previewOf, ReportQueue, shapeOf, titles, trickplayFor } from '../electron/playerInfo';
 import type { PlayRequest } from '../electron/types';
+import resuming from './examples/resuming.json';
 
 const TICKS = 10_000_000;
 
@@ -70,6 +71,12 @@ test('where a title carries on', () => {
   assert.equal(carryOn({}), undefined);
   assert.equal(carryOn(undefined), undefined);
 });
+
+for (const x of resuming as { what: string; at: number; length: number; lastPlayed?: string; now: string; from: number }[])
+  test(x.what, () => {
+    const item = { RunTimeTicks: x.length * TICKS, UserData: { PlaybackPositionTicks: x.at * TICKS, LastPlayedDate: x.lastPlayed } };
+    assert.equal(goesOnFrom(item, Date.parse(x.now)) ?? 0, x.from * TICKS);
+  });
 
 test('the next episode is made ready near the end, once this one is here', () => {
   const s = { ...blankState(), duration: 1400, position: 1300, bufferedTo: 1400 };

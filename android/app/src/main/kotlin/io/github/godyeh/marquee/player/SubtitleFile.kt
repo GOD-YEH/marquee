@@ -171,11 +171,12 @@ private class Lines(about: MediaItem.SubtitleConfiguration, private val content:
         val lines = lines ?: return C.RESULT_NOTHING_READ
         val line = lines.getOrNull(next)
         if (line == null) {
-            buffer.addFlag(C.BUFFER_FLAG_END_OF_STREAM)
+            buffer.setFlags(C.BUFFER_FLAG_END_OF_STREAM)
             return C.RESULT_BUFFER_READ
         }
         buffer.timeUs = line.startTimeUs
-        buffer.addFlag(C.BUFFER_FLAG_KEY_FRAME)
+        // Not only added: the player reads into the same one each time, and may have been told in it that this was the end.
+        buffer.setFlags(C.BUFFER_FLAG_KEY_FRAME)
         if (readFlags and SampleStream.FLAG_OMIT_SAMPLE_DATA == 0) {
             val said = encoder.encode(line.cues, line.durationUs)
             buffer.ensureSpaceForWrite(said.size)

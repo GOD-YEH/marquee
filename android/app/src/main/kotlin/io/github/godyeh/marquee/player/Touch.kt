@@ -85,7 +85,7 @@ internal fun Touch(model: PlayerModel, frame: Frame, levels: Levels, mouse: () -
                         val level = levels.volume ?: continue
                         levels.volume = (level - e.changes.fold(0f) { d, c -> d + c.scrollDelta.y } * WHEEL).coerceIn(0f, 1f)
                         model.say("Volume ${((levels.volume ?: 0f) * 100).roundToInt()}%")
-                        model.poke()
+                        model.linger()
                     }
                 }
             }
@@ -148,12 +148,14 @@ private class Taps(private val model: PlayerModel, private val scope: CoroutineS
     private var lastX = 0f
     private var side = 0
     private var until = 0L
-    private var hide: Job? = null
+
+    /** What a tap by itself does, once it's clear that it is one. */
+    private var alone: Job? = null
 
     fun tap(x: Float, width: Float, near: Float, wasShown: Boolean) {
         val now = SystemClock.uptimeMillis()
         val third = if (x < width / 3) -1 else if (x > width * 2 / 3) 1 else 0
-        hide?.cancel()
+        alone?.cancel()
         if (third != 0 && third == side && now < until) return seek(third, now)
         side = 0
         if (now - lastAt < DOUBLE_MS && abs(x - lastX) < near) {
@@ -168,16 +170,17 @@ private class Taps(private val model: PlayerModel, private val scope: CoroutineS
         lastAt = now
         lastX = x
         when {
-            model.sheet != null -> hide = after { model.openSheet(null) }
-            // Showing them can't be wrong, so that doesn't wait for a second tap.
-            !wasShown -> model.poke()
-            else -> hide = after { model.hideControls() }
+            model.sheet != null -> alone = after { model.openSheet(null) }
+            wasShown -> alone = after { model.hideControls() }
+            // At the sides a second one may make it a jump, which doesn't bring them. In the middle showing them can't be wrong.
+            third != 0 -> alone = after { model.poke() }
+            else -> model.poke()
         }
     }
 
     fun click(x: Float, near: Float) {
         val now = SystemClock.uptimeMillis()
-        hide?.cancel()
+        alone?.cancel()
         if (model.sheet != null) return model.openSheet(null)
         if (now - lastAt < DOUBLE_MS && abs(x - lastX) < near) {
             lastAt = 0
@@ -185,7 +188,7 @@ private class Taps(private val model: PlayerModel, private val scope: CoroutineS
         } else {
             lastAt = now
             lastX = x
-            hide = after { model.togglePlay() }
+            alone = after { model.togglePlay() }
         }
         model.poke()
     }
@@ -199,7 +202,7 @@ private class Taps(private val model: PlayerModel, private val scope: CoroutineS
         side = to
         until = now + MORE_MS
         model.seekBy(10 * to, side = to)
-        model.poke()
+        model.linger()
     }
 
     private companion object {

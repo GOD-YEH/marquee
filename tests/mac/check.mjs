@@ -216,16 +216,19 @@ const checks = {
       ok('and back, to its place', (await isFull(false)) && (await isAt(WINDOW)), await place());
     };
     say(`     ${path.basename(await film('home', 6, thereAndBack))}`);
-    // Twice more with the page all green, so that a strip without it would show: over Home, which takes GitHub's Macs too
-    // long to be laid out on the way, and with nothing else there, which doesn't.
-    for (const [name, rest] of [['filled', 'block'], ['plain', 'none']]) {
+    // Twice more with the page all green, so that a strip without it would show: over Home, which takes too long here to be
+    // laid out on the way (SLOW_MS in macFullScreen.ts), and with nothing else there, which doesn't.
+    for (const [name, rest, ms] of [['filled', 'block', 80], ['plain', 'none', 0]]) {
       await app.eval(`(() => {
         const cover = document.createElement('div');
         cover.id = 'cover';
         cover.style.cssText = 'position: fixed; inset: 0; z-index: 9999; background: #0f0';
         document.body.append(cover);
         document.getElementById('root').style.display = '${rest}';
-        window.onresize = () => window.sizes.push(innerWidth);
+        window.onresize = () => {
+          window.sizes.push(innerWidth);
+          for (const end = performance.now() + ${ms}; performance.now() < end; );
+        };
       })()`);
       // These machines stall for a moment now and then, and that leaves a strip beside any page: one film of three has to be without.
       let right = false;
