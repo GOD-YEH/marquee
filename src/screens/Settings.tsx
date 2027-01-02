@@ -169,7 +169,7 @@ function Skipping() {
   return (
     <div className="page settings">
       <h1>Skipping</h1>
-      <Group note="Where your server has marked them. With another episode after this one, skipping the credits plays it.">
+      <Group note="Where your server has marked them, or an episode’s chapters are named for them. With another episode after this one, skipping the credits plays it.">
         {SEGMENT_TYPES.map((t) => (
           <SetRow key={t} label={SEGMENT_NAMES[t]}>
             <Picker label={SEGMENT_NAMES[t]} value={skipMode(skip, t)} choices={SKIP_CHOICES} onChange={(mode) => void saveSettings({ skip: { ...skip, [t]: mode } })} />

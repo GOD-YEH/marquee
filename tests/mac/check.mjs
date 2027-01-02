@@ -323,6 +323,20 @@ const checks = {
     await mock('file=m-4:bars.mkv');
   },
 
+  async skipping() {
+    const when = (that, ms = 6000) => until(async () => that(await state()), ms);
+    // The server has no marks for this one. Its chapters say what they are.
+    await open('s-2-s1-e2', { startTicks: 0 });
+    ok('a chapter called Opening has Skip Intro', await when((s) => s.prompt?.label === 'Skip Intro'), (await state()).prompt);
+    await key('Enter');
+    ok('which goes to the next chapter', await when((s) => s.position >= 20 && !s.prompt), (await state()).position);
+    await controls.eval(`window.marquee.overlay.cmd({ type: 'seek', to: 151 })`);
+    ok('the one called Ending has Skip Credits', await when((s) => s.prompt?.label === 'Skip Credits'), (await state()).prompt);
+    await key('Enter');
+    ok('and over the preview at the end comes Up Next', await when((s) => s.position >= 165 && s.prompt?.kind === 'next'), (await state()).prompt);
+    await close();
+  },
+
   async 'a video opens'() {
     // Only the main window's buttons have their colour, and it's the main one as long as it doesn't say otherwise.
     await main(`(globalThis.lost = 0, win.on('blur', () => globalThis.lost++), true)`);

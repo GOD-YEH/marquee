@@ -840,6 +840,21 @@ const checks = {
     await key('Shift+ArrowRight');
     await sleep(500);
     await close();
+    // Nobody has marked these for the server. Their chapters say what they are.
+    await open('s-2-s1-e2', { startTicks: 0 });
+    ok('a chapter called Opening has Skip Intro', await when((s) => s.prompt?.label === 'Skip Intro', 6000), [(await state()).prompt, (await state()).chapterNames]);
+    await key('Enter');
+    ok('which goes to the next chapter', await when((s) => s.position >= 20 && !s.prompt), (await state()).position);
+    await cmd({ type: 'seek', to: 151 });
+    ok('the one called Ending has Skip Credits', await when((s) => s.prompt?.label === 'Skip Credits'), (await state()).prompt);
+    await press('.prompt');
+    ok('and over the preview at the end comes Up Next', await when((s) => s.position >= 165 && s.prompt?.kind === 'next'), [(await state()).position, (await state()).prompt]);
+    await close();
+    await mock('fail=/MediaSegments');
+    await open('s-1-s1-e4', { startTicks: 50_000_000 });
+    await mock();
+    ok('a server that couldn’t say what’s marked is asked again', await when((s) => s.prompt?.label === 'Skip Intro', 9000), [(await state()).position, (await state()).prompt]);
+    await close();
     ok('the server heard of each', ['s-1-s1-e3', 's-1-s1-e4'].every((id) => told(new RegExp(`Start +item=${id}`)).length && told(new RegExp(`Stopped +item=${id}`)).length), told(/Start|Stopped/).slice(-8));
     await settings({ skip: {}, fullscreen: false });
   },
