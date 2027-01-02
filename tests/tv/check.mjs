@@ -427,7 +427,17 @@ const checks = {
     await press('Home');
     ok('What another device watched is there once Marquee is left, and comes first', (await has('Glass Harbor')) && given()[0] === 'Glass Harbor', given().join(', '));
     if (shell(`pm list packages ${LAUNCHER}`)) {
-      await step('The TV’s home shows them', () => undefined, 'Glass Harbor and Paper Lanterns under Play Next', (p) => ['Play Next', 'Glass Harbor', 'Paper Lanterns'].every((t) => p.has(t)), LAUNCHER);
+      const shown = (p) => ['Play Next', 'Glass Harbor', 'Paper Lanterns'].every((t) => p.has(t));
+      // Now and then (once in seven starts when it was tried), the TV's home comes up with an empty row and keeps it so, whatever is in Android's store
+      // and however often it's gone back to. Started afresh it has them, so only one without them three times in a row is a fault.
+      const filled = () => until(() => { try { return shown(look()); } catch { return false; } }, WAIT, 250);
+      for (let i = 0; i < 2 && !(await filled()); i++) {
+        say('     (the TV’s home came up without a row, so it’s started afresh)');
+        shell(`am force-stop ${LAUNCHER}`);
+        await sleep(1500);
+        await press('Home');
+      }
+      await step('The TV’s home shows them', () => undefined, 'Glass Harbor and Paper Lanterns under Play Next', shown, LAUNCHER);
       await walk('Down leads to the first', 'Down', 3, 'the focus on Glass Harbor', (p) => p.on.startsWith('Glass Harbor'), LAUNCHER);
       const before = told(/./).length;
       await step('OK plays it', () => press('OK'), 'the player, playing', () => inPlayer() && video() === 'PLAYING');
