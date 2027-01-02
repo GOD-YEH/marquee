@@ -9,6 +9,9 @@ java {
     targetCompatibility = JavaVersion.VERSION_17
 }
 
+// What both sides read: how Chinese characters are said (Pinyin.kt).
+sourceSets.main { resources.srcDir("../../shared") }
+
 kotlin {
     compilerOptions {
         jvmTarget.set(org.jetbrains.kotlin.gradle.dsl.JvmTarget.JVM_17)

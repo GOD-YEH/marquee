@@ -346,10 +346,14 @@ private fun AppearancePage(model: PlayerModel) {
     val set = model::styleSubtitles
     val plain = SubtitleStyle()
     Columns({
-        val text = s.copy(size = plain.size, position = plain.position, bold = plain.bold, italic = plain.italic)
-        Section("Text", { set(text) }.takeIf { text != s }) {
+        // Another file has other subtitles, so these stay with the title.
+        val look = s.copy(size = plain.size, position = plain.position)
+        Section(if (model.item?.type == "Episode") "This Show" else "This Movie", { set(look) }.takeIf { look != s }) {
             SliderRow("Size", s.size.toFloat(), 50f..200f, 5f, { "${it.roundToInt()}%" }, { set(s.copy(size = it.roundToInt())) }, plain.size.toFloat(), starts = true)
             SliderRow("Position", s.position.toFloat(), 50f..100f, 1f, { if (it >= 100f) "Bottom" else "${100 - it.roundToInt()}% up" }, { set(s.copy(position = it.roundToInt())) }, plain.position.toFloat())
+        }
+        val text = s.copy(bold = plain.bold, italic = plain.italic)
+        Section("Text", { set(text) }.takeIf { text != s }) {
             Row(horizontalArrangement = Arrangement.spacedBy(MqSpace.sp2)) {
                 SwitchRow("Bold", s.bold, Modifier.weight(1f)) { set(s.copy(bold = it)) }
                 SwitchRow("Italic", s.italic, Modifier.weight(1f)) { set(s.copy(italic = it)) }

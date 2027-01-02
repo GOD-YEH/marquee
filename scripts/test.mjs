@@ -35,6 +35,8 @@ try {
     logLevel: 'warning',
     // Electron itself isn't there: a stand-in with the few things the tested files use.
     alias: { electron: path.join(tests, 'support/electron.ts') },
+    // A text file as Vite gives it.
+    plugins: [{ name: 'raw', setup: (b) => void b.onLoad({ filter: /\.txt$/ }, (a) => ({ contents: fs.readFileSync(a.path, 'utf8'), loader: 'text' })) }],
     define: { __APP_VERSION__: '"0.0.0"', __WEB__: 'false', __BUILD_COMMIT__: '""' },
   });
   const run = spawnSync(process.execPath, ['--enable-source-maps', '--test', ...(real ? ['--test-concurrency=1'] : []), ...names.map((n) => path.join(out, `${n}.js`))], { stdio: 'inherit' });

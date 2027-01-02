@@ -6,6 +6,25 @@ Releases are on [GitHub Releases](https://github.com/GOD-YEH/marquee/releases): 
 
 ## [Unreleased]
 
+## [0.18.0] - 2027-01-02
+
+Chinese titles found by how they're said, and subtitles that fit each title.
+
+### Added
+
+- **Find Chinese titles by pinyin.** On a keyboard without Chinese, "liulangdiqiu", "liulang" or just "lldq" finds 流浪地球, with or without the spaces. Traditional characters find simplified titles, and the other way round.
+- **Skip Intro and Skip Credits without named chapters.** When most episodes of a season have a chapter about a minute and a half long in the same part, that's the opening or the ending, and Marquee offers to skip it. What your server has marked and what chapters are named for still go first.
+- **Statistics say how many frames a second the picture has, and which HDR:** "3840×1608 · HEVC · 23.976 fps · HDR10".
+- **Mac, Windows and web: FZZhunYuan** is in the list of subtitle fonts when it's installed on your computer.
+
+### Changed
+
+- **The size and position of subtitles belong to the movie or show you set them in.** They used to go for everything you played afterwards. Every title starts at the usual size again until you change it there. The font, the color and the rest of the style still go for everything.
+
+### Fixed
+
+- **Mac and web: the outline of subtitles is smooth.** It was made of eight copies of the letters, which left steps and spikes at their corners, the more the wider it was.
+
 ## [0.17.1] - 2027-01-02
 
 Skip Intro where the file itself says what the intro is.

@@ -203,7 +203,8 @@ fun playbackInfoRequest(
 
 /**
  * Per-show audio and subtitle choices, reused for the show's other episodes (STANDARDS §8): the
- * language first, then what tells its tracks apart. The same rules as electron/tracks.ts.
+ * language first, then what tells its tracks apart. And how large and how high the subtitles are in a
+ * show or a movie. The same rules as electron/tracks.ts.
  */
 @Serializable
 data class TrackMemory(
@@ -214,7 +215,16 @@ data class TrackMemory(
     val subtitleTitle: String? = null,
     val subtitleCodec: String? = null,
     val subtitleForced: Boolean = false,
+    /** How large and how high its subtitles are, when that isn't as usual ([SubtitleStyle]). */
+    val subtitleSize: Int? = null,
+    val subtitlePosition: Int? = null,
 ) {
+    /** With the size and position of [style] as this title's. */
+    fun withLook(style: SubtitleStyle): TrackMemory {
+        val usual = SubtitleStyle()
+        return copy(subtitleSize = style.size.takeIf { it != usual.size }, subtitlePosition = style.position.takeIf { it != usual.position })
+    }
+
     /** With the audio track at [index] as the show's choice. */
     fun withAudio(streams: List<MediaStream>, index: Int?): TrackMemory {
         val s = streams.firstOrNull { it.type == "Audio" && it.index == index } ?: return this
@@ -228,6 +238,9 @@ data class TrackMemory(
         return copy(subtitlesOff = false, subtitleLanguage = langKey(s.language), subtitleTitle = s.title, subtitleCodec = s.codec, subtitleForced = s.isForced == true)
     }
 }
+
+/** What choices are kept under: the show an episode is from, or the movie. */
+val Item.keptUnder: String get() = seriesId?.takeIf { type == "Episode" } ?: id
 
 fun pickAudio(streams: List<MediaStream>, memory: TrackMemory?): Int? {
     val lang = langKey(memory?.audioLanguage ?: return null)

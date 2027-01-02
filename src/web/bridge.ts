@@ -97,8 +97,8 @@ export const engine = new WebPlayer({
     else (prefs as Record<string, unknown>)[prop] = value;
     saveSettings({ playerPrefs: prefs });
   },
-  trackMemory: (seriesId) => loadSettings().trackMemory?.[seriesId],
-  rememberTracks: (seriesId, patch) => saveSettings({ trackMemory: withChoice(loadSettings().trackMemory, seriesId, patch) }),
+  trackMemory: (id) => loadSettings().trackMemory?.[id],
+  rememberTracks: (id, patch) => saveSettings({ trackMemory: withChoice(loadSettings().trackMemory, id, patch) }),
   volume: () => read<{ volume: number; muted: boolean }>(localStorage, VOLUME_KEY) || { volume: 100, muted: false },
   saveVolume: (v) => write(localStorage, VOLUME_KEY, v),
   upscaling: () => loadSettings().upscaling ?? true,

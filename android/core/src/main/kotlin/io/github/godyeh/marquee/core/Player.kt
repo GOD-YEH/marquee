@@ -56,7 +56,9 @@ fun nearNext(at: Double, duration: Double, loaded: Double, offered: Boolean): Bo
 /**
  * How the player draws text subtitles, from its sheet's Subtitles tab. [outline] and [shadow] are in
  * lines of a 720-line picture, like the desktop's; [position] is how far down the picture, in percent.
- * The defaults are the desktop's too (electron/types.ts, PLAYER_DEFAULTS).
+ * The defaults are the desktop's too (electron/types.ts, PLAYER_DEFAULTS). [size] and [position] are for
+ * one file's own subtitles and picture, so they're kept with the movie or the show ([TrackMemory]); the
+ * rest is somebody's taste, and goes for everything.
  */
 @Serializable
 data class SubtitleStyle(
@@ -70,7 +72,13 @@ data class SubtitleStyle(
     val position: Int = 100,
     /** Also for subtitles with a look of their own (ASS), which keep it otherwise. */
     val styledToo: Boolean = false,
-)
+) {
+    /** In a title that this is known of. */
+    fun inTitle(known: TrackMemory?): SubtitleStyle = SubtitleStyle().let { copy(size = known?.subtitleSize ?: it.size, position = known?.subtitlePosition ?: it.position) }
+
+    /** What of it goes for everything. */
+    val forAll: SubtitleStyle get() = inTitle(null)
+}
 
 @Serializable
 enum class SubtitleColor(val label: String, val rgb: Int) {
@@ -109,12 +117,15 @@ fun howItPlays(source: MediaSource?, plan: StreamPlan?, local: Boolean, convert:
     if (plan == null || plan.method == PlayMethod.DirectPlay) return "Direct (the original file)"
     val burned = if (burnedIn) ", subtitles burned in" else ""
     if (limit != null) return convertedTo(limit) + burned
-    // The server says in the stream's address what this phone couldn't take as it is.
+    return (if (onlySound(source, convert, burnedIn)) "Sound converted by the server, picture as it is" else "Converted by the server") + burned
+}
+
+/** Whether the server leaves the picture as it is. It says in the stream's address what this phone couldn't take. */
+fun onlySound(source: MediaSource?, convert: Convert, burnedIn: Boolean): Boolean {
     val reasons = source?.transcodingUrl.orEmpty().substringAfter('?', "").split('&')
         .firstOrNull { it.startsWith("TranscodeReasons=", ignoreCase = true) }?.substringAfter('=').orEmpty()
         .replace("%2C", ",", ignoreCase = true).split(',').filter { it.isNotEmpty() }
-    val soundOnly = convert != Convert.All && !burnedIn && reasons.isNotEmpty() && reasons.all { SOUND_REASON.containsMatchIn(it) }
-    return (if (soundOnly) "Sound converted by the server, picture as it is" else "Converted by the server") + burned
+    return convert != Convert.All && !burnedIn && reasons.isNotEmpty() && reasons.all { SOUND_REASON.containsMatchIn(it) }
 }
 
 private val SOUND_REASON = Regex("^(Audio|SecondaryAudio|Container)")

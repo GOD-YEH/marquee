@@ -1,13 +1,15 @@
 package io.github.godyeh.marquee.core
 
 import java.text.Normalizer
+import kotlin.math.abs
+import kotlin.math.roundToLong
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.delay
 import kotlinx.serialization.Serializable
 
 // Skipping parts of a video (docs/STANDARDS.md §8 "Skipping"): Jellyfin's media segments (intros,
 // recaps, previews, commercials and credits, from the server's segment providers), those an episode's
-// chapters are named for, and what to do in each, as chosen in Settings. The same rules as
+// chapters are named for or that its season repeats, and what to do in each, as chosen in Settings. The same rules as
 // electron/segments.ts.
 
 /** [plural] is its row in Settings; [noun] goes after "Skip". */
@@ -52,6 +54,9 @@ fun segmentsFrom(list: List<MediaSegment>): List<Segment> = list
         else Segment(type, x.startTicks.toDouble() / TICKS_PER_SECOND, x.endTicks.toDouble() / TICKS_PER_SECOND)
     }
     .sortedBy { it.start }
+
+/** As the server has it, which is how it's saved with a download. */
+fun Segment.marked() = MediaSegment(type.name, (start * TICKS_PER_SECOND).roundToLong(), (end * TICKS_PER_SECOND).roundToLong())
 
 /** Chinese, Japanese and Korean letters. A name in two languages often just has both: "片头 Opening". */
 private const val CJK = "[\\u3005\\u3040-\\u30ff\\u3400-\\u9fff\\uac00-\\ud7af]+"
@@ -100,27 +105,89 @@ fun withChapters(marked: List<Segment>, item: Item): List<Segment> {
     return (marked + named).sortedBy { it.start }
 }
 
+/** An opening or an ending is a song cut for television: a minute and a half, in nearly every show. */
+private val SONG_S = 80.0..100.0
+
+/** Two that are the same differ by no more than where the cut is. */
+private const val SAME_S = 1.5
+private val Segment.length get() = end - start
+private val NOT_A_LETTER = Regex("[^\\p{L}]+")
+
+/** The chapters of that length whose names say nothing: a number or a time, or the word that another has with another number ("Chapter 3"). */
+private fun songsIn(item: Item): List<Segment> {
+    val words = item.chapters.map { NOT_A_LETTER.replace(Normalizer.normalize(it.name.orEmpty(), Normalizer.Form.NFKC).lowercase(), "") }
+    val length = (item.runTimeTicks ?: 0L).toDouble() / TICKS_PER_SECOND
+    val starts = item.chapters.map { it.startPositionTicks.toDouble() / TICKS_PER_SECOND } + length
+    return words.indices.mapNotNull { n ->
+        val nameless = words[n].isEmpty() || words.count { it == words[n] } > 1
+        Segment(if (starts[n] < length / 2) SegmentType.Intro else SegmentType.Outro, starts[n], starts[n + 1]).takeIf { nameless && it.length in SONG_S }
+    }
+}
+
+/** What could be the opening or the ending, where nothing says so yet. */
+private fun unsaid(known: List<Segment>, item: Item): List<Segment> =
+    if (item.type != "Episode") emptyList()
+    else songsIn(item).filter { s -> known.none { it.type == s.type || it.start < s.end && s.start < it.end } }
+
+/**
+ * The opening and the ending of an episode whose chapters have no names: one as long as a song, in
+ * the same half of most of the [others] around it too. When two could be it, neither is.
+ */
+fun repeatedIn(known: List<Segment>, item: Item, others: List<Item>): List<Segment> {
+    val theirs = others.filter { it.id != item.id && it.chapters.size > 1 }.map(::songsIn)
+    val enough = maxOf(2, (theirs.size + 1) / 2)
+    val found = unsaid(known, item).filter { s -> theirs.count { o -> o.any { it.type == s.type && abs(it.length - s.length) <= SAME_S } } >= enough }
+    return found.filter { s -> found.count { it.type == s.type } == 1 }
+}
+
+/** Finds those, with a look at the episodes around this one if it's worth one. [around] asks the server for them, from a place in the season on. */
+suspend fun findRepeated(known: List<Segment>, item: Item, around: suspend (from: Int) -> List<Item>): List<Segment> {
+    if (item.seriesId == null || item.seasonId == null || unsaid(known, item).isEmpty()) return emptyList()
+    // Openings change in the course of a long season. Its numbers may go on from the one before, though.
+    val from = maxOf(0, (item.indexNumber ?: 0) - 7)
+    val others = around(from)
+    return repeatedIn(known, item, if (from > 0 && others.size < 3) around(0) else others)
+}
+
 /** How long until a server that couldn't say what's marked is asked again. */
 private val AGAIN_MS = listOf(3_000L, 10_000L, 30_000L, 60_000L)
 
 /**
  * Finds out what can be skipped in the [item] that plays, and gives it to [keep]: at once what a
- * download has [saved] of it and its chapters tell, then what the server says. One that can't say is
- * asked [again], for as long as this runs: until another video is on.
+ * download has [saved] of it and its chapters tell, then what the server says, and then what the
+ * episodes [around] it tell. A server that can't say is asked [again], for as long as this runs:
+ * until another video is on.
  */
-suspend fun findSegments(ask: suspend () -> List<MediaSegment>, saved: List<MediaSegment>?, item: () -> Item, again: List<Long> = AGAIN_MS, keep: (List<Segment>) -> Unit) {
-    keep(withChapters(segmentsFrom(saved.orEmpty()), item()))
+suspend fun findSegments(
+    ask: suspend () -> List<MediaSegment>,
+    saved: List<MediaSegment>?,
+    item: () -> Item,
+    again: List<Long> = AGAIN_MS,
+    around: suspend (from: Int) -> List<Item> = { emptyList() },
+    keep: (List<Segment>) -> Unit,
+) {
+    var known = withChapters(segmentsFrom(saved.orEmpty()), item())
+    keep(known)
     for (wait in again + null) {
         try {
-            return keep(withChapters(segmentsFrom(ask()), item()))
+            known = withChapters(segmentsFrom(ask()), item())
+            keep(known)
+            break
         } catch (e: CancellationException) {
             throw e
         } catch (e: Exception) {
             // One older than 10.10 doesn't know the question.
-            if (wait == null || e is ApiException && e.status in 400..499) return
+            if (e is ApiException && e.status in 400..499) break
+            if (wait == null) return
         }
         delay(wait)
     }
+    val more = try {
+        findRepeated(known, item(), around)
+    } catch (_: ApiException) {
+        return
+    }
+    if (more.isNotEmpty()) keep((known + more).sortedBy { it.start })
 }
 
 /** What the player does at a moment of the video ([segmentAt]). */

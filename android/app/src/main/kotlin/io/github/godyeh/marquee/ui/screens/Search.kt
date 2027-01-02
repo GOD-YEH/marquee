@@ -169,6 +169,7 @@ fun SearchScreen() {
     val store: ScreenStore = viewModel()
     val model = remember(store) { store.loads.getOrPut("search") { SearchModel(jf, store.viewModelScope) } as SearchModel }
     LaunchedEffect(model, q) { model.look(q) }
+    LaunchedEffect(jf) { jf.readyNames() }
     LaunchedEffect(model, app.refreshKey) { model.refreshed(app.refreshKey, app.asked) }
     LaunchedEffect(term) { app.searched = term }
     var recent by remember { mutableStateOf(prefs.searches(jf.session.userId)) }

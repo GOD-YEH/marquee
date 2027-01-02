@@ -45,7 +45,7 @@ Everything it says is in English. It should follow the language of the device, w
 
 **That's 1.0:** someone new installs Marquee, signs in and watches a film without opening Settings or meeting a word they can't read, and the film plays as it is.
 
-**In between,** because the person it's made for asked: a show's next episodes that download by themselves, and smaller downloads (0.15.0); a watchlist (0.16.0); smaller apps that ask less of the device (0.17.0); Skip Intro from the names of a file's chapters (0.17.1).
+**In between,** because the person it's made for asked: a show's next episodes that download by themselves, and smaller downloads (0.15.0); a watchlist (0.16.0); smaller apps that ask less of the device (0.17.0); Skip Intro from the names of a file's chapters (0.17.1); Chinese titles by pinyin, Skip Intro without named chapters, and subtitles as large as each title needs (0.18.0).
 
 ## One thing has a date
 

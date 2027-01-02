@@ -1,0 +1,9 @@
+[
+  { "why": "as it is in the file", "size": "3840×1608", "codec": "hevc", "file": [3840, 1608], "fps": 23.976025, "range": "HDR", "type": "HDR10", "made": false, "says": "3840×1608 · HEVC · 23.976 fps · HDR10" },
+  { "why": "a plain one has nothing to say of its range", "size": "1920×1080", "codec": "h264", "file": [1920, 1080], "fps": 25, "range": "SDR", "type": "SDR", "made": false, "says": "1920×1080 · H.264 · 25 fps" },
+  { "why": "Dolby Vision, with what other screens show", "size": "3840×2160", "codec": "hevc", "file": [3840, 2160], "fps": 59.94006, "range": "HDR", "type": "DOVIWithHDR10Plus", "made": false, "says": "3840×2160 · HEVC · 59.94 fps · Dolby Vision (HDR10+)" },
+  { "why": "Dolby Vision alone", "size": "3840×2160", "codec": "hevc", "file": [3840, 2160], "fps": 24, "range": "HDR", "type": "DOVI", "made": false, "says": "3840×2160 · HEVC · 24 fps · Dolby Vision" },
+  { "why": "a server that only says it's HDR", "size": "3840×2160", "codec": "hevc", "file": [3840, 2160], "fps": null, "range": "HDR", "type": null, "made": false, "says": "3840×2160 · HEVC · HDR" },
+  { "why": "what the server makes of it is another picture", "size": "1280×536", "codec": "hevc", "file": [3840, 1608], "fps": 23.976025, "range": "HDR", "type": "HLG", "made": true, "says": "1280×536 · 23.976 fps · source HEVC 3840×1608 HLG" },
+  { "why": "before it's there", "size": null, "codec": "av1", "file": [1920, 1080], "fps": 30, "range": "SDR", "type": null, "made": false, "says": "AV1 · 30 fps" }
+]

@@ -212,10 +212,13 @@ function Appearance({ s, open }: { s: OverlayState; open: (p: Page) => void }) {
   return (
     <>
       <div className="col">
-        <Section title="Text" onReset={resets(s, 'sub-font', 'sub-scale', 'sub-pos', 'sub-bold', 'sub-italic')}>
-          <FurtherRow to="font" label="Font" value={font?.label ?? (String(p['sub-font']) || 'Default')} css={font?.css} open={open} />
+        {/* Another file has other subtitles, so these stay with the title. */}
+        <Section title={s.ofShow ? 'This Show' : 'This Movie'} onReset={resets(s, 'sub-scale', 'sub-pos')}>
           <SliderRow label="Size" min={0.5} max={2} step={0.05} value={p['sub-scale']} text={(v) => `${Math.round(v * 100)}%`} onChange={(v) => set('sub-scale', v)} onReset={() => reset('sub-scale')} />
           <SliderRow label="Position" min={50} max={100} step={1} value={p['sub-pos']} text={(v) => (v >= 100 ? 'Bottom' : `${Math.round(100 - v)}% up`)} onChange={(v) => set('sub-pos', v)} onReset={() => reset('sub-pos')} />
+        </Section>
+        <Section title="Text" onReset={resets(s, 'sub-font', 'sub-bold', 'sub-italic')}>
+          <FurtherRow to="font" label="Font" value={font?.label ?? (String(p['sub-font']) || 'Default')} css={font?.css} open={open} />
           <div className="pair">
             <Row label="Bold">
               <Switch label="Bold" on={!!p['sub-bold']} onChange={(v) => set('sub-bold', v)} />

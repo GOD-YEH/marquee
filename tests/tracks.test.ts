@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { audioChoice, langKey, pickAudio, pickSub, placeInFile, standIn, subChoice, trackAfter, withChoice, type TrackMemory } from '../electron/tracks';
+import { audioChoice, keptUnder, langKey, pickAudio, pickSub, placeInFile, propsFor, standIn, subChoice, trackAfter, withChoice, type TrackMemory } from '../electron/tracks';
 import type { TrackInfo } from '../electron/types';
 
 const episode = [
@@ -62,6 +62,23 @@ test('a choice is added to what a show already has, and the oldest shows are for
   some = withChoice(some, 'two', { audio: { lang: 'eng' } }, 10, 3);
   some = withChoice(some, 'five', { audio: { lang: 'eng' } }, 11, 3);
   assert.deepEqual(Object.keys(some).sort(), ['five', 'four', 'two'], 'one that changed counts as new');
+});
+
+test('how large and how high subtitles are stays with the movie or show it was set in', () => {
+  const [film, episode, next] = [{ Id: 'm', Type: 'Movie' }, { Id: 'e1', Type: 'Episode', SeriesId: 's' }, { Id: 'e2', Type: 'Episode', SeriesId: 's' }];
+  let all = withChoice(undefined, keptUnder(film), { look: { 'sub-scale': 1.4 } }, 1);
+  all = withChoice(all, keptUnder(film), { look: { 'sub-pos': 90 } }, 2);
+  // A size that was kept for everything, by a version before this, is for nothing now.
+  const taste = { 'sub-color': '#FFE14D', 'sub-scale': 1.8 };
+  const size = (item: typeof film) => [propsFor(taste, all[keptUnder(item)])].map((p) => [p['sub-scale'], p['sub-pos'], p['sub-color']])[0];
+  assert.deepEqual(size(film), [1.4, 90, '#FFE14D']);
+  assert.deepEqual(size(episode), [1, 100, '#FFE14D']);
+  all = withChoice(all, keptUnder(episode), { look: { 'sub-scale': 0.8 } }, 3);
+  assert.deepEqual([size(next), size(film)], [[0.8, 100, '#FFE14D'], [1.4, 90, '#FFE14D']]);
+  // Back as usual, there's nothing to keep.
+  all = withChoice(all, 'm', { look: { 'sub-scale': 1, 'sub-pos': 100 } }, 4);
+  assert.deepEqual(all, { s: { look: { 'sub-scale': 0.8 }, at: 3 } });
+  assert.deepEqual(withChoice(all, 's', { sub: { off: true } }, 5).s, { look: { 'sub-scale': 0.8 }, sub: { off: true }, at: 5 });
 });
 
 test('another track stands in for sound that can’t be played', () => {

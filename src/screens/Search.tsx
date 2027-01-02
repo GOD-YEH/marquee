@@ -50,6 +50,8 @@ export default function Search() {
   const searching = enough(q) && !failed && found?.q !== q;
   useTitle('Search');
 
+  useEffect(() => jf.readyNames(), [jf]);
+
   useEffect(() => {
     last = { user: jf.s.userId, term };
     if (IS_WEB) setSearchTermInUrl(term);

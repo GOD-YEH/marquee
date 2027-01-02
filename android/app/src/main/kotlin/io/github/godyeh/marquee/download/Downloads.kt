@@ -55,10 +55,12 @@ import io.github.godyeh.marquee.core.downloadError
 import io.github.godyeh.marquee.core.downloadFileName
 import io.github.godyeh.marquee.core.downloadFolderName
 import io.github.godyeh.marquee.core.episodeLabel
+import io.github.godyeh.marquee.core.findRepeated
 import io.github.godyeh.marquee.core.formatBytes
 import io.github.godyeh.marquee.core.fromServer
 import io.github.godyeh.marquee.core.isDownloadable
 import io.github.godyeh.marquee.core.leftBehind
+import io.github.godyeh.marquee.core.marked
 import io.github.godyeh.marquee.core.partSize
 import io.github.godyeh.marquee.core.pickAudio
 import io.github.godyeh.marquee.core.pickSubtitle
@@ -66,8 +68,10 @@ import io.github.godyeh.marquee.core.positionSync
 import io.github.godyeh.marquee.core.readDownloads
 import io.github.godyeh.marquee.core.retryAfter
 import io.github.godyeh.marquee.core.roomFor
+import io.github.godyeh.marquee.core.segmentsFrom
 import io.github.godyeh.marquee.core.subtitlesToSave
 import io.github.godyeh.marquee.core.watchedOnes
+import io.github.godyeh.marquee.core.withChapters
 import io.github.godyeh.marquee.data.Prefs
 import io.github.godyeh.marquee.data.unmetered
 import io.github.godyeh.marquee.ui.theme.thisDevice
@@ -738,15 +742,23 @@ class Downloads(
         if (known != null && (known.isNotEmpty() || System.currentTimeMillis() - e.addedAt > MARKING_MS)) return
         val what = "segments ${e.itemId}"
         if (what in noLuck) return
-        val found = try {
+        val marked = try {
             fromServer { jf.segments(e.itemId) }
         } catch (x: CancellationException) {
             throw x
         } catch (x: Exception) {
             // An answer that says no comes from a server without them (before 10.10).
-            if (x is ApiException && x.status != 0) noLuck += what
-            return
+            if (x is ApiException && x.status != 0) emptyList() else return
         }
+        // The episodes around it aren't there without a connection: what they tell is saved with it.
+        val more = try {
+            fromServer { findRepeated(withChapters(segmentsFrom(marked), e.item), e.item) { jf.chaptersAround(e.item, it) } }
+        } catch (x: CancellationException) {
+            throw x
+        } catch (_: Exception) {
+            emptyList()
+        }
+        val found = marked + more.map { it.marked() }
         if (found.isEmpty()) noLuck += what
         change(e) { it.copy(segments = found) }
     }

@@ -5,6 +5,7 @@ import { carryOn } from '../../electron/playerInfo';
 import type { Session } from '../../electron/types';
 import { fetchJson, isUnreachable, readableError } from '../../electron/http';
 import { named, nearest } from '../near';
+import { Chinese, inChinese } from '../pinyin';
 import { reached } from '../reach';
 import { learn } from '../titles';
 import { withRemoval } from '../watching';
@@ -310,6 +311,8 @@ const PAGES = new Set(['Movie', 'Episode', 'Video', 'MusicVideo', 'Series', 'Sea
 /** What can be found by a name that isn't quite right, and how long the library's names are good for. */
 const NAMED = new Set(['Movie', 'Series', 'BoxSet']);
 const NAMES_MS = 10 * 60_000;
+/** How long something that was found waits for titles in Chinese that are said so. */
+const MORE_MS = 1000;
 
 type Preferences = { CustomPrefs?: Record<string, string | null> } | null;
 const REMOVED = 'removedFromContinueWatching';
@@ -541,17 +544,24 @@ export class Jellyfin {
       limit,
       includeItemTypes: 'Movie,Series,Episode,BoxSet',
     });
-    if (found.Items.some((it) => NAMED.has(it.Type))) return found;
-    // Nothing is called that: what was probably meant instead.
-    const near = await this.near(term).catch(() => [] as Item[]);
-    return { ...found, Items: [...near, ...found.Items] };
+    const hit = found.Items.some((it) => NAMED.has(it.Type));
+    // Nothing is called that: what was probably meant instead. And those in Chinese that are said so, after what is.
+    const more = this.others(term, hit, new Set(found.Items.map((it) => it.Id))).catch(() => [] as Item[]);
+    // What was found doesn't wait for a large library's names.
+    const others = await (hit ? Promise.race([more, new Promise<Item[]>((done) => setTimeout(done, MORE_MS, []))]) : more);
+    return { ...found, Items: hit ? [...found.Items, ...others] : [...others, ...found.Items] };
   }
 
-  /** What the library's titles are called. They're asked for when a search finds nothing, and again after a while. */
+  /** What the library's titles are called. They're asked for when Search opens, and again after a while. */
   private names = new Early(undefined, NAMES_MS);
 
-  private async near(term: string): Promise<Item[]> {
-    const all = await this.names.get('all', () =>
+  /** Has the names here by the time something is typed. */
+  readyNames() {
+    this.called().catch(() => undefined);
+  }
+
+  private called() {
+    return this.names.get('all', () =>
       this.get<ItemsResult>('/Items', {
         userId: this.s.userId,
         recursive: true,
@@ -562,9 +572,18 @@ export class Jellyfin {
         enableImages: false,
         enableUserData: false,
         enableTotalRecordCount: false,
-      }).then((r) => r.Items.map((it) => named(it.Id, [it.Name, it.OriginalTitle ?? '']))),
+      }).then(async (r) => {
+        const all = r.Items.map((it) => ({ id: it.Id, names: [it.Name, it.OriginalTitle ?? ''] }));
+        // How the characters are said is a list of its own, and only who has titles in Chinese needs it.
+        const chinese = all.some((t) => t.names.some(inChinese)) ? new Chinese((await import('../../shared/pinyin.txt?raw')).default) : undefined;
+        return { near: all.map((t) => named(t.id, t.names)), chinese, said: chinese ? all.flatMap((t) => chinese.named(t.id, t.names) ?? []) : [] };
+      }),
     );
-    const ids = nearest(term, all);
+  }
+
+  private async others(term: string, hit: boolean, here: Set<string>): Promise<Item[]> {
+    const { near, chinese, said } = await this.called();
+    const ids = [...new Set([...(chinese?.find(term, said) ?? []), ...(hit ? [] : nearest(term, near))])].filter((id) => !here.has(id));
     if (!ids.length) return [];
     const { Items } = await this.items({ ids: ids.join(',') });
     return ids.flatMap((id) => Items.find((it) => it.Id === id) ?? []);

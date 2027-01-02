@@ -164,7 +164,10 @@ test('a page asked for ahead isn’t asked for again, until something changes', 
 });
 
 test('a search that finds nothing by its letters finds what was probably meant', async (t) => {
-  const films = [item({ Id: 'a', Name: 'Spider-Man' }), item({ Id: 'b', Name: 'Iron Man' }), item({ Id: 'c', Name: 'Le Fabuleux Destin', OriginalTitle: 'Amélie' })];
+  const films = [
+    item({ Id: 'a', Name: 'Spider-Man' }), item({ Id: 'b', Name: 'Iron Man' }), item({ Id: 'c', Name: 'Le Fabuleux Destin', OriginalTitle: 'Amélie' }),
+    item({ Id: 'd', Name: '流浪地球' }), item({ Id: 'e', Name: 'Crouching Tiger', OriginalTitle: '臥虎藏龍' }), item({ Id: 'f', Name: 'Long Way Home' }), item({ Id: 'g', Name: '恐龙' }),
+  ];
   let names = 0;
   const server = await serve(t, (asked, res) => {
     const q = new URL(asked.path, 'http://x').searchParams;
@@ -175,8 +178,10 @@ test('a search that finds nothing by its letters finds what was probably meant',
   });
   const jf = new Jellyfin({ server: server.url, serverName: 'S', userId: 'u', userName: 'U', token: 't' } as any);
   const found = async (term: string) => (await jf.search(term)).Items.map((it) => it.Id);
+  jf.readyNames();
   assert.deepEqual(await found('iron'), ['b']);
-  assert.equal(names, 0, 'the names aren’t needed for that');
   assert.deepEqual([await found('spiderman'), await found('amelie'), await found('zebra')], [['a'], ['c'], []]);
+  // In Chinese by how it's said, after what has the word in it, and never twice.
+  assert.deepEqual([await found('liulang'), await found('wohucanglong'), await found('long'), await found('恐龍')], [['d'], ['e'], ['f', 'e', 'g'], ['g']]);
   assert.equal(names, 1, 'they’re kept');
 });

@@ -34,6 +34,7 @@ import { fetchJson, isUnreachable, REQUEST_TIMEOUT_MS } from './http';
 import { PieceFetch } from './pieceFetch';
 import { saveFile } from './saveFile';
 import { askForCopy, bytesOf, copied, copyOf, copyWith, type DownloadSize } from './smaller';
+import { findRepeated, segmentsFrom, ticksOf, withChapters } from './segments';
 import { firstTracks, type TrackMemory } from './tracks';
 import type { DownloadEntry, DownloadPatch, DownloadPlace, DownloadsInfo, Follow, LocalMedia, Session } from './types';
 
@@ -652,14 +653,19 @@ export class Downloads {
     if (e.segments && (e.segments.length || Date.now() - e.addedAt > MARKING_MS)) return;
     const what = `segments ${e.itemId}`;
     if (this.noLuck.has(what)) return;
+    let marked: any[];
     try {
-      const items: any[] = (await this.api(s, `/MediaSegments/${encodeURIComponent(e.itemId)}`))?.Items ?? [];
-      if (!items.length) this.noLuck.add(what);
-      this.change(downloadKey(e), { segments: items.map(({ Type, StartTicks, EndTicks }) => ({ Type, StartTicks, EndTicks })) });
+      marked = (await this.api(s, `/MediaSegments/${encodeURIComponent(e.itemId)}`))?.Items ?? [];
     } catch (err) {
       // An answer that says no comes from a server without them (before 10.10).
-      if (!isUnreachable(err)) this.noLuck.add(what);
+      if (isUnreachable(err)) return;
+      marked = [];
     }
+    // The episodes around it aren't there without a connection: what they tell is saved with it.
+    const more = await findRepeated(withChapters(segmentsFrom(marked), e.item), e.item, (path) => this.api(s, `${path}&userId=${s.userId}`)).catch(() => []);
+    const segments = [...marked.map(({ Type, StartTicks, EndTicks }) => ({ Type, StartTicks, EndTicks })), ...more.map(ticksOf)];
+    if (!segments.length) this.noLuck.add(what);
+    this.change(downloadKey(e), { segments });
   }
 
   /** Saves a small file (a subtitle, the artwork) into `folder`. Resolves to its name, or null. */

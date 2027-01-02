@@ -301,6 +301,9 @@ private const val ITEM_FIELDS =
 private val NAMED = setOf("Movie", "Series", "BoxSet")
 private const val NAMES_NS = 10 * 60_000_000_000L
 
+/** How long something that was found waits for titles in Chinese that are said so. */
+private const val MORE_MS = 1000L
+
 private const val LIST_FIELDS = "Overview,PrimaryImageAspectRatio,ChildCount,Genres,Taglines"
 
 /** What an app wants to remember for an account, which the server keeps for it; and in there, what was taken out of Continue Watching. */
@@ -486,6 +489,15 @@ class Jellyfin(
     suspend fun episodes(seriesId: String, seasonId: String) =
         items("Shows/$seriesId/Episodes", mapOf("userId" to uid, "seasonId" to seasonId, "fields" to "$LIST_FIELDS,MediaSources,CanDownload", "isMissing" to false))
 
+    /** Twelve episodes of the season that [episode] is in, from a place in it on, with no more than their chapters ([findRepeated]). */
+    suspend fun chaptersAround(episode: Item, from: Int): List<Item> = items(
+        "Shows/${episode.seriesId}/Episodes",
+        mapOf(
+            "userId" to uid, "seasonId" to episode.seasonId, "fields" to "Chapters", "isMissing" to false,
+            "enableImages" to false, "enableUserData" to false, "startIndex" to from, "limit" to 12,
+        ),
+    ).items
+
     /** The episode after [episode] in the show, if there is one. */
     suspend fun episodeAfter(episode: Item): Item? {
         val seriesId = episode.seriesId ?: return null
@@ -503,30 +515,56 @@ class Jellyfin(
 
     suspend fun search(term: String, limit: Int = 40): ItemsResult {
         val found = items(mapOf("searchTerm" to term, "recursive" to true, "limit" to limit, "includeItemTypes" to "Movie,Series,Episode,BoxSet"))
-        if (found.items.any { it.type in NAMED }) return found
-        // Nothing is called that: what was probably meant instead.
-        val near = try {
-            near(term)
+        val hit = found.items.any { it.type in NAMED }
+        // Nothing is called that: what was probably meant instead. And those in Chinese that are said so, after what is.
+        val more = try {
+            val here = found.items.mapTo(HashSet()) { it.id }
+            // What was found doesn't wait for a large library's names.
+            if (hit) withTimeoutOrNull(MORE_MS) { others(term, true, here) }.orEmpty() else others(term, false, here)
         } catch (_: ApiException) {
             emptyList()
         }
-        return found.copy(items = near + found.items)
+        return found.copy(items = if (hit) found.items + more else more + found.items)
     }
 
-    /** What the library's titles are called, and since when. They're asked for when a search finds nothing, and again after a while. */
-    private var names: Pair<Long, List<Named>>? = null
+    /** What the library's titles are called, and since when. They're asked for with the first search, and again after a while. */
+    private class Names(val since: Long, val all: List<Named>, val chinese: List<Said>)
 
-    private suspend fun near(term: String): List<Item> {
-        val now = System.nanoTime()
-        val all = names?.takeIf { (since) -> now - since < NAMES_NS }?.second ?: list(
+    private var names: Names? = null
+    private val asking = Mutex()
+
+    /** Has the names here by the time something is typed. */
+    suspend fun readyNames() {
+        try {
+            names()
+        } catch (_: ApiException) {
+            // They're asked for again when they're needed.
+        }
+    }
+
+    private suspend fun names(): Names = asking.withLock {
+        names?.takeIf { System.nanoTime() - it.since < NAMES_NS } ?: list(
             "Items",
             mapOf(
                 "userId" to uid, "recursive" to true, "includeItemTypes" to NAMED.joinToString(","), "fields" to "OriginalTitle", "sortBy" to "SortName", "sortOrder" to "Ascending",
                 "enableImages" to false, "enableUserData" to false, "enableTotalRecordCount" to false,
             ),
-        ).items.map { Named(it.id, listOfNotNull(it.name, it.originalTitle)) }.also { names = now to it }
-        // A large library takes a moment.
-        val ids = withContext(Dispatchers.Default) { nearest(term, all) }
+        ).items.let { all ->
+            // A large library takes a moment.
+            withContext(Dispatchers.Default) {
+                val called = all.map { it.id to listOfNotNull(it.name, it.originalTitle) }
+                val chinese = called.filter { (_, names) -> names.any(Chinese::has) }.mapNotNull { (id, names) -> Chinese.inUse.named(id, names) }
+                Names(System.nanoTime(), called.map { (id, names) -> Named(id, names) }, chinese)
+            }
+        }.also { names = it }
+    }
+
+    private suspend fun others(term: String, hit: Boolean, here: Set<String>): List<Item> {
+        val names = names()
+        val ids = withContext(Dispatchers.Default) {
+            val said = if (names.chinese.isEmpty()) emptyList() else Chinese.inUse.find(term, names.chinese)
+            (if (hit) said else (said + nearest(term, names.all)).distinct()) - here
+        }
         if (ids.isEmpty()) return emptyList()
         val items = byIds(ids).associateBy { it.id }
         return ids.mapNotNull(items::get)

@@ -74,5 +74,57 @@
       "marked": [],
       "parts": []
     }
+  ],
+  "seasons": [
+    {
+      "why": "a minute and a half in every episode, wherever it comes: after a cold open of its own length",
+      "length": 1420,
+      "chapters": [0, 48, 138, 700, 1300, 1390],
+      "others": [[0, 75, 165, 690, 1301, 1391], [0, 120, 210, 705, 1299.5, 1389.5], [0, 33, 123, 650, 1300, 1390]],
+      "marked": [],
+      "parts": [["Intro", 48, 138], ["Outro", 1300, 1390]]
+    },
+    {
+      "why": "a cold open can be as long once, but it isn't in the others",
+      "length": 1420,
+      "chapters": [0, 84, 174, 700, 1330],
+      "others": [[0, 40, 130, 690, 1330], [0, 30, 120, 705, 1330], [0, 55, 145, 650, 1330]],
+      "marked": [],
+      "parts": [["Intro", 84, 174], ["Outro", 1330, 1420]]
+    },
+    {
+      "why": "the server has marked the opening, so only the ending is looked for",
+      "length": 1420,
+      "chapters": [0, 90, 700, 1300, 1390],
+      "others": [[0, 90, 690, 1300, 1390], [0, 90, 705, 1300, 1390]],
+      "marked": [["Intro", 1, 89]],
+      "parts": [["Intro", 1, 89], ["Outro", 1300, 1390]]
+    },
+    {
+      "why": "two other episodes at least, and most of them",
+      "length": 1420,
+      "chapters": [0, 90, 700],
+      "others": [[0, 90, 690], [0, 700], [0, 90, 610], [0, 60, 800], [0, 45, 900]],
+      "marked": [],
+      "parts": []
+    },
+    { "why": "one other episode proves nothing", "length": 1420, "chapters": [0, 90, 700], "others": [[0, 90, 690]], "marked": [], "parts": [] },
+    {
+      "why": "a file that's cut evenly has no opening",
+      "length": 540,
+      "chapters": [0, 90, 180, 270, 360, 450],
+      "others": [[0, 90, 180, 270, 360, 450], [0, 90, 180, 270, 360, 450]],
+      "marked": [],
+      "parts": []
+    },
+    {
+      "why": "a name that says what it is isn't an opening without one",
+      "length": 1420,
+      "chapters": [0, 90, 700],
+      "names": ["Harbor at Dawn", "Chapter 2", "Chapter 3"],
+      "others": [[0, 90, 690], [0, 90, 705], [0, 90, 710]],
+      "marked": [],
+      "parts": []
+    }
   ]
 }

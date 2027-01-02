@@ -511,6 +511,9 @@ if (SHOWCASE)
     ['The Cartographers', 2021, 'TV-PG', 7.8, 'A map room at the end of the empire keeps drawing places that aren’t there yet.', ['Adventure', 'History'], [5]],
     ['Deep Winter Radio', 2022, 'TV-MA', 8.1, 'Four months of night, one transmitter, and a voice that answers a little too soon.', ['Thriller', 'Science Fiction'], [6]],
   );
+// One in Chinese, whose files have chapters without names.
+else SHOWS.push(['潮汐小镇', 2023, 'TV-PG', 7.9, 'A town that moves with the tide, and the postman who has to find it every morning.', ['Drama', 'Comedy'], [4]]);
+const nameless = (show) => !SHOWCASE && show === 's-3';
 // Starfall Academy isn't marked for skipping: its chapters are named for it, as in many files. (In the README's pictures it is.)
 const named = (show) => !SHOWCASE && show === 's-2';
 SHOWS.forEach(([Name, ProductionYear, OfficialRating, CommunityRating, Overview, Genres, seasons], si) => {
@@ -566,6 +569,8 @@ SHOWS.forEach(([Name, ProductionYear, OfficialRating, CommunityRating, Overview,
         ImageTags: { Primary: 'p' },
         Chapters: (named(sid)
           ? [[0, '片头 Opening'], [20, '正片 Episode'], [150, '片尾 Ending'], [165, '预告 Preview']]
+          : nameless(sid)
+          ? [0, 3 + e, 88 + e, 140].map((at, c) => [at, `Chapter ${c + 1}`])
           : ['Cold Open', 'Titles', 'The Harbor', 'After Dark'].map((Name, c) => [c * 45, Name])
         ).map(([at, Name]) => ({ StartPositionTicks: at * TICKS, Name })),
         SeriesPrimaryImageTag: 'p',
@@ -1179,7 +1184,7 @@ const server = http.createServer(async (req, res) => {
     // Harbor Lights has one of each kind; other shows the usual two. Movies have none.
     const it = items.get(parts[1]);
     const marked =
-      it?.Type !== 'Episode' || named(it.SeriesId)
+      it?.Type !== 'Episode' || named(it.SeriesId) || nameless(it.SeriesId)
         ? []
         : it.SeriesId === 's-1'
           ? [['Recap', 0, 5], ['Intro', 5, 20], ['Commercial', 60, 75], ['Preview', 135, 145], ['Outro', 150, DURATION]]

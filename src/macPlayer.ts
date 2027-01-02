@@ -53,8 +53,8 @@ export async function installMacPlayer(native: MarqueeApi): Promise<{ engine: We
       else (prefs as Record<string, unknown>)[prop] = value;
       save({ playerPrefs: prefs });
     },
-    trackMemory: (seriesId) => settings.trackMemory?.[seriesId],
-    rememberTracks: (seriesId, patch) => save({ trackMemory: withChoice(settings.trackMemory, seriesId, patch) }),
+    trackMemory: (id) => settings.trackMemory?.[id],
+    rememberTracks: (id, patch) => save({ trackMemory: withChoice(settings.trackMemory, id, patch) }),
     volume: () => {
       try {
         return JSON.parse(localStorage.getItem(VOLUME_KEY) || '') as { volume: number; muted: boolean };

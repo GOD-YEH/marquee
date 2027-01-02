@@ -57,7 +57,8 @@ On Android TV and Google TV, everything is an arrow away. Marquee finds your ser
 - **Plays the original.** 4K, HDR, Dolby Vision, lossless sound and styled subtitles play as they are wherever the device can. Your server converts only what it can't.
 - **Keeps playing.** The quality steps down by itself when your connection can't keep up, or you choose it, and a lost connection picks up where it broke off.
 - **Remembers.** Where you stopped, on every device, and the audio and subtitles you like for each show.
-- **Skips.** Intros, recaps, commercials and credits, with a button or by itself, where your server has marked them (from Jellyfin 10.10) or the file's chapters are named for them, and on to the next episode.
+- **Finds it.** With a slip in the name, or a Chinese title by its pinyin.
+- **Skips.** Intros, recaps, commercials and credits, with a button or by itself, where your server has marked them (from Jellyfin 10.10) or the file's chapters give them away, and on to the next episode.
 - **Goes offline.** Downloads on Windows, Mac and Android, and what you watched syncs back later.
 - **Looks right.** Vivid and Cinema picture modes everywhere, and sharper upscaling on the Mac and the web.
 - **Fits its device.** Liquid Glass on macOS 26 and later, picture-in-picture and gestures on Android, and [keyboard shortcuts](docs/SHORTCUTS.md) you can change.

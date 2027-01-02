@@ -69,7 +69,44 @@ class SegmentsTest {
 
     @Serializable private data class Name(val name: String, @SerialName("is") val kind: SegmentType?)
     @Serializable private data class Video(val why: String, val type: String, val length: Long, val chapters: List<JsonArray>, val marked: List<JsonArray>, val parts: List<JsonArray>)
-    @Serializable private data class Chapters(val names: List<Name>, val videos: List<Video>)
+    @Serializable
+    private data class Season(val why: String, val length: Long, val chapters: List<Double>, val names: List<String>? = null, val others: List<List<Double>>, val marked: List<JsonArray>, val parts: List<JsonArray>)
+    @Serializable private data class Chapters(val names: List<Name>, val videos: List<Video>, val seasons: List<Season>)
+
+    /** An episode whose chapters begin there. Without [names] they're what a server calls those that have none. */
+    private fun episode(id: String, length: Long, starts: List<Double>, names: List<String>? = null, number: Int = 3) = Item(
+        id = id, type = "Episode", seriesId = "s", seasonId = "s1", indexNumber = number, runTimeTicks = length * TICKS_PER_SECOND,
+        chapters = starts.mapIndexed { n, at -> Chapter((at * TICKS_PER_SECOND).toLong(), names?.get(n) ?: "Chapter ${n + 1}") },
+    )
+
+    /** The examples are the desktop's too (tests/segments.test.ts). */
+    @Test fun withoutNamesItsWhatMostEpisodesHaveThatIsAsLongAsASong() {
+        for (x in examples<Chapters>("chapters").seasons) {
+            val marked = parts(x.marked)
+            val found = repeatedIn(marked, episode("e", x.length, x.chapters, x.names), x.others.mapIndexed { n, starts -> episode("o$n", x.length, starts) })
+            assertEquals(x.why, parts(x.parts), (marked + found).sortedBy { it.start })
+        }
+    }
+
+    @Test fun theEpisodesAroundItAreOnlyAskedForWhenItsWorthIt() = runBlocking {
+        val asked = mutableListOf<Int>()
+        val season = listOf("a", "b", "c").map { episode(it, 1420, listOf(0.0, 90.0, 700.0)) }
+        val song = Segment(SegmentType.Intro, 0.0, 90.0)
+        suspend fun look(item: Item, known: List<Segment> = emptyList(), answer: List<Item> = season) = findRepeated(known, item) { asked += it; answer }
+        assertEquals(listOf(song), look(season[0]))
+        assertEquals(listOf(0), asked)
+        assertEquals(List(3) { emptyList<Segment>() }, listOf(look(season[0], listOf(song)), look(season[0].copy(type = "Movie")), look(episode("d", 1420, listOf(0.0, 300.0)))))
+        assertEquals(1, asked.size)
+        // The fortieth of a season may be its fifteenth: then it's the beginning of it.
+        asked.clear()
+        look(season[0].copy(indexNumber = 40), answer = emptyList())
+        assertEquals(listOf(33, 0), asked)
+
+        // It comes after what the server says, also when that doesn't know the question.
+        val kept = mutableListOf<List<Segment>>()
+        findSegments({ throw ApiException(404, "old") }, null, { season[0] }, around = { season }) { kept += it }
+        assertEquals(listOf(emptyList(), listOf(song)), kept)
+    }
 
     private fun parts(list: List<JsonArray>) = list.map { (type, from, to) -> Segment(SegmentType.valueOf(type.jsonPrimitive.content), from.jsonPrimitive.double, to.jsonPrimitive.double) }
 
