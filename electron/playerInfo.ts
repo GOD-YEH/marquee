@@ -147,12 +147,13 @@ export function blankState(extra: Partial<OverlayState> = {}): OverlayState {
 }
 
 /** The title line and the line under it: "Show" over "S1 · E2  Episode" for an episode. */
-export function titles(item: any): { title: string; subtitle?: string } {
+export function titles(item: any): { title: string; subtitle?: string; ofShow: boolean } {
+  const ofShow = item.Type === 'Episode' && !!item.SeriesId;
   if (item.Type === 'Episode') {
     const code = item.ParentIndexNumber != null && item.IndexNumber != null ? `S${item.ParentIndexNumber} · E${item.IndexNumber}` : '';
-    return { title: item.SeriesName || item.Name, subtitle: [code, item.Name].filter(Boolean).join(' · ') };
+    return { title: item.SeriesName || item.Name, subtitle: [code, item.Name].filter(Boolean).join(' · '), ofShow };
   }
-  return { title: item.Name, subtitle: item.ProductionYear ? String(item.ProductionYear) : undefined };
+  return { title: item.Name, subtitle: item.ProductionYear ? String(item.ProductionYear) : undefined, ofShow };
 }
 
 /** What a player can show before the server has answered: the titles and the length, from an item a screen already has. */

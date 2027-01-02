@@ -1,11 +1,11 @@
-// Remembers the audio and subtitle tracks you chose for a show, and finds the
-// same kind of track in its other episodes: same language first, then the same
+// Remembers the audio and subtitle tracks you chose for a show, and how large and how high the
+// subtitles are in a movie or a show, and finds the same kind of track in its other episodes: same language first, then the same
 // track title or subtitle format. Plain functions with no Electron or DOM
 // imports, shared by the main process (next episode, playing from a list) and
 // the detail page (so its pickers show what will actually play).
 
 import { streamTrack } from './names';
-import type { TrackInfo } from './types';
+import { PLAYER_DEFAULTS, type PlayerProps, type TrackInfo } from './types';
 
 /** The fields of a Jellyfin MediaStream that matching looks at. */
 export interface StreamInfo {
@@ -52,9 +52,18 @@ export interface AudioChoice {
 
 export type SubChoice = { off: true } | { off?: false; lang: string; title?: string; codec?: string; forced?: boolean };
 
+/**
+ * How large and how high the subtitles are. It's for one file's own subtitles and picture, so it goes for the movie or
+ * the show it was set in; the font, the colors and the rest are somebody's taste, and go for all of them.
+ */
+export type SubLook = Partial<Pick<PlayerProps, 'sub-scale' | 'sub-pos'>>;
+export const inLook = (prop: string): prop is keyof SubLook => prop === 'sub-scale' || prop === 'sub-pos';
+
 export interface TrackMemory {
   audio?: AudioChoice;
   sub?: SubChoice;
+  /** What's as usual isn't in it. */
+  look?: SubLook;
   /** When it last changed (ms), so the oldest shows are forgotten first. */
   at: number;
 }
@@ -76,27 +85,45 @@ export function langKey(code?: string) {
   return SAME[c] || c;
 }
 
-/** How many shows' choices are kept; the least recently changed go first. */
+/** What choices are kept under: the show an episode is from, or the movie. */
+export const keptUnder = (item: { Id: string; Type?: string; SeriesId?: string }): string => (item.Type === 'Episode' && item.SeriesId) || item.Id;
+
+/** The player's settings for a title: those for all of them, and the look of its own subtitles. */
+export function propsFor(all: Partial<PlayerProps>, memory?: Partial<TrackMemory> | null): PlayerProps {
+  const usual = { 'sub-scale': PLAYER_DEFAULTS['sub-scale'], 'sub-pos': PLAYER_DEFAULTS['sub-pos'] };
+  return { ...PLAYER_DEFAULTS, ...all, ...usual, ...memory?.look };
+}
+
+/** What's new of a title's choices. */
+export type TrackChoice = Pick<TrackMemory, 'audio' | 'sub' | 'look'>;
+
+/** How many shows' and movies' choices are kept; the least recently changed go first. */
 const MAX_SHOWS = 300;
 
 /**
- * The saved choices with a show's new audio and/or subtitle choice added. Parts
- * left undefined keep what was saved for the show before.
+ * The saved choices with a show's new audio and/or subtitle choice added, or a title's new look of them.
+ * Parts left undefined keep what was saved for it before.
  */
 export function withChoice(
   all: Record<string, TrackMemory> | undefined,
-  seriesId: string,
-  patch: { audio?: AudioChoice; sub?: SubChoice },
+  id: string,
+  patch: TrackChoice,
   now = Date.now(),
   max = MAX_SHOWS,
 ) {
   const next = { ...all };
-  const mem: TrackMemory = { ...next[seriesId], at: now };
+  const mem: TrackMemory = { ...next[id], at: now };
   if (patch.audio) mem.audio = patch.audio;
   if (patch.sub) mem.sub = patch.sub;
-  next[seriesId] = mem;
+  if (patch.look) {
+    const look = Object.entries({ ...mem.look, ...patch.look }).filter(([prop, v]) => v !== PLAYER_DEFAULTS[prop as keyof SubLook]);
+    if (look.length) mem.look = Object.fromEntries(look);
+    else delete mem.look;
+  }
+  if (mem.audio || mem.sub || mem.look) next[id] = mem;
+  else delete next[id];
   const ids = Object.keys(next);
-  if (ids.length > max) for (const id of ids.sort((a, b) => next[a].at - next[b].at).slice(0, ids.length - max)) delete next[id];
+  if (ids.length > max) for (const old of ids.sort((a, b) => next[a].at - next[b].at).slice(0, ids.length - max)) delete next[old];
   return next;
 }
 

@@ -15,7 +15,7 @@ import { downloadSize } from './smaller';
 import { PlayerWindows } from './playerWindow';
 import { Updater } from './updater';
 import { PICTURE_MODES, type AppCommand, type GlassLayout, type OverlayCommand, type OverlayState, type PlayRequest, type PlayerEvent, type PictureMode, type Session, type Settings, type WindowState } from './types';
-import { withChoice, type AudioChoice, type SubChoice } from './tracks';
+import { withChoice, type TrackChoice } from './tracks';
 import { mpvInputConf } from './keys';
 import { glide, NEARLY_THERE_MS, restingBounds } from './glide';
 import { saveFile } from './saveFile';
@@ -107,10 +107,10 @@ function saveSettings(s: Settings) {
   saveFile(settingsFile(), JSON.stringify(s, null, 2));
 }
 
-/** Saves a show's audio and/or subtitle choice. */
-function rememberTracks(seriesId: string, patch: { audio?: AudioChoice; sub?: SubChoice }) {
+/** Saves a show's audio and/or subtitle choice, or how a title's subtitles look. */
+function rememberTracks(id: string, patch: TrackChoice) {
   const s = loadSettings();
-  saveSettings({ ...s, trackMemory: withChoice(s.trackMemory, seriesId, patch) });
+  saveSettings({ ...s, trackMemory: withChoice(s.trackMemory, id, patch) });
 }
 
 /** The signed-in account, read from disk once at start (loadSession) and kept as it changes (downloads ask often). */

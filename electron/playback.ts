@@ -8,7 +8,7 @@ import { NEAR } from '../src/keyframes';
 import { answers, fetchJson, onServer, REQUEST_TIMEOUT_MS } from './http';
 import { Mpv } from './mpv';
 import { findSegments, segmentAt, segmentKey, skipLabel, skippedLabel, type Segment, type SkipPrefs } from './segments';
-import { codecName, fileLine, pictureModeLine, soundLine, trackNotice } from './names';
+import { fileLine, pictureLine, pictureModeLine, rangeName, rateLine, soundLine, trackNotice } from './names';
 import { comingDown, convertedTo, NOT_CONVERTED, QualityKeeper, within, type Limit, type Quality } from './quality';
 import {
   blankState, chapterAt, chapterFrom, chaptersOf, fileForStills, following, followsOn, isHdr, knows, nearNext, NEXT_AGAIN_MS, noteOf, QUIET_MS, RECONNECTING, REPORT_MS,
@@ -18,7 +18,9 @@ import type { PlayerWindows } from './playerWindow';
 import { PICTURE_MODES, PLAYER_DEFAULTS, REMEMBERED_PROPS } from './types';
 import { isOver, saidIn, saidUntil } from './said';
 import { inCopy } from './smaller';
-import { audioChoice, firstTracks, isImageSub, sourceTracks, subChoice, trackAfter, type AudioChoice, type StreamInfo, type SubChoice, type TrackMemory } from './tracks';
+import {
+  audioChoice, firstTracks, inLook, isImageSub, keptUnder, propsFor, sourceTracks, subChoice, trackAfter, type StreamInfo, type TrackChoice, type TrackMemory,
+} from './tracks';
 import type {
   GlassLayout, LocalMedia, OverlayCommand, OverlayState, PictureMode, PictureModeState, PlayRequest, PlayerEvent, PlayerProp, PlayerProps, Session, TrackInfo,
 } from './types';
@@ -211,8 +213,9 @@ export class Playback {
       /** The volume it was left at, and saving it. */
       volume: () => { level: number; muted: boolean };
       saveVolume: (v: { level: number; muted: boolean }) => void;
-      trackMemory: (seriesId: string) => TrackMemory | undefined;
-      rememberTracks: (seriesId: string, patch: { audio?: AudioChoice; sub?: SubChoice }) => void;
+      /** What was chosen before in a show or a movie (keptUnder), and saving it. */
+      trackMemory: (id: string) => TrackMemory | undefined;
+      rememberTracks: (id: string, patch: TrackChoice) => void;
       /** Picture mode (Standard unless changed), and saving the choice. */
       pictureMode: () => PictureMode;
       savePictureMode: (mode: PictureMode) => void;
@@ -341,7 +344,7 @@ export class Playback {
       `--volume=${Math.max(0, Math.min(130, Math.round(volume.level)))}`,
       `--mute=${volume.muted ? 'yes' : 'no'}`,
     ];
-    for (const [k, v] of Object.entries(this.opts.prefs())) if (k in PLAYER_DEFAULTS && v != null) args.push(`--${k}=${v === true ? 'yes' : v === false ? 'no' : v}`);
+    for (const [k, v] of Object.entries(this.opts.prefs())) if (REMEMBERED_PROPS.includes(k as PlayerProp) && v != null) args.push(`--${k}=${v === true ? 'yes' : v === false ? 'no' : v}`);
     if (process.env.MARQUEE_MPV_LOG) args.push(`--log-file=${process.env.MARQUEE_MPV_LOG}`);
     const cfg = this.opts.configDir();
     if (cfg) args.unshift(`--config-dir=${cfg}`, '--config=yes', ...this.wantedShaders().map((x) => `--glsl-shaders-append=${x}`));
@@ -352,7 +355,6 @@ export class Playback {
     const keys = this.opts.inputConf();
     if (keys) args.push(`--input-conf=${keys}`, '--input-default-bindings=no');
     const mpv = new Mpv(this.opts.mpvExe(), args);
-    this.subPosBase = Number(this.opts.prefs()['sub-pos'] ?? PLAYER_DEFAULTS['sub-pos']);
     this.booting = mpv;
     mpv.on('gone', () => void this.onGone(mpv));
     // A key pressed in its window counts from the first moment.
@@ -1038,11 +1040,11 @@ export class Playback {
         if (c.prop === 'sub-pos') {
           this.subPosBase = Number(c.value);
           this.applySubPos();
-          this.opts.savePref(c.prop, c.value);
+          this.keepProp(c.prop, c.value);
           break;
         }
         mpv.set(c.prop, c.value).catch(ignore);
-        if (REMEMBERED_PROPS.includes(c.prop)) this.opts.savePref(c.prop, c.value);
+        this.keepProp(c.prop, c.value);
         break;
       case 'reset':
         for (const p of c.props) {
@@ -1050,14 +1052,28 @@ export class Playback {
           if (p === 'sub-pos') {
             this.subPosBase = PLAYER_DEFAULTS['sub-pos'];
             this.applySubPos();
-            this.opts.savePref(p, undefined);
+            this.keepProp(p, undefined);
             continue;
           }
           mpv.set(p, PLAYER_DEFAULTS[p]).catch(ignore);
-          if (REMEMBERED_PROPS.includes(p)) this.opts.savePref(p, undefined);
+          this.keepProp(p, undefined);
         }
         break;
     }
+  }
+
+  /** Keeps what was set: for this movie or show, or for everything. Undefined is as usual. */
+  private keepProp(prop: PlayerProp, value: unknown) {
+    if (inLook(prop)) this.cur && this.opts.rememberTracks(keptUnder(this.cur.item), { look: { [prop]: value ?? PLAYER_DEFAULTS[prop] } });
+    else if (REMEMBERED_PROPS.includes(prop)) this.opts.savePref(prop, value);
+  }
+
+  /** mpv stays for the next episode, or another title: its subtitles are as large and as high as they were left there. */
+  private fitSubtitles(mpv: Mpv, item: any) {
+    const props = propsFor({}, this.opts.trackMemory(keptUnder(item)));
+    this.subPosBase = props['sub-pos'];
+    this.applySubPos();
+    mpv.set('sub-scale', props['sub-scale']).catch(() => undefined);
   }
 
   /** Shows whether it's paused, and tells the server. */
@@ -1129,16 +1145,16 @@ export class Playback {
     if (this.cur !== c) return undefined;
     const stream = (type: string, index?: number) => (c.source.MediaStreams || []).find((x: any) => x.Type === type && (index === undefined || x.Index === index));
     const [vs, as] = [stream('Video'), stream('Audio', c.audioIndex)];
-    const range = { pq: 'HDR', hlg: 'HLG' }[video?.gamma as string];
-    const rate = (n: unknown, unit: string) => (typeof n === 'number' && n > 0 ? `${Number(n.toFixed(3))} ${unit}` : '');
+    // What mpv makes of it, by the name the file has for it.
+    const hdr = { pq: 'HDR', hlg: 'HLG' }[video?.gamma as string];
+    const range = hdr && (rangeName(vs) || hdr);
     const mode = this.pictureModeState();
     const smaller = c.stream?.converted && c.limit;
     const how = smaller ? convertedTo(smaller) : c.local ? 'The downloaded file' : 'Direct (the original file)';
-    const picture = [video && `${video.w}×${video.h}`, !smaller && codecName(vs?.Codec), rate(fps, 'fps'), range, smaller && vs && `source ${codecName(vs.Codec)} ${vs.Width}×${vs.Height}`];
     return [
       `Playback: ${how}${c.stream?.burnedIn ? ', subtitles burned in' : ''}`,
-      `Picture: ${picture.filter(Boolean).join(' · ') || 'None'}`,
-      `Shown at: ${[`${this.osd.w - this.osd.ml * 2}×${this.osd.h - this.osd.mt * 2}`, rate(screen, 'Hz')].filter(Boolean).join(' · ')}`,
+      `Picture: ${pictureLine(video && `${video.w}×${video.h}`, vs, !!smaller, { fps, range: range ?? '' })}`,
+      `Shown at: ${[`${this.osd.w - this.osd.ml * 2}×${this.osd.h - this.osd.mt * 2}`, rateLine(screen, 'Hz')].filter(Boolean).join(' · ')}`,
       decoder && `Decoded by: ${decoder === 'no' ? 'The processor' : `The graphics card (${decoder})`}`,
       `Audio: ${as ? soundLine(as) : 'None'}`,
       `File: ${fileLine(c.source)}`,
@@ -1472,15 +1488,13 @@ export class Playback {
       sheets: new Map(),
     };
 
-    const { title, subtitle } = titles(item);
     // Paused or moved while the server was asked: that's how it starts.
     const { position, paused } = this.state;
     this.state = {
       ...this.freshState(req),
       position,
       paused,
-      title,
-      subtitle,
+      ...titles(item),
       duration: (item.RunTimeTicks ?? 0) / TICKS,
       ...chaptersOf(item),
       ...this.atQuality(cur),
@@ -1498,6 +1512,7 @@ export class Playback {
     try {
       mpv = await this.ensureMpv();
       this.still(seq);
+      this.fitSubtitles(mpv, item);
       // Known once mpv is there, or kept from the one that played the last video.
       this.applyShaders();
       this.pushState({ glass: this.shaders.glass, pictureMode: this.pictureModeState() });
@@ -1819,6 +1834,7 @@ export class Playback {
     void findSegments({
       ask: () => this.api(s, `/MediaSegments/${c.item.Id}`),
       saved: c.local?.entry.segments,
+      get: (path) => this.api(s, `${path}&userId=${s.userId}`),
       item: () => c.item,
       still: () => this.cur === c,
       keep: (segments) => void (c.segments = segments),

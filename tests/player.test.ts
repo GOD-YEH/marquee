@@ -116,15 +116,15 @@ test('chapters', () => {
 });
 
 test('titles', () => {
-  const ep = { Type: 'Episode', Name: 'Signal Fire', SeriesName: 'Harbor Lights', ParentIndexNumber: 1, IndexNumber: 2 };
-  assert.deepEqual(titles(ep), { title: 'Harbor Lights', subtitle: 'S1 · E2 · Signal Fire' });
-  assert.deepEqual(titles({ ...ep, IndexNumber: undefined }), { title: 'Harbor Lights', subtitle: 'Signal Fire' });
-  assert.deepEqual(titles({ Type: 'Movie', Name: 'Low Tide', ProductionYear: 2023 }), { title: 'Low Tide', subtitle: '2023' });
+  const ep = { Type: 'Episode', Name: 'Signal Fire', SeriesId: 's', SeriesName: 'Harbor Lights', ParentIndexNumber: 1, IndexNumber: 2 };
+  assert.deepEqual(titles(ep), { title: 'Harbor Lights', subtitle: 'S1 · E2 · Signal Fire', ofShow: true });
+  assert.deepEqual(titles({ ...ep, IndexNumber: undefined }), { title: 'Harbor Lights', subtitle: 'Signal Fire', ofShow: true });
+  assert.deepEqual(titles({ Type: 'Movie', Name: 'Low Tide', ProductionYear: 2023 }), { title: 'Low Tide', subtitle: '2023', ofShow: false });
 });
 
 test('what the player shows before the server answers', () => {
   const p = previewOf({ Id: 'm', Type: 'Movie', Name: 'Low Tide', ProductionYear: 2023, RunTimeTicks: 90 * TICKS });
-  assert.deepEqual(p, { title: 'Low Tide', subtitle: '2023', duration: 90 });
+  assert.deepEqual(p, { title: 'Low Tide', subtitle: '2023', ofShow: false, duration: 90 });
   assert.equal(blankState({ title: 'x' }).title, 'x');
   assert.equal(blankState().opening, true);
 });

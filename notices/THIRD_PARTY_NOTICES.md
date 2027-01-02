@@ -31,6 +31,7 @@ the Android app and the web version.
 | Liberation Sans, JASSUB's fallback font | SIL Open Font License 1.1 | https://github.com/liberationfonts/liberation-fonts |
 | FFmpeg 9.1's decoders for Dolby Digital, Dolby Digital Plus, DTS and TrueHD, and its FLAC encoder, in `sound.wasm` (web version and Mac app) | LGPL-2.1-or-later; built without its GPL parts | https://github.com/FFmpeg/FFmpeg/tree/n9.1, unchanged; what's built around it, and how to build it again: [decoders/](https://github.com/GOD-YEH/marquee/tree/main/decoders) |
 | AMD FidelityFX Super Resolution 1 (EASU and RCAS), ported to WebGL in `src/web/upscaler.ts` (web version and Mac app) | MIT, © 2021 Advanced Micro Devices, Inc. | https://github.com/GPUOpen-Effects/FidelityFX-FSR |
+| Unicode's data on how Chinese characters are read and simplified, as ICU has it, in `shared/pinyin.txt` | Unicode License v3 | https://github.com/unicode-org/icu |
 
 ## In the Android app
 
@@ -44,6 +45,7 @@ the Android app and the web version.
 | FFmpeg 9.1's decoders for Dolby Digital, Dolby Digital Plus, DTS and TrueHD, and its FLAC encoder, in `libmarqueesound.so` | LGPL-2.1-or-later; built without its GPL parts | https://github.com/FFmpeg/FFmpeg/tree/n9.1, unchanged; what's built around it, and how to build it again: [decoders/](https://github.com/GOD-YEH/marquee/tree/main/decoders) |
 | libass-android, which draws styled subtitles | MIT | https://github.com/peerless2012/libass-android |
 | Inside libass-android: libass, FreeType, HarfBuzz, FriBidi, Fontconfig, Expat, libunibreak | ISC (libass); FreeType License; MIT-style (HarfBuzz, Fontconfig, Expat); LGPL-2.1-or-later (FriBidi); zlib (libunibreak) | build scripts and the exact sources, as submodules: https://github.com/peerless2012/libass-cmake |
+| Unicode's data on how Chinese characters are read and simplified, as ICU has it, in `shared/pinyin.txt` | Unicode License v3 | https://github.com/unicode-org/icu |
 
 ## Trademarks
 

@@ -42,9 +42,10 @@ export interface Settings {
   deviceId: string;
   mpvPath?: string;
   fullscreen: boolean;
-  /** Remembered player adjustments (subtitle style etc.), applied when mpv starts. */
+  /** Remembered player adjustments (subtitle style etc.), for everything that's played. */
   playerPrefs?: Partial<PlayerProps>;
-  /** Audio and subtitle choices per show (series id), so its other episodes play the same way. */
+  /** Audio and subtitle choices per show (series id), so its other episodes play the same way, and the size and position of
+      the subtitles per show or movie (keptUnder in electron/tracks.ts). */
   trackMemory?: Record<string, TrackMemory>;
   /** Where the main window was last, so it reopens in the same place and size. */
   window?: WindowState;
@@ -232,10 +233,9 @@ export const PLAYER_DEFAULTS = {
 };
 export type PlayerProps = { -readonly [K in keyof typeof PLAYER_DEFAULTS]: (typeof PLAYER_DEFAULTS)[K] extends boolean ? boolean : (typeof PLAYER_DEFAULTS)[K] extends number ? number : string };
 export type PlayerProp = keyof PlayerProps;
-/** Adjustments that are remembered between sessions. Sync tweaks (delays) and per-video picture fixes are not. */
+/** Adjustments that are remembered for everything. Sync tweaks (delays) and per-video picture fixes are not, and the size and
+    position of subtitles are kept with the movie or show (SubLook in electron/tracks.ts). */
 export const REMEMBERED_PROPS: PlayerProp[] = [
-  'sub-scale',
-  'sub-pos',
   'sub-color',
   'sub-border-style',
   'sub-bold',
@@ -300,6 +300,8 @@ export interface OverlayState {
   settling?: boolean;
   title: string;
   subtitle?: string;
+  /** It's an episode of a show: what's set for its subtitles goes for the whole show. */
+  ofShow?: boolean;
   position: number;
   duration: number;
   /** Seconds of media buffered ahead (end time), for the scrubber's buffer bar. */

@@ -1,5 +1,5 @@
-// Subtitle fonts offered in the player: the ones Windows and macOS come with. Only the ones
-// installed here are shown. `family` is the name mpv/libass is given on Windows.
+// Subtitle fonts offered in the player: the ones Windows and macOS come with, and one that's often added to them. Only
+// the ones installed here are shown, and none comes with Marquee. `family` is the name mpv/libass is given on Windows.
 
 export interface SubFont {
   family: string;
@@ -55,6 +55,8 @@ const SUB_FONTS: SubFont[] = [
   f('PingFang SC', 'Chinese', '简体字幕'),
   f('Songti SC', 'Chinese', '简体字幕'),
   f('Kaiti SC', 'Chinese', '简体字幕'),
+  // Installed by many for subtitles: its round strokes are what fan-made ones in Chinese are often set in.
+  { ...f('FZZhunYuan-M02', 'Chinese', '简体字幕'), label: 'FZZhunYuan' },
   f('Microsoft JhengHei', 'Chinese', '繁體字幕'),
   f('PingFang TC', 'Chinese', '繁體字幕'),
   f('Yu Gothic', 'Japanese', '日本語字幕'),

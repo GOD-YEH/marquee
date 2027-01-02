@@ -107,6 +107,27 @@ export function streamTrack(s: any): Omit<TrackInfo, 'id' | 'type'> {
 export const soundLine = (stream: any): string => [codecName(stream.Codec, stream.Profile), channelsName(stream.Channels), languageName(stream.Language)].filter(Boolean).join(' · ');
 
 /** "MKV · 8.2 Mbps", for a Jellyfin media source. */
+/** The kind of HDR in a file's picture, or nothing for a plain one: "HDR10", "Dolby Vision (HDR10)". */
+export function rangeName(v?: { VideoRange?: string; VideoRangeType?: string }): string {
+  const type = (v?.VideoRangeType ?? '').toUpperCase();
+  const other = type.includes('HDR10PLUS') ? 'HDR10+' : /HDR10|HLG/.exec(type)?.[0];
+  if (type.startsWith('DOVI') && type !== 'DOVIINVALID') return other ? `Dolby Vision (${other})` : 'Dolby Vision';
+  return other ?? (/^HDR$/i.test(v?.VideoRange ?? '') ? 'HDR' : '');
+}
+
+/** "23.976 fps" or "60 Hz", or nothing when it isn't known. */
+export const rateLine = (n: unknown, unit: string) => (typeof n === 'number' && n > 0 ? `${Number(n.toFixed(3))} ${unit}` : '');
+
+/**
+ * The picture, for the statistics: its `size` now and what the file has, or, when the server `made` another out of it,
+ * what it was made from. `fps` and `range` are what the player itself knows of them, which goes first.
+ */
+export function pictureLine(size: string | undefined, v: any, made: boolean, { fps = v?.RealFrameRate || v?.AverageFrameRate, range = rangeName(v) }: { fps?: number; range?: string } = {}): string {
+  const codec = codecName(v?.Codec);
+  const parts = made ? [size, rateLine(fps, 'fps'), v && `source ${[codec, v.Width && `${v.Width}×${v.Height}`, rangeName(v)].filter(Boolean).join(' ')}`] : [size, codec, rateLine(fps, 'fps'), range];
+  return parts.filter(Boolean).join(' · ') || 'None';
+}
+
 export const fileLine = (source: any): string =>
   [source.Container?.toUpperCase(), source.Bitrate ? `${(source.Bitrate / 1e6).toFixed(1)} Mbps` : ''].filter(Boolean).join(' · ') || 'Unknown';
 

@@ -105,7 +105,7 @@ private object Vault {
     }
 }
 
-/** Small remembered choices: device id, per-library sort and filter, per-show tracks. */
+/** Small remembered choices: device id, per-library sort and filter, per-show tracks, and how large a title's subtitles are. */
 class Prefs(context: Context) {
     private val prefs = context.getSharedPreferences("prefs", Context.MODE_PRIVATE)
 
@@ -150,17 +150,18 @@ class Prefs(context: Context) {
 
     fun clearPicked(userId: String) = prefs.edit { remove("picked.$userId") }
 
-    fun tracks(seriesId: String): TrackMemory? =
-        prefs.getString("tracks.$seriesId", null)?.let { runCatching { MarqueeJson.decodeFromString(TrackMemory.serializer(), it) }.getOrNull() }
+    /** What was chosen for a show or a movie ([keptUnder]). */
+    fun tracks(id: String): TrackMemory? =
+        prefs.getString("tracks.$id", null)?.let { runCatching { MarqueeJson.decodeFromString(TrackMemory.serializer(), it) }.getOrNull() }
 
-    fun setTracks(seriesId: String, m: TrackMemory) = prefs.edit {
-        putString("tracks.$seriesId", MarqueeJson.encodeToString(TrackMemory.serializer(), m))
+    fun setTracks(id: String, m: TrackMemory) = prefs.edit {
+        if (m == TrackMemory()) remove("tracks.$id") else putString("tracks.$id", MarqueeJson.encodeToString(TrackMemory.serializer(), m))
     }
 
-    /** How the player draws text subtitles (its sheet's Subtitles tab). */
+    /** How the player draws text subtitles (its sheet's Subtitles tab), but for what's kept with a title. */
     var subtitleStyle: SubtitleStyle
-        get() = prefs.getString("player.subtitles", null)?.let { runCatching { MarqueeJson.decodeFromString(SubtitleStyle.serializer(), it) }.getOrNull() } ?: SubtitleStyle()
-        set(v) = prefs.edit { if (v == SubtitleStyle()) remove("player.subtitles") else putString("player.subtitles", MarqueeJson.encodeToString(SubtitleStyle.serializer(), v)) }
+        get() = prefs.getString("player.subtitles", null)?.let { runCatching { MarqueeJson.decodeFromString(SubtitleStyle.serializer(), it) }.getOrNull() }?.forAll ?: SubtitleStyle()
+        set(v) = prefs.edit { if (v.forAll == SubtitleStyle()) remove("player.subtitles") else putString("player.subtitles", MarqueeJson.encodeToString(SubtitleStyle.serializer(), v.forAll)) }
 
     /** Keep playing audio after leaving the player. Off by default (§11, Android). */
     var backgroundAudio: Boolean

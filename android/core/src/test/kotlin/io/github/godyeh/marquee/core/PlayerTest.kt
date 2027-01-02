@@ -106,6 +106,20 @@ class PlayerTest {
         assertEquals(SubtitleStyle(), MarqueeJson.decodeFromString(SubtitleStyle.serializer(), "{}"))
     }
 
+    @Test fun howLargeSubtitlesAreStaysWithTheTitle() {
+        val film = Item(id = "m", type = "Movie")
+        val episodes = listOf("e1", "e2").map { Item(id = it, type = "Episode", seriesId = "s") }
+        assertEquals(listOf("m", "s", "s"), (listOf(film) + episodes).map { it.keptUnder })
+
+        val set = SubtitleStyle(size = 140, position = 90, color = SubtitleColor.Yellow)
+        val known = TrackMemory(audioLanguage = "jpn").withLook(set)
+        assertEquals(set, set.forAll.inTitle(known))
+        assertEquals(SubtitleStyle(color = SubtitleColor.Yellow), set.forAll.inTitle(null))
+        assertEquals("jpn", known.audioLanguage)
+        // Back as usual, there's nothing to keep.
+        assertEquals(TrackMemory(audioLanguage = "jpn"), known.withLook(SubtitleStyle()))
+    }
+
     @Test fun asksTheServerForWhatIsNeeded() {
         val caps = DeviceCaps(setOf("h264"), setOf("aac"))
         fun ask(convert: Convert, sub: Int) = playbackInfoRequest("u", caps, "src", 0, 1, sub, convert)

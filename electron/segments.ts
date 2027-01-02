@@ -1,6 +1,6 @@
 // Skipping parts of a video (docs/STANDARDS.md §8 "Skipping"): Jellyfin's media segments
 // (intros, recaps, previews, commercials and credits, from the server's segment providers), those an
-// episode's chapters are named for, and what to do in each, as chosen in Settings › Skipping. Shared
+// episode's chapters are named for or that its season repeats, and what to do in each, as chosen in Settings › Skipping. Shared
 // by mpv's side (electron/playback.ts) and the in-page player (src/web/player.ts); Android has the
 // same rules in core/Segments.kt.
 
@@ -51,6 +51,9 @@ export function segmentsFrom(items: { Type?: string; StartTicks?: number; EndTic
     .sort((a, b) => a.start - b.start);
 }
 
+/** One as the server has them, which is how they're saved with a download. */
+export const ticksOf = (s: Segment) => ({ Type: s.type, StartTicks: Math.round(s.start * TICKS), EndTicks: Math.round(s.end * TICKS) });
+
 /** Chinese, Japanese and Korean letters. A name in two languages often just has both: "片头 Opening". */
 const CJK = '[\\u3005\\u3040-\\u30ff\\u3400-\\u9fff\\uac00-\\ud7af]+';
 const IN_CJK = new RegExp(CJK, 'g');
@@ -86,7 +89,7 @@ const LONGEST_S = 240;
  * With the parts of an episode that its chapters are named for, of each kind the server hasn't
  * `marked`. A movie's "Opening" is a scene.
  */
-export function withChapters(marked: Segment[], item: { Type?: string; RunTimeTicks?: number; Chapters?: { Name?: string; StartPositionTicks?: number }[] }): Segment[] {
+export function withChapters(marked: Segment[], item: Video): Segment[] {
   if (item.Type !== 'Episode') return marked;
   const starts = (item.Chapters ?? []).map((c) => (c.StartPositionTicks ?? 0) / TICKS);
   const named = (item.Chapters ?? []).flatMap((c, n): Segment[] => {
@@ -97,30 +100,97 @@ export function withChapters(marked: Segment[], item: { Type?: string; RunTimeTi
   return [...marked, ...named].sort((a, b) => a.start - b.start);
 }
 
+/** What's looked at of an item here. */
+interface Video {
+  Id?: string;
+  Type?: string;
+  SeriesId?: string;
+  SeasonId?: string;
+  IndexNumber?: number | null;
+  RunTimeTicks?: number;
+  Chapters?: { Name?: string; StartPositionTicks?: number }[];
+}
+
+/** An opening or an ending is a song cut for television: a minute and a half, in nearly every show. */
+const SONG_S = { from: 80, to: 100 };
+/** Two that are the same differ by no more than where the cut is. */
+const SAME_S = 1.5;
+const lengthOf = (s: Segment) => s.end - s.start;
+
+/** The chapters of that length whose names say nothing: a number or a time, or the word that another has with another number ("Chapter 3"). */
+function songsIn(item: Video): Segment[] {
+  const all = item.Chapters ?? [];
+  const words = all.map((c) => (c.Name ?? '').normalize('NFKC').toLowerCase().replace(/[^\p{L}]+/gu, ''));
+  const length = (item.RunTimeTicks ?? 0) / TICKS;
+  const starts = [...all.map((c) => (c.StartPositionTicks ?? 0) / TICKS), length];
+  return words.flatMap((word, n): Segment[] => {
+    const s: Segment = { type: starts[n]! < length / 2 ? 'Intro' : 'Outro', start: starts[n]!, end: starts[n + 1]! };
+    const nameless = !word || words.some((w, i) => i !== n && w === word);
+    return nameless && lengthOf(s) >= SONG_S.from && lengthOf(s) <= SONG_S.to ? [s] : [];
+  });
+}
+
+/** What could be the opening or the ending, where nothing says so yet. */
+const unsaid = (known: Segment[], item: Video) =>
+  item.Type === 'Episode' ? songsIn(item).filter((s) => !known.some((k) => k.type === s.type || (k.start < s.end && s.start < k.end))) : [];
+
+/**
+ * The opening and the ending of an episode whose chapters have no names: one as long as a song, in
+ * the same half of most of the `others` around it too. When two could be it, neither is.
+ */
+export function repeatedIn(known: Segment[], item: Video, others: Video[]): Segment[] {
+  const theirs = others.filter((o) => o.Id !== item.Id && (o.Chapters?.length ?? 0) > 1).map(songsIn);
+  const enough = Math.max(2, Math.ceil(theirs.length / 2));
+  const again = (s: Segment) => theirs.filter((o) => o.some((x) => x.type === s.type && Math.abs(lengthOf(x) - lengthOf(s)) <= SAME_S)).length;
+  const found = unsaid(known, item).filter((s) => again(s) >= enough);
+  return found.filter((s) => found.every((x) => x === s || x.type !== s.type));
+}
+
+/** Finds those, with a look at the episodes around this one if it's worth one. `get` asks the server for them. */
+export async function findRepeated(known: Segment[], item: Video, get: (path: string) => Promise<{ Items?: Video[] } | undefined>): Promise<Segment[]> {
+  if (!item.SeriesId || !item.SeasonId || !unsaid(known, item).length) return [];
+  const around = async (from: number) =>
+    (await get(`/Shows/${item.SeriesId}/Episodes?seasonId=${item.SeasonId}&isMissing=false&fields=Chapters&enableImages=false&enableUserData=false&startIndex=${from}&limit=12`))?.Items ?? [];
+  // Openings change in the course of a long season. Its numbers may go on from the one before, though.
+  const from = Math.max(0, (item.IndexNumber ?? 0) - 7);
+  const others = await around(from);
+  return repeatedIn(known, item, from && others.length < 3 ? await around(0) : others);
+}
+
 /** How long until a server that couldn't say what's marked is asked again. */
 const AGAIN_MS = [3_000, 10_000, 30_000, 60_000];
 
 /**
  * Finds out what can be skipped in the video that plays, and gives it to `keep`: at once what a
- * download has `saved` of it and its chapters tell, then what the server says. One that can't say is
- * asked again, for as long as this video is `still` on.
+ * download has `saved` of it and its chapters tell, then what the server says, and then what the
+ * episodes around it tell, which `get` asks for. A server that can't say is asked again, for as long
+ * as this video is `still` on.
  */
 export async function findSegments(o: {
   ask: () => Promise<{ Items?: Parameters<typeof segmentsFrom>[0] } | undefined>;
   saved?: Parameters<typeof segmentsFrom>[0];
-  item: () => Parameters<typeof withChapters>[1];
+  get?: Parameters<typeof findRepeated>[2];
+  item: () => Video;
   still: () => boolean;
   keep: (segments: Segment[]) => void;
   again?: number[];
 }): Promise<void> {
-  const keep = (marked: typeof o.saved) => o.keep(withChapters(segmentsFrom(marked), o.item()));
+  let known: Segment[] = [];
+  const keep = (marked: typeof o.saved) => o.keep((known = withChapters(segmentsFrom(marked), o.item())));
+  const lookAround = async () => {
+    const more = o.get && (await findRepeated(known, o.item(), o.get).catch(() => []));
+    if (more?.length && o.still()) o.keep([...known, ...more].sort((a, b) => a.start - b.start));
+  };
   keep(o.saved);
   for (const wait of [...(o.again ?? AGAIN_MS), undefined]) {
     try {
-      return keep((await o.ask())?.Items);
+      const marked = (await o.ask())?.Items;
+      keep(marked);
+      return lookAround();
     } catch (e: any) {
       // One older than 10.10 doesn't know the question.
-      if (wait === undefined || (e?.status >= 400 && e.status < 500)) return;
+      if (e?.status >= 400 && e.status < 500) return lookAround();
+      if (wait === undefined) return;
     }
     await new Promise((done) => setTimeout(done, wait));
     if (!o.still()) return;

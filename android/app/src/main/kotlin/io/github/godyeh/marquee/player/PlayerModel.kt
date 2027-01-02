@@ -64,6 +64,7 @@ import io.github.godyeh.marquee.core.StreamPlan
 import io.github.godyeh.marquee.core.SubtitleStyle
 import io.github.godyeh.marquee.core.Thumbs
 import io.github.godyeh.marquee.core.TrackMemory
+import io.github.godyeh.marquee.core.keptUnder
 import io.github.godyeh.marquee.core.bitrateOf
 import io.github.godyeh.marquee.core.goesOnFrom
 import io.github.godyeh.marquee.core.channelsName
@@ -77,6 +78,8 @@ import io.github.godyeh.marquee.core.findSegments
 import io.github.godyeh.marquee.core.fromServer
 import io.github.godyeh.marquee.core.givesStills
 import io.github.godyeh.marquee.core.howItPlays
+import io.github.godyeh.marquee.core.onlySound
+import io.github.godyeh.marquee.core.pictureLine
 import io.github.godyeh.marquee.core.isHdr
 import io.github.godyeh.marquee.core.isWords
 import io.github.godyeh.marquee.core.languageName
@@ -591,6 +594,7 @@ class PlayerModel(app: Application) : AndroidViewModel(app) {
                 graph.downloads.playing(it.id)
 
                 item = it
+                showStyle(prefs.subtitleStyle.inTitle(prefs.tracks(it.keptUnder)))
                 playerTitles(it).let { (name, under) -> title = name; line = under }
                 it.runTimeTicks?.let { t -> if (t > 0) durationMs = t / 10_000 }
                 chapters = it.chapters
@@ -636,7 +640,7 @@ class PlayerModel(app: Application) : AndroidViewModel(app) {
         extras?.cancel()
         extras = viewModelScope.launch {
             launch {
-                findSegments({ jf.segments(it.id) }, graph.downloads.entry(it.id)?.segments, { item ?: it }) { segments = it }
+                findSegments({ jf.segments(it.id) }, graph.downloads.entry(it.id)?.segments, { item ?: it }, around = { from -> jf.chaptersAround(it, from) }) { segments = it }
             }
             if (!fresh) launch {
                 val now = attempt { fromServer { jf.item(it.id) } } ?: return@launch
@@ -1605,8 +1609,14 @@ class PlayerModel(app: Application) : AndroidViewModel(app) {
     // ---- What subtitles look like, and when they show
 
     fun styleSubtitles(style: SubtitleStyle) {
-        subtitleStyle = style
         prefs.subtitleStyle = style
+        item?.keptUnder?.let { prefs.setTracks(it, (prefs.tracks(it) ?: TrackMemory()).withLook(style)) }
+        showStyle(style)
+    }
+
+    private fun showStyle(style: SubtitleStyle) {
+        if (style == subtitleStyle) return
+        subtitleStyle = style
         feed.scale = style.size / 100f
         feed.plain = style.styledToo
         loadSubtitles()
@@ -1848,16 +1858,14 @@ class PlayerModel(app: Application) : AndroidViewModel(app) {
     private fun statsLines(): List<String> {
         val p = player
         val src = source
-        val picture = src?.videoStream
         val sound = src?.audioStreams?.firstOrNull { it.index == audioIndex }
         val counters = p.videoDecoderCounters?.also { it.ensureUpdated() }
         fun line(name: String, vararg parts: String?) = parts.filter { !it.isNullOrEmpty() }.joinToString(" · ").ifEmpty { null }?.let { "$name: $it" }
+        val burned = burnedIn(src?.subtitleStreams?.firstOrNull { it.index == subtitleIndex })
+        val made = local == null && plan?.method == PlayMethod.Transcode && (limit != null || !onlySound(src, convert, burned))
         return listOfNotNull(
-            "Playback: " + howItPlays(src, plan, local != null, convert, burnedIn(src?.subtitleStreams?.firstOrNull { it.index == subtitleIndex }), limit),
-            line(
-                "Picture", videoSize.takeIf { it.width > 0 }?.let { "${it.width}×${it.height}" },
-                picture?.codec?.let { "source ${codecName(it)} ${picture.width ?: ""}×${picture.height ?: ""}" },
-            ),
+            "Playback: " + howItPlays(src, plan, local != null, convert, burned, limit),
+            "Picture: " + pictureLine(videoSize.takeIf { it.width > 0 }?.let { "${it.width}×${it.height}" }, src?.videoStream, made),
             line("Audio", codecName(sound?.codec, sound?.profile), channelsName(sound?.channels), languageName(sound?.language), "untouched".takeIf { engine.sound.untouched }) ?: if (audioIndex == NO_SOUND) "Audio: None" else "Audio: Default",
             line("File", src?.container?.uppercase(), src?.bitrate?.let { english("%.1f Mbps", it / 1e6) }),
             english("Buffered ahead: %.1f s", (bufferedMs - positionMs).coerceAtLeast(0) / 1000.0),

@@ -1,7 +1,7 @@
 // The same rules as Android's (core, SegmentsTest.kt).
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { findSegments, kindOfChapter, segmentAt, segmentKey, segmentsFrom, skipLabel, skippedLabel, skipSummary, withChapters, type Segment, type SkipPrefs } from '../electron/segments';
+import { findRepeated, findSegments, kindOfChapter, repeatedIn, segmentAt, segmentKey, segmentsFrom, skipLabel, skippedLabel, skipSummary, withChapters, type Segment, type SkipPrefs } from '../electron/segments';
 import chapters from './examples/chapters.json';
 import summaries from './examples/skipping.json';
 
@@ -34,6 +34,35 @@ test('an episode’s chapters add what the server hasn’t marked', () => {
     assert.deepEqual(withChapters(parts(x.marked), item), parts(x.parts), x.why);
   }
   assert.deepEqual(withChapters([intro], { Type: 'Episode' }), [intro]);
+});
+
+/** An episode whose chapters begin there. Without `names` they're what a server calls those that have none. */
+const episode = (Id: string, length: number, starts: number[], names?: string[]) => ({
+  Id, Type: 'Episode', SeriesId: 's', SeasonId: 's1', IndexNumber: 3, RunTimeTicks: length * 1e7,
+  Chapters: starts.map((at, n) => ({ Name: names?.[n] ?? `Chapter ${n + 1}`, StartPositionTicks: at * 1e7 })),
+});
+
+test('chapters without names: what’s as long as a song in most of the episodes', () => {
+  for (const x of chapters.seasons) {
+    const marked = parts(x.marked);
+    const found = repeatedIn(marked, episode('e', x.length, x.chapters, x.names), x.others.map((starts, n) => episode(`o${n}`, x.length, starts)));
+    assert.deepEqual([...marked, ...found].sort((a, b) => a.start - b.start), parts(x.parts), x.why);
+  }
+});
+
+test('the episodes around it are only asked for when it’s worth it', async () => {
+  const asked: string[] = [];
+  const season = ['a', 'b', 'c'].map((id) => episode(id, 1420, [0, 90, 700]));
+  const look = (item: object, known: Segment[] = [], answer = season) => findRepeated(known, item, async (path) => (asked.push(path), { Items: answer }));
+  const song = [{ type: 'Intro', start: 0, end: 90 }];
+  assert.deepEqual(await look(season[0]), song);
+  assert.match(asked[0], /^\/Shows\/s\/Episodes\?seasonId=s1&.*fields=Chapters.*startIndex=0/);
+  assert.deepEqual([await look(season[0], [intro]), await look({ ...season[0], Type: 'Movie' }), await look(episode('d', 1420, [0, 300]))], [[], [], []]);
+  assert.equal(asked.length, 1);
+  // The fortieth of a season may be its fifteenth: then it's the beginning of it.
+  asked.length = 0;
+  await look({ ...season[0], IndexNumber: 40 }, [], []);
+  assert.deepEqual(asked.map((x) => /startIndex=(\d+)/.exec(x)![1]), ['33', '0']);
 });
 
 test('a server that couldn’t say what’s marked is asked again, while the video is on', async () => {

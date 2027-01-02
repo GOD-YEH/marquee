@@ -14,7 +14,7 @@ import type { Added } from './assWorker';
 import type { WebPlayer } from './player';
 import type { AssTrack } from './subtitles';
 import { IS_MAC_APP } from '../platform';
-import { cuesAt, type Cue } from './vtt';
+import { cuesAt, type Cue, type Span } from './vtt';
 
 /** `controls` false: the Mac app draws them in their own view over real Liquid Glass (electron/macControls.ts). */
 export default function PlayerHost({ engine, controls = true }: { engine: WebPlayer; controls?: boolean }) {
@@ -299,12 +299,6 @@ function Subtitles({ engine, video, props: p }: { engine: WebPlayer; video: Reac
   const shadow = Number(p['sub-shadow-offset']) * unit;
   const box = p['sub-border-style'] === 'background-box' ? 'rgba(0, 0, 0, 0.55)' : p['sub-border-style'] === 'opaque-box' ? 'rgba(0, 0, 0, 0.85)' : '';
   const color = cssColor(String(p['sub-color']));
-  const shadows = [
-    !box && outline > 0 && outlineShadow(outline),
-    !box && shadow > 0 && `${shadow}px ${shadow}px ${Math.max(1, shadow)}px rgba(0, 0, 0, 0.5)`,
-  ]
-    .filter(Boolean)
-    .join(', ');
   const pos = Math.min(100, Math.max(0, Number(p['sub-pos']) || 100));
   const margin = MPV_MARGIN * unit;
   // Far more black under the picture than a film's own bars (a phone held upright): the lines stay
@@ -327,32 +321,115 @@ function Subtitles({ engine, video, props: p }: { engine: WebPlayer; video: Reac
         return lines.length ? (
           <div key={at ?? 'bottom'} className="web-subs" aria-live="off" style={style}>
             {lines.map((line, li) => (
-              <div
+              <SubtitleLine
                 key={li}
-                className="web-sub-line"
+                spans={line}
+                outline={box ? 0 : outline}
                 style={{
                   fontFamily: `"${p['sub-font']}", ${fallbackFonts}`,
                   fontSize: `${size}px`,
                   fontWeight: p['sub-bold'] || /semibold/i.test(String(p['sub-font'])) ? 600 : 400,
                   fontStyle: p['sub-italic'] ? 'italic' : undefined,
                   color,
-                  textShadow: shadows || undefined,
+                  textShadow: !box && shadow > 0 ? `${shadow}px ${shadow}px ${Math.max(1, shadow)}px rgba(0, 0, 0, 0.5)` : undefined,
                   background: box || undefined,
                   padding: box ? `${0.08 * size}px ${0.3 * size}px` : undefined,
                 }}
-              >
-                {line.map((span, si) => (
-                  <span key={si} style={{ fontWeight: span.b ? 700 : undefined, fontStyle: span.i ? 'italic' : undefined, textDecoration: span.u ? 'underline' : undefined }}>
-                    {span.text}
-                  </span>
-                ))}
-              </div>
+              />
             ))}
           </div>
         ) : null;
       })}
     </>
   );
+}
+
+/** Words as they came to stand in a line, which may be a part of it that went on below. */
+interface Run {
+  text: string;
+  x: number;
+  y: number;
+  span: Span;
+}
+
+const spanStyle = (s: Span): React.CSSProperties => ({ fontWeight: s.b ? 700 : undefined, fontStyle: s.i ? 'italic' : undefined, textDecoration: s.u ? 'underline' : undefined });
+
+/**
+ * One line, as the page lays it out. With an outline it's drawn over that, as a drawing: a browser gives a page's own
+ * words only an outline with spikes at the corners, and one made of their shadows has steps.
+ */
+function SubtitleLine({ spans, outline, style }: { spans: Span[]; outline: number; style: React.CSSProperties }) {
+  const ref = useRef<HTMLDivElement>(null);
+  const [runs, setRuns] = useState<Run[]>([]);
+  const drawn = outline > 0;
+  useLayoutEffect(() => {
+    if (!drawn) return setRuns([]);
+    const line = ref.current!;
+    const look = () => setRuns(runsIn(line, spans));
+    look();
+    // It wraps elsewhere beside a phone's sheet.
+    const wraps = new ResizeObserver(look);
+    wraps.observe(line);
+    return () => wraps.disconnect();
+  }, [spans, drawn, style.fontFamily, style.fontSize, style.fontWeight, style.fontStyle]);
+  const words = (width: number) =>
+    runs.map((r, i) => (
+      <text key={i} x={r.x} y={r.y} style={spanStyle(r.span)} {...(width ? { fill: 'none', stroke: '#000', strokeWidth: width } : { fill: 'currentColor' })}>
+        {r.text}
+      </text>
+    ));
+  return (
+    <div ref={ref} className="web-sub-line" style={style}>
+      {spans.map((span, i) => (
+        <span key={i} style={{ ...spanStyle(span), color: runs.length ? 'transparent' : undefined }}>
+          {span.text}
+        </span>
+      ))}
+      {runs.length > 0 && (
+        <svg aria-hidden>
+          {/* Around the letters: half of it is under them. All of it is under all of them. */}
+          {words(outline * 2)}
+          {words(0)}
+        </svg>
+      )}
+    </div>
+  );
+}
+
+/** Where the page put the words of `spans` in `line`. */
+function runsIn(line: HTMLElement, spans: Span[]): Run[] {
+  const box = line.getBoundingClientRect();
+  // The player may still be growing to its size.
+  const scale = Math.abs(box.width / line.offsetWidth - 1) > 0.01 ? box.width / line.offsetWidth : 1;
+  const out: Run[] = [];
+  const range = document.createRange();
+  spans.forEach((span, n) => {
+    const words = line.children[n]?.firstChild;
+    if (!words) return;
+    const rect = (from: number, to: number) => {
+      range.setStart(words, from);
+      range.setEnd(words, to);
+      return range.getBoundingClientRect();
+    };
+    const add = (from: number, to: number) => {
+      const r = rect(from, to);
+      if (r.width) out.push({ text: span.text.slice(from, to), x: (r.left - box.left) / scale, y: (r.top - box.top) / scale, span });
+    };
+    let from = 0;
+    let top: number | undefined;
+    for (let i = 0; i < span.text.length; i++) {
+      const r = rect(i, i + 1);
+      // The space a line ends with takes no room.
+      if (!r.width) continue;
+      if (top !== undefined && Math.abs(r.top - top) > r.height / 2) {
+        add(from, i);
+        from = i;
+      }
+      top = r.top;
+    }
+    add(from, span.text.length);
+  });
+  return out;
 }
 
 const fallbackFonts = "'Segoe UI', -apple-system, BlinkMacSystemFont, system-ui, sans-serif";
@@ -363,14 +440,4 @@ function cssColor(c: string) {
   if (hex.length === 8) return `#${hex.slice(2)}${hex.slice(0, 2)}`;
   if (hex.length === 6) return `#${hex}`;
   return '#ffffff';
-}
-
-/** A text outline made of shadows in eight directions (works in every browser, unlike -webkit-text-stroke on its own). */
-function outlineShadow(w: number) {
-  const out: string[] = [];
-  for (let a = 0; a < 8; a++) {
-    const r = (a * Math.PI) / 4;
-    out.push(`${(Math.cos(r) * w).toFixed(2)}px ${(Math.sin(r) * w).toFixed(2)}px 0 #000`);
-  }
-  return out.join(', ');
 }

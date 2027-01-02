@@ -335,6 +335,24 @@ const checks = {
     await key('Enter');
     ok('and over the preview at the end comes Up Next', await when((s) => s.position >= 165 && s.prompt?.kind === 'next'), (await state()).prompt);
     await close();
+    // Nor are the chapters of these named. One as long as a song is in all of them.
+    await open('s-3-s1-e2', { startTicks: 0 });
+    ok('one that’s as long as a song in every episode has it too', await when((s) => s.prompt?.label === 'Skip Intro', 9000), [(await state()).position, (await state()).prompt]);
+    await key('Enter');
+    ok('up to where it ends', await when((s) => s.position >= 90 && !s.prompt), (await state()).position);
+    // How large and how high subtitles are is this show's.
+    const look = async () => [(await state()).props['sub-scale'], (await state()).props['sub-pos'], (await state()).ofShow];
+    await controls.eval(`window.marquee.overlay.cmd({ type: 'set', prop: 'sub-scale', value: 1.5 })`);
+    await controls.eval(`window.marquee.overlay.cmd({ type: 'set', prop: 'sub-pos', value: 90 })`);
+    await sleep(400);
+    ok('a show’s subtitles are made larger', String(await look()) === '1.5,90,true', await look());
+    await close();
+    await open('m-3', { startTicks: 0 });
+    ok('a movie’s aren’t', String(await look()) === '1,100,false', await look());
+    await close();
+    await open('s-3-s1-e1', { startTicks: 0 });
+    ok('another episode’s are', String(await look()) === '1.5,90,true', await look());
+    await close();
   },
 
   async 'a video opens'() {

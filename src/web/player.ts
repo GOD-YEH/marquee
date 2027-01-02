@@ -34,13 +34,14 @@ import { answers, fetchJson, isUnreachable, unreachable } from '../../electron/h
 import { PLAYER_DEFAULTS, REMEMBERED_PROPS } from '../../electron/types';
 import type { Kept, LocalMedia, OverlayCommand, OverlayState, PictureMode, PictureModeState, PlayRequest, PlayerEvent, PlayerProp, PlayerProps, Session, UpscalingState } from '../../electron/types';
 // HDR video: a canvas can only show it in standard range, so it isn't upscaled or given a picture mode.
-import { codecName, fileLine, pictureModeLine, soundLine, trackNotice } from '../../electron/names';
+import { fileLine, pictureLine, pictureModeLine, soundLine, trackNotice } from '../../electron/names';
 import {
   blankState as sharedBlankState, chapterAt, chapterFrom, chaptersOf, fileForStills, following, followsOn, isHdr, knows, nearNext, NEXT_AGAIN_MS, noteOf, QUIET_MS, RECONNECTING, REPORT_MS,
   ReportQueue, RETRY_MS, shapeOf, STALL_MS, Superseded, TICKS, titles, trickplayFor,
 } from '../../electron/playerInfo';
 import {
-  audioChoice, firstTracks, isImageSub, placeInFile, sourceTracks, standIn, subChoice, trackAfter, type AudioChoice, type StreamInfo, type SubChoice, type TrackMemory,
+  audioChoice, firstTracks, inLook, isImageSub, keptUnder, placeInFile, propsFor, sourceTracks, standIn, subChoice, trackAfter, type StreamInfo, type TrackChoice,
+  type TrackMemory,
 } from '../../electron/tracks';
 import { isOver, saidIn, saidUntil } from '../../electron/said';
 import { bitrateOf, comingDown, convertedTo, NOT_CONVERTED, QualityKeeper, within, type Limit, type Quality } from '../../electron/quality';
@@ -174,8 +175,9 @@ interface EngineOptions {
   setFullScreen?: (on: boolean) => void;
   prefs: () => Partial<PlayerProps>;
   savePref: (prop: PlayerProp, value: unknown) => void;
-  trackMemory: (seriesId: string) => TrackMemory | undefined;
-  rememberTracks: (seriesId: string, patch: { audio?: AudioChoice; sub?: SubChoice }) => void;
+  /** What was chosen before in a show or a movie (keptUnder), and saving it. */
+  trackMemory: (id: string) => TrackMemory | undefined;
+  rememberTracks: (id: string, patch: TrackChoice) => void;
   volume: () => { volume: number; muted: boolean };
   saveVolume: (v: { volume: number; muted: boolean }) => void;
   /** The playing picture's size once known, and null when the player closes (the Mac app fits its window to it). */
@@ -451,7 +453,7 @@ export class WebPlayer {
       ...blankState(),
       volume: vol.volume,
       muted: vol.muted,
-      props: { ...PLAYER_DEFAULTS, ...this.opts.prefs(), speed } as PlayerProps,
+      props: { ...this.propsOf(req.item), speed },
       title: p?.title ?? '',
       subtitle: p?.subtitle,
       position: (req.startTicks ?? 0) / TICKS,
@@ -487,10 +489,9 @@ export class WebPlayer {
     const shape = shapeOf(c.source);
     if (shape) this.opts.videoSize?.(shape);
 
-    const { title, subtitle } = titles(item);
     this.pushState({
-      title,
-      subtitle,
+      ...titles(item),
+      props: { ...this.propsOf(item), speed: this.state.props.speed },
       duration: (item.RunTimeTicks ?? 0) / TICKS,
       ...chaptersOf(item),
     });
@@ -517,7 +518,7 @@ export class WebPlayer {
       this.lookAhead(c);
     }, 1000);
     this.setMediaSession(c);
-    this.emit({ type: 'started', itemId: item.Id, title });
+    this.emit({ type: 'started', itemId: item.Id, title: titles(item).title });
   }
 
   /**
@@ -555,6 +556,17 @@ export class WebPlayer {
     } catch {
       // What's wrong is said once it's played.
     }
+  }
+
+  /** The settings a title plays with. Nothing is known of it yet when it's only asked for. */
+  private propsOf(item: any) {
+    return propsFor(this.opts.prefs(), item && this.opts.trackMemory(keptUnder(item)));
+  }
+
+  /** Keeps what was set: for this movie or show, or for everything. Undefined is as usual. */
+  private keepProp(prop: PlayerProp, value: unknown) {
+    if (inLook(prop)) this.cur?.item && this.opts.rememberTracks(keptUnder(this.cur.item), { look: { [prop]: value ?? PLAYER_DEFAULTS[prop] } });
+    else if (REMEMBERED_PROPS.includes(prop)) this.opts.savePref(prop, value);
   }
 
   /** What plays of a title: which of its files, with which tracks, and how large. */
@@ -1051,6 +1063,7 @@ export class WebPlayer {
     void findSegments({
       ask: () => this.api(s, `/MediaSegments/${c.item.Id}`),
       saved: c.local?.entry.segments,
+      get: (path) => this.api(s, `${path}&userId=${s.userId}`),
       item: () => c.item,
       still: () => this.cur === c,
       keep: (segments) => void (c.segments = segments),
@@ -1553,7 +1566,7 @@ export class WebPlayer {
         if (!(c.prop in PLAYER_DEFAULTS) || UNSUPPORTED.includes(c.prop)) return;
         this.pushState({ props: { ...this.state.props, [c.prop]: c.value } });
         this.applyProp(c.prop);
-        if (REMEMBERED_PROPS.includes(c.prop) || c.prop === 'sub-pos') this.opts.savePref(c.prop, c.value);
+        this.keepProp(c.prop, c.value);
         return;
       case 'reset': {
         const props = { ...this.state.props } as Record<string, unknown>;
@@ -1561,7 +1574,7 @@ export class WebPlayer {
         this.pushState({ props: props as PlayerProps });
         for (const p of c.props) {
           this.applyProp(p);
-          if (REMEMBERED_PROPS.includes(p) || p === 'sub-pos') this.opts.savePref(p, undefined);
+          this.keepProp(p, undefined);
         }
         return;
       }
@@ -1954,7 +1967,7 @@ export class WebPlayer {
     const ahead = Math.max(0, (this.bufferedTo(v) ?? v.currentTime) - v.currentTime);
     return [
       `Playback: ${this.howLine(c)}${c.burnedIn ? ', subtitles burned in' : ''}`,
-      `Picture: ${v.videoWidth}×${v.videoHeight}${vs?.Codec ? ` · source ${codecName(vs.Codec)} ${vs.Width ?? ''}×${vs.Height ?? ''}` : ''}`,
+      `Picture: ${pictureLine(v.videoWidth ? `${v.videoWidth}×${v.videoHeight}` : undefined, vs, c.method !== 'DirectPlay' && !this.onlySound(c))}`,
       `Audio: ${as ? soundLine(as) : c.audioIndex === NO_SOUND ? 'None' : 'Default'}`,
       `File: ${fileLine(src)}`,
       `Buffered ahead: ${ahead.toFixed(1)} s`,
@@ -1967,11 +1980,14 @@ export class WebPlayer {
   private howLine(c: Current): string {
     if (c.method === 'DirectPlay') return `${c.playingLocal ? 'The downloaded file' : 'Direct (the original file)'}${this.own ? ', its sound decoded by Marquee' : ''}`;
     if (c.limit) return convertedTo(c.limit);
-    // The server says in the stream's address what this player couldn't take as it is.
+    return this.onlySound(c) ? 'Sound converted by the server, picture as it is' : 'Converted by the server';
+  }
+
+  /** Whether the server leaves the picture as it is. It says in the stream's address what this player couldn't take. */
+  private onlySound(c: Current): boolean {
     const why = new URLSearchParams(String(c.source?.TranscodingUrl || '').split('?')[1]).get('TranscodeReasons') || '';
     const reasons = why.split(',').filter(Boolean);
-    const soundOnly = !c.forceTranscode && !c.burnedIn && !!reasons.length && reasons.every((r) => /^(Audio|SecondaryAudio|Container)/.test(r));
-    return soundOnly ? 'Sound converted by the server, picture as it is' : 'Converted by the server';
+    return !c.limit && !c.forceTranscode && !c.burnedIn && !!reasons.length && reasons.every((r) => /^(Audio|SecondaryAudio|Container)/.test(r));
   }
 
   private upscalingLine(): string {

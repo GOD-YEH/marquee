@@ -169,6 +169,29 @@ fun castOf(people: List<Person>): List<CastMember> {
 /** "AC" for Ava Chen, for a photo that isn't there. */
 fun initials(name: String): String = name.split(' ').filter { it.isNotEmpty() }.joinToString("") { it.take(1) }.take(2)
 
+/** The kind of HDR in a file's picture, or nothing for a plain one: "HDR10", "Dolby Vision (HDR10)". */
+fun rangeName(v: MediaStream?): String {
+    val type = v?.videoRangeType.orEmpty().uppercase()
+    val other = listOf("HDR10PLUS" to "HDR10+", "HDR10" to "HDR10", "HLG" to "HLG").firstOrNull { it.first in type }?.second
+    return when {
+        type.startsWith("DOVI") && type != "DOVIINVALID" -> if (other != null) "Dolby Vision ($other)" else "Dolby Vision"
+        other != null -> other
+        else -> if (v?.videoRange.equals("HDR", true)) "HDR" else ""
+    }
+}
+
+/**
+ * The picture, for the statistics: its [size] now and what the file has, or, when the server [made] another out of it,
+ * what it was made from. Same words as desktop.
+ */
+fun pictureLine(size: String?, v: MediaStream?, made: Boolean): String {
+    val codec = codecName(v?.codec)
+    val fps = (v?.realFrameRate ?: v?.averageFrameRate)?.takeIf { it > 0 }?.let { String.format(Locale.ROOT, "%.3f", it).trimEnd('0').trimEnd('.') + " fps" }
+    val source = listOf(codec, v?.width?.let { "$it×${v.height}" }, rangeName(v)).filter { !it.isNullOrEmpty() }.joinToString(" ")
+    val parts = if (made) listOf(size, fps, "source $source".takeIf { v != null }) else listOf(size, codec, fps, rangeName(v))
+    return parts.filter { !it.isNullOrEmpty() }.joinToString(" · ").ifEmpty { "None" }
+}
+
 /** Quality badges (4K, HDR, Dolby Vision, Atmos, 5.1 …) for a media source. Same rules as desktop. */
 fun mediaBadges(src: MediaSource?): List<String> {
     if (src == null || src.mediaStreams.isEmpty()) return emptyList()
