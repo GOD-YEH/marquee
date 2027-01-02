@@ -1,7 +1,8 @@
 // The same rules as Android's (core, SegmentsTest.kt).
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { segmentAt, segmentKey, segmentsFrom, skipLabel, skippedLabel, skipSummary, type Segment, type SkipPrefs } from '../electron/segments';
+import { findSegments, kindOfChapter, segmentAt, segmentKey, segmentsFrom, skipLabel, skippedLabel, skipSummary, withChapters, type Segment, type SkipPrefs } from '../electron/segments';
+import chapters from './examples/chapters.json';
 import summaries from './examples/skipping.json';
 
 const recap: Segment = { type: 'Recap', start: 0, end: 30 };
@@ -19,6 +20,50 @@ test('keeps the kinds it knows, in order', () => {
   assert.deepEqual(segmentsFrom(undefined), []);
   assert.equal(skipLabel('Outro'), 'Skip Credits');
   assert.equal(skippedLabel('Intro'), 'Skipped Intro');
+});
+
+const parts = (list: (string | number)[][]) => list.map(([type, start, end]) => ({ type, start, end }) as Segment);
+
+test('a chapter’s name says whether it’s one to skip', () => {
+  for (const x of chapters.names) assert.equal(kindOfChapter(x.name) ?? null, x.is, x.name);
+});
+
+test('an episode’s chapters add what the server hasn’t marked', () => {
+  for (const x of chapters.videos) {
+    const item = { Type: x.type, RunTimeTicks: x.length * 1e7, Chapters: x.chapters.map(([at, Name]) => ({ StartPositionTicks: Number(at) * 1e7, Name: String(Name) })) };
+    assert.deepEqual(withChapters(parts(x.marked), item), parts(x.parts), x.why);
+  }
+  assert.deepEqual(withChapters([intro], { Type: 'Episode' }), [intro]);
+});
+
+test('a server that couldn’t say what’s marked is asked again, while the video is on', async () => {
+  const item = { Type: 'Episode', RunTimeTicks: 1e10, Chapters: [{ Name: 'Opening', StartPositionTicks: 0 }, { Name: 'Part A', StartPositionTicks: 9e8 }] };
+  const [named, marked] = [parts([['Intro', 0, 90]]), parts([['Intro', 2, 88]])];
+  const marks = { Items: [{ Type: 'Intro', StartTicks: 2e7, EndTicks: 88e7 }] };
+  const run = async (answers: (object | Error)[], o: { saved?: typeof marks.Items; on?: number } = {}) => {
+    const kept: Segment[][] = [];
+    let asked = 0;
+    await findSegments({
+      ask: async () => {
+        const a = answers[asked++];
+        if (a instanceof Error) throw a;
+        return a;
+      },
+      saved: o.saved,
+      item: () => item,
+      still: () => asked < (o.on ?? 9),
+      keep: (s) => void kept.push(s),
+      again: [1, 1],
+    });
+    return { asked, kept };
+  };
+  const [away, old] = [new Error('away'), Object.assign(new Error('old'), { status: 404 })];
+  assert.deepEqual(await run([marks]), { asked: 1, kept: [named, marked] }, 'the names do until it answers');
+  assert.deepEqual(await run([away, marks]), { asked: 2, kept: [named, marked] });
+  assert.deepEqual(await run([away, away, away]), { asked: 3, kept: [named] }, 'not for ever');
+  assert.deepEqual(await run([old]), { asked: 1, kept: [named] }, 'one that doesn’t know the question isn’t asked twice');
+  assert.deepEqual(await run([away, marks], { on: 1 }), { asked: 1, kept: [named] }, 'another video is on by now');
+  assert.deepEqual((await run([old], { saved: marks.Items })).kept, [marked], 'a download has its own');
 });
 
 test('what’s chosen, in a word', () => {
@@ -50,6 +95,12 @@ test('credits up to the end mean the next episode', () => {
   // With a scene after them they're skipped like any other part.
   const early: Segment = { type: 'Outro', start: 1100, end: 1200 };
   assert.deepEqual(at(1150, { segs: [early] }), { kind: 'button', seg: early });
+  // After a look at the next episode comes the next episode.
+  const preview: Segment = { type: 'Preview', start: 1200, end: 1298 };
+  assert.deepEqual(at(1150, { segs: [early, preview] }), { kind: 'button', seg: early });
+  assert.deepEqual(at(1210, { segs: [early, preview] }), { kind: 'next' });
+  assert.deepEqual(at(1210, { segs: [early, preview], next: false }), { kind: 'none' });
+  assert.deepEqual(at(1210, { segs: [early, preview], prefs: { Preview: 'auto' } }), { kind: 'auto-next', seg: preview });
 });
 
 test('without credits, Up Next comes in the last half minute', () => {

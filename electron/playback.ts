@@ -7,7 +7,7 @@ import { Early } from './early';
 import { NEAR } from '../src/keyframes';
 import { answers, fetchJson, onServer, REQUEST_TIMEOUT_MS } from './http';
 import { Mpv } from './mpv';
-import { segmentAt, segmentKey, segmentsFrom, skipLabel, skippedLabel, type Segment, type SkipPrefs } from './segments';
+import { findSegments, segmentAt, segmentKey, skipLabel, skippedLabel, type Segment, type SkipPrefs } from './segments';
 import { codecName, fileLine, pictureModeLine, soundLine, trackNotice } from './names';
 import { comingDown, convertedTo, NOT_CONVERTED, QualityKeeper, within, type Limit, type Quality } from './quality';
 import {
@@ -1816,11 +1816,13 @@ export class Playback {
   /** The parts to skip and the next episode. Fetched beside the video, which doesn't wait for them. */
   private async loadExtras(c: Current) {
     const s = c.req.session;
-    this.api(s, `/MediaSegments/${c.item.Id}`).then(
-      (r) => void (c.segments = segmentsFrom(r?.Items)),
-      // Offline a download has its own. There are none from a server older than 10.10.
-      () => void (c.segments = segmentsFrom(c.local?.entry.segments)),
-    );
+    void findSegments({
+      ask: () => this.api(s, `/MediaSegments/${c.item.Id}`),
+      saved: c.local?.entry.segments,
+      item: () => c.item,
+      still: () => this.cur === c,
+      keep: (segments) => void (c.segments = segments),
+    });
     if (c.item.Type !== 'Episode' || !c.item.SeriesId) return;
     let next: any;
     try {

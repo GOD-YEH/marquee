@@ -73,6 +73,7 @@ import io.github.godyeh.marquee.core.codecName
 import io.github.godyeh.marquee.core.comingDown
 import io.github.godyeh.marquee.core.english
 import io.github.godyeh.marquee.core.fetchSubtitles
+import io.github.godyeh.marquee.core.findSegments
 import io.github.godyeh.marquee.core.fromServer
 import io.github.godyeh.marquee.core.givesStills
 import io.github.godyeh.marquee.core.howItPlays
@@ -90,7 +91,6 @@ import io.github.godyeh.marquee.core.saidIn
 import io.github.godyeh.marquee.core.saidIsOver
 import io.github.godyeh.marquee.core.saidUntil
 import io.github.godyeh.marquee.core.segmentAt
-import io.github.godyeh.marquee.core.segmentsFrom
 import io.github.godyeh.marquee.core.span
 import io.github.godyeh.marquee.core.standIn
 import io.github.godyeh.marquee.core.streamPlan
@@ -636,9 +636,7 @@ class PlayerModel(app: Application) : AndroidViewModel(app) {
         extras?.cancel()
         extras = viewModelScope.launch {
             launch {
-                // A download has its own, for without the server.
-                graph.downloads.entry(it.id)?.segments?.let { s -> segments = segmentsFrom(s) }
-                attempt { jf.segments(it.id) }?.let { s -> segments = segmentsFrom(s) }
+                findSegments({ jf.segments(it.id) }, graph.downloads.entry(it.id)?.segments, { item ?: it }) { segments = it }
             }
             if (!fresh) launch {
                 val now = attempt { fromServer { jf.item(it.id) } } ?: return@launch

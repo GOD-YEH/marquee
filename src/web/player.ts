@@ -48,7 +48,7 @@ import { inCopy } from '../../electron/smaller';
 import { keyFrames, NEAR, quickly, readStart } from '../keyframes';
 import { indexAt, partsOf } from '../parts';
 import { Subtitles, STYLED, type AssTrack, type Wanted } from './subtitles';
-import { segmentAt, segmentKey, segmentsFrom, skipLabel, skippedLabel, type Segment, type SkipPrefs } from '../../electron/segments';
+import { findSegments, segmentAt, segmentKey, skipLabel, skippedLabel, type Segment, type SkipPrefs } from '../../electron/segments';
 import { OwnSound, ownCodecs, ownsSound } from './sound/own';
 import { Upscaler, type UpscaleStatus, type UpscaleView } from './upscaler';
 
@@ -1048,11 +1048,13 @@ export class WebPlayer {
   /** The parts to skip and the next episode. Fetched beside the video, which doesn't wait for them. */
   private async loadExtras(c: Current) {
     const s = c.req.session;
-    this.api(s, `/MediaSegments/${c.item.Id}`).then(
-      (r) => void (c.segments = segmentsFrom(r?.Items)),
-      // Offline a download has its own. There are none from a server older than 10.10.
-      () => void (c.segments = segmentsFrom(c.local?.entry.segments)),
-    );
+    void findSegments({
+      ask: () => this.api(s, `/MediaSegments/${c.item.Id}`),
+      saved: c.local?.entry.segments,
+      item: () => c.item,
+      still: () => this.cur === c,
+      keep: (segments) => void (c.segments = segments),
+    });
     if (c.item.Type !== 'Episode' || !c.item.SeriesId) return;
     let next: any;
     try {

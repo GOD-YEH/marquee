@@ -6,6 +6,22 @@ Releases are on [GitHub Releases](https://github.com/GOD-YEH/marquee/releases): 
 
 ## [Unreleased]
 
+## [0.17.1] - 2027-01-02
+
+Skip Intro where the file itself says what the intro is.
+
+### Added
+
+- **Skip by a chapter's name.** Many files name their chapters: "Opening", "片头", "Ending", "次回予告". An episode's chapters with such a name can be skipped now as if the server had marked them, so Skip Intro and Skip Credits come without a plugin on your server. What the server has marked still goes first, and Settings > Skipping counts for both. It knows the usual names in English, Chinese and Japanese, and the opening and ending in Korean.
+
+### Changed
+
+- **Up Next comes with the preview of the next episode** when that's the last thing in the file, instead of a button to skip it.
+
+### Fixed
+
+- **Skip Intro was missing for a whole episode** when the server couldn't be asked about it at the moment the episode began, after a short drop of the Wi-Fi for example. Marquee asks again now.
+
 ## [0.17.0] - 2027-01-02
 
 Lighter: less to download, less to keep, and less work for your device.

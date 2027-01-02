@@ -1,6 +1,13 @@
 package io.github.godyeh.marquee.core
 
+import java.io.IOException
+import kotlinx.coroutines.runBlocking
+import kotlinx.serialization.SerialName
 import kotlinx.serialization.Serializable
+import kotlinx.serialization.json.JsonArray
+import kotlinx.serialization.json.double
+import kotlinx.serialization.json.jsonPrimitive
+import kotlinx.serialization.json.long
 import org.junit.Assert.assertEquals
 import org.junit.Test
 
@@ -44,6 +51,12 @@ class SegmentsTest {
         // With a scene after them, they're skipped like any other part.
         val early = Segment(SegmentType.Outro, 1100.0, 1200.0)
         assertEquals(SegmentAction.Button(early), at(1150.0, segs = listOf(early)))
+        // After a look at the next episode comes the next episode.
+        val preview = Segment(SegmentType.Preview, 1200.0, 1298.0)
+        assertEquals(SegmentAction.Button(early), at(1150.0, segs = listOf(early, preview)))
+        assertEquals(SegmentAction.Next, at(1210.0, segs = listOf(early, preview)))
+        assertEquals(SegmentAction.None, at(1210.0, segs = listOf(early, preview), next = false))
+        assertEquals(SegmentAction.AutoNext(preview), at(1210.0, segs = listOf(early, preview), prefs = mapOf(SegmentType.Preview to SkipMode.Auto)))
     }
 
     @Test fun withoutCreditsUpNextComesInTheLastHalfMinute() {
@@ -52,6 +65,48 @@ class SegmentsTest {
         assertEquals(SegmentAction.None, at(1270.0, segs = emptyList(), next = false))
         // A clip of two minutes has no room for it.
         assertEquals(SegmentAction.None, at(100.0, segs = emptyList(), length = 120.0))
+    }
+
+    @Serializable private data class Name(val name: String, @SerialName("is") val kind: SegmentType?)
+    @Serializable private data class Video(val why: String, val type: String, val length: Long, val chapters: List<JsonArray>, val marked: List<JsonArray>, val parts: List<JsonArray>)
+    @Serializable private data class Chapters(val names: List<Name>, val videos: List<Video>)
+
+    private fun parts(list: List<JsonArray>) = list.map { (type, from, to) -> Segment(SegmentType.valueOf(type.jsonPrimitive.content), from.jsonPrimitive.double, to.jsonPrimitive.double) }
+
+    /** The examples are the desktop's too (tests/segments.test.ts). */
+    @Test fun aChaptersNameSaysWhetherItsOneToSkip() {
+        val x = examples<Chapters>("chapters")
+        for (n in x.names) assertEquals(n.name, n.kind, kindOfChapter(n.name))
+        for (v in x.videos) {
+            val item = Item(
+                id = "e", type = v.type, runTimeTicks = v.length * TICKS_PER_SECOND,
+                chapters = v.chapters.map { (at, name) -> Chapter(at.jsonPrimitive.long * TICKS_PER_SECOND, name.jsonPrimitive.content) },
+            )
+            assertEquals(v.why, parts(v.parts), withChapters(parts(v.marked), item))
+        }
+    }
+
+    @Test fun asksAgainWhatIsMarkedWhenTheServerCouldntSay() = runBlocking {
+        val item = Item(id = "e", type = "Episode", runTimeTicks = 1000 * TICKS_PER_SECOND, chapters = listOf(Chapter(0, "Opening"), Chapter(90 * TICKS_PER_SECOND, "Part A")))
+        val marks = listOf(MediaSegment("Intro", 2 * TICKS_PER_SECOND, 88 * TICKS_PER_SECOND))
+        val named = listOf(Segment(SegmentType.Intro, 0.0, 90.0))
+        val marked = listOf(Segment(SegmentType.Intro, 2.0, 88.0))
+        suspend fun run(vararg answers: Any, saved: List<MediaSegment>? = null): List<List<Segment>> {
+            val kept = mutableListOf<List<Segment>>()
+            val left = answers.toMutableList()
+            @Suppress("UNCHECKED_CAST")
+            findSegments({ left.removeAt(0).let { if (it is Exception) throw it else it as List<MediaSegment> } }, saved, { item }, again = listOf(1L, 1L)) { kept += it }
+            assertEquals(0, left.size)
+            return kept
+        }
+        val away = IOException("away")
+        // The names do until it answers, and it isn't asked for ever.
+        assertEquals(listOf(named, marked), run(marks))
+        assertEquals(listOf(named, marked), run(away, marks))
+        assertEquals(listOf(named), run(away, away, away))
+        // A server that doesn't know the question isn't asked twice. A download has its own.
+        assertEquals(listOf(named), run(ApiException(404, "old")))
+        assertEquals(listOf(marked), run(ApiException(404, "old"), saved = marks))
     }
 
     @Serializable

@@ -99,7 +99,7 @@ private fun NewVersion() = MqGroup(null) {
 fun SkippingScreen() = SettingsPage(Routes.SKIPPING, "Skipping") {
     val prefs = LocalApp.current.graph.prefs
     var skip by remember { mutableStateOf(prefs.skip) }
-    MqGroup(null, note = "Where your server has marked them. With another episode after this one, skipping the credits plays it.") {
+    MqGroup(null, note = "Where your server has marked them, or an episode’s chapters are named for them. With another episode after this one, skipping the credits plays it.") {
         SegmentType.entries.forEach { t ->
             PickerRow(
                 t.plural, SkipMode.entries.map { it.label }, SkipMode.entries.indexOf(skip[t] ?: SkipMode.Button),

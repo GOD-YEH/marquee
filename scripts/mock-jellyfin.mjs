@@ -511,6 +511,8 @@ if (SHOWCASE)
     ['The Cartographers', 2021, 'TV-PG', 7.8, 'A map room at the end of the empire keeps drawing places that aren’t there yet.', ['Adventure', 'History'], [5]],
     ['Deep Winter Radio', 2022, 'TV-MA', 8.1, 'Four months of night, one transmitter, and a voice that answers a little too soon.', ['Thriller', 'Science Fiction'], [6]],
   );
+// Starfall Academy isn't marked for skipping: its chapters are named for it, as in many files. (In the README's pictures it is.)
+const named = (show) => !SHOWCASE && show === 's-2';
 SHOWS.forEach(([Name, ProductionYear, OfficialRating, CommunityRating, Overview, Genres, seasons], si) => {
   const sid = `s-${si + 1}`;
   const pal = PALETTE[(si + 3) % PALETTE.length];
@@ -562,7 +564,10 @@ SHOWS.forEach(([Name, ProductionYear, OfficialRating, CommunityRating, Overview,
         Overview: `Episode ${e} of ${number ? `season ${number}` : 'the specials'}. Something changes in town, and nobody wants to say it out loud.`,
         RunTimeTicks: DURATION * TICKS,
         ImageTags: { Primary: 'p' },
-        Chapters: ['Cold Open', 'Titles', 'The Harbor', 'After Dark'].map((Name, c) => ({ StartPositionTicks: c * 45 * TICKS, Name })),
+        Chapters: (named(sid)
+          ? [[0, '片头 Opening'], [20, '正片 Episode'], [150, '片尾 Ending'], [165, '预告 Preview']]
+          : ['Cold Open', 'Titles', 'The Harbor', 'After Dark'].map((Name, c) => [c * 45, Name])
+        ).map(([at, Name]) => ({ StartPositionTicks: at * TICKS, Name })),
         SeriesPrimaryImageTag: 'p',
         ParentBackdropItemId: sid,
         ParentBackdropImageTags: ['b'],
@@ -1171,10 +1176,10 @@ const server = http.createServer(async (req, res) => {
     return send(res, 204);
   }
   if (parts[0] === 'MediaSegments') {
-    // Harbor Lights has one of each kind; Starfall Academy the usual two. Movies have none.
+    // Harbor Lights has one of each kind; other shows the usual two. Movies have none.
     const it = items.get(parts[1]);
     const marked =
-      it?.Type !== 'Episode'
+      it?.Type !== 'Episode' || named(it.SeriesId)
         ? []
         : it.SeriesId === 's-1'
           ? [['Recap', 0, 5], ['Intro', 5, 20], ['Commercial', 60, 75], ['Preview', 135, 145], ['Outro', 150, DURATION]]

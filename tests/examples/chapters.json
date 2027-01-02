@@ -1,0 +1,78 @@
+{
+  "names": [
+    { "name": "片头 Opening", "is": "Intro" },
+    { "name": "Opening", "is": "Intro" },
+    { "name": "OPENING 1", "is": "Intro" },
+    { "name": "Intro", "is": "Intro" },
+    { "name": "OP", "is": "Intro" },
+    { "name": "NCOP2", "is": "Intro" },
+    { "name": "Opening Credits", "is": "Intro" },
+    { "name": "Main Titles", "is": "Intro" },
+    { "name": "Title Sequence", "is": "Intro" },
+    { "name": "Chapter 1: Opening Theme", "is": "Intro" },
+    { "name": "OP「A Song of Its Own」", "is": "Intro" },
+    { "name": "片頭曲", "is": "Intro" },
+    { "name": "オープニング", "is": "Intro" },
+    { "name": "오프닝", "is": "Intro" },
+    { "name": "片尾 Ending", "is": "Outro" },
+    { "name": "Ending", "is": "Outro" },
+    { "name": "ED 02", "is": "Outro" },
+    { "name": "End Credits", "is": "Outro" },
+    { "name": "Credits", "is": "Outro" },
+    { "name": "Closing Theme", "is": "Outro" },
+    { "name": "エンディング", "is": "Outro" },
+    { "name": "下集预告 Preview", "is": "Preview" },
+    { "name": "Next Episode Preview", "is": "Preview" },
+    { "name": "Next Time", "is": "Preview" },
+    { "name": "次回予告", "is": "Preview" },
+    { "name": "前情提要", "is": "Recap" },
+    { "name": "Recap", "is": "Recap" },
+    { "name": "Previously on Harbor Lights", "is": "Recap" },
+    { "name": "Commercial Break", "is": "Commercial" },
+    { "name": "Cold Open", "is": null },
+    { "name": "Opening Night", "is": null },
+    { "name": "Grand Opening", "is": null },
+    { "name": "Intro End", "is": null },
+    { "name": "The End", "is": null },
+    { "name": "Ed’s Plan", "is": null },
+    { "name": "The Credits Roll Over", "is": null },
+    { "name": "正片 Part A", "is": null },
+    { "name": "Chapter 1", "is": null },
+    { "name": "00:01:30.000", "is": null },
+    { "name": "", "is": null }
+  ],
+  "videos": [
+    {
+      "why": "an episode named in two languages, as its file has them",
+      "type": "Episode",
+      "length": 1480,
+      "chapters": [[0, "片头 Opening"], [106, "正片 Episode"], [1354, "片尾 Ending"], [1449, "预告 Preview"]],
+      "marked": [],
+      "parts": [["Intro", 0, 106], ["Outro", 1354, 1449], ["Preview", 1449, 1480]]
+    },
+    {
+      "why": "what the server has marked goes first, and the names add the kinds it hasn't",
+      "type": "Episode",
+      "length": 1480,
+      "chapters": [[0, "Opening"], [90, "Part A"], [1390, "Ending"]],
+      "marked": [["Intro", 2, 91]],
+      "parts": [["Intro", 2, 91], ["Outro", 1390, 1480]]
+    },
+    {
+      "why": "a part too short to skip, and one too long to be what it's called",
+      "type": "Episode",
+      "length": 3000,
+      "chapters": [[0, "Intro"], [6, "The Letter"], [900, "Opening"], [1500, "Ending"]],
+      "marked": [],
+      "parts": []
+    },
+    {
+      "why": "in a movie the opening is a scene",
+      "type": "Movie",
+      "length": 6000,
+      "chapters": [[0, "Opening"], [200, "The Letter"], [5900, "Ending"]],
+      "marked": [],
+      "parts": []
+    }
+  ]
+}
